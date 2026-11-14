@@ -281,46 +281,57 @@ test('touch tap, scroll and pinch cancel pickup; ordinary holds still drag and c
   assert.equal(doc.listeners.get('touchcancel').length, 0);
 });
 
-test('floating mobile rows only navigate, with owner reordering kept in the menu', () => {
-  const h = projectHarness(); h.props.mobileReorderFromMenu = true;
+test('owner mobile Portal rows keep tap and menu actions while directly supporting hold-and-drag', () => {
+  const h = projectHarness();
   const selections = [];
   h.props.onSelect = id => selections.push(id);
-  let group = all(h.render()).find(node => node.type === MobileReorderList);
   const actions = { moveUp() {}, moveDown() {} };
-  const row = group.props.renderItem(group.props.items[0], { onTouchStart: activateTouch, onMouseDown: activateMouse }, actions);
-  assert.equal(row.props.reorderActivator, undefined);
-  assert.equal(row.props.reorderActions, actions);
-  let rendered = h.renderRow(row);
-  const title = all(rendered).find(node => node.type === 'button' && node.props.title === row.props.project.title);
-  for (const key of ['onTouchStart', 'onMouseDown', 'onPointerDown', 'onContextMenu', 'aria-haspopup']) {
-    assert.equal(title.props[key], undefined);
+  const activator = { onTouchStart: activateTouch, onMouseDown: activateMouse, onKeyDown: activateKeyboard };
+  for (const layout of ['list', 'grid']) {
+    h.props.mobileLayout = layout;
+    const group = all(h.render()).find(node => node.type === MobileReorderList);
+    assert.equal(group.props.layout, layout);
+    const row = group.props.renderItem(group.props.items[0], activator, actions);
+    assert.equal(row.props.reorderActions, actions);
+    const rendered = h.renderRow(row);
+    const button = all(rendered).find(node => node.type === 'button' && node.props.title === row.props.project.title);
+    for (const [name, listener] of Object.entries(activator)) assert.equal(button.props[name], listener);
+    button.props.onClick();
+    assert.equal(selections.at(-1), row.props.project.id);
   }
-  title.props.onClick();
-  assert.deepEqual(selections, [row.props.project.id]);
+
+  const group = all(h.render()).find(node => node.type === MobileReorderList);
+  const row = group.props.renderItem(group.props.items[0], activator, actions);
+  let rendered = h.renderRow(row);
   all(rendered).find(node => node.props['data-row-menu'] !== undefined).props.onClick();
   rendered = h.renderRow(row);
-  const popup = all(rendered).find(node=>node.type==='project-popup');
-  assert.ok(popup); popup.props.onOptions(); rendered = h.renderRow(row);
+  const popup = all(rendered).find(node => node.type === 'project-popup');
+  assert.ok(popup);
+  popup.props.onOptions();
+  rendered = h.renderRow(row);
   const moves = all(rendered).filter(node => node.props.role === 'menuitem').map(node => node.props.children).filter(label => typeof label === 'string');
   assert.deepEqual(moves, ['Move up', 'Move down']);
+
   h.props.isOwner = false;
   const visitorRows = all(h.render()).filter(node => node.props.project);
   assert.ok(visitorRows.length > 0);
   for (const visitorRow of visitorRows) {
     const button = all(h.renderRow(visitorRow)).find(node => node.type === 'button');
-    assert.equal(button.props.onPointerDown, undefined);
-    assert.equal(button.props['aria-haspopup'], undefined);
+    for (const name of Object.keys(activator)) assert.equal(button.props[name], undefined);
     button.props.onClick();
     assert.equal(selections.at(-1), visitorRow.props.project.id);
   }
-  h.setPresentation('web');
-  assert.ok(all(h.render()).filter(node => node.props.project).every(node => !node.props.reorderActivator));
-  h.setPresentation('mobile'); h.props.isOwner = true; h.props.mobileReorderFromMenu = false;
-  group = all(h.render()).find(node => node.type === MobileReorderList);
-  const ordinaryRow = group.props.renderItem(group.props.items[0], { onTouchStart: activateTouch }, actions);
-  assert.equal(ordinaryRow.props.reorderActivator.onTouchStart, activateTouch);
+});
+
+test('the mobile Portal opens ready to reorder for owners and resets the sort between Portals', () => {
   const source = readFileSync(new URL('../src/components/profile/ProfileCategoryPage.tsx', import.meta.url), 'utf8');
-  assert.match(source, /<ProjectIndexList[^\n]*mobileReorderFromMenu=\{isMobile\}/);
+  const defaultSort = source.match(/const mobileDefaultSort(?:: MobileProjectSort)? = ([^;]+);/)?.[1];
+  assert.ok(defaultSort);
+  assert.equal(vm.runInNewContext(defaultSort, { showsOwnerTools: true, sharedReadOnly: false, isMobile: true }), 'saved');
+  assert.equal(vm.runInNewContext(defaultSort, { showsOwnerTools: false, sharedReadOnly: true, isMobile: true }), 'recent');
+  assert.match(source, /useState<MobileProjectSort>\(mobileDefaultSort\)/);
+  assert.match(source, /setMobileSort\(mobileDefaultSort\)/);
+  assert.doesNotMatch(source, /<ProjectIndexList[^\n]*mobileReorderFromMenu/);
 });
 
 
