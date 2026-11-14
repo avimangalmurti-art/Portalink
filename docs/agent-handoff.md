@@ -1,3 +1,9 @@
+## 2026-11-14 — Owner Portal drag without changing sort
+
+Prepared in `logs/sites638-release` from Sites 637 source `d833b78`. The release contains `ProfileCategoryPage.tsx` and two focused test updates from `codex/portal-project-drag` (GitHub base `10b51b5`). Owners can hold and drag in a Portal from Recent, Name, or Saved order. The completed drop saves the new sequence and switches mobile to Saved order automatically. Permissions, Portal membership, and desktop arrangement follow the existing model. No database migration is required.
+
+An isolated Chromium preview with prototype data at 420 × 912 repeated successful touch drags from both Recent and Name and showed the dropped order. Physical iPhone testing remains pending.
+
 ## 2026-11-14 — Combined Sites release from 636
 
 Prepared from Sites source `a9da6272` with the same tree as GitHub main `10b51b5`. Includes the mobile cover-card layout, Timeline reader Back on web and mobile, mobile Portal project reordering, green Portal rename confirmation, faded scrolling Portal list titles, and a compact mixed-media file switcher on mobile. The release requires no migration. Typecheck, lint (107 warnings, zero errors), 254 focused tests, and the configured client and worker build passed on the combined task worktree. Reviewed the 30 changed source and test files against the release checkout. The Sites checkout repeated the production build and the 254 focused tests. Prior browser checks used prototype data. A physical iPhone remains unverified.

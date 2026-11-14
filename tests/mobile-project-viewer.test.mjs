@@ -1095,6 +1095,7 @@ test('project workspace handles mobile projects, nested Portals and Back', async
   const IndexPortal = () => null;
   const PageDensity = () => null;
   let arrangementRead = {}, typographyRead = {};
+  const reorderWrites = [];
   const react = { ...React, useState(initial) {
       const i = cursor++;
       if (!(i in slots)) slots[i] = typeof initial === 'function' ? initial() : initial;
@@ -1131,7 +1132,14 @@ test('project workspace handles mobile projects, nested Portals and Back', async
     if (name.endsWith('/MobilePortalProjectToolbar')) return { MobilePortalProjectToolbar };
     if (name.endsWith('/portalProjectBrowsing')) return portalBrowsing;
     if (name.endsWith('/viewer')) return { canAuthor: role => role === 'owner' };
-    if (name.endsWith('/useProjectArrangement')) return { useProjectArrangement: () => ({ arrange: projects => Object.freeze(projects), pinnedIds: [], hiddenIds: [], isLoading: false, isSaving: false, ...arrangementRead }) };
+    if (name.endsWith('/useProjectArrangement')) return { useProjectArrangement: () => ({
+      arrange(projects) {
+        const order = reorderWrites.at(-1);
+        return Object.freeze(order ? order.map(id => projects.find(project => project.id === id)).filter(Boolean) : projects);
+      },
+      reorder: ids => reorderWrites.push(Array.from(ids)),
+      pinnedIds: [], hiddenIds: [], isLoading: false, isSaving: false, ...arrangementRead,
+    }) };
     if (name.endsWith('/useProjectManagement')) return { useProjectManagement: () => ({ deletion: { projectId: null }, editor: {} }) };
     if (name.endsWith('/useProjectTypography')) return { useProjectTypography: () => ({ resolveTypefaceId: () => null, resolvePagesPerRow: () => 3, ...typographyRead }) };
     if (name.endsWith('/typefaces')) return { getTypefaceStack: () => 'sans-serif' };
@@ -1210,15 +1218,18 @@ test('project workspace handles mobile projects, nested Portals and Back', async
   const index = () => nodes(currentList()).find(node => node.type === Index).props;
   const toolbarProps = () => nodes(currentList()).find(node => node.type === MobilePortalProjectToolbar).props;
   assert.deepEqual(Array.from(index().projects, project => project.id), ['second', 'work']);
-  assert.equal(index().mobileReorderDisabled, true, 'Recent sorting must not overwrite saved order');
+  assert.equal(index().isOwner, false, 'Visitors receive a read-only project list');
+  index().onReorder([...index().projects].reverse());
+  assert.deepEqual(reorderWrites, [], 'Visitors cannot write a project arrangement');
+  tree = render(props);
+  assert.equal(toolbarProps().sort, 'recent');
   assert.equal(button(toolbar(projectList), 'Add a new project to Portal'), undefined, 'Visitors never receive authoring controls');
   assert.equal(nodes(toolbar(projectList)).some(node => node.props.type === 'range'), false);
   toolbarProps().onSort('title'); tree = render(props);
   assert.deepEqual(Array.from(index().projects, project => project.id), ['work', 'second']);
-  assert.equal(index().mobileReorderDisabled, true);
+  assert.equal(index().isOwner, false);
   toolbarProps().onSort('saved'); tree = render(props);
   assert.deepEqual(Array.from(index().projects, project => project.id), ['work', 'second']);
-  assert.equal(index().mobileReorderDisabled, false);
   assert.equal(nodes(toolbar(currentList())).find(node => node.props.type === 'search'), undefined);
   toolbarProps().onLayout('grid'); tree = render(props);
   assert.equal(index().mobileLayout, 'grid');
@@ -1267,8 +1278,32 @@ test('project workspace handles mobile projects, nested Portals and Back', async
   };
   render(portalProps);
   tree = render(portalProps);
-  assert.deepEqual(Array.from(nodes(tree).find(node => node.type === Index).props.projects, project => project.id), ['work', 'second'], 'Owners open the popup in Saved order');
-  assert.equal(nodes(tree).find(node => node.type === Index).props.mobileReorderDisabled, false);
+  const portalIndex = () => nodes(tree).find(node => node.type === Index).props;
+  const portalToolbar = () => nodes(tree).find(node => node.type === MobilePortalProjectToolbar).props;
+  assert.deepEqual(Array.from(portalIndex().projects, project => project.id), ['work', 'second'], 'Owners open the popup in Saved order');
+  for (const [sort, before, after] of [
+    ['recent', ['second', 'work'], ['work', 'second']],
+    ['title', ['work', 'second'], ['second', 'work']],
+  ]) {
+    portalToolbar().onSort(sort);
+    tree = render(portalProps);
+    assert.equal(portalToolbar().sort, sort);
+    assert.equal(portalIndex().mobileReorderDisabled, false);
+    assert.deepEqual(Array.from(portalIndex().projects, project => project.id), before);
+    portalIndex().onReorder([...portalIndex().projects].reverse());
+    tree = render(portalProps);
+    assert.deepEqual(reorderWrites.at(-1), after);
+    assert.equal(portalToolbar().sort, 'saved');
+    assert.deepEqual(Array.from(portalIndex().projects, project => project.id), after);
+  }
+  assert.equal(reorderWrites.length, 2);
+  tree = render({ ...portalProps, sharedReadOnly: true });
+  assert.equal(portalIndex().mobileReorderDisabled, true);
+  portalIndex().onReorder([...portalIndex().projects].reverse());
+  assert.equal(reorderWrites.length, 2, 'A shared Portal prevents reordering even if the viewer owns its projects');
+  reorderWrites.length = 0;
+  render(portalProps);
+  tree = render(portalProps);
   nodes(tree).find(node => node.type === childList).props.onSelect(child.id);
   assert.deepEqual(openedChildren, [child.id]);
   button(toolbar(tree), 'Add to Portal').props.onClick();

@@ -175,22 +175,22 @@ test('visitor index has no reordering and WEB keeps its original drag group', ()
   assert.equal(all(h.render()).filter(node => node.type === ReorderGroup).length, 1);
 });
 
-test('project writes are gated during unavailable arrangements, partial search, and MOBILE display sorting', () => {
+test('project writes are gated during unavailable arrangements, partial search, and read-only viewing', () => {
   const source = readFileSync(new URL('../src/components/profile/ProfileCategoryPage.tsx', import.meta.url), 'utf8');
-  const expression = source.match(/mobileReorderDisabled=\{([^}]+)\}/)?.[1];
-  assert.ok(expression);
-  const evaluate = (overrides = {}) => vm.runInNewContext(expression, {
-    arrangement: { isLoading: false, loadError: null, isSaving: false }, indexQuery: '', isMobile: true, mobileSort: 'saved', ...overrides,
+  const writeDisabled = source.match(/const arrangementWriteDisabled = ([^;]+);/)?.[1];
+  const expression = source.match(/const reorderDisabled = ([^;]+);/)?.[1];
+  assert.ok(writeDisabled && expression);
+  assert.match(source, /<ProjectIndexList[^\n]*mobileReorderDisabled=\{reorderDisabled\}/);
+  const evaluate = (overrides = {}) => vm.runInNewContext(`const arrangementWriteDisabled = ${writeDisabled}; ${expression}`, {
+    arrangement: { isLoading: false, loadError: null, isSaving: false }, indexQuery: '', sharedReadOnly: false, isMobile: true, ...overrides,
   });
   assert.equal(evaluate(), false);
   for (const key of ['isLoading', 'loadError', 'isSaving']) assert.equal(evaluate({ arrangement: { [key]: key === 'loadError' ? 'Unavailable' : true } }), true);
   assert.equal(evaluate({ isMobile: false, indexQuery: 'filtered' }), true);
+  assert.equal(evaluate({ sharedReadOnly: true }), true);
   const indexQuery = source.match(/const indexQuery = ([^;]+);/)?.[1];
   assert.ok(indexQuery);
   assert.equal(vm.runInNewContext(indexQuery, { isMobile: true, query: 'filtered' }), '', 'MOBILE has no index search filter');
-  assert.equal(evaluate({ mobileSort: 'recent' }), true);
-  assert.equal(evaluate({ mobileSort: 'title' }), true);
-  assert.equal(evaluate({ isMobile: false, mobileSort: 'recent' }), false, 'MOBILE sorting never blocks WEB arrangement');
 });
 
 // Exercise the installed sensor's gesture lifecycle as well as our component
