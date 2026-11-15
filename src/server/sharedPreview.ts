@@ -3,7 +3,7 @@ import { PUBLIC_ORIGIN } from '../features/citations/publicOrigin';
 import { portalPopupSearch, portfolioPath, shareCardText, type PortfolioCard } from '../features/sharing/shareModel';
 import { readCoverThumbnail } from '../services/supabase/coverThumbnailReads';
 type PreviewConfiguration = { supabaseUrl: string; publishableKey: string };
-type SharedTarget = { profileId: string; categoryId?: string; projectId?: string };
+type SharedTarget = { profileId: string; categoryId?: string; projectId?: string; portalPopup?: boolean };
 type Row = Record<string, unknown>;
 type Preview = {
   title: string;
@@ -221,15 +221,13 @@ async function readPublicPreview(target: SharedTarget, origin: string, config: P
     } else profile = visibleProfile(rows[0], target.profileId);
     if (!profile) return null;
   }
-  const project = await readProject(target, origin, config, signal);
-  if (!project) return null;
-  // This final project read also revalidates the profile and collection after
-  // the initial lookup, so a prior cached shell never grants public visibility.
-  profile = visibleProfile(project.profile, target.profileId);
+  const project = target.portalPopup ? null : await readProject(target, origin, config, signal);
+  if (project) profile = visibleProfile(project.profile, target.profileId);
+  else if (!target.portalPopup) return null;
   const creator = text(profile?.name, 80);
-  const image = !target.categoryId ? profileImage(profile, target.profileId, origin) : coverImage(project, target.profileId);
+  const image = project && target.categoryId ? coverImage(project, target.profileId) : profileImage(profile, target.profileId, origin);
   if (!creator || !image) return null;
-  const title = text(target.projectId ? project.title : category?.label, 120);
+  const title = text(target.projectId ? project?.title : category?.label, 120);
   if (target.categoryId && !title) return null;
   const countResponse = !target.categoryId ? await fetch(`${origin}/rest/v1/projects?${new URLSearchParams({ select: 'id,category:portfolio_categories!projects_category_id_fkey!inner(id,is_hidden)', profile_id: `eq.${target.profileId}`, is_hidden: 'eq.false', 'category.is_hidden': 'eq.false' })}`, { method: 'HEAD', headers: { apikey: config.publishableKey, Prefer: 'count=exact' }, credentials: 'omit', cache: 'no-store', redirect: 'manual', signal }) : null;
   const count = countResponse?.ok ? Number(countResponse.headers.get('content-range')?.split('/')[1]) : NaN;
@@ -239,8 +237,8 @@ async function readPublicPreview(target: SharedTarget, origin: string, config: P
   return {
     handle: typeof profile?.handle === 'string' ? profile.handle : undefined,
     title: title ? `${title} — ${creator} | Portalink` : card.title,
-    description: !target.categoryId ? card.description : text(plainFormattedText(String((target.projectId ? project.summary : category?.blurb) ?? '')), 160)
-      || text(headline, 80) || text(plainFormattedText(typeof project.summary === 'string' ? project.summary : ''), 160)
+    description: !target.categoryId ? card.description : text(plainFormattedText(String((target.projectId ? project?.summary : category?.blurb) ?? '')), 160)
+      || text(headline, 80) || text(plainFormattedText(typeof project?.summary === 'string' ? project.summary : ''), 160)
       || `Explore ${creator}'s creative work on Portalink.`,
     type: target.categoryId ? 'article' : 'profile', image,
   };
@@ -311,7 +309,8 @@ export async function withSharedPreview(response: Response, request: Request, co
   try {
     const origin = serviceOrigin(config);
     const signal = AbortSignal.timeout(2_000);
-    const preview = origin && config.publishableKey ? await readPublicPreview({ profileId: match[1], categoryId: match[2], projectId: match[3] }, origin, config, signal) : null;
+    const target = { profileId: match[1], categoryId: match[2], projectId: match[3], portalPopup: Boolean(popupSearch) };
+    const preview = origin && config.publishableKey ? await readPublicPreview(target, origin, config, signal) : null;
     if (preview && origin && /<head\b[^>]*>[\s\S]*?<\/head\s*>/i.test(shell)) {
       const configuration = `${origin}\n${config.publishableKey}`;
       const fingerprint = JSON.stringify(preview);

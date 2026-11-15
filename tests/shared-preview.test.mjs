@@ -539,14 +539,44 @@ test('cache isolates request origin and configuration while emitting the officia
   assert.equal(h.signs().length, 4);
 });
 
-test('copied Portal preview retains its popup destination and drops unrelated query parameters', async () => {
+test('copied Portal preview uses the creator avatar and retains its popup destination', async () => {
   const h = setup();
   const plain = await (await h.request(categoryPath)).text();
-  const popup = await (await h.request(categoryPath + '?view=portal&source=message')).text();
+  const popup = await (await h.request(categoryPath + '?view=portal&source=message', { 'user-agent': 'WhatsApp/2.24' })).text();
+  assertImage(plain);
+  assertProfileImage(popup);
+  assert.equal(value(popup, 'og:title'), 'Architecture — Test creator | Portalink');
+  assert.equal(value(popup, 'og:description'), 'Selected projects');
+  assert.equal(value(popup, 'og:image:alt'), 'Test creator profile picture');
   assert.equal(value(plain, 'og:url'), officialOrigin + categoryPath);
   assert.equal(value(popup, 'og:url'), officialOrigin + categoryPath + '?view=portal');
   assert.equal(await (await h.request(categoryPath + '?view=portal')).text(), popup);
   assert.equal(await (await h.request(categoryPath)).text(), plain);
+  assert.equal(h.signs().length, 1, 'Only the plain category signs a project cover');
+});
+
+test('copied Portal handle previews work without projects and recheck Portal visibility', async () => {
+  const h = setup();
+  const path = `/creator/c/${id(2)}?view=portal`;
+  const request = () => h.preview.withSharedPreview(
+    new Response(shell, { headers: { 'content-type': 'text/html' } }),
+    new Request('https://portalink.example' + path), config, id(1),
+  );
+  h.state.projects = [];
+  const popup = await (await request()).text();
+  assertProfileImage(popup);
+  assert.equal(value(popup, 'og:url'), officialOrigin + path);
+  const category = h.state.categories[0];
+  category.profile.avatar_url = null;
+  assertGeneric(await (await request()).text());
+  category.profile.avatar_url = h.state.profiles[0].avatar_url;
+  category.profile.is_private = true;
+  assertGeneric(await (await request()).text());
+  category.profile.is_private = false;
+  category.is_hidden = true;
+  assertGeneric(await (await request()).text());
+  assert.ok(h.reads().every(({ url }) => url.pathname.endsWith('/portfolio_categories')));
+  assert.equal(h.signs().length, 0);
 });
 
 test('crawler HTML, wildcard and absent Accept headers work; higher JSON preference or HTML exclusion skips metadata', async () => {
@@ -672,9 +702,9 @@ test('portfolio card and pasted-link metadata use the profile avatar rather than
 });
 
 
-test('nested handle project crawler metadata keeps its project rather than showing a profile card', async () => {
+test('nested handle project crawler metadata keeps its project even with the Portal popup query', async () => {
  const h=setup(), path=`/creator/c/${id(2)}/${id(3)}`;
- const response=await h.preview.withSharedPreview(new Response(h.html(),{headers:{'content-type':'text/html'}}),new Request('https://portalink.example'+path,{headers:{accept:'text/html','user-agent':'Twitterbot'}}),config,id(1));
+ const response=await h.preview.withSharedPreview(new Response(h.html(),{headers:{'content-type':'text/html'}}),new Request('https://portalink.example'+path+'?view=portal',{headers:{accept:'text/html','user-agent':'Twitterbot'}}),config,id(1));
  const html=await response.text();
  assert.match(html, /Courtyard — Test creator/);
  assert.equal(value(html,'og:url'),officialOrigin+path);

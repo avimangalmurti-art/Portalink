@@ -1,3 +1,31 @@
+## 2026-11-15 — Use the creator's avatar in copied Portal previews
+
+Continued in `logs/mobile-copy-portal-icon` on `codex/mobile-copy-portal-icon` from GitHub main `def45a4`. `sharedPreview.ts` uses the public creator avatar for copied `?view=portal` URLs, keeping the exact Portal as the destination. The preview works for empty public Portals and uses the standard image when the creator has no usable avatar. Direct project links and ordinary category URLs still use project artwork.
+
+Typecheck, scoped lint, a local Sites build with the CI fixture, and 93 focused tests passed. One optional database fixture skipped because its isolated runtime was unavailable. Crawler tests cover WhatsApp-style requests, both Portal URL formats, and private or hidden Portal responses. The fix is local and awaits production and real WhatsApp verification. There is no migration.
+
+## 2026-11-15 — Shared Portal links open in the owner's order
+
+Continued in `logs/mobile-copy-portal-icon` on `codex/mobile-copy-portal-icon` from GitHub main `def45a4`. `VisitorApp.tsx` defaults copied Portal links on mobile and desktop, and the mobile public catalogue chooser and reader, to Saved order. Recent and Name remain visitor choices scoped to each Portal. `useSavedPortalOrder.ts` distinguishes a pending read from an unavailable saved order so the shared popup and mobile reader do not briefly show the wrong sequence. Unavailable ranks fall back to the visible catalogue order. No Supabase migration or permission change is required.
+
+Typecheck, focused lint, diff checks, and 128 focused tests passed across this and the prior two mobile Portal fixes. A Chromium preview of the real visitor app with a disposable mixed Portal and delayed service response confirmed no project rows before the saved order was ready, the featured project first on mobile and desktop, and Recent and Saved order switching on mobile. Physical-device and production behavior remain unverified. The changes are local and unpublished.
+
+## 2026-11-15 — Keep the mobile Portal open while reordering
+
+Local worktree `logs/mobile-copy-portal-icon` on `codex/mobile-copy-portal-icon`, based on GitHub main `def45a4` (Sites 639). `App.tsx` keeps the authenticated owner's existing mobile Portal mounted through the same profile's background refresh. `ProfileCategoryPage.tsx` and `ProjectIndexList.tsx` keep the same sortable rows and reorder hint mounted during the save while blocking a second in-flight drop. Profile invalidation, access checks, error and retry behavior, and desktop ordering remain in their existing paths.
+
+`PortalLinkCopyButton.tsx` restores the previously requested icon-only mobile idle control that missed the Sites 639 release. Successful copies still show the green check and “Copied.” The desktop compact control retains its existing behavior.
+
+Fifty focused regressions and typecheck passed. Scoped ESLint returned zero errors and four existing warnings. Local Chromium at 420 × 912 used simulated accounts and a deliberately delayed save and profile refresh. Two consecutive touch drops kept the same popup, rows, route and scroll position. The copy action showed an idle 44 × 44 icon, announced successful copying and returned to idle. The desktop compact icon was checked at 1366 × 900. Physical iPhone and live behavior remain unverified. There is no migration. The changes are local and unpublished.
+
+## 2026-11-14 — Sites 639 Portal order and reader navigation
+
+Published Sites 639 from `ef97b09746a00030e59b10872552b867290954cf`. Mobile Portal owners can hold and drag original and featured projects in the same Portal, including featured-only Portals. The release also handles mobile back-swipe conflicts and preserves the Portal project index when opening a project from a shared Portal.
+
+Production Supabase already has the approved migration recorded as `20261115014245_portal_project_arrangement`. The repository file uses the hosted timestamp and the applied SQL bytes. See [migration status](migration-status.md#applied--project-order-within-a-portal-2026-11-14). No second migration or Sites publication is needed for the source sync.
+
+Release typecheck, build, and 180 focused checks passed. Homepage and shared catalogue assets matched the published build. Mobile Chromium verified both Portal arrangements with disposable in-memory records and confirmed the read-only viewer sees the saved order. Physical iPhone testing remains outstanding.
+
 ## 2026-11-14 — Owner Portal drag without changing sort
 
 Prepared in `logs/sites638-release` from Sites 637 source `d833b78`. The release contains `ProfileCategoryPage.tsx` and two focused test updates from `codex/portal-project-drag` (GitHub base `10b51b5`). Owners can hold and drag in a Portal from Recent, Name, or Saved order. The completed drop saves the new sequence and switches mobile to Saved order automatically. Permissions, Portal membership, and desktop arrangement follow the existing model. No database migration is required.
