@@ -101,6 +101,8 @@ function staticLaunch({ pathname, search = '', mobile = true, entry = 'catalogue
       addEventListener(name, handler) { handlers.set(name, handler); },
       removeEventListener(name) { handlers.delete(name); },
       emit(name) { handlers.get(name)?.(); },
+      play() { this.playRequested = true; this.paused = false; return Promise.resolve(); },
+      pause() { this.paused = true; },
     };
   };
   const root = makeElement('html');
@@ -114,11 +116,14 @@ function staticLaunch({ pathname, search = '', mobile = true, entry = 'catalogue
   if (entry === 'home') root.setAttribute('data-installed-home-launch', '');
   let notifyCommit, shellCommitted = false;
   const app = { querySelector: selector => shellCommitted && selector === '.app-shell' ? {} : null };
+  const documentListeners = new Map();
   const document = {
-    documentElement: root, body, head, currentScript: { dataset: { launchEntry: entry } },
+    documentElement: root, body, head, hidden: false, currentScript: { dataset: { launchEntry: entry } },
     createElement: makeElement,
     getElementById: id => id === 'root' ? app : null,
     querySelectorAll: () => [theme, darkTheme],
+    addEventListener: (name, fn) => documentListeners.set(name, fn),
+    removeEventListener: name => documentListeners.delete(name),
   };
   const events = [];
   const listeners = new Map(), timers = new Map();
@@ -140,7 +145,12 @@ function staticLaunch({ pathname, search = '', mobile = true, entry = 'catalogue
   } });
   if (entry === 'catalogue') vm.runInContext(appearanceScript, context);
   vm.runInContext(launch, context);
-  return { root, body, head, theme, darkTheme, events, listeners, timers, expire: () => timers.get(1).callback(), commitShell() { shellCommitted = true; notifyCommit?.(); } };
+  return {
+    root, body, head, theme, darkTheme, events, listeners, timers,
+    expire: () => timers.get(1).callback(),
+    setHidden(hidden) { document.hidden = hidden; documentListeners.get('visibilitychange')?.(); },
+    commitShell() { shellCommitted = true; notifyCommit?.(); },
+  };
 }
 
 test('direct mobile shared project shows one opening mark before the visitor shell commits', () => {
@@ -203,17 +213,45 @@ test('desktop Catalogue and exact Portal links play the full shared opening even
     const [layer] = launch.body.children;
     assert.equal(layer.getAttribute('aria-label'), 'Opening Portalink');
     assert.equal(layer.hasAttribute('data-web-catalogue-splash'), true);
-    assert.match(layer.children[0].src, /portalink-launch-animation\.webp/);
+    const [video] = layer.children;
+    assert.equal(video.tag, 'video');
+    assert.match(video.src, /portalink-splash-mobile\.mp4/);
+    assert.match(video.poster, /portalink-launch-still\.webp/);
+    assert.equal(video.playRequested, true);
+    assert.equal(video.muted, true);
     launch.commitShell();
     assert.equal(launch.body.children[0], layer);
-    layer.children[0].emit('load');
-    assert.equal(launch.timers.get(1).delay, 1000);
-    launch.expire();
+    video.emit('playing');
+    assert.equal(launch.timers.size, 0);
+    video.emit('timeupdate');
+    assert.equal(launch.body.children[0], layer);
+    video.emit('ended');
     assert.equal(launch.body.children.length, 0);
     assert.equal(launch.root.hasAttribute('data-web-catalogue-launch'), false);
     assert.equal(launch.theme.getAttribute('content'), '#000000');
     assert.deepEqual(launch.events, ['portalink:splash-exited']);
   }
+});
+
+test('desktop splash resumes after buffering and keeps its startup fallback off in a hidden tab', () => {
+  const launch = staticLaunch({ pathname: '/portalite/c/design', search: '?view=portal', mobile: false });
+  const [layer] = launch.body.children;
+  const [video] = layer.children;
+  assert.equal(launch.timers.get(1).delay, 8000);
+  launch.setHidden(true);
+  assert.equal(launch.timers.size, 0);
+  assert.equal(video.paused, true);
+  launch.setHidden(false);
+  assert.equal(launch.timers.get(1).delay, 8000);
+  assert.equal(video.paused, false);
+  video.emit('playing');
+  video.emit('waiting');
+  assert.equal(launch.timers.get(1).delay, 8000);
+  video.emit('playing');
+  assert.equal(launch.timers.size, 0);
+  assert.equal(launch.body.children[0], layer);
+  video.emit('ended');
+  assert.deepEqual(launch.events, ['portalink:splash-exited']);
 });
 
 test('desktop reader and Settings open directly and missing or reduced motion media releases the splash', () => {
@@ -233,6 +271,12 @@ test('desktop reader and Settings open directly and missing or reduced motion me
   assert.equal(launch.body.children.length, 0);
   assert.equal(launch.root.hasAttribute('data-web-catalogue-launch'), false);
   assert.equal(launch.timers.size, 0);
+
+  const stalled = staticLaunch({ pathname: '/portalite', mobile: false });
+  stalled.expire();
+  assert.equal(stalled.body.children.length, 0);
+  assert.equal(stalled.root.hasAttribute('data-web-catalogue-launch'), false);
+  assert.deepEqual(stalled.events, ['portalink:splash-exited']);
 });
 
 test('both entry documents version the shared launch script by content', () => {
@@ -868,10 +912,9 @@ test('preboot matches the supplied clip ratio and canvas on MOBILE and WEB', () 
   assert.match(preboot, /<video[^>]*autoplay muted playsinline[^>]*preload="auto"/);
 });
 
-test('ready content enters after restoration without requiring an intro; navigation and auth retries remain bounded', () => {
+test('desktop startup waits for restoration and the full opening; navigation and auth retries remain bounded', () => {
   for (const first of ['auth', 'media']) {
-  // Screen warming overlaps session restoration. Restored accounts can enter
-  // directly; the immediate guest choices are covered separately below.
+  // Screen warming overlaps session restoration and first-visit playback.
   const h = hooks(), auth = { isInitializing: true, isAuthenticated: true }, location = { pathname: '/' };
   const storage = new Map(), warmed = [];
   const { ApplicationBootstrap } = compile('../src/app/ApplicationBootstrap.tsx', {
@@ -900,12 +943,15 @@ test('ready content enters after restoration without requiring an intro; navigat
   auth.isInitializing = false;
   [app, presence] = render();
   assert.equal(app.type, 'app', 'data starts loading before the intro completes');
-  assert.equal(presence.props.children, null);
   if (first === 'auth') {
+    const intro = presence.props.children;
+    assert.equal(intro.type, 'splash');
     [app, presence] = render();
     assert.equal(app.type, 'app');
-    assert.equal(presence.props.children, null, 'a restored account does not wait for decorative playback');
-  }
+    assert.equal(presence.props.children.key, intro.key, 'readiness cannot replace the playing intro');
+    assert.equal(presence.props.children.props.stillOnly, false);
+    intro.props.onComplete();
+  } else assert.equal(presence.props.children, null);
   render(); [app, presence] = render();
   assert.equal(app.type, 'app'); assert.equal(presence.props.children, null);
   location.pathname = '/messages'; [app, presence] = render();
@@ -998,11 +1044,17 @@ test('direct shared entry retains public Settings access and the existing guest 
   assert.equal(h.requested.length,0);
 });
 
-test('account-only landing exposes professional entry immediately and wires account actions to the existing flow', () => {
+test('account-only landing exposes professional entry after the desktop intro and wires existing account actions', () => {
   for (const presentation of ['mobile', 'web']) {
     const h = sharedBootstrap({ path: '/', search: '', presentation });
     h.render(); h.auth.isInitializing = false;
-    const landing = h.render().props.landing;
+    let opening = h.render();
+    if (presentation === 'web') {
+      assert.equal(opening.props.landing, undefined);
+      opening.props.onComplete();
+      opening = h.render();
+    }
+    const landing = opening.props.landing;
     assert.equal(landing.hideMedia, true);
     assert.equal(landing.content.type, 'presentation-provider');
     assert.equal(landing.content.props.value, presentation, 'The pre-shell entry receives the existing presentation choice');
@@ -1115,7 +1167,7 @@ test('invitation marker does not override signed-in, recovery or authentication 
   assert.equal(ordinary.requested.length,0);
 });
 
-test('restored MOBILE and WEB sessions bypass the intro and retain ready-screen handoff', () => {
+test('restored MOBILE sessions open directly and restored WEB sessions finish the intro before handoff', () => {
  for (const presentation of ['mobile','web']) {
   const h=sharedBootstrap({path:'/',search:'',presentation}); let splash=h.render();
   assert.equal(splash.props.landing,undefined); assert.equal(splash.props.hidden,false);
@@ -1123,6 +1175,12 @@ test('restored MOBILE and WEB sessions bypass the intro and retain ready-screen 
   h.auth.isInitializing=false; h.auth.isAuthenticated=true;
   splash=h.render(); splash=h.render();
   assert.equal(h.app.type,'app');
+  if (presentation === 'web') {
+    assert.equal(splash.type, 'splash');
+    assert.equal(splash.props.stillOnly, false);
+    splash.props.onComplete();
+    splash = h.render();
+  }
   assert.equal(splash,null); h.render(); assert.equal(h.render(),null); assert.equal(h.app.props.homeStartupPending,false);
   assert.equal(h.app.type,'app'); assert.equal(h.waiting,false);
   h.render(); h.location.pathname='/messages'; assert.equal(h.render(),null);
@@ -1195,10 +1253,11 @@ test('authenticated visitors, recovery and callbacks bypass account entry until 
   }
 });
 
-test('WEB opening Home retains feed and shell readiness without requiring a film', () => {
+test('WEB opening Home retains feed and shell readiness after the film finishes', () => {
  const h=sharedBootstrap({path:'/',search:'',authenticated:true,presentation:'web',homeReady:false});h.auth.isInitializing=false;
- assert.equal(h.render(),null);assert.equal(h.app.type,'app');assert.equal(h.app.props.homeStartupPending,true);
- h.app.props.onHomeStartupShellReady(true);assert.equal(h.render(),null);assert.equal(h.app.props.homeStartupPending,true);
+ const splash=h.render();assert.equal(splash.type,'splash');assert.equal(h.app.type,'app');assert.equal(h.app.props.homeStartupPending,true);
+ h.app.props.onHomeStartupShellReady(true);assert.equal(h.render().key,splash.key);assert.equal(h.app.props.homeStartupPending,true);
+ splash.props.onComplete();assert.equal(h.render(),null);assert.equal(h.app.props.homeStartupPending,true);
  h.app.props.onHomeStartupReady(false);assert.equal(h.render(),null);assert.equal(h.app.props.homeStartupPending,true);
  h.app.props.onHomeStartupReady(true);h.render();assert.equal(h.render(),null);assert.equal(h.app.props.homeStartupPending,false);
  h.location.pathname='/messages';assert.equal(h.render(),null);
@@ -1221,16 +1280,24 @@ test('returning MOBILE sessions enter unready Home immediately without a startup
 
 test('an opening WEB visit retains Home readiness and retry ownership after rotation to MOBILE', () => {
   const h=sharedBootstrap({path:'/',search:'',presentation:'web',authenticated:true,homeReady:false});
-  h.render();h.setPresentation('mobile');h.auth.isInitializing=false;
+  const initial=h.render();h.setPresentation('mobile');h.auth.isInitializing=false;
+  const rotated=h.render();assert.equal(rotated.key,initial.key);assert.equal(rotated.props.onComplete,initial.props.onComplete);
+  rotated.props.onComplete();
   assert.equal(h.render(),null);assert.equal(h.app.props.homeStartupPending,true);assert.equal(h.homeTimerCount,1);
   h.app.props.onHomeStartupReady(true);h.app.props.onHomeStartupShellReady(true);h.render();assert.equal(h.render(),null);
 });
 
-test('ready Home enters directly on both WEB and MOBILE', () => {
+test('ready Home enters directly on MOBILE and immediately after the intro on WEB', () => {
  for(const presentation of ['mobile','web']) {
   const h=sharedBootstrap({path:'/',search:'',authenticated:true,presentation,homeReady:false});h.auth.isInitializing=false;
-  h.render(); h.app.props.onHomeStartupReady(true);h.app.props.onHomeStartupShellReady(true);
-  const splash=h.render();
+  const opening=h.render(); h.app.props.onHomeStartupReady(true);h.app.props.onHomeStartupShellReady(true);
+  let splash=h.render();
+  if (presentation === 'web') {
+    assert.equal(splash.key, opening.key);
+    assert.equal(splash.props.stillOnly, false);
+    splash.props.onComplete();
+    splash = h.render();
+  }
   assert.equal(splash,null);h.render();assert.equal(h.render(),null);
  }
 });
@@ -1239,7 +1306,8 @@ test('WEB Home timeout retains Retry and rejects stale account or startup-attemp
  const h=sharedBootstrap({path:'/',search:'',authenticated:true,presentation:'web',homeReady:false});h.auth.isInitializing=false;
  h.render(); h.render();
  const old=h.app.props;
- h.timer();assert.equal(h.render(),null);assert.equal(h.homeError.props.children.type,'home-error');
+ h.timer();const opening=h.render();assert.equal(opening.type,'splash');assert.equal(h.homeError,false);
+ opening.props.onComplete();assert.equal(h.render(),null);assert.equal(h.homeError.props.children.type,'home-error');
  h.homeError.props.children.props.onRetry();assert.equal(h.render(),null);assert.equal(h.app.props.homeStartupAttempt,1);
  old.onHomeStartupReady(true);old.onHomeStartupShellReady(true);assert.equal(h.render(),null);
  const retry=h.app.props;h.auth.user={id:'different'};h.auth.session={user:h.auth.user};h.render();
@@ -1297,7 +1365,12 @@ const welcome = {ready:true,onCreateAccount(){},onSignIn(){},onForgotPassword(){
 test('Escape and system Back cannot dismiss main account entry but still cancel a dismissible auth landing', async () => {
   for (const presentation of ['mobile', 'web']) for (const dismissible of [false, true]) {
     const startup = sharedBootstrap({ path: '/', search: '', presentation }); startup.auth.isInitializing = false;
-    const mainLanding = startup.render().props.landing;
+    let opening = startup.render();
+    if (presentation === 'web') {
+      opening.props.onComplete();
+      opening = startup.render();
+    }
+    const mainLanding = opening.props.landing;
     let cancellations = 0;
     const h = loader({ presentation, landing: dismissible ? { ...mainLanding, onDismiss: () => cancellations++ } : mainLanding });
     h.render(); assert.equal(h.modalCalls.at(-1), true); const completedBeforeDismissal = h.completed;
@@ -1477,7 +1550,13 @@ test('shared visitors can open Settings while the public-view boundary remains i
 test('signed-out direct routes and legacy guest query modes always retain account entry', () => {
   for(const presentation of ['mobile','web']) for(const [path,search] of [['/','?guest=home'],['/','?guest=world'],['/','?guest=search&q=creator'],['/','?guest=profile'],['/messages',''],['/portalink/city',''],['/search','?q=creator'],['/p/creator','?view=portals']]) {
     const h=sharedBootstrap({presentation,path,search,hash:'#requested'});h.auth.isInitializing=false;
-    const entry=h.render();assert.equal(entry.props.landing.ready,true,`${presentation}/${path}${search}`);
+    let entry=h.render();
+    if (presentation === 'web') {
+      assert.equal(entry.props.landing, undefined);
+      entry.props.onComplete();
+      entry = h.render();
+    }
+    assert.equal(entry.props.landing.ready,true,`${presentation}/${path}${search}`);
     assert.equal(entry.props.landing.onDismiss,undefined);assert.equal(h.homeTimerCount,0);
     entry.props.landing.onSignIn();
     if(path==='/') assert.deepEqual(h.requested.at(-1),{view:'signIn'});

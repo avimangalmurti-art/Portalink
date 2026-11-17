@@ -1,3 +1,9 @@
+## 2026-11-17 — Play the complete desktop splash
+
+Continued in `logs/sites640-portal-sharing-release/.sites-checkout` on the Sites source branch from `dfda684` (live Sites 642). `ApplicationBootstrap.tsx` keeps the desktop startup clip mounted while account restoration, sign-in entry and Home readiness settle. `public/portalink-mobile-launch.js` uses the same existing 1.47-second MP4 on public Catalogue and exact Portal links. The shared overlay releases on video end, pauses in hidden tabs and falls back if video is unavailable. The mobile launch and reduced-motion paths retain their existing media.
+
+Chromium verified 12 cases against the built HTML, including signed-out and restored platform entry with fixture data, desktop invites, Catalogue and direct Portal links, delayed media, background pause and resume, unavailable media, Reduced Motion and 420 × 912 mobile. All 120 startup regressions and six postbuild checks passed, as did typecheck, the production client and worker build and bundle guards. Scoped lint reported one existing warning and zero errors. The change is local and unpublished. No migration is needed.
+
 ## 2026-11-17 — Integrate the pending Portalink release
 
 The checkout at `logs/desktop-soundtrack-popup` on `codex/desktop-soundtrack-popup` combines the pending reader, Portal title, shared Catalogue splash and soundtrack changes below with the two previously separate desktop fixes. The performance changes from `logs/desktop-performance-followup` apply each sidebar's final width once, reserve scroll gutters, request smaller catalogue covers and let Home open while artwork loads. The invite fix from `logs/desktop-invite-splash` lets the existing desktop invite clip finish before sign-in or a Home retry appears. The active soundtrack implementation supersedes the earlier prototype in `logs/web-soundtrack-dialog`.
