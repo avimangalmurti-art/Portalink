@@ -79,7 +79,8 @@ test('welcome sign-in enters MOBILE immediately and preserves the WEB Home-readi
   for (const presentation of ['mobile', 'web']) {
     const h = bootstrap(presentation, false);
     let [app, presence] = h.render();
-    assert.ok(presence.props.children.props.landing);
+    if (presentation === 'web') assert.equal(presence.props.children.props.landing, undefined);
+    else assert.ok(presence.props.children.props.landing);
     presence.props.children.props.onComplete();
     [app, presence] = h.render();
     assert.equal(presence.props.children.props.stillOnly, false);

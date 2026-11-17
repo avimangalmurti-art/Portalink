@@ -1,21 +1,24 @@
 (() => {
   const root = document.documentElement;
   const entry = document.currentScript?.dataset.launchEntry;
-  const catalogueLaunch = entry === 'catalogue' && root.hasAttribute('data-mobile-catalogue-launch');
+  const mobileCatalogueLaunch = entry === 'catalogue' && root.hasAttribute('data-mobile-catalogue-launch');
+  const webCatalogueLaunch = entry === 'catalogue' && root.hasAttribute('data-web-catalogue-launch');
+  const catalogueLaunch = mobileCatalogueLaunch || webCatalogueLaunch;
   function releaseCatalogueCanvas() {
-    if (!catalogueLaunch) return;
+    if (webCatalogueLaunch) root.removeAttribute('data-web-catalogue-launch');
+    if (!mobileCatalogueLaunch) return;
     root.removeAttribute('data-mobile-catalogue-launch');
     const theme = root.dataset.appearance === 'dark' ? '#000000' : '#ffffff';
     document.querySelectorAll('meta[name="theme-color"]').forEach(tag => tag.setAttribute('content', theme));
   }
-  if (!window.matchMedia('(max-width: 639px)').matches
-    || (entry !== 'catalogue' && !root.hasAttribute('data-installed-home-launch'))) {
+  if (!webCatalogueLaunch && (!window.matchMedia('(max-width: 639px)').matches
+    || (entry !== 'catalogue' && !root.hasAttribute('data-installed-home-launch')))) {
     releaseCatalogueCanvas();
     return;
   }
 
   const splash = document.createElement('div');
-  splash.id = 'portalink-mobile-launch';
+  splash.id = webCatalogueLaunch ? 'portalink-web-launch' : 'portalink-mobile-launch';
   splash.setAttribute('role', 'status');
   if (entry === 'catalogue' && root.hasAttribute('data-mobile-project-launch')) {
     const app = document.getElementById('root');
@@ -46,7 +49,8 @@
     return;
   }
 
-  if (catalogueLaunch) splash.setAttribute('data-mobile-catalogue-splash', '');
+  if (mobileCatalogueLaunch) splash.setAttribute('data-mobile-catalogue-splash', '');
+  if (webCatalogueLaunch) splash.setAttribute('data-web-catalogue-splash', '');
   splash.setAttribute('aria-label', 'Opening Portalink');
   Object.assign(splash.style, {
     position: 'fixed', inset: '0', zIndex: '1002', display: 'grid', placeItems: 'center',
@@ -59,7 +63,7 @@
   frame.width = 512;
   frame.height = 724;
   Object.assign(frame.style, {
-    display: 'block', width: '100vw', maxWidth: '70.7182dvh', height: 'auto',
+    display: 'block', width: webCatalogueLaunch ? 'min(100vw, 407px)' : '100vw', maxWidth: '70.7182dvh', height: 'auto',
     aspectRatio: '512 / 724',
     background: `#fdffff url("${still}") center / contain no-repeat`,
   });

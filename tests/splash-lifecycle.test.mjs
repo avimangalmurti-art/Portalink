@@ -81,13 +81,14 @@ test('mobile fallback contains the supplied clip as an infinite animation, not a
   assert.equal(createHash('sha256').update(clip).digest('hex').slice(0,8),'9c1a9457');
 });
 
-function staticLaunch({ pathname, mobile = true, entry = 'catalogue', systemDark = false, mode = 'auto' }) {
+function staticLaunch({ pathname, search = '', mobile = true, entry = 'catalogue', systemDark = false, mode = 'auto', reducedMotion = false }) {
   const html = readFileSync(new URL('../share.html', import.meta.url), 'utf8');
   const appearanceScript = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)]
     .find(([, script]) => script.includes('data-mobile-project-launch'))[1];
   const launch = readFileSync(new URL('../public/portalink-mobile-launch.js', import.meta.url), 'utf8');
   const makeElement = tag => {
     const attributes = new Map();
+    const handlers = new Map();
     return {
       tag, dataset: {}, style: {}, children: [],
       hasAttribute: name => attributes.has(name),
@@ -97,8 +98,9 @@ function staticLaunch({ pathname, mobile = true, entry = 'catalogue', systemDark
       append(child) { this.children.push(child); child.parent = this; },
       prepend(child) { this.children.unshift(child); child.parent = this; },
       remove() { if (this.parent) this.parent.children = this.parent.children.filter(child => child !== this); },
-      addEventListener() {},
-      removeEventListener() {},
+      addEventListener(name, handler) { handlers.set(name, handler); },
+      removeEventListener(name) { handlers.delete(name); },
+      emit(name) { handlers.get(name)?.(); },
     };
   };
   const root = makeElement('html');
@@ -121,23 +123,24 @@ function staticLaunch({ pathname, mobile = true, entry = 'catalogue', systemDark
   const events = [];
   const listeners = new Map(), timers = new Map();
   const window = {
-    location: { pathname },
-    matchMedia: query => ({ matches: query === '(max-width: 639px)' ? mobile : query === '(prefers-color-scheme: dark)' && systemDark }),
+    location: { pathname, search },
+    matchMedia: query => ({ matches: query === '(max-width: 639px)' ? mobile
+      : query === '(prefers-color-scheme: dark)' ? systemDark : reducedMotion }),
     localStorage: { getItem: key => key === 'portalinknetworks.interfaceAppearance.mobile' ? JSON.stringify({ mode }) : null },
     addEventListener: (name, fn) => listeners.set(name, fn),
     removeEventListener: name => listeners.delete(name),
     dispatchEvent: event => events.push(event.type),
-    setTimeout: callback => { timers.set(1, callback); return 1; },
+    setTimeout: (callback, delay) => { timers.set(1, { callback, delay }); return 1; },
     clearTimeout: id => timers.delete(id),
   };
-  const context = vm.createContext({ document, window, Event, MutationObserver: class {
+  const context = vm.createContext({ document, window, Event, URLSearchParams, MutationObserver: class {
     constructor(callback) { this.callback = callback; }
     observe(target) { assert.equal(target, app); notifyCommit = this.callback; }
     disconnect() { notifyCommit = undefined; }
   } });
   if (entry === 'catalogue') vm.runInContext(appearanceScript, context);
   vm.runInContext(launch, context);
-  return { root, body, head, theme, darkTheme, events, listeners, expire: () => timers.get(1)(), commitShell() { shellCommitted = true; notifyCommit?.(); } };
+  return { root, body, head, theme, darkTheme, events, listeners, timers, expire: () => timers.get(1).callback(), commitShell() { shellCommitted = true; notifyCommit?.(); } };
 }
 
 test('direct mobile shared project shows one opening mark before the visitor shell commits', () => {
@@ -187,6 +190,49 @@ test('the shared catalogue locks the white canvas and both chrome tags until the
     assert.equal(root.hasAttribute('data-mobile-catalogue-launch'), false);
     assert.ok(head.children.every(tag => tag.getAttribute('content') === viewerColor));
   }
+});
+
+test('desktop Catalogue and exact Portal links play the full shared opening even when the app is ready', () => {
+  for (const [pathname, search] of [
+    ['/portalite/', '?via=friend'], ['/share/profile', ''], ['/portalite/c/design', '?view=portal'],
+    ['/share/profile/c/design/', '?view=portal'],
+  ]) {
+    const launch = staticLaunch({ pathname, search, mobile: false, systemDark: true });
+    assert.equal(launch.root.hasAttribute('data-mobile-catalogue-launch'), false);
+    assert.equal(launch.root.hasAttribute('data-web-catalogue-launch'), true);
+    const [layer] = launch.body.children;
+    assert.equal(layer.getAttribute('aria-label'), 'Opening Portalink');
+    assert.equal(layer.hasAttribute('data-web-catalogue-splash'), true);
+    assert.match(layer.children[0].src, /portalink-launch-animation\.webp/);
+    launch.commitShell();
+    assert.equal(launch.body.children[0], layer);
+    layer.children[0].emit('load');
+    assert.equal(launch.timers.get(1).delay, 1000);
+    launch.expire();
+    assert.equal(launch.body.children.length, 0);
+    assert.equal(launch.root.hasAttribute('data-web-catalogue-launch'), false);
+    assert.equal(launch.theme.getAttribute('content'), '#000000');
+    assert.deepEqual(launch.events, ['portalink:splash-exited']);
+  }
+});
+
+test('desktop reader and Settings open directly and missing or reduced motion media releases the splash', () => {
+  for (const [pathname, search] of [
+    ['/portalite', '?settings=1'], ['/portalite/c/design', '?view=portal&settings=1'],
+    ['/portalite/c/design', ''], ['/share/profile/c/design/project', '?view=portal'],
+    ['/portalite/collaboration', ''],
+  ]) {
+    const launch = staticLaunch({ pathname, search, mobile: false });
+    assert.equal(launch.root.hasAttribute('data-web-catalogue-launch'), false);
+    assert.equal(launch.body.children.length, 0);
+  }
+  const launch = staticLaunch({ pathname: '/portalite', mobile: false, reducedMotion: true });
+  const [layer] = launch.body.children;
+  assert.match(layer.children[0].src, /portalink-launch-still\.webp/);
+  layer.children[0].emit('error');
+  assert.equal(launch.body.children.length, 0);
+  assert.equal(launch.root.hasAttribute('data-web-catalogue-launch'), false);
+  assert.equal(launch.timers.size, 0);
 });
 
 test('both entry documents version the shared launch script by content', () => {
@@ -954,7 +1000,7 @@ test('direct shared entry retains public Settings access and the existing guest 
 
 test('account-only landing exposes professional entry immediately and wires account actions to the existing flow', () => {
   for (const presentation of ['mobile', 'web']) {
-    const h = sharedBootstrap({ path: '/', search: '?welcome=1', presentation });
+    const h = sharedBootstrap({ path: '/', search: '', presentation });
     h.render(); h.auth.isInitializing = false;
     const landing = h.render().props.landing;
     assert.equal(landing.hideMedia, true);
@@ -987,10 +1033,46 @@ test('invites open root welcome without a previous shared-profile redirect or ac
   }
   h.authenticate(); h.render(); h.render(); assert.equal(h.render(),null);
   assert.equal(h.render(),null,'the welcome marker cannot reopen entry after successful authentication');
-  const desktop=sharedBootstrap({path:'/',search:'?welcome=1',presentation:'web'}); desktop.auth.isInitializing=false;
-  assert.equal(desktop.render().props.landing.ready,true);
   const reopened=sharedBootstrap({path:'/',search:'?welcome=1'}); reopened.auth.isInitializing=false;
   assert.equal(reopened.render().props.landing.ready,true,'opening a new invitation shows welcome again');
+});
+
+test('desktop invites keep the opening splash mounted until playback reports completion', () => {
+  for (const authReadyFirst of [false, true]) {
+    const h = sharedBootstrap({ path: '/', search: '?welcome=1', presentation: 'web' });
+    h.auth.isInitializing = !authReadyFirst;
+    const initial = h.render();
+    assert.equal(initial.props.inviteOpening, true);
+    assert.equal(initial.props.landing, undefined);
+    h.auth.isInitializing = false;
+    const restored = h.render();
+    assert.equal(restored.key, initial.key);
+    assert.equal(restored.props.landing, undefined);
+    assert.equal(restored.props.stillOnly, false);
+
+    initial.props.onComplete();
+    const entry = h.render();
+    assert.equal(entry.key, initial.key);
+    assert.equal(entry.props.landing.ready, true);
+    assert.equal(entry.props.landing.hideMedia, true);
+    assert.equal(h.requested.length, 0);
+    entry.props.landing.onSignIn();
+    assert.deepEqual(h.requested, [{ view: 'signIn' }]);
+  }
+});
+
+test('a signed-in desktop invite keeps Home retry behind the clip until playback completes', () => {
+  const h = sharedBootstrap({ path: '/', search: '?welcome=1', presentation: 'web', authenticated: true, homeReady: false });
+  const splash = h.render();
+  h.auth.isInitializing = false;
+  assert.equal(h.render().key, splash.key);
+  h.timer();
+  assert.equal(h.render().key, splash.key);
+  assert.equal(h.homeError, false);
+
+  splash.props.onComplete();
+  assert.equal(h.render(), null);
+  assert.equal(h.homeError.props.children.type, 'home-error');
 });
 
 test('MOBILE visitor readiness hands off once to account entry, retaining it through cancellation until authentication', () => {
@@ -1113,7 +1195,7 @@ test('authenticated visitors, recovery and callbacks bypass account entry until 
   }
 });
 
-test('WEB opening Home retains decoded-content and shell readiness without requiring a film', () => {
+test('WEB opening Home retains feed and shell readiness without requiring a film', () => {
  const h=sharedBootstrap({path:'/',search:'',authenticated:true,presentation:'web',homeReady:false});h.auth.isInitializing=false;
  assert.equal(h.render(),null);assert.equal(h.app.type,'app');assert.equal(h.app.props.homeStartupPending,true);
  h.app.props.onHomeStartupShellReady(true);assert.equal(h.render(),null);assert.equal(h.app.props.homeStartupPending,true);
@@ -1167,6 +1249,7 @@ test('WEB Home timeout retains Retry and rejects stale account or startup-attemp
 
 test('successful WEB welcome authentication retains the Home readiness handoff without reopening entry actions', () => {
  const h=sharedBootstrap({path:'/',search:'?welcome=1',presentation:'web',homeReady:false});h.auth.isInitializing=false;
+ h.render().props.onComplete();
  const splash=h.render();assert.equal(splash.props.landing.onDismiss,undefined);h.authenticate();
  const waiting=h.render();assert.equal(waiting.type,'splash');assert.equal(waiting.props.landing,undefined);assert.equal(waiting.props.welcomeHandoff,true);
  h.app.props.onHomeStartupReady(true);h.app.props.onHomeStartupShellReady(true);h.render();assert.equal(h.render(),null);

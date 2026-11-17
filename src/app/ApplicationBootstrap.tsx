@@ -45,7 +45,7 @@ function readSharedViewerProfileId(): string | null {
 /**
  * Restore the session alongside startup. Returning MOBILE accounts enter as
  * soon as authentication is ready; signed-out visitors see account choices.
- * WEB keeps its existing Home readiness checks without a required intro.
+ * WEB waits for the Home feed and shell without holding either for artwork.
  */
 export function ApplicationBootstrap() {
   const auth = useAuth();
@@ -117,6 +117,8 @@ export function ApplicationBootstrap() {
     && document.documentElement?.hasAttribute('data-installed-home-launch')));
   const [hasStartupCompleted, setHasStartupCompleted] = useState(isSharedView);
   const [hasSplashCompleted, setHasSplashCompleted] = useState(hasInstalledHomeIntro);
+  const desktopInvite = openingPresentation === 'web' && isWelcomeInvite && hasInviteLink;
+  const desktopInviteIntroPending = desktopInvite && !hasSplashCompleted;
   const completeSplash = useCallback(() => setHasSplashCompleted(true), []);
   useEffect(() => {
     if (hasInstalledHomeIntro) document.getElementById('portalink-preboot')?.remove();
@@ -140,6 +142,9 @@ export function ApplicationBootstrap() {
   // Account entry also covers direct/legacy URLs and a session that signs out
   // after the initial welcome has completed. No ordinary guest screen exists.
   const holdLanding = Boolean(!isSharedView && !isPublicSettings && !isAuthCallback && !auth.isInitializing && !auth.isAuthenticated && !isRecovery);
+  // Session restoration can finish mid-clip. Keep the same splash mounted and
+  // reveal the account screen only after the invite playback reports completion.
+  const showAccountEntry = holdLanding && !desktopInviteIntroPending;
   const [homeAttempt, setHomeAttempt] = useState(0);
   const homeScope = useMemo(() => ({ session: auth.session, account: auth.user?.id ?? null, attempt: homeAttempt }), [auth.session, auth.user?.id, homeAttempt]);
   const currentHomeScope = useRef(homeScope);
@@ -166,7 +171,7 @@ export function ApplicationBootstrap() {
     }, HOME_STARTUP_TIMEOUT_MS);
     return () => window.clearTimeout(timer);
   }, [waitingForHome, auth.isInitializing, holdLanding, auth.pendingView, homeScope, homeAttempt]);
-  const showHomeRetry = waitingForHome && homeWaitExpired === homeScope && !holdLanding && !auth.pendingView;
+  const showHomeRetry = waitingForHome && homeWaitExpired === homeScope && !holdLanding && !desktopInviteIntroPending && !auth.pendingView;
   const retryHome = () => {
     // Replace the reporting identity so a late completion from an older attempt cannot win.
     setHomeReadiness(null);
@@ -184,8 +189,8 @@ export function ApplicationBootstrap() {
   }, [isSharedView]);
 
   useEffect(() => {
-    if (holdLanding) setHasPresentedLanding(true);
-  }, [holdLanding]);
+    if (showAccountEntry) setHasPresentedLanding(true);
+  }, [showAccountEntry]);
 
   useEffect(() => {
     if (auth.isAuthenticated || isRecovery) setHasLeftLanding(true);
@@ -229,12 +234,12 @@ export function ApplicationBootstrap() {
         // splash fade on the compositor instead of competing with globe work.
         window.dispatchEvent(new Event(PORTALINK_SPLASH_EXIT_EVENT));
       }}>
-        {!isSharedView && (holdLanding || ((!startupCompleted || auth.isInitializing) && !timedIntroEnded && !showHomeRetry)) ? <PortalinkSplashLoader key={holdLanding || hasPresentedLanding ? 'portalink-account-entry' : 'portalink-splash'} onComplete={completeSplash} stillOnly={startupCompleted || (hasSplashCompleted && homeAttempt > 0 && !hasPresentedLanding)}
+        {!isSharedView && (holdLanding || ((!startupCompleted || auth.isInitializing) && !timedIntroEnded && !showHomeRetry)) ? <PortalinkSplashLoader key={desktopInvite ? 'portalink-invite' : holdLanding || hasPresentedLanding ? 'portalink-account-entry' : 'portalink-splash'} onComplete={completeSplash} stillOnly={startupCompleted || (hasSplashCompleted && homeAttempt > 0 && !hasPresentedLanding)}
           timedIntro={openingPresentation === 'mobile' && !hasStartupCompleted && !hasPresentedLanding && !isRecovery}
           inviteOpening={isWelcomeInvite && hasInviteLink}
           welcomeHandoff={hasPresentedLanding && !holdLanding}
           hidden={Boolean((!auth.isAuthenticated && auth.pendingView) || isRecovery)}
-          landing={holdLanding ? {
+          landing={showAccountEntry ? {
             ready: !auth.isInitializing,
             hideMedia: true,
             content: <PresentationContext.Provider value={presentation}><ProfessionalEntry ready={!auth.isInitializing} onCreate={() => startAccount('signUp')} onSignIn={() => startAccount('signIn')} /></PresentationContext.Provider>,

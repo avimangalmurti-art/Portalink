@@ -195,7 +195,7 @@ test('MOBILE account entry stays gated through cancellation and ignores another 
   assert.equal(h.app.type, 'app'); assert.equal(h.splash, null); assert.equal(h.app.props.homeStartupPending, false); h.dispose();
 });
 
-test('restored WEB skips the intro but retains decoded Home readiness instead of using MOBILE resume or install capture', () => {
+test('restored WEB skips the intro and waits for Home data without using MOBILE resume or install capture', () => {
   const h = fixture({ presentation: 'web', initializing: false }); h.render(); h.settle();
   assert.equal(h.app.type, 'app'); assert.equal(h.splash, null);
   assert.equal(h.app.props.homeStartupPending, true); assert.equal(h.destination.props.enabled, false); assert.ok(h.captures.every(enabled => enabled === false));
