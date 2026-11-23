@@ -26,6 +26,11 @@
     color var(--m-fast) var(--m-enter);
 }
 
+/* Portal search uses the viewer's accent for the center of its ring. */
+#root .codex-shell[data-presentation='web'] .sidebar-surface a.nav-button .portal-ring-dot {
+  fill: var(--accent-primary) !important;
+}
+
 /* The tools sit inside the saved sidebar width. The compact sidebar keeps
    its existing footer, and only the portal list scrolls beside the tools. */
 #root .codex-shell[data-presentation='web'] .sidebar-surface:has(> .sidebar-tools-rail) {
@@ -41,7 +46,12 @@
   align-items: center;
   gap: var(--cdx-dense-gap);
   width: var(--sidebar-tools-width);
-  padding-block: calc(var(--codex-workspace-inset) + var(--codex-workspace-border-width)) 8px;
+  /* Center the first tool on the adjacent header row. */
+  padding-block-start: calc(
+    var(--codex-workspace-inset) + var(--codex-workspace-border-width)
+    + (var(--side-panel-header-height) - var(--sidebar-primary-control)) / 2
+  );
+  padding-block-end: 8px;
   overflow-y: auto;
   border-inline-end: 1px solid var(--navigation-border);
   background: color-mix(in srgb, var(--navigation-surface) 96%, var(--navigation-foreground));
@@ -60,12 +70,26 @@
   min-width: min(100%, var(--ui-navigation-target)) !important;
 }
 
-/* A Settings row picks up a light wash of the user's hover colour. */
-@media (hover: hover) and (pointer: fine) and (prefers-contrast: no-preference) {
-  #root .codex-shell[data-presentation='web']:not(.high-contrast) .settings-section-trigger {
-    --control-hover-surface: color-mix(in srgb, var(--nav-button-background-hover) 50%, var(--surface-raised));
-    --control-hover-text: var(--text-primary);
+/* Paint hover on the whole disclosure so its heading and open body stay together. */
+@media (hover: hover) and (pointer: fine) {
+  #root .codex-shell[data-presentation='web'] :is([data-settings-dropdown], [data-appearance-dropdown]) {
     transition: background-color var(--m-fast) var(--m-enter);
+  }
+  #root .codex-shell[data-presentation='web'] :is([data-settings-dropdown], [data-appearance-dropdown]):hover {
+    background-color: var(--settings-section-hover, var(--control-hover-surface));
+  }
+  #root .codex-shell[data-presentation='web'] :is([data-settings-dropdown], [data-appearance-dropdown]):has(> h2 > button:active, > button[aria-expanded]:active) {
+    background-color: var(--control-pressed-surface);
+  }
+  #root .codex-shell[data-presentation='web'] :is(.settings-section-trigger, [data-appearance-dropdown] > button) {
+    --control-hover-surface: transparent;
+    --control-pressed-surface: transparent;
+    --control-hover-text: var(--text-primary);
+  }
+}
+@media (prefers-contrast: no-preference) {
+  #root .codex-shell[data-presentation='web']:not(.high-contrast) .settings-page {
+    --settings-section-hover: color-mix(in srgb, var(--nav-button-background-hover) 50%, var(--surface-raised));
   }
 }
 
@@ -94,11 +118,24 @@
   flex-shrink: 0;
   isolation: isolate;
 }
-#root .codex-shell[data-presentation='web'] :is(.settings-page > .settings-page-header, [data-feed-scroll-content] [data-web-gallery-controls]) {
+/* The city gallery's layout slider scrolls with the artwork in its own row. */
+#root .codex-shell[data-presentation='web'] :is(
+  .settings-page > .settings-page-header,
+  [data-feed-scroll-content]:not(:where([data-city-feed] *)) [data-web-gallery-controls]
+) {
   position: sticky;
   top: 0;
   z-index: 30;
   isolation: isolate;
+}
+
+/* Keep the recipient search below the Messages toolbar while the directory scrolls. */
+#root .codex-shell[data-presentation='web'] [data-messages-page]:has([data-recipient-appearance='default']) {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+}
+#root .codex-shell[data-presentation='web'] [data-messages-body] [data-recipient-appearance='default'] section:first-of-type > h3 {
+  padding-top: 0;
 }
 
 /* PDF loaders fill the reserved page instead of becoming a strip above it. */
