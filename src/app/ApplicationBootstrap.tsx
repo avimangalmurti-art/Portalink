@@ -6,6 +6,7 @@ import { Navigate, matchPath, useLocation } from 'react-router-dom';
 import { App } from '../App';
 import { PortalinkSplashLoader } from '../components/ui/PortalinkSplashLoader';
 import { DesktopStartupSplash } from '../components/ui/DesktopStartupSplash';
+import { MobileStartupSplash } from '../components/ui/MobileStartupSplash';
 import { ProfessionalEntry } from '../components/auth/ProfessionalEntry';
 import { ErrorState, LoadingState } from '../components/ui/StateViews';
 import { useAuth } from '../contexts/AuthContext';
@@ -44,8 +45,8 @@ function readSharedViewerProfileId(): string | null {
 }
 
 /**
- * Restore the session alongside startup. Returning MOBILE accounts enter as
- * soon as authentication is ready; signed-out visitors see account choices.
+ * Restore the session alongside startup. Each presentation owns its opening;
+ * signed-out visitors then see the existing account choices.
  * WEB waits for the Home feed and shell without holding either for artwork.
  */
 export function ApplicationBootstrap() {
@@ -113,30 +114,27 @@ export function ApplicationBootstrap() {
     && !isAuthCallback && !isRecovery && pathname === '/' ? '/' : null);
   const [hasLeftLanding, setHasLeftLanding] = useState(false);
   const [hasPresentedLanding, setHasPresentedLanding] = useState(false);
-  // The installed Home intro starts in the document, independently of auth.
-  const [hasInstalledHomeIntro] = useState(() => Boolean(installedMobile && plainHome
-    && document.documentElement?.hasAttribute('data-installed-home-launch')));
   const [hasStartupCompleted, setHasStartupCompleted] = useState(isSharedView);
-  const [hasSplashCompleted, setHasSplashCompleted] = useState(hasInstalledHomeIntro);
+  const [hasSplashCompleted, setHasSplashCompleted] = useState(false);
   const [playDesktopIntro] = useState(() => openingPresentation === 'web'
     && !isSharedView && !isPublicSettings && !isAuthCallback && !oauthFailed && !isRecovery);
   const desktopIntroPending = playDesktopIntro && !hasSplashCompleted && !isRecovery;
+  const [playMobileIntro] = useState(() => openingPresentation === 'mobile'
+    && !isSharedView && !isPublicSettings && !isAuthCallback && !oauthFailed && !isRecovery);
+  const mobileIntroPending = playMobileIntro && !hasSplashCompleted && !isRecovery;
   const completeSplash = useCallback(() => setHasSplashCompleted(true), []);
-  useEffect(() => {
-    if (hasInstalledHomeIntro) document.getElementById('portalink-preboot')?.remove();
-  }, [hasInstalledHomeIntro]);
   // Restored desktop accounts can prepare their work beneath the whole opening.
-  const returningAccountReady = auth.isAuthenticated && !auth.isInitializing && !resumeBlocked && !hasPresentedLanding && !desktopIntroPending;
+  const returningAccountReady = auth.isAuthenticated && !auth.isInitializing && !resumeBlocked && !hasPresentedLanding && !desktopIntroPending && !mobileIntroPending;
   const startupCompleted = hasStartupCompleted || returningAccountReady;
   useEffect(() => {
-    if (!returningAccountReady || playDesktopIntro) return;
+    if (!returningAccountReady || playDesktopIntro || playMobileIntro) return;
     setHasSplashCompleted(true);
     const video = document.getElementById('portalink-preboot-video') as HTMLVideoElement | null;
     video?.dispatchEvent(new Event('portalink:splash-adopt'));
     video?.pause();
     document.getElementById('portalink-preboot')?.remove();
     window.dispatchEvent(new Event(PORTALINK_SPLASH_EXIT_EVENT));
-  }, [returningAccountReady, playDesktopIntro]);
+  }, [returningAccountReady, playDesktopIntro, playMobileIntro]);
   const routeSharedProfileId = sharedProfileIdFromPath(pathname);
   const sessionSharedProfileId = isWelcomeInvite ? null : readSharedViewerProfileId();
   // A newly opened public URL is authoritative, even after visiting another creator.
@@ -145,8 +143,8 @@ export function ApplicationBootstrap() {
   // after the initial welcome has completed. No ordinary guest screen exists.
   const holdLanding = Boolean(!isSharedView && !isPublicSettings && !isAuthCallback && !auth.isInitializing && !auth.isAuthenticated && !isRecovery);
   // Session restoration can finish mid-clip. Keep the same splash mounted and
-  // reveal the account screen after desktop playback reports completion.
-  const showAccountEntry = holdLanding && !desktopIntroPending;
+  // reveal the account screen after this visit's opening reports completion.
+  const showAccountEntry = holdLanding && !desktopIntroPending && !mobileIntroPending;
   const [homeAttempt, setHomeAttempt] = useState(0);
   const homeScope = useMemo(() => ({ session: auth.session, account: auth.user?.id ?? null, attempt: homeAttempt }), [auth.session, auth.user?.id, homeAttempt]);
   const currentHomeScope = useRef(homeScope);
@@ -224,7 +222,9 @@ export function ApplicationBootstrap() {
     }
   }, [auth.isAuthenticated, auth.isInitializing, isWelcomeInvite, routeSharedProfileId, sessionSharedProfileId]);
 
-  const timedIntroEnded = openingPresentation === 'mobile' && (hasSplashCompleted || returningAccountReady) && (hasInstalledHomeIntro || !landingPath || hasLeftLanding) && !holdLanding && !isRecovery && !waitingForHome;
+  const timedIntroEnded = openingPresentation === 'mobile' && (playMobileIntro
+    ? hasSplashCompleted
+    : (hasSplashCompleted || returningAccountReady) && (!landingPath || hasLeftLanding)) && !holdLanding && !isRecovery && !waitingForHome;
   // Keep speculative screen warming out of the opening clip. MOBILE readiness
   // reports may arrive underneath it, but cannot extend the video handoff.
   const appStartupPending = waitingForHome || (openingPresentation === 'mobile' && !hasSplashCompleted && !startupCompleted);
@@ -238,7 +238,10 @@ export function ApplicationBootstrap() {
         // splash fade on the compositor instead of competing with globe work.
         window.dispatchEvent(new Event(PORTALINK_SPLASH_EXIT_EVENT));
       }}>
-        {!isSharedView && (desktopIntroPending || desktopLoading || holdLanding || ((!startupCompleted || auth.isInitializing) && !timedIntroEnded && !showHomeRetry)) ? playDesktopIntro && !showAccountEntry && !hasPresentedLanding
+        {!isSharedView && (mobileIntroPending || desktopIntroPending || desktopLoading || holdLanding || ((!startupCompleted || auth.isInitializing) && !timedIntroEnded && !showHomeRetry)) ? mobileIntroPending
+          ? <MobileStartupSplash key="portalink-mobile-splash" onComplete={completeSplash}
+              hidden={Boolean(auth.pendingView || isRecovery)} />
+          : playDesktopIntro && !showAccountEntry && !hasPresentedLanding
           ? <DesktopStartupSplash key="portalink-desktop-splash" onComplete={completeSplash} loading={desktopLoading} introCompleted={hasSplashCompleted}
               hidden={Boolean((!auth.isAuthenticated && auth.pendingView && !desktopIntroPending) || isRecovery)} />
           : <PortalinkSplashLoader key={playDesktopIntro ? 'portalink-desktop-splash' : holdLanding || hasPresentedLanding ? 'portalink-account-entry' : 'portalink-splash'} onComplete={completeSplash} stillOnly={(!desktopLoading && startupCompleted) || (hasSplashCompleted && homeAttempt > 0 && !hasPresentedLanding)}

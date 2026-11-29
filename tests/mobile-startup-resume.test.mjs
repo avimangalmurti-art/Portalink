@@ -63,6 +63,7 @@ function fixture({ presentation = 'mobile', installed = false, installedHomeIntr
     react, 'framer-motion': { AnimatePresence: 'presence' }, 'react-router-dom': { Navigate: 'navigate', matchPath, useLocation: () => location },
     '../App': { App: 'app' }, '../components/ui/PortalinkSplashLoader': { PortalinkSplashLoader: 'splash' },
     '../components/ui/DesktopStartupSplash': { DesktopStartupSplash: 'desktop-splash' },
+    '../components/ui/MobileStartupSplash': { MobileStartupSplash: 'mobile-splash' },
     '../components/auth/ProfessionalEntry': { ProfessionalEntry: 'professional-entry' }, '../presentation/usePresentation': { PresentationContext: { Provider: 'presentation-provider' } },
     '../components/ui/StateViews': { LoadingState: 'loading', ErrorState: 'error' }, '../contexts/AuthContext': { useAuth: () => auth },
     './routes': { routes, buildPath: (_name, params) => `/share/${params.profileId}` }, './splashLifecycle': { PORTALINK_SPLASH_EXIT_EVENT: 'splash-exited' },
@@ -85,6 +86,7 @@ function fixture({ presentation = 'mobile', installed = false, installedHomeIntr
     get catalogWelcome() { return rendered.props.children.find(child => child?.type === 'catalog-welcome') ?? false; },
     get waiting() { return rendered.props.children[2]; },
     get homeRedirect() { return rendered.props.children.at(-1); },
+    completeIntro() { const intro = rendered.props.children[1].props.children; assert.ok(['mobile-splash', 'desktop-splash'].includes(intro?.type)); intro.props.onComplete(); dirty = true; render(); return this.settle(); },
     dispose() { for (const slot of slots) slot?.cleanup?.(); },
   };
 }
@@ -105,12 +107,15 @@ test('installed MOBILE opens Home from a bare launch even with a saved reader', 
   h.dispose();
 });
 
-test('installed Home leaves the document intro in charge while authentication restores', () => {
+test('installed Home uses the approved mobile intro even when an obsolete document-launch marker remains', () => {
   const h = fixture({ installed: true, installedHomeIntro: true });
   h.render();
-  assert.equal(h.splash, null, 'The legacy video must not replace the document intro');
+  assert.equal(h.splash.type, 'mobile-splash');
+  assert.equal(h.waiting, false);
+  assert.equal(h.trace.some(([action]) => action === 'remove-preboot'), false, 'The mobile component owns first-paint removal');
+  h.completeIntro();
+  assert.equal(h.splash, null);
   assert.equal(h.waiting.props.children.props['aria-label'], 'Opening Portalink…');
-  assert.ok(h.trace.some(([action]) => action === 'remove-preboot'));
   h.auth.isInitializing = false;
   h.rerender();
   h.settle();
@@ -164,28 +169,32 @@ test('foregrounding preserves browser tabs, WEB, auth, active forms and newly de
   h.dispose();
 });
 
-test('authenticated MOBILE waits for real session restoration, then bypasses media and resumes the saved route before mounting Home', () => {
-  const h = fixture(); h.render(); assert.equal(h.app, null); assert.equal(h.splash.type, 'splash');
+test('authenticated MOBILE restores its saved route beneath the one-shot intro without mounting unrelated Home', () => {
+  const h = fixture(); h.render(); assert.equal(h.app, null); assert.equal(h.splash.type, 'mobile-splash');
   assert.equal(h.trace.some(item => item[0] === 'pause-video'), false);
   h.auth.isInitializing = false; h.rerender(); h.settle();
   assert.equal(h.destination.type, 'navigate'); assert.equal(h.destination.props.to, '/p/creator/c/work/project'); assert.equal(h.destination.props.replace, true);
-  assert.equal(h.splash, null); assert.equal(h.app.type, 'navigate', 'Unrelated root Home is never mounted before resume');
-  assert.deepEqual(h.trace.filter(item => ['video-event', 'pause-video', 'remove-preboot'].includes(item[0])), [['video-event', 'portalink:splash-adopt'], ['pause-video'], ['remove-preboot']]);
+  assert.equal(h.splash.type, 'mobile-splash'); assert.equal(h.app.type, 'navigate', 'Unrelated root Home is never mounted before resume');
+  assert.deepEqual(h.trace.filter(item => ['video-event', 'pause-video', 'remove-preboot'].includes(item[0])), []);
+  h.completeIntro(); assert.equal(h.splash, null);
   h.location.pathname = '/p/creator/c/work/project'; h.location.key = 'resumed'; h.rerender(); h.settle();
   assert.equal(h.app.type, 'app'); assert.equal(h.destination.props.enabled, true); assert.equal(h.destination.props.accountId, 'account');
   assert.equal(h.destination.props.record.path, '/p/creator/c/work/project'); assert.equal(h.app.props.homeStartupPending, false);
   assert.equal(h.splash, null); h.dispose();
 });
 
-test('authenticated MOBILE without a saved destination enters Home immediately and never waits for artwork or a startup timer', () => {
+test('authenticated MOBILE prepares Home beneath its intro and never adds the WEB feed-readiness timeout', () => {
   const h = fixture({ initializing: false, savedPath: null }); h.render(); h.settle();
-  assert.equal(h.app.type, 'app'); assert.equal(h.splash, null); assert.equal(h.app.props.homeStartupPending, false);
+  assert.equal(h.app.type, 'app'); assert.equal(h.splash.type, 'mobile-splash'); assert.equal(h.app.props.homeStartupPending, true);
   assert.equal([...h.timers.values()].some(item => item.delay === 12000), false);
-  h.app.props.onHomeStartupReady(false); h.app.props.onHomeStartupShellReady(false); h.rerender(); h.settle(); assert.equal(h.splash, null); h.dispose();
+  h.app.props.onHomeStartupReady(false); h.app.props.onHomeStartupShellReady(false); h.rerender(); h.settle();
+  assert.equal(h.splash.type, 'mobile-splash'); h.completeIntro(); assert.equal(h.splash, null);
+  assert.equal(h.app.props.homeStartupPending, false); h.dispose();
 });
 
 test('MOBILE account entry stays gated through cancellation and ignores another account’s saved route', () => {
   const h = fixture({ authenticated: false, initializing: false }); h.render(); h.settle();
+  assert.equal(h.splash.type, 'mobile-splash'); h.completeIntro();
   assert.equal(h.app.type, 'app'); assert.equal(h.splash.type, 'splash');
   assert.equal(h.splash.props.landing.onContinue, undefined); assert.equal(h.splash.props.landing.continueLabel, undefined); assert.equal(h.splash.props.landing.onDismiss, undefined);
   assert.equal(h.trace.some(item => item[0] === 'pause-video'), false);
@@ -273,16 +282,20 @@ test('Auth callbacks, recovery, pending forms, unavailable sessions and transiti
   for (const options of [{ search: '?code=auth-callback' }, { hash: '#access_token=auth-callback' }, { pendingView: 'resetPassword' }, { pendingView: 'signIn' }, { sessionUnavailable: true }, { phase: 'authenticating' }, { phase: 'signing-out' }, { search: '?welcome=1' }]) {
     const h = fixture({ initializing: false, ...options }); h.render(); h.settle();
     assert.equal(h.app.type, 'app'); assert.equal(h.destination.props.enabled, false); assert.equal(h.destination.props.record, null);
-    assert.equal(h.splash.type, 'splash'); assert.equal(h.trace.some(item => item[0] === 'pause-video'), false); h.dispose();
+    assert.ok(['splash', 'mobile-splash'].includes(h.splash.type)); assert.equal(h.trace.some(item => item[0] === 'pause-video'), false); h.dispose();
   }
   const recovered = fixture({ initializing: false }); recovered.auth.session.isPasswordRecovery = true; recovered.render(); recovered.settle();
   assert.equal(recovered.destination.props.enabled, false); assert.equal(recovered.destination.props.record, null); assert.equal(recovered.splash.type, 'splash'); recovered.dispose();
 });
 
-test('an already presented guest welcome is not later truncated by signing in', () => {
-  const h = fixture({ authenticated: false, initializing: false }); h.render(); h.settle(); assert.equal(h.splash.type, 'splash');
+test('the completed MOBILE intro keeps guest account entry until sign-in, then enters without replay', () => {
+  const h = fixture({ authenticated: false, initializing: false }); h.render(); h.settle(); h.completeIntro(); assert.equal(h.splash.type, 'splash');
+  const accountEntryKey = h.splash.key;
+  h.rerender(); h.settle();
+  assert.equal(h.splash.key, accountEntryKey); assert.equal(h.splash.props.landing.ready, true);
   h.auth.isAuthenticated = true; h.auth.user = { id: 'account' }; h.auth.session = { user: h.auth.user }; h.auth.phase = 'authenticated'; h.rerender();
-  assert.equal(h.splash.type, 'splash'); assert.equal(h.splash.props.welcomeHandoff, true); assert.equal(h.trace.some(item => item[0] === 'pause-video'), false);
+  assert.equal(h.splash, null); assert.equal(h.app.type, 'app'); assert.equal(h.app.props.homeStartupPending, false);
+  assert.equal(h.trace.some(item => item[0] === 'pause-video'), false);
   h.settle(); assert.equal(h.splash, null); h.dispose();
 });
 
@@ -293,7 +306,7 @@ test('bootstrap passes only MOBILE presentation to install capture, including la
 });
 
 test('a skipped MOBILE intro stays complete when session revalidation temporarily returns to initializing', () => {
-  const h = fixture({ initializing: false, savedPath: null }); h.render(); h.settle(); assert.equal(h.splash, null);
+  const h = fixture({ initializing: false, savedPath: null }); h.render(); h.settle(); h.completeIntro(); assert.equal(h.splash, null);
   h.auth.isInitializing = true; h.rerender(); h.settle();
   assert.equal(h.app, null); assert.equal(h.splash, null); assert.equal(h.waiting.props.children.props.role, 'status');
   assert.equal(h.waiting.props.children.props['aria-label'], 'Opening Portalink…'); h.dispose();
@@ -302,7 +315,7 @@ test('a skipped MOBILE intro stays complete when session revalidation temporaril
 test('MOBILE and WEB root visitors receive account-only company entry after any opening clip', () => {
   for (const presentation of ['mobile', 'web']) {
     const h = fixture({ presentation, authenticated: false, initializing: false, savedPath: null }); h.render(); h.settle();
-    if (presentation === 'web') {
+    if (presentation === 'web' || presentation === 'mobile') {
       assert.equal(h.splash.props.landing, undefined);
       h.splash.props.onComplete(); h.rerender(); h.settle();
     }
@@ -329,6 +342,7 @@ test('a legacy browser-local entered marker cannot bypass account entry after ca
   const legacyMarker = 'portalink:catalog-welcome:v1';
   const storage = new Map([[legacyMarker, 'done']]);
   const first = fixture({ authenticated: false, initializing: false, savedPath: null, storage }); first.render(); first.settle(); assert.equal(first.catalogWelcome, false);
+  first.completeIntro();
   first.splash.props.landing.onCreateAccount(); first.rerender(); first.settle(); assert.equal(first.splash.props.hidden, true);
   first.auth.pendingView = null; first.rerender(); first.settle(); assert.equal(first.splash.props.hidden, false); first.dispose();
   const next = fixture({ presentation: 'web', authenticated: false, initializing: false, savedPath: null, storage }); next.render(); next.settle();

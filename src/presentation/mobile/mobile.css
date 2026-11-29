@@ -4942,6 +4942,20 @@ html:has(.codex-shell[data-presentation='mobile'] :is([role='dialog'], [role='al
   background: var(--surface-sunken); color: var(--text-primary);
 }
 #root .codex-shell[data-presentation='mobile'] .mobile-home-header-button:disabled { opacity: .5; }
+#root .codex-shell[data-presentation='mobile'] .mobile-explore-globe {
+  display: block;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  background: url('/desktop-splash/globe-light.svg') center / contain no-repeat;
+  pointer-events: none;
+}
+#root .codex-shell[data-presentation='mobile'] .mobile-explore-globe:where(html[data-appearance='dark'] *) {
+  background-image: url('/desktop-splash/globe-dark.svg');
+}
+#root .codex-shell[data-presentation='mobile'] .app-screen-layer.screen-active [data-mobile-splash-target] [data-mobile-splash-glyph]:where(html[data-mobile-splash-flight] *) {
+  opacity: var(--mobile-splash-morph, 0);
+}
 #root .codex-shell[data-presentation='mobile'] .mobile-home-search-header [data-inline-screen-actions] { width: 100%; }
 #root .codex-shell[data-presentation='mobile'] .mobile-home-search-header [data-inline-screen-actions] button.mobile-context-button {
   position: static; width: 100%;

@@ -209,9 +209,12 @@
         #portalink-preboot .portalink-desktop-preboot { width: min(60vw, calc(68svh * .676)); }
       }
 
-      /* The same looping clip is visible before JavaScript on mobile. */
+      .portalink-mobile-preboot { display: none; }
+      /* Match the approved mobile first frame before React starts its throw. */
       @media (max-width: 639px) {
         :root { --mobile-launch-height: 100vh; }
+        html:root:has(#portalink-preboot .portalink-mobile-preboot) { --portalink-mobile-opening-canvas: #fff; }
+        html:root[data-appearance='dark']:has(#portalink-preboot .portalink-mobile-preboot) { --portalink-mobile-opening-canvas: #000; }
         html[data-appearance='light'] { background-color: #ffffff; }
         html[data-appearance='dark'] { background-color: #000000; }
         /* Safari samples the opening surface at the viewport edges. Keep the
@@ -227,13 +230,15 @@
           overscroll-behavior: auto;
         }
         /* Match the visible launch layer even while the app mounts beneath it. */
-        html:root:has(#portalink-preboot, [data-portalink-splash][data-presentation='mobile']:not([aria-hidden='true']), [data-presentation='mobile'].portalink-startup-wait),
-        html:root:has(#portalink-preboot, [data-portalink-splash][data-presentation='mobile']:not([aria-hidden='true']), [data-presentation='mobile'].portalink-startup-wait) body {
+        html:root:has(#portalink-preboot, [data-mobile-startup-splash]:not([aria-hidden='true']), [data-portalink-splash][data-presentation='mobile']:not([aria-hidden='true']), [data-presentation='mobile'].portalink-startup-wait),
+        html:root:has(#portalink-preboot, [data-mobile-startup-splash]:not([aria-hidden='true']), [data-portalink-splash][data-presentation='mobile']:not([aria-hidden='true']), [data-presentation='mobile'].portalink-startup-wait) body {
           background-color: var(--portalink-welcome-canvas, var(--portalink-mobile-opening-canvas, #fdffff)) !important;
         }
+        html:root:has([data-mobile-startup-splash][data-theme='light']:not([aria-hidden='true'])) { --portalink-mobile-opening-canvas: #fff; }
+        html:root:has([data-mobile-startup-splash][data-theme='dark']:not([aria-hidden='true'])) { --portalink-mobile-opening-canvas: #000; }
         /* The invite uses the light artwork canvas through the video handoff. */
-        html:root:is([data-invite-launch]:has(#portalink-preboot), :has([data-portalink-invite-splash]:not([aria-hidden='true']))),
-        html:root:is([data-invite-launch]:has(#portalink-preboot), :has([data-portalink-invite-splash]:not([aria-hidden='true']))) body {
+        html:root:has([data-portalink-invite-splash]:not([aria-hidden='true'])),
+        html:root:has([data-portalink-invite-splash]:not([aria-hidden='true'])) body {
           --portalink-mobile-opening-canvas: #fdffff;
           background-color: #fdffff !important;
           color-scheme: light !important;
@@ -264,6 +269,31 @@
           height: var(--mobile-launch-height);
           max-height: var(--mobile-launch-height);
         }
+        #portalink-preboot { --portalink-mobile-opening-canvas: #fff; background-color: #fff; color: #101012; }
+        html[data-appearance='dark'] #portalink-preboot { --portalink-mobile-opening-canvas: #000; background-color: #000; color: #f6f6f4; }
+        #portalink-preboot .portalink-preboot-media { display: none; }
+        #portalink-preboot .portalink-mobile-preboot {
+          display: block;
+          position: relative;
+          width: min(calc(100vw - 76px), 344px, calc(86svh * .676));
+          aspect-ratio: 576 / 852;
+          container-type: inline-size;
+          pointer-events: none;
+        }
+        #portalink-preboot .portalink-mobile-preboot-wordmark {
+          position: absolute;
+          z-index: 1;
+          top: 22.4%; left: 7.5%; width: 86%; margin: 0;
+          font: 900 italic 16.2cqw/.98 "Arial Black", Inter, "Segoe UI", sans-serif;
+          font-synthesis: style;
+          letter-spacing: -.065em;
+          transform: rotate(-3deg);
+          color: inherit;
+        }
+        #portalink-preboot .portalink-mobile-preboot-wordmark span { display: block; }
+        #portalink-preboot .portalink-mobile-preboot-wordmark span + span { text-align: right; margin-top: 1%; }
+        #portalink-preboot .portalink-mobile-preboot-poster { z-index: 2; background: transparent; }
+        #portalink-preboot-status { color: inherit; background: inherit; }
       }
 
       @supports (height: 100dvh) {
@@ -296,6 +326,7 @@
       html:root[data-shared-view][data-appearance='dark']:has(#portalink-preboot), html:root[data-shared-view][data-appearance='dark']:has(#portalink-preboot) body,
       html:root[data-shared-view][data-appearance='dark'] #portalink-preboot { background-color: #000 !important; color: #f5f5f7; }
       html[data-shared-view] #portalink-preboot .portalink-preboot-media,
+      html[data-shared-view] #portalink-preboot .portalink-mobile-preboot,
       html[data-shared-view] #portalink-preboot .portalink-desktop-preboot,
       html[data-shared-view] #portalink-preboot picture { display: none; }
       html[data-shared-view] #portalink-preboot::after { content: 'Opening shared content…'; font: 14px system-ui, sans-serif; }
@@ -329,7 +360,7 @@
         root.dataset.appearance = resolved;
         root.style.colorScheme = resolved;
         if (presentation === 'mobile') {
-          const color = inviteLaunch ? '#fdffff' : resolved === 'dark' ? '#000000' : '#ffffff';
+          const color = resolved === 'dark' ? '#000000' : '#ffffff';
 
           document.querySelectorAll('meta[name="theme-color"]').forEach(tag => {
             tag.setAttribute('data-portalink-theme-original', tag.getAttribute('content'));
@@ -398,7 +429,6 @@
     <meta name="twitter:image" content="https://portalinknetworks.com/portalink-social-preview-centered.png" />
     <meta name="twitter:image:alt" content="Portalink character holding the Earth." />
     <title>Portalink — A home for your work</title>
-    <script defer src="/portalink-mobile-launch.js?v=c393e0cd" data-launch-entry="home"></script>
   </head>
   <body>
       <!-- Keep the first video outside React's root so mounting the app cannot replace/restart it. -->
@@ -415,6 +445,10 @@
         <div class="portalink-desktop-preboot" aria-hidden="true">
           <h1 class="portalink-desktop-preboot-wordmark"><span>Portalink</span><span>Networks</span></h1>
           <img id="portalink-desktop-preboot-poster" class="portalink-desktop-preboot-poster" data-light-src="/desktop-splash/poster-light.webp" data-dark-src="/desktop-splash/poster-dark.webp" alt="" width="576" height="852" decoding="sync" fetchpriority="high" />
+        </div>
+        <div class="portalink-mobile-preboot" aria-hidden="true">
+          <h1 class="portalink-mobile-preboot-wordmark"><span>Portalink</span><span>Networks</span></h1>
+          <img id="portalink-mobile-preboot-poster" class="portalink-mobile-preboot-poster" data-light-src="/desktop-splash/poster-light.webp" data-dark-src="/desktop-splash/poster-dark.webp" alt="" width="576" height="852" decoding="sync" fetchpriority="high" />
         </div>
       </div>
     <script data-portalink-early-video>
@@ -442,73 +476,14 @@
           }
           return;
         }
-        if (document.documentElement.hasAttribute('data-shared-view')) {
-          video.pause(); video.removeAttribute('autoplay'); return;
+        // MOBILE uses its own first frame; the legacy clip is still available
+        // to the existing account forms, but is never downloaded for startup.
+        video.pause(); video.removeAttribute('autoplay');
+        if (!document.documentElement.hasAttribute('data-shared-view')) {
+          const poster = document.getElementById('portalink-mobile-preboot-poster');
+          const appearance = document.documentElement.dataset.appearance === 'dark' ? 'dark' : 'light';
+          if (poster) poster.src = poster.dataset[appearance === 'dark' ? 'darkSrc' : 'lightSrc'];
         }
-        if (document.documentElement.hasAttribute('data-installed-home-launch')) {
-          video.pause(); video.removeAttribute('autoplay'); video.removeAttribute('src'); video.load(); return;
-        }
-        // Assign only in MOBILE: WEB keeps its own poster and startup scene.
-        video.src = mobileVideoSrc;
-        let active = true, pending = false, frame;
-        const paint = () => {
-          frame = undefined;
-          if (!active || document.hidden || video.paused || video.readyState < 2 || video.error) return;
-          video.dataset.portalinkPainted = 'true';
-          video.style.opacity = '1';
-        };
-        const playing = () => {
-          pending = false;
-          if (!active || frame !== undefined) return;
-          if (video.requestVideoFrameCallback) frame = video.requestVideoFrameCallback(paint);
-          else paint();
-        };
-        const play = () => {
-          if (!active || document.hidden || pending || video.ended) return;
-          pending = true;
-          try { void video.play()?.catch(() => { pending = false; }); }
-          catch { pending = false; }
-        };
-        const visibility = () => {
-          if (document.hidden) { pending = false; video.pause(); }
-          else play();
-        };
-        const advanced = () => {
-          // A decoded frame whose playback time advanced is also ready to show
-          // if WebKit has delayed its first video-frame callback.
-          if (!(video.currentTime > 0) || video.dataset.portalinkPainted === 'true') return;
-          if (frame !== undefined) video.cancelVideoFrameCallback?.(frame);
-          frame = undefined;
-          paint();
-        };
-        const failed = () => {
-          pending = false;
-          if (frame !== undefined) video.cancelVideoFrameCallback?.(frame);
-          frame = undefined;
-          video.style.opacity = '0';
-          delete video.dataset.portalinkPainted;
-        };
-        const adopted = () => {
-          active = false;
-          if (frame !== undefined) video.cancelVideoFrameCallback?.(frame);
-          video.removeEventListener('playing', playing);
-          video.removeEventListener('canplay', play);
-          video.removeEventListener('error', failed);
-          video.removeEventListener('timeupdate', advanced);
-          document.removeEventListener('visibilitychange', visibility);
-          window.removeEventListener('pageshow', play);
-          video.removeEventListener('portalink:splash-adopt', adopted);
-        };
-        video.addEventListener('playing', playing);
-        video.addEventListener('canplay', play);
-        video.addEventListener('error', failed);
-        video.addEventListener('timeupdate', advanced);
-        video.addEventListener('portalink:splash-adopt', adopted, { once: true });
-        document.addEventListener('visibilitychange', visibility);
-        window.addEventListener('pageshow', play);
-        video.muted = true; video.defaultMuted = true; video.playsInline = true;
-        if (!video.paused && video.readyState >= 2) playing();
-        else play();
       })();
     </script>
     <div id="root"></div>

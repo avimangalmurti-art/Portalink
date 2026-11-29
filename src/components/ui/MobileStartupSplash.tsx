@@ -1,0 +1,193 @@
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { motion, useReducedMotion } from 'framer-motion';
+import { useModalFocus } from '../../hooks/useModalFocus';
+import {
+  MOBILE_SPLASH_ASSET_TIMEOUT_MS, MOBILE_SPLASH_END_MS, MOBILE_SPLASH_HANDOFF_MS, MOBILE_SPLASH_HOLD_MS,
+  MOBILE_SPLASH_LAND_MS, MOBILE_SPLASH_MORPH_MS, mobileSplashPoint, mobileSplashScene,
+  type MobileSplashTarget,
+} from './mobileSplashMotion';
+import './mobile-startup-splash.css';
+
+type Props = { onComplete: () => void; hidden?: boolean; introCompleted?: boolean };
+type MeasuredTarget = { node: HTMLElement; target: MobileSplashTarget };
+
+function restoreNativeGlobe() {
+  delete document.documentElement.dataset.mobileSplashFlight;
+  document.documentElement.style.removeProperty('--mobile-splash-morph');
+}
+
+/** The MOBILE opening owns its animation; Bootstrap owns authentication. */
+export function MobileStartupSplash({ onComplete, hidden = false, introCompleted = false }: Props) {
+  const [theme] = useState(() => document.documentElement.dataset.appearance === 'dark' ? 'dark' : 'light');
+  const reduced = useReducedMotion();
+  const [time, setTime] = useState(introCompleted ? MOBILE_SPLASH_END_MS : 0);
+  const [artReady, setArtReady] = useState(false);
+  const [point, setPoint] = useState<ReturnType<typeof mobileSplashPoint> | null>(null);
+  const overlay = useRef<HTMLDivElement>(null), stage = useRef<HTMLDivElement>(null);
+  const completeRef = useRef(onComplete);
+  completeRef.current = onComplete;
+  const reported = useRef(introCompleted), skipped = useRef(introCompleted);
+  const flightCancelled = useRef(false);
+  const cleanupRef = useRef<(() => void) | null>(null);
+
+  const cancelFlight = useCallback(() => {
+    flightCancelled.current = true;
+    restoreNativeGlobe();
+    setPoint(null);
+  }, []);
+  const finish = useCallback(() => {
+    skipped.current = true;
+    cleanupRef.current?.();
+    restoreNativeGlobe();
+    setTime(MOBILE_SPLASH_END_MS);
+    setPoint(null);
+    if (!reported.current) { reported.current = true; completeRef.current(); }
+  }, []);
+  const closed = hidden || time >= MOBILE_SPLASH_END_MS;
+  useModalFocus(!closed, overlay, finish, true);
+
+  useLayoutEffect(() => {
+    const unusedVideo = document.getElementById('portalink-preboot-video') as HTMLVideoElement | null;
+    // Stop any old preboot media before removing its host, including a stale
+    // cached first-paint entry. The new opening never adopts or replays it.
+    unusedVideo?.dispatchEvent(new Event('portalink:splash-adopt'));
+    unusedVideo?.pause();
+    document.getElementById('portalink-preboot')?.remove();
+  }, []);
+
+  useEffect(() => {
+    if (introCompleted || reduced || hidden || skipped.current) { finish(); return; }
+    let active = true, ready = false, handoffStarted = false;
+    let frame: number | undefined, deadline: number | undefined;
+    let elapsed = 0, previous = 0, remaining = MOBILE_SPLASH_ASSET_TIMEOUT_MS, deadlineStarted = 0;
+    let destination: MeasuredTarget | null = null;
+    const image = new Image();
+    flightCancelled.current = false;
+
+    const findTarget = (): MeasuredTarget | null => {
+      const node = document.querySelector<HTMLElement>('.codex-shell[data-presentation="mobile"] .app-screen-layer.screen-active [data-mobile-splash-target] [data-mobile-splash-glyph]');
+      const button = node?.closest<HTMLElement>('[data-mobile-splash-target]');
+      // The decorative Earth itself is aria-hidden; its button owns semantics.
+      if (!node || !button || button.closest('[hidden], [inert], [aria-hidden="true"], .screen-exit')) return null;
+      const rect = node.getBoundingClientRect();
+      if (![rect.left, rect.top, rect.right, rect.bottom, rect.width, rect.height].every(Number.isFinite)
+        || rect.width <= 0 || rect.height <= 0 || rect.left < 0 || rect.top < 0
+        || rect.right > window.innerWidth || rect.bottom > window.innerHeight) return null;
+      return { node, target: { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, size: rect.width } };
+    };
+    const stopFrame = () => {
+      if (frame !== undefined) window.cancelAnimationFrame(frame);
+      frame = undefined;
+    };
+    const pauseDeadline = () => {
+      if (deadline === undefined) return;
+      remaining = Math.max(0, remaining - Math.max(0, performance.now() - deadlineStarted));
+      window.clearTimeout(deadline);
+      deadline = undefined;
+    };
+    const startDeadline = () => {
+      if (!active || skipped.current || document.hidden || deadline !== undefined) return;
+      deadlineStarted = performance.now();
+      deadline = window.setTimeout(() => {
+        deadline = undefined;
+        remaining = 0;
+        if (active) finish();
+      }, remaining);
+    };
+    const updateFlight = () => {
+      if (elapsed < MOBILE_SPLASH_HANDOFF_MS || flightCancelled.current) return;
+      if (elapsed >= MOBILE_SPLASH_LAND_MS + MOBILE_SPLASH_MORPH_MS) {
+        restoreNativeGlobe();
+        setPoint(null);
+        return;
+      }
+      const measured = findTarget();
+      if (!handoffStarted) { handoffStarted = true; destination = measured; }
+      // A missing or replaced native control ends this handoff permanently.
+      if (!destination || !measured || measured.node !== destination.node || !stage.current) {
+        destination = null;
+        cancelFlight();
+        return;
+      }
+      destination = measured;
+      const scene = mobileSplashScene(elapsed);
+      const rect = stage.current.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) { cancelFlight(); return; }
+      document.documentElement.dataset.mobileSplashFlight = '';
+      document.documentElement.style.setProperty('--mobile-splash-morph', String(scene.morph));
+      setPoint(mobileSplashPoint(elapsed, rect, destination.target));
+    };
+    const tick = (now: number) => {
+      frame = undefined;
+      if (!active || skipped.current || document.hidden) return;
+      elapsed = Math.min(MOBILE_SPLASH_END_MS, elapsed + Math.max(0, now - previous));
+      previous = now;
+      updateFlight();
+      setTime(elapsed);
+      if (elapsed >= MOBILE_SPLASH_END_MS) { finish(); return; }
+      frame = window.requestAnimationFrame(tick);
+    };
+    const resume = () => {
+      stopFrame();
+      if (!active || skipped.current || document.hidden) return;
+      startDeadline();
+      if (ready) { previous = performance.now(); frame = window.requestAnimationFrame(tick); }
+    };
+    const visibility = () => {
+      if (document.hidden) { stopFrame(); pauseDeadline(); }
+      else resume();
+    };
+    const resize = () => { if (active && !skipped.current) updateFlight(); };
+    const cleanup = () => {
+      if (!active) return;
+      active = false;
+      stopFrame();
+      if (deadline !== undefined) window.clearTimeout(deadline);
+      deadline = undefined;
+      restoreNativeGlobe();
+      image.onload = image.onerror = null;
+      document.removeEventListener('visibilitychange', visibility);
+      window.removeEventListener('resize', resize);
+    };
+    cleanupRef.current = cleanup;
+    document.addEventListener('visibilitychange', visibility);
+    window.addEventListener('resize', resize);
+    image.onload = () => {
+      if (!active || skipped.current) return;
+      ready = true;
+      setArtReady(true);
+      resume();
+    };
+    image.onerror = () => { if (active && !skipped.current) finish(); };
+    startDeadline();
+    image.src = `/desktop-splash/atlas-${theme}.webp`;
+    return () => {
+      cleanup();
+      if (cleanupRef.current === cleanup) cleanupRef.current = null;
+    };
+  }, [cancelFlight, finish, hidden, introCompleted, reduced, theme]);
+
+  const scene = mobileSplashScene(time);
+  const phase = time >= MOBILE_SPLASH_END_MS ? 'complete' : time >= MOBILE_SPLASH_LAND_MS ? 'landing'
+    : time >= MOBILE_SPLASH_HANDOFF_MS ? 'flight' : time < MOBILE_SPLASH_HOLD_MS ? 'hold' : 'throw';
+  return <motion.div ref={overlay} data-mobile-startup-splash="" data-presentation="mobile" data-theme={theme}
+    data-phase={phase} className="mobile-startup-splash" role="dialog" aria-modal={!closed || undefined}
+    aria-label="Opening Portalink Networks" aria-hidden={closed || undefined} tabIndex={-1}
+    style={{ display: closed ? 'none' : undefined }} initial={false} exit={{ opacity: 0 }} transition={{ duration: reduced ? 0 : .12 }}>
+    <div className="mobile-startup-canvas" style={{ opacity: 1 - scene.fade }} />
+    <div ref={stage} className="mobile-startup-stage" aria-hidden="true">
+      <h1 className="mobile-startup-wordmark" style={{ opacity: scene.brand }}><span>Portalink</span><span>Networks</span></h1>
+      <div className="mobile-startup-character" style={{
+        opacity: scene.art,
+        backgroundImage: `url('/desktop-splash/${artReady ? 'atlas' : 'poster'}-${theme}.webp')`,
+        backgroundSize: artReady ? '400% 700%' : '100% 100%',
+        backgroundPosition: artReady ? `${scene.frame % 4 / 3 * 100}% ${Math.floor(scene.frame / 4) / 6 * 100}%` : '0 0',
+      }} />
+    </div>
+    {point && <img src={`/desktop-splash/globe-${theme}.svg`} alt="" aria-hidden="true" className="mobile-startup-earth"
+      onError={cancelFlight} style={{ width: point.size, height: point.size, opacity: 1 - scene.morph,
+        transform: `translate3d(${point.x - point.size / 2}px,${point.y - point.size / 2}px,0) rotate(${point.angle}deg) scale(${point.scale},${2 - point.scale})` }} />}
+    <span role="status" aria-live="polite" className="sr-only">Portalink Networks is opening</span>
+    {!closed && <button type="button" className="mobile-startup-skip" onClick={finish}>Skip intro</button>}
+  </motion.div>;
+}
