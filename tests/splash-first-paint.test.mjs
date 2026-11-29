@@ -2,29 +2,44 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
+import { createHash } from 'node:crypto';
 
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const poster = readFileSync(new URL('../src/components/ui/splashPoster.ts', import.meta.url), 'utf8').match(/SPLASH_POSTER_DATA_URL = '([^']+)'/)[1];
+const mobileMediaSource = readFileSync(new URL('../src/components/ui/mobileSplashMedia.ts', import.meta.url), 'utf8');
+const mobileMedia = JSON.parse(mobileMediaSource.match(/MOBILE_SPLASH_MEDIA = (\{[\s\S]+\}) as const;/)[1]);
 
-test('MOBILE first artwork is identical and embedded in HTML and React without waiting for an image request', () => {
+test('MOBILE has matching inline HQ artwork while the original account-entry fallback stays embedded', () => {
   const preboot = html.slice(html.indexOf('id="portalink-preboot"'), html.indexOf('<script type="module" src="/src/index.tsx"'));
   assert.ok(preboot.includes(`src="${poster}"`));
   assert.doesNotMatch(preboot, /<source/);
-  assert.match(preboot, /<video id="portalink-preboot-video" data-mobile-src="\/portalink-splash-mobile\.mp4\?v=9c1a9457"[^>]*autoplay muted playsinline/);
-  assert.doesNotMatch(preboot, /<video[^>]*\ssrc=/, 'The browser must not request MOBILE media before the presentation branch runs');
+  const video = preboot.match(/<video id="portalink-preboot-video"[^>]*>/)[0];
+  assert.match(video, /autoplay muted playsinline/);
+  assert.doesNotMatch(video, /\ssrc=/, 'Only the selected viewport clip may start downloading');
   assert.ok(html.indexOf('id="portalink-preboot-video"') < html.indexOf('id="root"'), 'React cannot replace the already-playing video while mounting');
   assert.match(preboot, /width="512" height="720" decoding="sync" fetchpriority="high"/);
   const bytes = Buffer.from(poster.split(',')[1], 'base64');
   assert.deepEqual(bytes, readFileSync(new URL('../public/portalink-splash-first-frame.webp', import.meta.url)));
   assert.ok(bytes.length < 24000, 'critical artwork stays small enough to arrive with the HTML');
+  assert.equal(createHash('sha256').update(bytes).digest('hex').slice(0, 8), 'e2c3390a', 'WEB first paint stays unchanged');
   assert.match(readFileSync(new URL('../src/components/ui/PortalinkSplashLoader.tsx', import.meta.url), 'utf8'), /SPLASH_POSTER_DATA_URL/);
+  assert.ok(preboot.includes(`data-portalink-mobile-first-frame="light" src="${mobileMedia.light.poster}"`));
+  assert.match(preboot, /data-portalink-mobile-first-frame="light"[^>]*width="1152" height="1704" decoding="sync" fetchpriority="high"/);
+  for (const theme of ['light', 'dark']) {
+    const mobileBytes = Buffer.from(mobileMedia[theme].poster.split(',')[1], 'base64');
+    assert.deepEqual(mobileBytes, readFileSync(new URL(`../public/splash-mobile-hq/${theme}-first-frame.webp`, import.meta.url)));
+    assert.ok(mobileBytes.length < 80000, 'HQ first frames remain bounded inline fallback artwork');
+  }
+  assert.match(html, /--portalink-media-ratio:\s*0\.7111111111/, 'Original WEB media ratio remains available');
+  assert.match(html, /--portalink-media-ratio:\s*0\.6760563380/, 'MOBILE uses the supplied HQ ratio');
 });
 
-function earlyVideoFixture({ shared = false, reduced = false, legacy = false, hidden = false, blocked = false, mobile = true, appearance = 'light', installed = false } = {}) {
+function earlyVideoFixture({ shared = false, reduced = false, legacy = false, hidden = false, blocked = false, mobile = true, installed = false, dark = false, invite = false, appearance = dark ? 'dark' : 'light' } = {}) {
   const videoEvents = new Map(), documentEvents = new Map(), windowEvents = new Map(), frames = new Map();
   let plays = 0, pauses = 0, loads = 0, frameId = 0;
   const video = {
-    dataset: { mobileSrc: '/portalink-splash-mobile.mp4?v=9c1a9457' }, style: { opacity: '0' }, paused: true, readyState: 0, ended: false, currentTime: 0,
+    dataset: {}, style: { opacity: '0' }, paused: true, readyState: 0, ended: false, currentTime: 0,
+    parentElement: { dataset: {}, style: { values: new Map(), setProperty(name, value) { this.values.set(name, value); } } },
     removeAttribute(name) { this.removedAttribute = name; },
     addEventListener: (name, callback) => videoEvents.set(name, callback),
     removeEventListener: name => videoEvents.delete(name),
@@ -35,10 +50,10 @@ function earlyVideoFixture({ shared = false, reduced = false, legacy = false, hi
     cancelVideoFrameCallback: id => frames.delete(id),
   };
   const desktopPoster = { dataset: { lightSrc: '/desktop-splash/poster-light.webp', darkSrc: '/desktop-splash/poster-dark.webp' } };
-  const document = { hidden, documentElement: { dataset: { appearance }, hasAttribute: name => name === 'data-shared-view' ? shared : name === 'data-installed-home-launch' ? installed : false },
+  const document = { hidden, documentElement: { dataset: { appearance }, hasAttribute: name => name === 'data-shared-view' ? shared : name === 'data-installed-home-launch' ? installed : name === 'data-invite-launch' ? invite : false },
     getElementById: id => id === 'portalink-preboot-video' ? video : id === 'portalink-desktop-preboot-poster' ? desktopPoster : null,
     addEventListener: (name, callback) => documentEvents.set(name, callback), removeEventListener: name => documentEvents.delete(name) };
-  const window = { matchMedia: query => ({ matches: query === '(max-width: 639px)' ? mobile : reduced }),
+  const window = { matchMedia: query => ({ matches: query === '(max-width: 639px)' ? mobile : query === '(min-width: 640px) and (prefers-reduced-motion: reduce)' ? !mobile && reduced : false }),
     addEventListener: (name, callback) => windowEvents.set(name, callback), removeEventListener: name => windowEvents.delete(name) };
   const script = html.match(/<script data-portalink-early-video>([\s\S]*?)<\/script>/)[1];
   vm.runInNewContext(script, { document, window });
@@ -48,15 +63,36 @@ function earlyVideoFixture({ shared = false, reduced = false, legacy = false, hi
     paint() { const callbacks = [...frames.values()]; frames.clear(); callbacks.forEach(callback => callback()); } };
 }
 
-test('MOBILE HTML starts the unchanged muted clip before app code, without waiting for decoded or fully buffered data', () => {
+test('MOBILE HTML starts the HQ muted clip before app code, without waiting for decoded or fully buffered data', () => {
   const f = earlyVideoFixture();
   assert.equal(f.plays, 1); assert.equal(f.video.readyState, 0);
-  assert.equal(f.video.src, '/portalink-splash-mobile.mp4?v=9c1a9457');
+  assert.equal(f.video.src, mobileMedia.light.video);
   assert.equal(f.desktopPoster.src, undefined, 'MOBILE must not request desktop splash artwork');
   assert.equal(f.video.muted, true); assert.equal(f.video.defaultMuted, true); assert.equal(f.video.playsInline, true);
   assert.equal(f.video.style.opacity, '0'); f.playing();
   assert.equal(f.video.style.opacity, '0', 'Keep the embedded artwork until a real frame is painted');
   f.paint(); assert.equal(f.video.style.opacity, '1'); assert.equal(f.video.dataset.portalinkPainted, 'true');
+});
+
+test('preboot selects only HQ light on phones and preserves WEB ownership and route skips', () => {
+  for (const options of [{ mobile: true }, { mobile: true, dark: true }, { mobile: true, reduced: true }, { mobile: true, invite: true }]) {
+    const f = earlyVideoFixture(options);
+    assert.equal(f.video.src, mobileMedia.light.video);
+    assert.equal(f.video.width, 1152); assert.equal(f.video.height, 1704);
+    assert.equal(f.video.dataset.portalinkPresentation, 'mobile');
+    assert.equal(f.video.parentElement.dataset.portalinkPresentation, 'mobile');
+    assert.equal(Number(f.video.parentElement.style.values.get('--portalink-media-ratio')), 1152 / 1704);
+    assert.equal(f.plays, 1);
+  }
+  const desktop = earlyVideoFixture({ mobile: false });
+  assert.equal(desktop.video.src, undefined, 'WEB never requests a MOBILE clip');
+  assert.equal(desktop.video.width, 512); assert.equal(desktop.video.height, 720);
+  assert.equal(desktop.video.dataset.portalinkPresentation, 'web');
+  for (const options of [{ mobile: false, reduced: true }, { shared: true }, { mobile: true, installed: true }]) {
+    const f = earlyVideoFixture(options);
+    assert.equal(f.video.src, undefined, 'Skipped preboot never downloads either clip');
+    assert.equal(f.plays, 0);
+  }
 });
 
 test('adoption removes early listeners and frame callbacks without pausing or replaying the same video', () => {

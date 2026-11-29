@@ -1563,7 +1563,7 @@ function AppContent({ homeStartupPending = false, homeStartupAttempt = 0, onHome
       })) : undefined} onOpenActivity={isOwnerMode ? (kind) => nav.activity(viewedProfile.id, kind) : undefined} /> : null;
   const canShowOwnPortalsWorkspace = profilePage && isOwnerMode && auth.isAuthenticated && !auth.isInitializing && auth.phase !== 'signing-out' && viewedProfileQuery.status === 'ready' && onboardingStatus !== 'required';
   const mobilePortalsWorkspace = canShowOwnPortalsWorkspace
-    ? <MobileProfileWorkspace overview={profilePage} view="portals">{portalsPage}</MobileProfileWorkspace>
+    ? <MobileProfileWorkspace overview={profilePage} view="portals">{React.cloneElement(portalsPage, { profilePopup: true })}</MobileProfileWorkspace>
     : portalsPage;
   // A Timeline-launched reader needs its own layer, including while the project
   // loads, so Back can reveal the mounted Timeline with its filter and scroll.

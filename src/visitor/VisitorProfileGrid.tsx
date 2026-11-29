@@ -23,6 +23,7 @@ import { usePresentation } from '../presentation/usePresentation';
 import { useSearchParams } from 'react-router-dom';
 import { observeMobileCatalogueScroll, repairMobileCatalogueScroll } from '../components/profile/mobileCatalogueScroll';
 import '../components/profile/profile-header.css';
+import { MobileProfileHeaderDetails } from '../components/profile/MobileProfileHeaderDetails';
 import { projectBelongsToPortal } from '../features/projects/projectPortals';
 
 const JourneyView = lazy(() => import('../features/journey/JourneyView').then(m => ({ default: m.JourneyView })));
@@ -73,6 +74,7 @@ export function VisitorProfileGrid({ profile, categoryId, onOpen, onMessage, onB
   const items = projects.map(project => ({ key: project.id, ratio: getProjectAspectRatio(project), content:
     <ProjectPreviewCard active={active} project={project} creator={profile} onOpen={() => onOpen(categoryId ?? project.categoryId, project.id)}
       creatorHref={buildPath('sharedProfile', { profileId: profile.id })} showCreator={false} showEngagementMetrics={false}
+      showMobileMetadata showMobileCreator={auth.viewerProfileId !== profile.id}
       priority="viewport" preferCatalogueThumbnail allowPdfFallback={false} allowVideoFallback={true} sharedCoverFallback /> }));
   return <div ref={profilePageRef} hidden={!active} aria-hidden={!active || undefined}
     style={!active ? { display: 'none' } : undefined} onClickCapture={isMobile && active ? onCaptureOpener : undefined}
@@ -108,6 +110,7 @@ export function VisitorProfileGrid({ profile, categoryId, onOpen, onMessage, onB
             onToggle={() => appearanceControls.onReduceTranslucencyChange(!appearanceControls.reduceTranslucency)} />}
         </div>}
       </header>
+      <MobileProfileHeaderDetails scope={profile.id} active={active}>
       {!isJourney && <header id="profile-navigation-tools" className="user-profile-canvas ps-panel-toolbar global-control-header profile-navigation-header side-panel-content-inset relative z-20 w-full">
         <div className="side-panel-control-row w-full min-w-0 flex-wrap">
           <div data-mobile-profile-links="" className="w-full min-w-0 basis-full"><PlatformGrid links={links} profileName={profile.name} isSharedView onOpenBio={() => setBioOpen(true)}
@@ -116,6 +119,7 @@ export function VisitorProfileGrid({ profile, categoryId, onOpen, onMessage, onB
       </header>}
       {isMobile && isJourney && <div className="timeline-header-controls" ref={setTimelineToolbarHost} />}
       {isMobile && imageCatalogue && <DensitySeparator columns={density.columns} onChange={density.setColumns} onPreview={density.previewColumns} label="Projects per row" />}
+      </MobileProfileHeaderDetails>
     </div>
     {!isMobile && <DesktopProfileHeader profile={profile} active={active}
       navigation={<JourneyToggle view={isJourney ? 'journey' : 'portfolio'} showTimeline={showTimeline} onChange={view => {

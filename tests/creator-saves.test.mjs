@@ -185,6 +185,7 @@ test('opting out of creator-save screen actions preserves direct confirmed savin
 
 const profileNodes = tree => !React.isValidElement(tree) ? [] : [tree,
   ...(tree.type?.name === 'ProfileIdentityAndLinks' ? profileNodes(tree.type(tree.props)) : []),
+  ...(tree.type === 'DesktopProfileHeader' ? [tree.props.navigation, tree.props.actions].flatMap(profileNodes) : []),
   ...React.Children.toArray(tree.props.children).flatMap(profileNodes)];
 
 /** Runs the real profile and view-selection hook; unrelated descendants stay boundaries. */
@@ -247,6 +248,7 @@ function timelineActionsHarness(presentation, viewerRole = 'visitor', followStat
     if (name.endsWith('/useMobileHeaderMaterial')) return { useMobileHeaderMaterial() {} };
     if (name.endsWith('/useProfileSwipeReturn')) return { useProfileSwipeReturn() {} };
     if (name.endsWith('/useMobilePortalPopupSize')) return { useMobilePortalPopupSize() {} };
+    if (name.endsWith('/useDialogViewport')) return { useDialogViewport: () => react.useRef(null) };
     if (name.endsWith('/useReorderOutsideTap')) return { useReorderOutsideTap() {} };
     return placeholder;
   } });

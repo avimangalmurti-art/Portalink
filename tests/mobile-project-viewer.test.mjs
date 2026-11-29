@@ -1302,6 +1302,12 @@ test('project workspace handles mobile projects, nested Portals and Back', async
   tree = render({ ...props, activeProjectId: null });
   assert.equal(selections.length, beforeOpeningPortal, 'Opening a MOBILE portal must wait for a project choice');
   assert.ok(nodes(tree).find(node => node.type === IndexPortal));
+  const portalPanel = nodes(tree).find(node => node.props['data-project-index-panel'] !== undefined);
+  assert.equal(portalPanel.props['data-mobile-profile-popup'], '');
+  const backBeforeClose = back, returnsBeforeClose = portalReturns;
+  button(tree, 'Close portal').props.onClick();
+  assert.equal(back, backBeforeClose + 1, 'The explicit close leaves the portal through its existing source-screen action');
+  assert.equal(portalReturns, returnsBeforeClose, 'Close does not invoke the hierarchical Back-to-Portals action');
   assert.equal(nodes(tree).find(node => node.type === Viewer), undefined);
   assert.deepEqual(Array.from(nodes(tree).find(node => node.type === Index).props.projects, project => project.id), ['second', 'work'], 'Reopening as a visitor starts in Recent order');
   const child = { id: 'child', parentId: 'portal', label: 'Child', iconName: 'camera' };
@@ -1374,7 +1380,7 @@ test('project workspace handles mobile projects, nested Portals and Back', async
   tree = render({ ...props, activeProjectId: null });
   button(toolbar(tree), 'Back to portals').props.onClick();
   assert.equal(portalReturns, 2);
-  assert.equal(back, 1);
+  assert.equal(back, backBeforeClose + 1, 'Hierarchical Back does not dismiss the portal');
   props.activeProjectId = 'work';
   currentRoute = { kind: 'project', profileId: 'owner', categoryId: 'portal', projectId: 'work' };
   tree = render(props);

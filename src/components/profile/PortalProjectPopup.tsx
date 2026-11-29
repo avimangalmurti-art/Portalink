@@ -1,10 +1,13 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
+import { XIcon } from 'lucide-react';
 import type { Profile } from '../../types/domain';
 import { getTypefaceStack } from '../../data/typefaces';
 import { useModalFocus } from '../../hooks/useModalFocus';
+import { useDialogViewport } from '../../hooks/useDialogViewport';
 import { usePresentation } from '../../presentation/usePresentation';
 import { ScreenBack } from '../../presentation/mobile/MobileBackNavigation';
 import { ModalPortal } from '../ui/ModalPortal';
+import { InterfaceIcon } from '../ui/InterfaceIcon';
 import { EmptyState } from '../ui/StateViews';
 import { ProjectIndexList } from './ProjectIndexList';
 import { MobilePortalProjectToolbar, type MobileProjectSort } from './MobilePortalProjectToolbar';
@@ -13,6 +16,7 @@ import { PortalChildren } from './PortalChildren';
 import { portalChildren } from '../../features/profile/portalHierarchy';
 import { useSavedPortalOrder } from '../../features/profile/useSavedPortalOrder';
 import './portal-project-popup.css';
+import './mobile-profile-popup.css';
 import { projectBelongsToPortal } from '../../features/projects/projectPortals';
 
 type PortalProjectPopupProps = {
@@ -39,6 +43,7 @@ export function PortalProjectPopup({ profile, categoryId, onClose, onBack = onCl
   const [localSort, setLocalSort] = useState<MobileProjectSort>('recent');
   const { layout, sort, onLayout, onSort } = browsing ?? { layout: localLayout, sort: localSort, onLayout: setLocalLayout, onSort: setLocalSort };
   const ref = useRef<HTMLElement>(null);
+  const viewportRef = useDialogViewport(presentation === 'mobile');
   const scrollRef = useRef<HTMLElement>(null);
   const previousCategory = useRef(categoryId);
   useModalFocus(true, ref, onClose, true);
@@ -59,13 +64,14 @@ export function PortalProjectPopup({ profile, categoryId, onClose, onBack = onCl
   if (!category) return null;
 
   return <ModalPortal>
-    <div data-presentation={presentation} className="shared-portal-popup-layer portal-project-popup-layer" onClick={event => {
+    <div ref={viewportRef} data-presentation={presentation} className="shared-portal-popup-layer portal-project-popup-layer" onClick={event => {
       if (event.target === event.currentTarget) onClose();
     }}>
       <ScreenBack action={onBack}>{null}</ScreenBack>
-      <section data-ui-surface="popup" data-web-portal-browsing={webBrowsing ? '' : undefined} data-portal-link-entry={!closeOnSelect ? '' : undefined}
+      <section data-ui-surface="popup" data-mobile-profile-popup={presentation === 'mobile' ? '' : undefined} data-web-portal-browsing={webBrowsing ? '' : undefined} data-portal-link-entry={!closeOnSelect ? '' : undefined}
         data-web-launch-ready={webBrowsing && !closeOnSelect && !loadingOrder ? 'portal' : undefined}
         ref={ref} className="shared-portal-popup ps-panel" role="dialog" aria-modal="true" aria-label={category.label} tabIndex={-1}>
+        {presentation === 'mobile' && <button type="button" data-ui-control="icon" data-control-size="md" data-control-variant="secondary" className="mobile-profile-popup-close" aria-label="Close portal" onClick={onClose}><InterfaceIcon icon={XIcon} size="lg" weight="semibold" /></button>}
         <MobilePortalProjectToolbar category={category} onBack={onBack} backLabel={backLabel} sharedReadOnly browsingControls={presentation === 'mobile' || webBrowsing} animateTitleOnWeb={webBrowsing}
           layout={layout} onLayout={onLayout} sort={sort} onSort={onSort} />
         <nav ref={scrollRef} data-project-index-list="" className="min-h-0 flex-1 overflow-y-auto" aria-label={`${category.label} projects`}>

@@ -92,6 +92,8 @@
   outline: none;
 }
 
+.profile-audio-content { display: contents; }
+
 .profile-audio-header {
   display: flex;
   align-items: flex-start;
@@ -160,7 +162,7 @@
   flex-direction: column;
 }
 
-.profile-audio-overlay[data-presentation='web'] .profile-audio-dialog[data-player] > :not(.profile-audio-player-close) {
+.profile-audio-overlay[data-presentation='web'] .profile-audio-dialog[data-player] .profile-audio-content > :not(.profile-audio-player-close) {
   flex: none;
 }
 
@@ -426,3 +428,30 @@
 .profile-audio-actions button { min-height: 44px; }
 .profile-audio-remove { display: grid; gap: 8px; }
 .profile-audio-remove p { margin: 0; }
+
+/* The floating frame and dismissal stay visible while music and forms scroll. */
+.profile-audio-overlay[data-presentation='mobile'] .profile-audio-dialog[data-mobile-profile-popup] {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 76px 0 0;
+  overflow: hidden;
+}
+
+.profile-audio-overlay[data-presentation='mobile'] .profile-audio-content {
+  display: grid;
+  grid-auto-rows: max-content;
+  flex: 1 1 auto;
+  align-content: start;
+  gap: var(--ui-surface-gap, 16px);
+  min-width: 0;
+  min-height: 0;
+  padding: 0 20px 20px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.profile-audio-overlay[data-presentation='mobile'] .profile-audio-dialog[data-player] .profile-audio-cover {
+  width: min(100%, 280px);
+}

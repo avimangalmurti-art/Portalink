@@ -59,6 +59,7 @@ function mount({ delayedAnchor = false, active: initialActive = true } = {}) {
         },
       };
       if (name === 'react-dom') return { createPortal: (node, host) => ({ node, host }) };
+      if (name.endsWith('/useDialogViewport')) return { useDialogViewport: () => hook(() => ({ current: null })) };
       if (name.endsWith('/MobileBackNavigation')) return { useMobileScreenActive: () => active };
       throw new Error(name);
     },

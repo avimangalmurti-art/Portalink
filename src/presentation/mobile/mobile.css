@@ -5875,10 +5875,10 @@ html:has(.codex-shell[data-presentation='mobile'] :is([role='dialog'], [role='al
 }
 
 /* Profile's adjustable hairline retains the existing 1px neutral divider. */
-#root .codex-shell[data-presentation='mobile'] .profile-header-region:has(> .density-separator)::after {
+#root .codex-shell[data-presentation='mobile'] .profile-header-region:has(.density-separator)::after {
   content:''; position:absolute; inset-inline:16px; bottom:0; height:1px; background:var(--slider-edge, var(--hairline)); pointer-events:none;
 }
-#root .codex-shell[data-presentation='mobile'] .profile-header-region:has(> .density-separator) .profile-navigation-header::after { content:none; }
+#root .codex-shell[data-presentation='mobile'] .profile-header-region:has(.density-separator) .profile-navigation-header::after { content:none; }
 
 /* Keep the glyph in its thumbnail corner even when a dense row is below 44px. */
 #root .codex-shell[data-presentation='mobile'] .mobile-preview-details > [data-interface-icon-frame] {
@@ -6090,7 +6090,8 @@ body:has(#root .codex-shell[data-presentation='mobile'] .app-screen-layer.screen
 
 /* Reorder mode replaces profile chrome with two clear, stationary actions. */
 #root .codex-shell[data-presentation='mobile'] [data-profile-reordering] .profile-compact-header > :not(.mobile-profile-reorder-actions),
-#root .codex-shell[data-presentation='mobile'] [data-profile-reordering] .profile-header-region > :not(.profile-compact-header):not([data-profile-reorder-controls]) {
+#root .codex-shell[data-presentation='mobile'] [data-profile-reordering] .profile-header-region > :not(.profile-compact-header):not([data-profile-reorder-controls]):not([data-mobile-profile-details]),
+#root .codex-shell[data-presentation='mobile'] [data-profile-reordering] [data-mobile-profile-details-content] > :not([data-profile-reorder-controls]) {
   display: none !important;
 }
 #root .codex-shell[data-presentation='mobile'] [data-profile-reordering] .profile-compact-header {

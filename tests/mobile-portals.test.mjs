@@ -55,6 +55,7 @@ function harness() {
     },
   };
   const { PortalsPage } = compile('../src/features/profile/PortalsPage.tsx', name => {
+    if (name.endsWith('.css')) return {};
     if (name.endsWith('/SavedChangeNotice')) return { SavedChangeNotice: () => null };
     if (name === 'react') return react;
     if (name === 'lucide-react') return { ChevronLeftIcon: Icon, ChevronRightIcon: Icon, CheckIcon: Icon, PlusIcon: Icon, XIcon: Icon, LayoutGridIcon: Icon, ListIcon: Icon };
@@ -183,6 +184,46 @@ test('mobile Portals lists the confirmed owner portals in saved order and select
   assert.deepEqual(buttons.map(button => find(button, 'span').props.children), ['Typography', 'Graphic Design']);
   buttons[1].props.onClick();
   assert.deepEqual(h.chosen, ['design']);
+});
+
+test('profile Portals exposes one explicit close while the account collection retains its Back action', () => {
+  const h = harness();
+  let closed = 0;
+  h.props.onBack = () => closed++;
+  const closeButtons = tree => elements(tree).filter(node => node.type === 'button' && node.props['aria-label'] === 'Close portals');
+  assert.equal(h.render().props['data-mobile-profile-popup'], undefined);
+  assert.equal(closeButtons(h.render()).length, 0);
+  elements(h.render()).find(node => node.props['aria-label'] === 'Go back').props.onClick();
+  assert.equal(closed, 1);
+  h.props.profileContext = true;
+  const popup = h.render();
+  assert.equal(popup.props['data-mobile-profile-popup'], '');
+  assert.equal(closeButtons(popup).length, 1);
+  closeButtons(popup)[0].props.onClick();
+  assert.equal(closed, 2, 'The visible close delegates to the existing profile dismissal');
+  assert.ok(elements(popup).some(node => node.props['aria-label'] === 'Add portal'), 'The frame preserves owner actions');
+});
+
+test('the owner workspace can opt into the popup frame without adopting public-profile access', () => {
+  const h = harness();
+  h.props.profileContext = false;
+  h.props.profilePopup = true;
+  const owner = h.render();
+  assert.equal(owner.props['data-mobile-profile-popup'], '');
+  assert.ok(elements(owner).some(node => node.props['aria-label'] === 'Close portals'));
+  assert.ok(find(owner, MobileReorderList));
+  assert.ok(elements(owner).some(node => node.props['aria-label'] === 'Add portal'));
+  h.setAuth({ isAuthenticated: false, viewerProfileId: null });
+  const guest = h.render();
+  assert.equal(find(guest, MobileReorderList), undefined);
+  assert.equal(find(guest, EmptyState).props.action.label, 'Sign in');
+  h.setAuth({ isAuthenticated: true, viewerProfileId: 'another-account' });
+  const another = h.render();
+  assert.equal(find(another, MobileReorderList), undefined);
+  assert.equal(find(another, ErrorState).props.title, 'Your profile isn’t available');
+  h.setAuth({ viewerProfileId: 'owner' });
+  h.props.onboardingStatus = 'required';
+  assert.equal(find(h.render(), EmptyState).props.title, 'Create your profile');
 });
 
 test('signed-out and profile-setup states continue through the existing account flow', () => {

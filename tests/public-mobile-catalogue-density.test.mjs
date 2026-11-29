@@ -37,6 +37,8 @@ function fixture(initial = {}) {
     '../features/journey/JourneyToggle': { JourneyToggle: 'journey-toggle' },
     '../features/journey/useJourneySelection': { useJourneySelection: () => ({ view: state.view, select(value) { state.view = value; } }) },
     '../components/profile/ProfileAvatar': { ProfileAvatar: 'profile-avatar' },
+    '../components/profile/DesktopProfileHeader': { DesktopProfileHeader: 'desktop-profile-header' },
+    '../components/profile/MobileProfileHeaderDetails': { MobileProfileHeaderDetails: 'mobile-header-details' },
     '../components/ui/AppearanceSwitch': { AppearanceSwitch: 'appearance-switch' },
     '../components/profile/PlatformGrid': { PlatformGrid: 'profile-links' },
     '../components/profile/JustifiedImageWall': { JustifiedImageWall: 'image-wall' },
@@ -55,17 +57,29 @@ function fixture(initial = {}) {
   };
 }
 
-test('active MOBILE and WEB public images expose one named density control directly after the profile links', () => {
+test('active MOBILE and WEB public images expose one named density control after the profile links', () => {
  for (const presentation of ['mobile', 'web']) for (const viewerProfileId of [null, 'creator']) {
   const h = fixture({ presentation, viewerProfileId }), tree = h.render();
   const controls = densityControls(tree);
   assert.equal(controls.length, 1);
   const header = nodes(tree).find(node => node.props['data-profile-header'] !== undefined);
-  const children = React.Children.toArray(header.props.children);
+  const headerChildren = React.Children.toArray(header.props.children);
+  const details = headerChildren.find(node => node.type === 'mobile-header-details');
+  assert.ok(details, 'The mobile details boundary remains below the retained identity');
+  assert.equal(headerChildren.at(-1), details, 'The details follow the retained identity');
+  const children = React.Children.toArray(details.props.children);
   const controlIndex = children.findIndex(node => node.type === 'density-control');
   const linksIndex = children.findIndex(node => node.props.id === 'profile-navigation-tools');
-  assert.ok(linksIndex >= 0 && controlIndex > linksIndex, 'The control follows the existing links inside the pinned header');
-  assert.equal(controlIndex, children.length - 1, 'The density control remains a direct child of the header region');
+  assert.ok(linksIndex >= 0, 'The existing links remain in the details');
+  if (presentation === 'mobile') {
+    assert.ok(controlIndex > linksIndex, 'The mobile control follows the existing links inside the pinned header');
+    assert.equal(controlIndex, children.length - 1, 'The density control remains the last control in mobile header details');
+  } else {
+    assert.equal(controlIndex, -1, 'WEB does not duplicate its density control in the mobile header');
+    const desktop = nodes(tree).find(node => node.type === 'desktop-profile-header');
+    assert.ok(desktop, 'WEB retains its established compact desktop header');
+    assert.equal(densityControls(desktop)[0].props, controls[0].props, 'WEB density remains in the desktop header');
+  }
   assert.equal(controls[0].props.label, 'Projects per row');
   assert.equal(controls[0].props.columns, 3);
   assert.equal(controls[0].props.onChange, h.density.setColumns);
@@ -147,7 +161,8 @@ test('WEB category images expose the same local control without enabling owner a
   const h = fixture({ presentation: 'web', categoryId: 'work', view: 'journey', viewerProfileId: 'creator' });
   let tree = h.render();
   assert.equal(densityControls(tree).length, 1, 'The visible category wall owns its density even if Timeline was selected on the profile');
-  assert.equal(nodes(tree).some(node => node.type === 'journey-toggle'), false, 'Existing WEB category tabs stay unchanged');
+  const desktop = nodes(tree).find(node => node.type === 'desktop-profile-header');
+  assert.equal(desktop.props.navigation.props.showTimeline, false, 'The WEB category header does not expose Timeline');
   densityControls(tree)[0].props.onPreview(6);
   tree = h.render();
   assert.equal(wall(tree).props.columns, 6);

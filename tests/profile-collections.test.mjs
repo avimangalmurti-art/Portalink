@@ -30,7 +30,9 @@ const { PlatformGrid } = compile('../src/components/profile/PlatformGrid.tsx', n
 const contextActions = compile('../src/presentation/mobile/contextActions.ts', () => placeholder);
 function nodes(tree, includeHidden = false) {
   if (!tree || typeof tree !== 'object' || (!includeHidden && (tree.props?.hidden || tree.props?.style?.display === 'none'))) return [];
-  return [tree, ...(['ProfileIdentityAndLinks','ProfileStats'].includes(tree.type?.name) ? nodes(tree.type(tree.props), includeHidden) : []), ...React.Children.toArray(tree.props?.children).flatMap(child => nodes(child, includeHidden))];
+  return [tree, ...(['ProfileIdentityAndLinks','ProfileStats'].includes(tree.type?.name) ? nodes(tree.type(tree.props), includeHidden) : []),
+    ...(tree.type === 'DesktopProfileHeader' ? [tree.props.navigation, tree.props.actions].flatMap(child => nodes(child, includeHidden)) : []),
+    ...React.Children.toArray(tree.props?.children).flatMap(child => nodes(child, includeHidden))];
 }
 
 const profileContent = tree => nodes(tree).find(node => node.props?.id === 'profile-content');
@@ -248,6 +250,7 @@ function profileHarness(search = '', options = {}) {
     if (name.endsWith('/mobileCatalogueScroll')) return { repairMobileCatalogueScroll() {}, observeMobileCatalogueScroll: () => () => {} };
     if (name.endsWith('/publicOrigin')) return { PUBLIC_ORIGIN: 'https://portalinknetworks.com' };
     if (name.endsWith('/copyPublicLink')) return { copyPublicLink: async value => options.onCopy?.(value) };
+    if (name.endsWith('/useDialogViewport')) return { useDialogViewport: () => react.useRef(null) };
     if (name.endsWith('/useMenuFocus')) return { useMenuFocus: () => ({ onTriggerKeyDown() {} }) };
     if (name.endsWith('/useModalFocus')) return { useModalFocus() {} };
     if (name === 'react') return react;
@@ -357,7 +360,9 @@ test('profile Journey controls retain owner/public permissions, editor guard and
     const toggle = nodes(tree).find(node => node.type === 'JourneyToggle');
     assert.equal(nodes(tree).filter(node => node.type === 'JourneyToggle').length, 1);
     const identity = nodes(tree).find(node => node.type?.name === 'ProfileIdentityAndLinks');
-    assert.equal(identity.props.profileView.props, toggle.props);
+    assert.equal(identity.props.profileView, undefined, 'The mobile identity no longer duplicates WEB navigation');
+    const desktop = nodes(tree).find(node => node.type === 'DesktopProfileHeader');
+    assert.equal(desktop.props.navigation.props, toggle.props, 'WEB navigation stays in its established desktop header');
     assert.ok(nodes(tree).find(node => node.type === 'EmployerOverview'));
     const tools = nodes(tree).find(node => node.props?.id === 'profile-navigation-tools');
     assert.equal(nodes(tools).some(node => node.type === 'JourneyToggle'), false);
@@ -619,7 +624,7 @@ test('mobile project lists retain profile identity and tools, and count controls
     assert.equal(wall(tree), undefined);
     const identity = nodes(tree).find(node => node.type?.name === 'ProfileIdentityAndLinks');
     assert.equal(identity.props.profile.id, 'owner');
-    identity.props.summaryCounts.onSelect('portals');
+    nodes(tree).find(node => node.type?.name === 'ProfileStats').props.onSelect('portals');
     assert.deepEqual(selectedViews, ['portals']);
     assert.equal(h.navigation.length, 0, 'Nested count must not edit the project URL query');
     openProfileOptions(h);
@@ -890,7 +895,7 @@ test('mobile other-creator profiles omit options and hold actions while preservi
   let webBacks = 0;
   const web = profileHarness('', { presentation: 'web', viewerRole: 'visitor', props: { onBack: () => webBacks++ } });
   const webTree = web.render();
-  const header = nodes(webTree).find(node => node.props?.className === 'profile-compact-header');
+  const header = nodes(webTree).find(node => node.type === 'DesktopProfileHeader');
   const back = nodes(header).find(node => node.props?.['aria-label'] === 'Back to previous screen');
   assert.ok(back); back.props.onClick(); assert.equal(webBacks, 1);
   assert.equal(nodes(webTree).some(node => node.props?.['aria-label'] === 'Profile options'), false);

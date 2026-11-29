@@ -1,5 +1,6 @@
 import './portalink-welcome-mobile.css';
 import { SPLASH_POSTER_DATA_URL } from './splashPoster';
+import { MOBILE_SPLASH_MEDIA, MOBILE_SPLASH_WIDTH, MOBILE_SPLASH_HEIGHT } from './mobileSplashMedia';
 import { motionSeconds, motionCurve } from '../../presentation/motion/motion';
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
@@ -35,7 +36,14 @@ export function PortalinkSplashLoader({ onComplete, stillOnly = false, hidden = 
   const viewportPresentation = useViewportPresentation();
   const openingWorkspace = welcomeHandoff && !landing && !welcomeMedia;
   // Finish the opening animation if the phone rotates during its short run.
-  const [presentation] = useState(viewportPresentation);
+  const [presentation] = useState(() => {
+    // Keep the already-playing asset if the viewport changes before React mounts.
+    const preboot = !welcomeMedia && typeof document.getElementById === 'function'
+      ? document.getElementById('portalink-preboot-video') : null;
+    const selected = preboot?.tagName === 'VIDEO' && preboot.dataset.portalinkAdopted !== 'true'
+      ? preboot.dataset.portalinkPresentation : undefined;
+    return selected === 'mobile' || selected === 'web' ? selected : viewportPresentation;
+  });
   const isMobile = presentation === 'mobile' || welcomeMedia || Boolean(landing) || welcomeHandoff;
   const loopLanding = isMobile && (Boolean(landing) || welcomeHandoff);
   const mobileStartupIntro = isMobile && !loopLanding && !welcomeMedia && !stillOnly;
@@ -43,10 +51,13 @@ export function PortalinkSplashLoader({ onComplete, stillOnly = false, hidden = 
   const playbackHidden = hidden || Boolean(landing?.hideMedia) || openingWorkspace;
   const playbackHiddenRef = useRef(playbackHidden);
   playbackHiddenRef.current = playbackHidden;
-  const videoSrc = '/portalink-splash-mobile.mp4?v=9c1a9457';
-  const animatedBackupSrc = '/portalink-welcome-loop.webp?v=307bdea0';
-  const mediaWidth = 512;
-  const mediaHeight = 720;
+  // WEB account-entry surfaces also use isMobile layout; keep their media intact.
+  const mobileMedia = presentation === 'mobile' ? MOBILE_SPLASH_MEDIA.light : undefined;
+  const videoSrc = mobileMedia?.video ?? '/portalink-splash-mobile.mp4?v=9c1a9457';
+  const animatedBackupSrc = mobileMedia?.backup ?? '/portalink-welcome-loop.webp?v=307bdea0';
+  const posterSrc = mobileMedia?.poster ?? SPLASH_POSTER_DATA_URL;
+  const mediaWidth = mobileMedia ? MOBILE_SPLASH_WIDTH : 512;
+  const mediaHeight = mobileMedia ? MOBILE_SPLASH_HEIGHT : 720;
   const shouldReduceMotion = useReducedMotion();
   // MOBILE always uses the requested animation; motion preferences still remove the exit fade.
   const showStill = (stillOnly && !loopLanding && !welcomeMedia) || (!isMobile && shouldReduceMotion);
@@ -409,7 +420,7 @@ export function PortalinkSplashLoader({ onComplete, stillOnly = false, hidden = 
           </div>)}
       {!openingWorkspace && !sceneLanding?.hideMedia && <div className="portalink-splash-media" aria-hidden="true" style={{ '--portalink-media-ratio': mediaWidth / mediaHeight } as React.CSSProperties}>
         <div className="portalink-splash-frame">
-          <img src={SPLASH_POSTER_DATA_URL} alt="" aria-hidden="true" width={mediaWidth} height={mediaHeight} decoding="sync" className="portalink-splash-asset" />
+          <img src={posterSrc} alt="" aria-hidden="true" width={mediaWidth} height={mediaHeight} decoding="sync" className="portalink-splash-asset" />
           {!showStill && backupRequested && <img src={animatedBackupSrc} alt="" aria-hidden="true" width={mediaWidth} height={mediaHeight}
             className="portalink-splash-asset" style={{ opacity: backupReady && showBackup ? 1 : 0 }}
             onLoad={() => { backupReadyRef.current = true; setBackupReady(true); backupEventRef.current?.(true); }}

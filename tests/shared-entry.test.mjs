@@ -283,7 +283,7 @@ test('shared preboot chooses neutral first paint before the body and leaves othe
     assert.deepEqual(themeTags.map(tag => tag.getAttribute('data-portalink-theme-original')), presentation === 'mobile' ? ['#ffffff', '#000000'] : [null, null]);
   }
   assert.match(html, /html\[data-shared-view\] #portalink-preboot picture\s*\{\s*display:\s*none;/);
-  assert.match(html, /html\[data-shared-view\] #portalink-preboot \.portalink-preboot-media,\s*html\[data-shared-view\] #portalink-preboot picture\s*\{\s*display:\s*none;/,
+  assert.match(html, /html\[data-shared-view\] #portalink-preboot \.portalink-preboot-media,\s*html\[data-shared-view\] #portalink-preboot \.portalink-desktop-preboot,\s*html\[data-shared-view\] #portalink-preboot picture\s*\{\s*display:\s*none;/,
     'hide the sized media wrapper too, so the shared loading label stays centered');
   assert.match(html, /html\[data-shared-view\] #portalink-preboot::after\s*\{[^}]*Opening shared content/);
   const app = read('../src/App.tsx');

@@ -12,6 +12,8 @@ import React from 'react';
 import ts from 'typescript';
 import { matchPath } from 'react-router-dom';
 
+const mobileSplash = sourceModule('src/components/ui/mobileSplashMedia.ts');
+
 function hooks() {
   const slots = [], layouts = [], effects = [], timers = new Map();
   let cursor = 0, timerId = 0, now = 0;
@@ -65,7 +67,7 @@ function hooks() {
     unmount() { slots.forEach(slot => slot?.cleanup?.()); },
   };
 }
-test('mobile fallback contains the supplied clip as an infinite animation, not a static poster', () => {
+test('the legacy WEB fallback and supplied clip remain unchanged', () => {
   const asset=readFileSync(new URL('../public/portalink-welcome-loop.webp',import.meta.url));
   assert.equal(asset.toString('ascii',0,4),'RIFF'); assert.equal(asset.toString('ascii',8,12),'WEBP');
   let frames=0,duration=0,loops;
@@ -79,6 +81,30 @@ test('mobile fallback contains the supplied clip as an infinite animation, not a
   assert.equal(createHash('sha256').update(asset).digest('hex').slice(0,8),'307bdea0');
   const clip=readFileSync(new URL('../public/portalink-splash-mobile.mp4',import.meta.url));
   assert.equal(createHash('sha256').update(clip).digest('hex').slice(0,8),'9c1a9457');
+});
+
+test('HQ MOBILE variants retain the supplied videos and complete high-resolution fallback cycles', () => {
+  assert.equal(mobileSplash.MOBILE_SPLASH_WIDTH, 1152);
+  assert.equal(mobileSplash.MOBILE_SPLASH_HEIGHT, 1704);
+  for (const [theme, videoHash] of [['light', 'd7ee9aaa'], ['dark', '9742ce75']]) {
+    const media = mobileSplash.MOBILE_SPLASH_MEDIA[theme];
+    const clip = readFileSync(new URL(`../public${media.video.split('?')[0]}`, import.meta.url));
+    assert.equal(createHash('sha256').update(clip).digest('hex').slice(0,8), videoHash);
+    const asset = readFileSync(new URL(`../public${media.backup.split('?')[0]}`, import.meta.url));
+    assert.equal(asset.toString('ascii',0,4),'RIFF'); assert.equal(asset.toString('ascii',8,12),'WEBP');
+    let frames = 0, duration = 0, loops, width, height;
+    for (let offset = 12; offset + 8 <= asset.length;) {
+      const kind = asset.toString('ascii', offset, offset + 4), size = asset.readUInt32LE(offset + 4), data = offset + 8;
+      if (kind === 'VP8X') { width = asset.readUIntLE(data + 4, 3) + 1; height = asset.readUIntLE(data + 7, 3) + 1; }
+      if (kind === 'ANIM') loops = asset.readUInt16LE(data + 4);
+      if (kind === 'ANMF') { frames++; duration += asset.readUIntLE(data + 12, 3); }
+      offset = data + size + (size % 2);
+    }
+    assert.equal(width,1152); assert.equal(height,1704);
+    assert.equal(loops,0); assert.equal(frames,44); assert.ok(duration >= 1460 && duration <= 1480);
+    const poster = readFileSync(new URL(`../public/splash-mobile-hq/${theme}-first-frame.webp`, import.meta.url));
+    assert.deepEqual(Buffer.from(media.poster.split(',')[1], 'base64'), poster);
+  }
 });
 
 function staticLaunch({ pathname, search = '', mobile = true, entry = 'catalogue', systemDark = false, mode = 'auto', reducedMotion = false }) {
@@ -113,7 +139,10 @@ function staticLaunch({ pathname, search = '', mobile = true, entry = 'catalogue
   head.append(theme);
   darkTheme.setAttribute('content', '#000000');
   head.append(darkTheme);
-  if (entry === 'home') root.setAttribute('data-installed-home-launch', '');
+  if (entry === 'home') {
+    root.setAttribute('data-installed-home-launch', '');
+    root.dataset.appearance = mode === 'dark' || mode === 'auto' && systemDark ? 'dark' : 'light';
+  }
   let notifyCommit, shellCommitted = false;
   const readyKinds = new Set();
   const app = { querySelector: selector => shellCommitted && selector === '.app-shell' ? {} : null };
@@ -187,7 +216,11 @@ test('catalogue and installed Home keep their branded launch and desktop project
     assert.equal(body.children[0]?.getAttribute('aria-label'), 'Opening Portalink');
     assert.equal(body.children[0].children.length, 1);
     assert.equal(body.children[0].children[0].tag, 'img', 'Mobile keeps its existing direct image');
-    assert.match(body.children[0].children[0].src, /portalink-launch-animation\.webp/);
+    assert.match(body.children[0].children[0].src, /splash-mobile-hq\/light-loop\.webp/);
+    assert.equal(body.children[0].children[0].width,1152);
+    assert.equal(body.children[0].children[0].height,1704);
+    assert.equal(body.children[0].children[0].style.aspectRatio,'1152 / 1704');
+    assert.equal(body.children[0].children[0].style.maxWidth,'67.6056dvh');
     assert.equal(body.children[0].style.backgroundColor, options.entry === 'home' ? '#fdffff' : '#ffffff');
   }
   const { root, body } = staticLaunch({ pathname: '/portalite/c/design/project', mobile: false });
@@ -195,7 +228,7 @@ test('catalogue and installed Home keep their branded launch and desktop project
   assert.equal(body.children.length, 0);
 });
 
-test('the shared catalogue locks the white canvas and both chrome tags until the splash exits', () => {
+test('the shared catalogue keeps its chrome lock while HQ MOBILE artwork follows the resolved appearance', () => {
   for (const [systemDark, mode, expected] of [[true, 'auto', 'dark'], [false, 'dark', 'dark'], [true, 'light', 'light']]) {
     const { root, body, head, theme, darkTheme, expire } = staticLaunch({ pathname: '/portalite', systemDark, mode });
     const viewerColor = expected === 'dark' ? '#000000' : '#ffffff';
@@ -203,13 +236,46 @@ test('the shared catalogue locks the white canvas and both chrome tags until the
     assert.equal(root.style.colorScheme, expected);
     assert.ok(root.hasAttribute('data-mobile-catalogue-launch'));
     assert.ok(body.children[0].hasAttribute('data-mobile-catalogue-splash'));
-    assert.equal(body.children[0].style.backgroundColor, '#ffffff');
+    assert.equal(body.children[0].style.backgroundColor, viewerColor);
+    assert.match(body.children[0].children[0].src, new RegExp(`splash-mobile-hq/${expected}-loop\\.webp`));
+    assert.ok(body.children[0].children[0].style.background.includes(mobileSplash.MOBILE_SPLASH_MEDIA[expected].poster));
     assert.deepEqual(head.children, [theme, darkTheme]);
     assert.ok(head.children.every(tag => tag.getAttribute('content') === '#ffffff'));
     expire();
     assert.equal(body.children.length, 0);
     assert.equal(root.hasAttribute('data-mobile-catalogue-launch'), false);
     assert.ok(head.children.every(tag => tag.getAttribute('content') === viewerColor));
+  }
+});
+
+test('MOBILE launch permits a complete HQ animation cycle and keeps installed Home on its light canvas', () => {
+  for (const options of [
+    { pathname: '/portalite', mode: 'light' },
+    { pathname: '/portalite', mode: 'dark' },
+    { pathname: '/', entry: 'home', mode: 'dark' },
+  ]) {
+    const launch = staticLaunch(options), layer = launch.body.children[0], image = layer.children[0];
+    const theme = options.entry === 'home' ? 'light' : options.mode;
+    assert.match(image.src, new RegExp(`splash-mobile-hq/${theme}-loop\\.webp`));
+    if (options.entry === 'home') assert.equal(layer.style.backgroundColor, '#fdffff');
+    image.emit('load');
+    assert.deepEqual([...launch.timers.values()].map(timer => timer.delay), [1500]);
+    assert.equal(launch.body.children[0], layer);
+    launch.expire(1500);
+    assert.equal(launch.body.children.length, 0);
+    assert.deepEqual(launch.events, ['portalink:splash-exited']);
+  }
+});
+
+test('MOBILE reduced motion uses its HQ first frame while retaining the existing static display interval', () => {
+  for (const mode of ['light', 'dark']) {
+    const launch = staticLaunch({ pathname: '/portalite', mode, reducedMotion: true });
+    const image = launch.body.children[0].children[0];
+    assert.equal(image.src, mobileSplash.MOBILE_SPLASH_MEDIA[mode].poster);
+    image.emit('load');
+    assert.deepEqual([...launch.timers.values()].map(timer => timer.delay), [1000]);
+    launch.expire(1000);
+    assert.deepEqual(launch.events, ['portalink:splash-exited']);
   }
 });
 
@@ -467,6 +533,7 @@ function loader({ reduced = false, stillOnly = false, blocked = false, throws = 
     '../../hooks/useDialogViewport': { useDialogViewport(enabled=true) { const ref=h.react.useRef(null);viewportCalls.push({enabled,ref});return ref; } },
     '../auth/useEntryFieldViewport': { useEntryFieldViewport(ref, enabled) { entryViewportCalls.push({ref,enabled}); } },
     './splashPoster': { SPLASH_POSTER_DATA_URL: 'data:image/webp;base64,inline-poster-fixture' },
+    './mobileSplashMedia': mobileSplash,
     './StateViews': { LoadingState: 'LoadingState' },
   }, { window: h.window, document, Event });
   const onComplete = () => completed++;
@@ -518,14 +585,46 @@ test('both startup layouts have inline artwork immediately and request only the 
     const h=loader({presentation,timedIntro:true}),{poster,backup,media}=h.render();
     assert.match(poster.props.src,/^data:image\/webp;base64,/);
     assert.equal(poster.props.decoding,'sync');assert.equal(poster.props.style,undefined);
-    assert.equal(backup,false,'The609KB animated backup is not requested beside the cold video');
-    assert.equal(media.props.src,'/portalink-splash-mobile.mp4?v=9c1a9457');
-    assert.equal(media.props.width,512);assert.equal(media.props.height,720);
+    assert.equal(backup,false,'The animated backup is not requested beside the cold video');
+    assert.equal(media.props.src,presentation === 'mobile' ? mobileSplash.MOBILE_SPLASH_MEDIA.light.video : '/portalink-splash-mobile.mp4?v=9c1a9457');
+    assert.equal(media.props.width,presentation === 'mobile' ? 1152 : 512);assert.equal(media.props.height,presentation === 'mobile' ? 1704 : 720);
     assert.equal(media.props.loop,false);assert.equal(media.props.autoPlay,true);
     assert.equal(media.props.controls,false);assert.equal(media.props.preload,'auto');
     assert.equal(media.props.style.opacity,0);assert.equal(h.plays,1,'Playback starts before decoded or buffered readiness events');
     assert.equal([...h.timers.values()].some(timer=>timer.delay===100 || timer.delay===600),false);
     assert.equal(h.completed,0);h.unmount();assert.equal(h.timers.size,0);
+  }
+});
+
+test('only the actual MOBILE presentation changes welcome and embedded Hello World media', () => {
+  for (const options of [{ landing: welcome }, { welcomeMedia: true }]) {
+    const desktop = loader({ presentation: 'web', ...options });
+    const web = desktop.render();
+    assert.equal(web.media.props.src, '/portalink-splash-mobile.mp4?v=9c1a9457');
+    assert.equal(web.media.props.width,512); assert.equal(web.media.props.height,720);
+    assert.equal(web.tree.props['data-mobile-splash-hq'],undefined);
+    desktop.unmount();
+    const mobile = loader({ presentation: 'mobile', ...options });
+    const phone = mobile.render();
+    assert.equal(phone.media.props.src,mobileSplash.MOBILE_SPLASH_MEDIA.light.video);
+    assert.equal(phone.media.props.width,1152); assert.equal(phone.media.props.height,1704);
+    mobile.unmount();
+  }
+});
+
+test('preboot presentation stays with its selected media when viewport crosses the breakpoint before React adoption', () => {
+  for (const [current, selected] of [['web','mobile'], ['mobile','web']]) {
+    const h = loader({ presentation: current, bootVideo: {
+      paused:false, readyState:2, currentTime:.63,
+      dataset:{portalinkPainted:'true',portalinkPresentation:selected},
+    } });
+    const view = h.render();
+    assert.equal(h.presentation,selected);
+    assert.equal(view.poster.props.width,selected === 'mobile' ? 1152 : 512);
+    assert.equal(view.poster.props.height,selected === 'mobile' ? 1704 : 720);
+    assert.equal(view.media.type,'div'); assert.equal(h.host.children[0],h.video);
+    assert.equal(h.video.currentTime,.63); assert.equal(h.plays,0);
+    h.unmount();
   }
 });
 
@@ -994,7 +1093,7 @@ test('authenticated handoff replaces company entry with visible, focus-contained
   }
 });
 
-test('MOBILE preboot retains the supplied clip ratio, canvas and embedded artwork', () => {
+test('MOBILE preboot selects HQ media before its first request while WEB keeps its own first paint', () => {
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   const { MOBILE_PRESENTATION_QUERY } = compile('../src/presentation/useViewportPresentation.ts', { react: React });
   const preboot = html.match(/<div id="portalink-preboot"[\s\S]*?<\/div>/)?.[0];
@@ -1015,8 +1114,12 @@ test('MOBILE preboot retains the supplied clip ratio, canvas and embedded artwor
     'normal startup retains its picture; shared entry may hide it with a scoped rule');
   assert.match(html, /#portalink-preboot\s*\{[^}]*background-color:\s*#fdffff/);
   assert.match(html, /#portalink-preboot\s*\{[^}]*--portalink-media-ratio:\s*0\.7111111111/);
-  assert.match(preboot, /<video id="portalink-preboot-video"[^>]*data-mobile-src="\/portalink-splash-mobile\.mp4\?v=9c1a9457"/);
-  assert.doesNotMatch(preboot, /<video[^>]*\ssrc=/, 'Only the MOBILE early branch assigns its clip source');
+  const video = preboot.match(/<video id="portalink-preboot-video"[^>]*>/)?.[0];
+  assert.ok(video);
+  assert.doesNotMatch(video, /\ssrc=/, 'The initial tag cannot predownload the wrong presentation');
+  assert.ok(html.includes(mobileSplash.MOBILE_SPLASH_MEDIA.light.video));
+  assert.ok(html.includes("video.src = mobileVideoSrc;"));
+  assert.ok(preboot.includes(mobileSplash.MOBILE_SPLASH_MEDIA.light.poster));
   assert.match(preboot, /<video[^>]*autoplay muted playsinline[^>]*preload="auto"/);
 });
 

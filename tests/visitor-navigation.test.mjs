@@ -56,7 +56,7 @@ const named = name => ({ [name]: name });
 function nodes(tree) {
   if (!tree || typeof tree !== 'object') return [];
   if (Array.isArray(tree)) return tree.flatMap(nodes);
-  return [tree, ...nodes(tree.props?.children)];
+  return [tree, ...(tree.type === 'DesktopProfileHeader' ? [tree.props.navigation, tree.props.actions].flatMap(nodes) : []), ...nodes(tree.props?.children)];
 }
 const one = (tree, type) => nodes(tree).find(node => node.type === type);
 const button = (tree, label) => nodes(tree).find(node => node.type === 'button' && (node.props['aria-label'] === label || node.props.children === label));
@@ -66,6 +66,8 @@ function portalPopupFixture(presentation = 'mobile') {
   const focusCalls = [], h = hooks(), state = {};
   const { PortalProjectPopup } = load('components/profile/PortalProjectPopup.tsx', name => {
     if (name === 'react') return h.react;
+    if (name === 'lucide-react') return { XIcon: 'close-icon' };
+    if (name.endsWith('/useDialogViewport')) return { useDialogViewport: () => h.react.useRef(null) };
     if (name.endsWith('/projectPortals')) return projectPortals;
     if (name.endsWith('/portalHierarchy')) return portalHierarchy;
     if (name.endsWith('/useSavedPortalOrder')) return { useSavedPortalOrder: (_profile, _category, enabled) => enabled ? state.savedOrder : undefined };
@@ -81,6 +83,22 @@ function portalPopupFixture(presentation = 'mobile') {
   });
   return { PortalProjectPopup: props => h.render(() => PortalProjectPopup(props)), focusCalls, state };
 }
+
+test('MOBILE portal close dismisses independently from hierarchical Back and WEB keeps its existing controls', () => {
+  for (const presentation of ['mobile', 'web']) {
+    const h = portalPopupFixture(presentation), calls = [];
+    const tree = h.PortalProjectPopup({ profile, categoryId: 'portal', onClose: () => calls.push('close'),
+      onBack: () => calls.push('back'), onSelect() {} });
+    const dialog = nodes(tree).find(node => node.props?.role === 'dialog');
+    assert.equal(dialog.props['data-mobile-profile-popup'], presentation === 'mobile' ? '' : undefined);
+    const close = button(tree, 'Close portal');
+    assert.equal(Boolean(close), presentation === 'mobile');
+    if (close) { close.props.onClick(); assert.deepEqual(calls, ['close']); }
+    one(tree, 'MobilePortalProjectToolbar').props.onBack();
+    assert.equal(calls.at(-1), 'back');
+    assert.equal(calls.filter(call => call === 'close').length, presentation === 'mobile' ? 1 : 0);
+  }
+});
 
 test('shared portal shows the owner’s order on the first paint of project rows', () => {
   for (const presentation of ['mobile', 'web']) {
@@ -944,7 +962,7 @@ test('a retained inactive catalogue hides from interaction and propagates inacti
 test('retained project cards discard body popup state while inactive and ordinary cards remain active by default', () => {
   const h = hooks(), state = { active: undefined }, project = profile.projects[0];
   const { ProjectPreviewCard } = load('components/profile/ProjectPreviewCard.tsx', name => {
-    if (name.endsWith('/ProjectPageBrowsingContext')) return { useInlineProjectPages: () => false };
+    if (name.endsWith('/ProjectPageBrowsingContext')) return { useInlineProjectPages: () => false, useProjectPreviewColumns: () => 13 };
     if (name.endsWith('/cataloguePagePosition')) return { getCataloguePagePosition: () => undefined, rememberCataloguePagePosition() {} };
     if (name.endsWith('/cataloguePageNavigation')) return { withCataloguePageTarget: href => href };
     if (name.endsWith('/useInlineProjectContent')) return { useInlineProjectContent: ({ project }) => ({ project, metadataComplete: false, loading: false, error: null, retry() {} }) };
@@ -1034,13 +1052,15 @@ test('shared Journey permission still excludes disabled Timeline on both present
     denied.state.view = 'journey';
     for (const own of [true, false]) {
       denied.state.own = own;
-      assert.equal(one(denied.render(), 'JourneyToggle'), undefined);
+      const toggle = one(denied.render(), 'JourneyToggle');
+      if (presentation === 'mobile') assert.equal(toggle, undefined);
+      else assert.equal(toggle.props.showTimeline, false, 'The desktop Catalogue switch does not expose a disabled Timeline');
       assert.equal(one(denied.render(), 'lazy:../features/journey/JourneyView'), undefined);
     }
   }
 });
 
-test('WEB public Catalogue and Timeline share one compact identity toggle without a standalone pill', () => {
+test('WEB public Catalogue and Timeline share one desktop header toggle without a standalone pill', () => {
   const web = visitorProfileHarness({ presentation: 'web', showJourney: true });
   for (const view of ['portfolio', 'journey', 'portfolio']) {
     const previous = one(web.render(), 'JourneyToggle');
@@ -1052,10 +1072,10 @@ test('WEB public Catalogue and Timeline share one compact identity toggle withou
     assert.equal(direct.some(node => node.type === 'JourneyToggle'), false, 'No toggle remains below the links or employer overview');
     const header = nodes(tree).find(node => node.props?.className?.includes('profile-header-region'));
     assert.equal(React.Children.toArray(header.props.children).some(node => node.type === 'JourneyToggle'), false, 'Timeline has no second standalone header toggle');
-    const identity = nodes(header).find(node => node.props?.className?.includes('profile-identity-copy'));
-    const viewRow = nodes(identity).find(node => node.props?.className === 'profile-identity-view');
-    const toggle = one(viewRow, 'JourneyToggle');
-    assert.ok(toggle, 'The single switch is inside the name/location identity column');
+    assert.equal(nodes(header).some(node => node.props?.className === 'profile-identity-view'), false, 'The mobile identity does not duplicate WEB navigation');
+    const desktop = one(tree, 'DesktopProfileHeader');
+    const toggle = desktop.props.navigation;
+    assert.equal(toggle.type, 'JourneyToggle', 'The single switch remains in the established desktop header');
     assert.equal(toggle.props.view, view);
     assert.equal(web.state.view, view);
     assert.equal(one(nodes(tree).find(node => node.props?.id === 'profile-navigation-tools'), 'JourneyToggle'), undefined);
@@ -1071,14 +1091,14 @@ test('WEB public Catalogue and Timeline share one compact identity toggle withou
   web.dispose();
 });
 
-test('WEB category and Portals views retain their existing content without gaining identity tabs', () => {
+test('WEB category and Portals views retain their existing content without exposing Timeline', () => {
   const web = visitorProfileHarness({ presentation: 'web', showJourney: true });
   for (const view of ['portfolio', 'journey']) {
     web.state.view = view;
     web.state.categoryId = 'portal';
     let tree = web.render();
     assert.equal(tree.props['data-web-profile-header'], '');
-    assert.equal(one(tree, 'JourneyToggle'), undefined);
+    assert.equal(one(tree, 'JourneyToggle').props.showTimeline, false);
     assert.equal(one(tree, 'lazy:../features/journey/JourneyView'), undefined);
     assert.equal(one(tree, 'h2').props.children, 'Photography');
     assert.ok(button(tree, 'Back to profile'));
@@ -1086,7 +1106,7 @@ test('WEB category and Portals views retain their existing content without gaini
     web.state.categoryId = null;
     web.state.search.set('view', 'portals');
     tree = web.render();
-    assert.equal(one(tree, 'JourneyToggle'), undefined);
+    assert.equal(one(tree, 'JourneyToggle').props.showTimeline, false);
     assert.equal(one(tree, 'lazy:../features/journey/JourneyView'), undefined);
     const collection = one(tree, 'lazy:../components/profile/ProfileCollectionGrid');
     assert.equal(collection.props.shared, true); assert.equal(collection.props.kind, 'portals');

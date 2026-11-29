@@ -18,6 +18,7 @@ import { usePresentation } from '../../presentation/usePresentation';
 import { InterfaceIcon } from '../ui/InterfaceIcon';
 import { ModalPortal } from '../ui/ModalPortal';
 import './profile-audio.css';
+import './mobile-profile-popup.css';
 
 type ProfileAudioProps = {
   tracks: { track: ProfileAudioTrack; sourceKey: string }[];
@@ -388,19 +389,24 @@ export function ProfileAudio({ tracks, profileId, profileName, profileAvatar, ed
         onClick={event => event.stopPropagation()}>
         {visible && <ScreenBack action={back}>{null}</ScreenBack>}
         <section id={id} ref={dialog} role="dialog" aria-modal={visible || undefined} aria-labelledby={`${id}-title`}
-          aria-busy={busy || undefined} tabIndex={-1} data-ui-surface="popup" data-player={player || undefined} className="profile-audio-dialog">
+          aria-busy={busy || undefined} tabIndex={-1} data-ui-surface="popup" data-player={player || undefined}
+          data-mobile-profile-popup={presentation === 'mobile' ? '' : undefined} className="profile-audio-dialog">
+          {visible && presentation === 'mobile' && <button type="button" className="mobile-profile-popup-close"
+            data-ui-control="icon" data-control-size="md" data-control-variant="secondary"
+            disabled={busy} aria-label="Close profile audio" onClick={close}><InterfaceIcon icon={XIcon} /></button>}
+          <div className="profile-audio-content">
           {visible && !player && <header className="profile-audio-header">
             <div>
               <h2 id={`${id}-title`}>{heading}</h2>
               <p>{draft ? profileName : track?.artist || profileName}</p>
             </div>
-            <button type="button" data-ui-control="icon" data-control-size="md" data-control-variant="ghost"
-              disabled={busy} aria-label="Close profile audio" onClick={close}><InterfaceIcon icon={XIcon} /></button>
+            {presentation === 'web' && <button type="button" data-ui-control="icon" data-control-size="md" data-control-variant="ghost"
+              disabled={busy} aria-label="Close profile audio" onClick={close}><InterfaceIcon icon={XIcon} /></button>}
           </header>}
           {visible && player && track && <>
             <TrackCover key={JSON.stringify([track.coverUrl, profileAvatar])} url={track.coverUrl} avatar={profileAvatar} />
-            <button type="button" className="profile-audio-player-close" data-ui-control="icon" data-control-size="md" data-control-variant={presentation === 'mobile' ? 'danger' : 'secondary'}
-              disabled={busy} aria-label="Close profile audio" onClick={close}><InterfaceIcon icon={XIcon} /></button>
+            {presentation === 'web' && <button type="button" className="profile-audio-player-close" data-ui-control="icon" data-control-size="md" data-control-variant="secondary"
+              disabled={busy} aria-label="Close profile audio" onClick={close}><InterfaceIcon icon={XIcon} /></button>}
             <div className="profile-audio-player-panel">
               <div className="profile-audio-details">
                 <header className="profile-audio-header">
@@ -502,6 +508,7 @@ export function ProfileAudio({ tracks, profileId, profileName, profileAvatar, ed
               <button type="button" data-ui-control="button" data-control-size="md" data-control-variant="secondary" onClick={() => edit()}>Add audio</button>
             </div>)}
           {visible && error && <p role="alert" className="profile-audio-error">{error}</p>}
+          </div>
         </section>
       </div>
     </ModalPortal>

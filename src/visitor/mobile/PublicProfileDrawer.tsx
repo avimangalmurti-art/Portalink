@@ -3,6 +3,10 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { animate, motion, useMotionValue, useReducedMotion, useTransform } from 'framer-motion';
 import { useLocation } from 'react-router-dom';
 import { useModalFocus } from '../../hooks/useModalFocus';
+import { useDialogViewport } from '../../hooks/useDialogViewport';
+import { XIcon } from 'lucide-react';
+import { InterfaceIcon } from '../../components/ui/InterfaceIcon';
+import '../../components/profile/mobile-profile-popup.css';
 
 type Sample = { x: number; time: number };
 type Drag = { id: number; x: number; y: number; start: number; width: number; axis: 'pending' | 'x'; samples: Sample[] };
@@ -31,7 +35,7 @@ export function PublicProfileDrawer({ name, children, enabled = true, openReques
   const [visible, setVisible] = useState(false);
 
   const panelRef = useRef<HTMLDivElement>(null);
-  const layerRef = useRef<HTMLDivElement>(null);
+  const layerRef = useDialogViewport(visible);
   const openerRef = useRef<HTMLButtonElement>(null);
   const drag = useRef<Drag | null>(null);
   const suppressClick = useRef(false);
@@ -134,8 +138,9 @@ export function PublicProfileDrawer({ name, children, enabled = true, openReques
     </button>}
     <motion.div aria-hidden="true" className="mobile-shared-drawer-scrim" style={{ opacity }} onClick={close} />
     <motion.div ref={panelRef} id="mobile-shared-profile-navigation" role="dialog" aria-modal={visible || undefined} aria-label={`${name} navigation`}
-      aria-hidden={!visible} tabIndex={-1}
+      aria-hidden={!visible} tabIndex={-1} data-mobile-profile-popup=""
       className="mobile-shared-drawer-panel" style={{ opacity: progress }}>
+      {visible && <button type="button" data-ui-control="icon" data-control-size="md" data-control-variant="secondary" className="mobile-profile-popup-close" aria-label="Close portals" onClick={close}><InterfaceIcon icon={XIcon} size="lg" weight="semibold" /></button>}
       {visible ? children(close) : null}
     </motion.div>
   </div>;
