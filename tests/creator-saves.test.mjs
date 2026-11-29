@@ -22,6 +22,12 @@ function load(path, imports) {
   return exports;
 }
 const routes = load('../src/app/routes.ts', { '../components/navigation': { navigationDestinations: [] } });
+// Expand the extracted header's actual markup without running its scroll effects.
+const { DesktopProfileHeader } = load('../src/components/profile/DesktopProfileHeader.tsx', {
+  react: { ...React, useLayoutEffect() {}, useRef: current => ({ current }), useState: value => [value, () => {}] },
+  '../../presentation/usePresentation': { usePresentation: () => 'web' },
+  './CreatorAvatar': { CreatorAvatar: 'CreatorAvatar' },
+});
 
 test('personal destinations have canonical URLs and require authentication', () => {
   let location = { pathname: '/saved', search: '' };
@@ -184,9 +190,9 @@ test('opting out of creator-save screen actions preserves direct confirmed savin
 });
 
 const profileNodes = tree => !React.isValidElement(tree) ? [] : [tree,
-  ...(tree.type?.name === 'ProfileIdentityAndLinks' ? profileNodes(tree.type(tree.props)) : []),
-  ...(tree.type === 'DesktopProfileHeader' ? [tree.props.navigation, tree.props.actions].flatMap(profileNodes) : []),
-  ...React.Children.toArray(tree.props.children).flatMap(profileNodes)];
+  ...(['ProfileIdentityAndLinks', 'DesktopProfileHeader'].includes(tree.type?.name)
+    ? profileNodes(tree.type(tree.props))
+    : React.Children.toArray(tree.props.children).flatMap(profileNodes))];
 
 /** Runs the real profile and view-selection hook; unrelated descendants stay boundaries. */
 function timelineActionsHarness(presentation, viewerRole = 'visitor', followState = {}, profilePatch = {}) {
@@ -232,6 +238,7 @@ function timelineActionsHarness(presentation, viewerRole = 'visitor', followStat
     if (name.endsWith('/AuthContext')) return { useAuth: () => auth };
     if (name.endsWith('/ServicesContext')) return { useServices: () => ({ profiles: {} }) };
     if (name.endsWith('/usePresentation')) return { usePresentation: () => presentation };
+    if (name.endsWith('/DesktopProfileHeader')) return { DesktopProfileHeader };
     if (name.endsWith('/useJourneySelection')) return selection;
     if (name.endsWith('/journey')) return journey;
     if (name.endsWith('/CreatorSaveButton')) return { CreatorSaveButton };

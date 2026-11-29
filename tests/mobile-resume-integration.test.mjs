@@ -276,7 +276,8 @@ function bootstrapFixture({ pathname = '/', search = '', hash = '', mobile = tru
   const { ApplicationBootstrap } = r.load('src/app/ApplicationBootstrap.tsx', {
     '../features/sharing/shareModel': { handleFromPath: () => null }, '../features/sharing/sharedSettings': { sharedSettingsPath: () => undefined }, 'framer-motion': { AnimatePresence: 'animate-presence' },
     'react-router-dom': { Navigate: 'navigate', useLocation: () => route, matchPath: () => null }, '../App': { App: 'app-boundary' },
-    '../components/ui/PortalinkSplashLoader': { PortalinkSplashLoader: 'splash' }, '../components/ui/DesktopStartupSplash': { DesktopStartupSplash: 'desktop-splash' }, '../components/ui/StateViews': { ErrorState: 'error', LoadingState: 'loading' },
+    '../components/ui/PortalinkSplashLoader': { PortalinkSplashLoader: 'splash' }, '../components/ui/StateViews': { ErrorState: 'error', LoadingState: 'loading' },
+    '../components/ui/DesktopStartupSplash': { DesktopStartupSplash: 'desktop-splash' },
     '../components/auth/ProfessionalEntry': { ProfessionalEntry: 'professional-entry' },
     '../presentation/usePresentation': { PresentationContext: { Provider: 'presentation-provider' } },
     '../contexts/AuthContext': { useAuth: () => auth }, './routes': { routes, buildPath: () => '/share/profile' }, './splashLifecycle': { PORTALINK_SPLASH_EXIT_EVENT: 'splash-exit' },

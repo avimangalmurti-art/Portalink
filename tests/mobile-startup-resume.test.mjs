@@ -61,7 +61,8 @@ function fixture({ presentation = 'mobile', installed = false, installedHomeIntr
   const location = { pathname: path, search, hash, state, key: 'default' };
   const { ApplicationBootstrap } = sourceModule('src/app/ApplicationBootstrap.tsx', {
     react, 'framer-motion': { AnimatePresence: 'presence' }, 'react-router-dom': { Navigate: 'navigate', matchPath, useLocation: () => location },
-    '../App': { App: 'app' }, '../components/ui/PortalinkSplashLoader': { PortalinkSplashLoader: 'splash' }, '../components/ui/DesktopStartupSplash': { DesktopStartupSplash: 'desktop-splash' },
+    '../App': { App: 'app' }, '../components/ui/PortalinkSplashLoader': { PortalinkSplashLoader: 'splash' },
+    '../components/ui/DesktopStartupSplash': { DesktopStartupSplash: 'desktop-splash' },
     '../components/auth/ProfessionalEntry': { ProfessionalEntry: 'professional-entry' }, '../presentation/usePresentation': { PresentationContext: { Provider: 'presentation-provider' } },
     '../components/ui/StateViews': { LoadingState: 'loading', ErrorState: 'error' }, '../contexts/AuthContext': { useAuth: () => auth },
     './routes': { routes, buildPath: (_name, params) => `/share/${params.profileId}` }, './splashLifecycle': { PORTALINK_SPLASH_EXIT_EVENT: 'splash-exited' },

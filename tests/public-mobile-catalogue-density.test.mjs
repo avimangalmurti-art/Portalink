@@ -57,7 +57,7 @@ function fixture(initial = {}) {
   };
 }
 
-test('active MOBILE and WEB public images expose one named density control after the profile links', () => {
+test('active public images expose one named density control in the MOBILE links header or separate WEB header', () => {
  for (const presentation of ['mobile', 'web']) for (const viewerProfileId of [null, 'creator']) {
   const h = fixture({ presentation, viewerProfileId }), tree = h.render();
   const controls = densityControls(tree);
@@ -70,15 +70,21 @@ test('active MOBILE and WEB public images expose one named density control after
   const children = React.Children.toArray(details.props.children);
   const controlIndex = children.findIndex(node => node.type === 'density-control');
   const linksIndex = children.findIndex(node => node.props.id === 'profile-navigation-tools');
-  assert.ok(linksIndex >= 0, 'The existing links remain in the details');
+  assert.ok(linksIndex >= 0, 'The expanded identity retains its existing profile links');
+  const desktop = nodes(tree).find(node => node.type === 'desktop-profile-header');
   if (presentation === 'mobile') {
-    assert.ok(controlIndex > linksIndex, 'The mobile control follows the existing links inside the pinned header');
-    assert.equal(controlIndex, children.length - 1, 'The density control remains the last control in mobile header details');
+    assert.ok(controlIndex > linksIndex, 'MOBILE retains the density control after the links');
+    assert.equal(controlIndex, children.length - 1, 'MOBILE keeps density last inside its collapsing details');
+    assert.equal(desktop, undefined);
   } else {
-    assert.equal(controlIndex, -1, 'WEB does not duplicate its density control in the mobile header');
-    const desktop = nodes(tree).find(node => node.type === 'desktop-profile-header');
-    assert.ok(desktop, 'WEB retains its established compact desktop header');
-    assert.equal(densityControls(desktop)[0].props, controls[0].props, 'WEB density remains in the desktop header');
+    assert.equal(controlIndex, -1, 'WEB does not duplicate the control in the scrolling identity');
+    assert.equal(desktop.props.children.type, 'density-control', 'The separate WEB header owns the density control');
+    assert.equal(desktop.props.children.props.onChange, controls[0].props.onChange);
+    assert.equal(desktop.props.profile, h.profile);
+    assert.equal(desktop.props.navigation.type, 'journey-toggle');
+    assert.equal(desktop.props.navigation.props.view, 'portfolio');
+    const regions = React.Children.toArray(tree.props.children);
+    assert.ok(regions.findIndex(node => node.type === 'desktop-profile-header') > regions.findIndex(node => node.props['data-profile-header'] !== undefined), 'WEB keeps navigation after the expanded profile header');
   }
   assert.equal(controls[0].props.label, 'Projects per row');
   assert.equal(controls[0].props.columns, 3);
@@ -161,8 +167,9 @@ test('WEB category images expose the same local control without enabling owner a
   const h = fixture({ presentation: 'web', categoryId: 'work', view: 'journey', viewerProfileId: 'creator' });
   let tree = h.render();
   assert.equal(densityControls(tree).length, 1, 'The visible category wall owns its density even if Timeline was selected on the profile');
-  const desktop = nodes(tree).find(node => node.type === 'desktop-profile-header');
-  assert.equal(desktop.props.navigation.props.showTimeline, false, 'The WEB category header does not expose Timeline');
+  const navigation = nodes(tree).find(node => node.type === 'desktop-profile-header').props.navigation;
+  assert.equal(navigation.props.view, 'portfolio', 'The category header reflects its visible image catalogue');
+  assert.equal(navigation.props.showTimeline, false, 'A category does not gain Timeline access');
   densityControls(tree)[0].props.onPreview(6);
   tree = h.render();
   assert.equal(wall(tree).props.columns, 6);
