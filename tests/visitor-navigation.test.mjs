@@ -703,6 +703,20 @@ function visitorProfileHarness({ presentation = 'web', showJourney = false, appe
   const h = hooks(), followed = [], layoutRepair = [], state = { own: true, signedIn: true, resolveError: null, search: new URLSearchParams(), categoryId: null, view: 'portfolio', active: true };
   const profileDom = { inert: false };
   const bioProfile = { ...profile, headline: 'Jolly Good\nWorking across media.', portfolioHeadline: 'Independent designer', location: 'London', showJourney };
+  // Render the extracted header's real composition without running its DOM observers.
+  const headerReact = { ...React, useRef: value => ({ current: value }), useState: value => [value, () => {}], useLayoutEffect() {} };
+  const { DesktopProfileHeader } = load('components/profile/DesktopProfileHeader.tsx', name => {
+    if (name === 'react') return headerReact;
+    if (name.endsWith('/usePresentation')) return { usePresentation: () => presentation };
+    if (name === './CreatorAvatar') return named('CreatorAvatar');
+    throw new Error(name);
+  });
+  function renderHeader(tree) {
+    if (Array.isArray(tree)) return tree.map(renderHeader);
+    if (!React.isValidElement(tree)) return tree;
+    if (tree.type === DesktopProfileHeader) return DesktopProfileHeader(tree.props);
+    return React.cloneElement(tree, undefined, renderHeader(tree.props.children));
+  }
   const { VisitorProfileGrid } = load('visitor/VisitorProfileGrid.tsx', name => {
     if (name.endsWith('/projectPortals')) return projectPortals;
     if (name.endsWith('/portalHierarchy')) return portalHierarchy;
@@ -726,12 +740,13 @@ function visitorProfileHarness({ presentation = 'web', showJourney = false, appe
     if (name === '../features/profile/useProjectGridDensity') return { useProjectGridDensity: () => ({ columns: 3 }) };
     if (name === '../features/profile/profileLinks') return { resolveProfileLinks: (links, socialLinks) => { assert.equal(links, profile.links); assert.equal(socialLinks, profile.socialLinks); return links; } };
     if (name === '../utils/projectPresentation') return { getProjectAspectRatio: () => 1 };
+    if (name.endsWith('/DesktopProfileHeader')) return { DesktopProfileHeader };
     return named(name.split('/').at(-1));
   });
   const render = () => h.render(() => {
     const tree = VisitorProfileGrid({ profile: bioProfile, categoryId: state.categoryId, active: state.active, appearanceControls, onOpenPortals, onOpen() {}, onMessage() {}, onCollaboration() {}, onBack() { state.categoryId = null; } });
     tree.ref.current = profileDom; // React attaches the host before layout effects run.
-    return tree;
+    return renderHeader(tree);
   });
   return { render, state, followed, bioProfile, profileDom, layoutRepair, dispose: h.dispose };
 }
@@ -1029,18 +1044,24 @@ test('public catalogue, portal views and denied Timeline never mount a mobile to
 });
 
 test('shared Journey permission still excludes disabled Timeline on both presentations', () => {
+  const { JourneyToggle } = load('features/journey/JourneyToggle.tsx', name => name === 'react' ? React : {});
   for (const presentation of ['mobile', 'web']) {
     const denied = visitorProfileHarness({ presentation, showJourney: false });
     denied.state.view = 'journey';
     for (const own of [true, false]) {
       denied.state.own = own;
-      assert.equal(one(denied.render(), 'JourneyToggle'), undefined);
-      assert.equal(one(denied.render(), 'lazy:../features/journey/JourneyView'), undefined);
+      const tree = denied.render(), toggle = one(tree, 'JourneyToggle');
+      if (presentation === 'mobile') assert.equal(toggle, undefined);
+      else {
+        assert.equal(toggle.props.showTimeline, false);
+        assert.deepEqual(nodes(JourneyToggle(toggle.props)).filter(node => node.type === 'button').map(node => node.props.children), ['Catalogue']);
+      }
+      assert.equal(one(tree, 'lazy:../features/journey/JourneyView'), undefined);
     }
   }
 });
 
-test('WEB public Catalogue and Timeline share one compact identity toggle without a standalone pill', () => {
+test('WEB public Catalogue and Timeline share one sticky header toggle without a duplicate identity switch', () => {
   const web = visitorProfileHarness({ presentation: 'web', showJourney: true });
   for (const view of ['portfolio', 'journey', 'portfolio']) {
     const previous = one(web.render(), 'JourneyToggle');
@@ -1050,12 +1071,12 @@ test('WEB public Catalogue and Timeline share one compact identity toggle withou
     assert.equal(tree.props['data-public-image-catalogue'], undefined, 'The MOBILE catalogue boundary stays separate');
     assert.equal(nodes(tree).filter(node => node.type === 'JourneyToggle').length, 1);
     assert.equal(direct.some(node => node.type === 'JourneyToggle'), false, 'No toggle remains below the links or employer overview');
-    const header = nodes(tree).find(node => node.props?.className?.includes('profile-header-region'));
-    assert.equal(React.Children.toArray(header.props.children).some(node => node.type === 'JourneyToggle'), false, 'Timeline has no second standalone header toggle');
-    const identity = nodes(header).find(node => node.props?.className?.includes('profile-identity-copy'));
-    const viewRow = nodes(identity).find(node => node.props?.className === 'profile-identity-view');
+    const expanded = nodes(tree).find(node => node.props?.className?.includes('profile-header-region'));
+    assert.equal(one(expanded, 'JourneyToggle'), undefined, 'The expanded identity has no duplicate switch');
+    const header = nodes(tree).find(node => node.props?.className === 'desktop-profile-header');
+    const viewRow = nodes(header).find(node => node.props?.className === 'desktop-profile-views');
     const toggle = one(viewRow, 'JourneyToggle');
-    assert.ok(toggle, 'The single switch is inside the name/location identity column');
+    assert.ok(toggle, 'The single switch is inside the persistent desktop header');
     assert.equal(toggle.props.view, view);
     assert.equal(web.state.view, view);
     assert.equal(one(nodes(tree).find(node => node.props?.id === 'profile-navigation-tools'), 'JourneyToggle'), undefined);
@@ -1071,26 +1092,33 @@ test('WEB public Catalogue and Timeline share one compact identity toggle withou
   web.dispose();
 });
 
-test('WEB category and Portals views retain their existing content without gaining identity tabs', () => {
+test('WEB category and Portals views retain their content and offer Catalogue return without Timeline', () => {
+  const { JourneyToggle } = load('features/journey/JourneyToggle.tsx', name => name === 'react' ? React : {});
   const web = visitorProfileHarness({ presentation: 'web', showJourney: true });
   for (const view of ['portfolio', 'journey']) {
     web.state.view = view;
     web.state.categoryId = 'portal';
     let tree = web.render();
     assert.equal(tree.props['data-web-profile-header'], '');
-    assert.equal(one(tree, 'JourneyToggle'), undefined);
+    const categoryToggle = one(tree, 'JourneyToggle');
+    assert.equal(categoryToggle.props.showTimeline, false);
+    assert.deepEqual(nodes(JourneyToggle(categoryToggle.props)).filter(node => node.type === 'button').map(node => node.props.children), ['Catalogue']);
     assert.equal(one(tree, 'lazy:../features/journey/JourneyView'), undefined);
     assert.equal(one(tree, 'h2').props.children, 'Photography');
     assert.ok(button(tree, 'Back to profile'));
     assert.ok(one(tree, 'JustifiedImageWall'));
-    web.state.categoryId = null;
+    categoryToggle.props.onChange('portfolio');
+    assert.equal(web.state.categoryId, null);
     web.state.search.set('view', 'portals');
     tree = web.render();
-    assert.equal(one(tree, 'JourneyToggle'), undefined);
+    const portalsToggle = one(tree, 'JourneyToggle');
+    assert.equal(portalsToggle.props.showTimeline, false);
+    assert.deepEqual(nodes(JourneyToggle(portalsToggle.props)).filter(node => node.type === 'button').map(node => node.props.children), ['Catalogue']);
     assert.equal(one(tree, 'lazy:../features/journey/JourneyView'), undefined);
     const collection = one(tree, 'lazy:../components/profile/ProfileCollectionGrid');
     assert.equal(collection.props.shared, true); assert.equal(collection.props.kind, 'portals');
-    web.state.search.delete('view');
+    portalsToggle.props.onChange('portfolio');
+    assert.equal(web.state.search.has('view'), false);
   }
   web.dispose();
 });
