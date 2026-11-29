@@ -272,3 +272,96 @@ test('centered owner menu is opt-in and stays scoped to the overlay', () => {
  const home = harness(false, {centeredOwnerMenu:true}).render();
  assert.equal(nodes(home).find(n => 'data-project-description-overlay' in n.props).props['data-centered-owner-menu'], true);
 });
+
+test('desktop Bio panel presents the current text with one leading Close and no mobile grabber', () => {
+  const bio = 'A creator biography.\n\nA second paragraph with Unicode 🌍.';
+  const h = harness(false, { contentLabel: 'Bio', description: bio, desktopSidePanel: true });
+  const tree = h.render(), all = nodes(tree);
+  const overlay = all.find(node => 'data-project-description-overlay' in node.props);
+  const heading = all.find(node => node.type === 'header');
+  const body = all.find(node => node.props['aria-label'] === 'Bio text');
+  assert.equal(overlay.props['data-desktop-side-panel'], true);
+  assert.equal(overlay.props['data-presentation'], 'web');
+  assert.equal(all.find(node => node.type === 'section').props['aria-labelledby'], 'project-description-title');
+  assert.equal(React.Children.toArray(heading.props.children)[0].props['aria-label'], 'Close bio');
+  assert.equal(all.filter(node => node.type === 'button' && node.props['aria-label'] === 'Close bio').length, 1);
+  assert.equal(h.button('Expand bio sheet'), undefined);
+  assert.equal(h.button('Reduce bio sheet'), undefined);
+  assert.equal(h.button('Bio options'), undefined, 'Read-only profiles cannot expose owner editing');
+  assert.ok(nodes(body).some(node => node.props.text === bio));
+});
+
+test('desktop panel is absent from default project and mobile Bio/About sheets', () => {
+  for (const contentLabel of ['Description', 'Bio', 'About']) {
+    const h = harness(false, { contentLabel }), tree = h.render();
+    const overlay = nodes(tree).find(node => 'data-project-description-overlay' in node.props);
+    assert.equal(overlay.props['data-desktop-side-panel'], undefined);
+    assert.equal(overlay.props['data-presentation'], undefined);
+    assert.equal(tree.props['data-presentation'], 'mobile', 'The existing base presentation remains intact');
+    if (contentLabel !== 'Description') assert.ok(h.button(`Expand ${contentLabel.toLowerCase()} sheet`));
+  }
+});
+
+test('desktop Bio reading dismisses by Close, Escape or backdrop while clicks within the panel stay open', () => {
+  for (const action of ['close', 'escape', 'backdrop']) {
+    const h = harness(false, { contentLabel: 'Bio', desktopSidePanel: true });
+    const overlay = nodes(h.render()).find(node => 'data-project-description-overlay' in node.props);
+    const backdrop = {};
+    let stopped = 0, prevented = 0;
+    const pointerEvent = target => ({ target, currentTarget: backdrop, stopPropagation() { stopped++; }, preventDefault() { prevented++; } });
+    overlay.props.onPointerDown(pointerEvent({}));
+    assert.equal(h.closes, 0, 'Panel content must not trigger backdrop dismissal');
+    assert.equal(prevented, 0, 'Panel controls keep their normal pointer focus');
+    if (action === 'close') h.click('Close bio');
+    else if (action === 'escape') h.escape();
+    else overlay.props.onPointerDown(pointerEvent(backdrop));
+    assert.equal(h.closes, 1, action);
+    assert.equal(prevented, action === 'backdrop' ? 1 : 0, 'Desktop backdrop dismissal protects restored opener focus');
+    assert.ok(stopped > 0);
+  }
+  const mobile = harness(false, { contentLabel: 'About' });
+  const overlay = nodes(mobile.render()).find(node => 'data-project-description-overlay' in node.props);
+  const backdrop = {};
+  let prevented = false;
+  overlay.props.onPointerDown({ target: backdrop, currentTarget: backdrop, stopPropagation() {}, preventDefault() { prevented = true; } });
+  assert.equal(mobile.closes, 1);
+  assert.equal(prevented, false, 'The existing mobile backdrop pointer behavior is preserved');
+});
+
+test('desktop Bio owner editing keeps its draft and dirty-discard protection inside the same panel', async () => {
+  const editor = { isEditing: false, phase: 'idle', value: 'Saved biography', isDirty: false, isSaving: false,
+    open() { this.isEditing = true; this.phase = 'editing'; },
+    onChange(value) { this.value = value; this.isDirty = true; },
+    save() { this.phase = 'saved'; this.savedValue = this.value; this.isDirty = false; },
+    async close() { this.isEditing = false; this.phase = 'idle'; this.isDirty = false; return true; },
+  };
+  const h = harness(false, { contentLabel: 'Bio', desktopSidePanel: true, textEditor: editor });
+  h.click('Bio options'); h.click('Edit bio');
+  const input = () => nodes(h.render()).find(node => node.type === 'textarea');
+  assert.equal(input().props['aria-label'], 'Bio');
+  input().props.onChange({ target: { value: 'Keep this draft\nAcross dismissal attempts.' } });
+  h.click('Close bio');
+  assert.equal(h.closes, 0);
+  assert.ok(h.button('Keep editing'));
+  h.click('Keep editing');
+  assert.equal(input().props.value, editor.value);
+  h.escape();
+  assert.equal(h.closes, 0);
+  assert.ok(h.button('Keep editing'));
+  h.click('Keep editing');
+  editor.isSaving = true;
+  h.click('Close bio'); h.escape();
+  assert.equal(h.closes, 0);
+  assert.equal(h.button('Keep editing'), undefined, 'A pending save must not offer a competing discard');
+  editor.isSaving = false;
+  nodes(h.render()).find(node => node.type === 'form').props.onSubmit({ preventDefault() {} });
+  assert.ok(nodes(h.render()).some(node => node.props.text === editor.savedValue));
+  h.click('Done');
+  assert.equal(h.closes, 0, 'Saving returns to reading in the same panel');
+  assert.equal(nodes(h.render()).find(node => 'data-project-description-overlay' in node.props).props['data-desktop-side-panel'], true);
+  assert.deepEqual(h.calls, [], 'Profile Bio must not invoke project editor services');
+  h.click('Bio options'); h.click('Edit bio');
+  input().props.onChange({ target: { value: 'Discard this change' } });
+  h.click('Close bio'); await h.click('Discard changes');
+  assert.equal(h.closes, 1);
+});

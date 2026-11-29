@@ -65,30 +65,43 @@ function nodes(tree) {
 }
 const controls = tree => nodes(tree).filter(node => node.type === 'a' || node.type === 'button');
 const label = node => node.props['aria-label'];
-const main = (tree, collapsed) => nodes(tree).find(node => node.type === 'nav' && label(node) === (collapsed ? 'Compact main destinations' : 'Main destinations'));
+const main = tree => nodes(tree).find(node => node.type === 'nav' && label(node) === 'Main destinations');
 const footer = tree => nodes(tree).find(node => node.props.className?.split(' ').includes('sidebar-account-footer'));
-const toolsRail = tree => nodes(tree).find(node => node.type === 'nav' && label(node) === 'Workspace tools');
-const workspaceTools = (tree, collapsed) => collapsed ? footer(tree) : toolsRail(tree);
+const group = (tree, name) => nodes(main(tree)).find(node => node.props.role === 'group' && label(node) === name);
 const named = (tree, name) => controls(tree).find(node => label(node) === name);
 
-test('authenticated WEB destinations place Insights first and Portal search fifth in expanded and collapsed navigation', () => {
+test('authenticated WEB destinations share one categorized left rail in expanded and collapsed navigation', () => {
   for (const collapsed of [false, true]) {
-    const tree = harness({ collapsed }).render(), nav = main(tree, collapsed), items = controls(nav);
-    assert.deepEqual(items.map(label), ['Open Insights', 'Open Saved', 'Open Portalink world view', 'Open Home', 'Open Portal search', 'Search accounts', 'Open messages', 'Open your profile']);
-    assert.equal(items[0].type, 'a'); assert.equal(items[0].props.href, '/insights'); assert.equal(items[0].props.title, 'Insights');
-    assert.equal(items[4].type, 'a'); assert.equal(items[4].props.href, '/portal-search'); assert.equal(items[4].props.title, 'Portal search');
-    assert.ok(nodes(items[4]).some(node => node.type === 'interface-icon' && node.props.icon === 'portal-ring-icon'));
-    assert.equal(items[4].props.onClick, undefined, 'Portal search retains native Router link activation');
-    assert.equal(items[1].props.href, '/saved'); assert.equal(items[7].props.href, '/p/owner');
+    const tree = harness({ collapsed }).render(), nav = main(tree), items = controls(nav);
+    assert.equal(nodes(tree).filter(node => node.type === 'nav').length, 1);
+    assert.match(nav.props.className, /\bsidebar-tools-rail\b/);
+    assert.equal(footer(tree), undefined);
+    const categories = nodes(nav).filter(node => node.props.role === 'group');
+    assert.deepEqual(categories.map(label), ['Explore', 'Work', 'Connect', 'Preferences']);
+    assert.deepEqual(categories.map(category => controls(category).map(label)), [
+      ['Open Home', 'Open Portalink world view', 'Open Portal search', 'Search accounts'],
+      ['Open Saved', 'Open Insights', 'Open Studio', ...(collapsed ? [] : ['Upload project'])],
+      ['Open Activity', 'Open messages', 'Open your profile'],
+      ['Open settings', 'Switch to dark appearance'],
+    ]);
+    for (const category of categories) assert.match(category.props.className, /\bsidebar-rail-category\b/);
+    assert.match(group(tree, 'Preferences').props.className, /\bsidebar-rail-preferences\b/);
+    for (const item of items) {
+      assert.match(item.props.className, /\bsidebar-rail-slot\b/);
+      assert.equal(controls(tree).filter(other => label(other) === label(item)).length, 1);
+    }
+    for (const [name, href, title] of [['Open Insights', '/insights', 'Insights'], ['Open Portal search', '/portal-search', 'Portal search'], ['Open Saved', '/saved', 'Saved'], ['Open your profile', '/p/owner', 'Open your profile']]) {
+      const item = named(nav, name);
+      assert.equal(item.type, 'a'); assert.equal(item.props.href, href); assert.equal(item.props.title, title);
+      assert.equal(item.props.onClick, undefined, 'Router links retain native activation and modified-click behavior');
+    }
+    const globeIcon = nodes(named(nav, 'Open Portal search')).find(node => node.type === 'interface-icon');
+    assert.equal(typeof globeIcon.props.icon, 'function');
+    const globe = globeIcon.props.icon();
+    assert.equal(globe.props['data-desktop-splash-target'], '');
+    assert.equal(globe.props['aria-hidden'], 'true');
     assert.equal(items.some(node => node.props.disabled), false, 'Both former inactive slots now hold usable links');
     assert.ok(items.every(node => node.props['aria-current'] === undefined));
-    if (!collapsed) {
-      const rows = nodes(nav).filter(node => node.props.role === 'group');
-      assert.deepEqual(rows.map(row => controls(row).map(label)), [items.slice(0, 4).map(label), items.slice(4).map(label)]);
-    }
-    assert.equal(controls(tree).filter(node => label(node) === 'Open Insights').length, 1);
-    assert.equal(controls(tree).filter(node => label(node) === 'Open Portal search').length, 1);
-    assert.equal(controls(tree).filter(node => label(node) === 'Open Activity').length, 1);
   }
 });
 
@@ -97,41 +110,37 @@ test('personal links retain their own active flags and canonical routes in both 
     ['isInsightsActive', 'Open Insights', '/insights'], ['isPortalSearchActive', 'Open Portal search', '/portal-search'],
   ]) {
     const tree = harness({ collapsed }).render({ [flag]: true });
-    const selectedItems = controls(main(tree, collapsed)).filter(node => node.props['aria-current'] === 'page');
+    const selectedItems = controls(main(tree)).filter(node => node.props['aria-current'] === 'page');
     assert.deepEqual(selectedItems.map(label), [selected]);
     assert.equal(selectedItems[0].props.href, path);
-    assert.match(selectedItems[0].props.className, collapsed ? /surface-selected/ : /font-semibold/,
-      'Each existing tile variant retains its selected presentation');
-    assert.ok(controls(workspaceTools(tree, collapsed)).every(node => node.props['aria-current'] === undefined), 'Workspace tools never inherit unrelated route selection');
+    assert.match(selectedItems[0].props.className, /surface-selected|font-semibold/,
+      'Each link retains its selected presentation');
+    assert.ok(controls(group(tree, 'Preferences')).every(node => node.props['aria-current'] === undefined), 'Preferences never inherit unrelated route selection');
   }
 });
 
-test('authenticated WEB tools appear once in the expanded strip or compact footer', () => {
+test('authenticated WEB tools retain their native links and preferences in both rail sizes', () => {
   for (const collapsed of [false, true]) for (const theme of ['light', 'dark']) {
-    const h = harness({ collapsed, theme }), tree = h.render(), items = controls(workspaceTools(tree, collapsed));
-    assert.equal(collapsed ? toolsRail(tree) : footer(tree), undefined);
-    assert.deepEqual(items.map(label), [
-      'Open settings', 'Open Studio', 'Open Activity', ...(collapsed ? [] : ['Upload project']),
-      `Switch to ${theme === 'light' ? 'dark' : 'light'} appearance`,
-    ]);
-    for (const item of items) assert.equal(controls(tree).filter(other => label(other) === label(item)).length, 1);
-    for (const [index, href, title, icon] of [[1, '/studio', 'Studio', icons.WarehouseIcon], [2, '/notifications', 'Activity', icons.BellIcon]]) {
-      const destination = items[index];
+    const h = harness({ collapsed, theme }), tree = h.render(), preferences = controls(group(tree, 'Preferences'));
+    assert.deepEqual(preferences.map(label), ['Open settings', `Switch to ${theme === 'light' ? 'dark' : 'light'} appearance`]);
+    for (const [name, href, title, icon] of [['Open Studio', '/studio', 'Studio', icons.WarehouseIcon], ['Open Activity', '/notifications', 'Activity', icons.BellIcon]]) {
+      const destination = named(main(tree), name);
       assert.equal(destination.type, 'a'); assert.equal(destination.props.disabled, undefined);
       assert.equal(destination.props.href, href); assert.equal(destination.props.title, title);
       assert.equal(destination.props.onClick, undefined, 'Router links keep native activation and modified-click behavior');
       assert.equal(destination.props['aria-current'], undefined);
-      assert.match(destination.props.className, collapsed ? /sidebar-rail-slot/ : /sidebar-primary-control/);
+      assert.match(destination.props.className, /sidebar-rail-slot/);
       assert.ok(nodes(destination).some(node => node.type === 'interface-icon' && node.props.icon === icon));
+      assert.equal(controls(tree).filter(other => label(other) === name).length, 1);
     }
-    items[0].props.onClick(); items.at(-1).props.onClick();
+    preferences[0].props.onClick(); preferences[1].props.onClick();
     assert.deepEqual(h.calls, ['settings', ['theme', theme === 'light' ? 'dark' : 'light']]);
   }
 });
 
 test('Upload project opens the upload flow once from the expanded WEB rail', () => {
   const h = harness();
-  const upload = named(toolsRail(h.render()), 'Upload project');
+  const upload = named(group(h.render(), 'Work'), 'Upload project');
   assert.equal(upload.type, 'button');
   assert.equal(upload.props.title, 'Upload project');
   assert.ok(nodes(upload).some(node => node.type === 'interface-icon' && node.props.icon === icons.PlusIcon));
@@ -140,17 +149,21 @@ test('Upload project opens the upload flow once from the expanded WEB rail', () 
   assert.equal(named(h.render({ isCollapsed: true }), 'Upload project'), undefined);
 });
 
-test('signed-out WEB preserves upper inactive Portals and Studio without exposing personal destination links or footer markers', () => {
+test('signed-out WEB keeps unavailable slots in their categories without exposing personal destination links', () => {
   for (const collapsed of [false, true]) {
     const h = harness({ collapsed, authenticated: false }), tree = h.render({ isInsightsActive: true, isActivityActive: true, isStudioActive: true, isPortalSearchActive: true });
-    const items = controls(main(tree, collapsed));
-    assert.deepEqual(items.map(label), ['Portals unavailable', 'Open Saved', 'Open Portalink world view', 'Open Home', 'Studio unavailable', 'Search accounts', 'Open messages', 'Open your profile']);
-    assert.equal(items[0].props.disabled, true); assert.equal(items[4].props.disabled, true);
-    assert.equal(items[0].props.onClick, undefined); assert.equal(items[4].props.onClick, undefined);
+    assert.deepEqual(controls(group(tree, 'Explore')).map(label), ['Open Home', 'Open Portalink world view', 'Studio unavailable', 'Search accounts']);
+    assert.deepEqual(controls(group(tree, 'Work')).map(label), ['Open Saved', 'Portals unavailable']);
+    assert.deepEqual(controls(group(tree, 'Connect')).map(label), ['Open messages', 'Open your profile']);
+    for (const name of ['Portals unavailable', 'Studio unavailable']) {
+      assert.equal(named(tree, name).props.disabled, true);
+      assert.equal(named(tree, name).props.onClick, undefined);
+      assert.equal(named(tree, name).props['aria-current'], undefined);
+    }
     assert.equal(named(tree, 'Open Insights'), undefined); assert.equal(named(tree, 'Open Activity'), undefined);
     assert.equal(named(tree, 'Open Studio'), undefined); assert.equal(named(tree, 'Open Portal search'), undefined);
     assert.equal(named(tree, 'Upload project'), undefined);
-    assert.deepEqual(controls(workspaceTools(tree, collapsed)).map(label), ['Open settings', 'Switch to dark appearance']);
+    assert.deepEqual(controls(group(tree, 'Preferences')).map(label), ['Open settings', 'Switch to dark appearance']);
     assert.equal(controls(tree).filter(node => label(node) === 'Portals unavailable').length, 1);
     assert.equal(controls(tree).filter(node => label(node) === 'Studio unavailable').length, 1);
   }
@@ -160,9 +173,11 @@ test('the WEB swap preserves collapse and existing Home, world, search, messages
   const h = harness(), props = { profileHref: undefined };
   let tree = h.render(props);
   named(tree, 'Collapse sidebar').props.onClick(); tree = h.render(props);
-  assert.ok(main(tree, true));
+  assert.ok(main(tree));
+  assert.equal(named(main(tree), 'Expand sidebar'), undefined, 'The structural toggle stays outside the destination rail');
   named(tree, 'Expand sidebar').props.onClick(); tree = h.render(props);
-  assert.ok(main(tree, false));
+  assert.ok(main(tree));
+  assert.equal(named(main(tree), 'Collapse sidebar'), undefined);
   for (const target of ['Open Home', 'Open Portalink world view', 'Search accounts', 'Open messages', 'Open your profile']) named(tree, target).props.onClick();
   assert.deepEqual(h.calls, [['collapsed', true], ['collapsed', false], ['navigate', 'Today'], 'world', 'search', ['messages'], 'profile']);
 });
@@ -179,7 +194,8 @@ test('MOBILE renders its actual five-destination dock without WEB personal links
     assert.equal(items[2].props.onClick, undefined);
     const icon = nodes(items[2]).find(node => node.type === 'interface-icon');
     assert.equal(icon.props.icon, 'portal-ring-icon'); assert.equal(icon.props.weight, 'medium');
-    assert.equal(footer(tree), undefined); assert.equal(toolsRail(tree), undefined);
+    assert.equal(footer(tree), undefined); assert.equal(main(tree), undefined);
+    assert.equal(nodes(tree).some(node => node.props.className?.split(' ').includes('sidebar-tools-rail')), false);
     assert.equal(nodes(tree).some(node => node.type === 'aside'), false);
     items[1].props.onClick();
     assert.deepEqual(h.calls, [['messages', undefined, true]], 'The dock retains its existing fromDock context');
@@ -215,10 +231,9 @@ test('Portal search works without a profile href while WEB destinations remain u
   for (const collapsed of [true, false]) {
     const web = harness({ presentation: 'web', collapsed });
     const webTree = web.render();
-    assert.deepEqual(controls(main(webTree, collapsed)).map(label), ['Open Insights', 'Open Saved', 'Open Portalink world view', 'Open Home', 'Open Portal search', 'Search accounts', 'Open messages', 'Open your profile']);
-    assert.deepEqual(controls(workspaceTools(webTree, collapsed)).map(label), [
-      'Open settings', 'Open Studio', 'Open Activity', ...(collapsed ? [] : ['Upload project']), 'Switch to dark appearance',
-    ]);
+    assert.equal(named(main(webTree), 'Open Portal search').props.href, '/portal-search');
+    assert.equal(named(main(webTree), 'Open your profile').props.href, '/p/owner');
+    assert.equal(named(main(webTree), 'Open Portal search').props.onClick, undefined);
     assert.deepEqual(web.calls, []);
   }
 });
@@ -229,11 +244,11 @@ test('WEB tools use only their own active flags in either sidebar size', () => {
     ['isStudioActive', 'Open Studio', '/studio'], ['isActivityActive', 'Open Activity', '/notifications'],
   ]) {
     const tree = harness({ collapsed }).render({ [flag]: true });
-    const selectedItems = controls(workspaceTools(tree, collapsed)).filter(node => node.props['aria-current'] === 'page');
+    const selectedItems = controls(main(tree)).filter(node => node.props['aria-current'] === 'page');
     assert.deepEqual(selectedItems.map(label), [selected]);
     assert.equal(selectedItems[0].props.href, href);
-    assert.match(selectedItems[0].props.className, collapsed ? /surface-selected/ : /font-semibold/);
-    assert.ok(controls(main(tree, collapsed)).every(node => node.props['aria-current'] === undefined), 'Footer routes cannot select a main destination');
+    assert.match(selectedItems[0].props.className, /surface-selected|font-semibold/);
+    assert.ok(controls(group(tree, 'Explore')).every(node => node.props['aria-current'] === undefined), 'Workspace routes cannot select an exploration destination');
     assert.equal(controls(tree).filter(node => label(node) === selected).length, 1);
   }
 });

@@ -28,9 +28,17 @@ const { PlatformGrid } = compile('../src/components/profile/PlatformGrid.tsx', n
   return placeholder;
 });
 const contextActions = compile('../src/presentation/mobile/contextActions.ts', () => placeholder);
+// Expand the extracted header's actual markup without running its scroll effects.
+const { DesktopProfileHeader } = compile('../src/components/profile/DesktopProfileHeader.tsx', name => {
+  if (name === 'react') return { ...React, useLayoutEffect() {}, useRef: current => ({ current }), useState: value => [value, () => {}] };
+  if (name.endsWith('/usePresentation')) return { usePresentation: () => 'web' };
+  return placeholder;
+});
 function nodes(tree, includeHidden = false) {
   if (!tree || typeof tree !== 'object' || (!includeHidden && (tree.props?.hidden || tree.props?.style?.display === 'none'))) return [];
-  return [tree, ...(['ProfileIdentityAndLinks','ProfileStats'].includes(tree.type?.name) ? nodes(tree.type(tree.props), includeHidden) : []), ...React.Children.toArray(tree.props?.children).flatMap(child => nodes(child, includeHidden))];
+  return [tree, ...(['ProfileIdentityAndLinks','ProfileStats','DesktopProfileHeader'].includes(tree.type?.name)
+    ? nodes(tree.type(tree.props), includeHidden)
+    : React.Children.toArray(tree.props?.children).flatMap(child => nodes(child, includeHidden)))];
 }
 
 const profileContent = tree => nodes(tree).find(node => node.props?.id === 'profile-content');
@@ -257,6 +265,7 @@ function profileHarness(search = '', options = {}) {
     if (name === 'react-router-dom') return { useLocation: () => ({ state: null }), useNavigate: () => (target, options) => navigation.push({ target, options }), useSearchParams: () => [params, (update, options) => { params = update(params); navigation.push(options); }] };
     if (name.endsWith('/routes')) return routes;
     if (name.endsWith('/usePresentation')) return { usePresentation: () => options.presentation ?? 'web' };
+    if (name.endsWith('/DesktopProfileHeader')) return { DesktopProfileHeader };
     if (name.endsWith('/useMobileHeaderMaterial')) return { useMobileHeaderMaterial() {} };
     if (name.endsWith('/useProfileSwipeReturn')) return { useProfileSwipeReturn() {} };
     if (name.endsWith('/useMobilePortalPopupSize')) return { useMobilePortalPopupSize: () => ({ current: null }) };
@@ -357,7 +366,9 @@ test('profile Journey controls retain owner/public permissions, editor guard and
     const toggle = nodes(tree).find(node => node.type === 'JourneyToggle');
     assert.equal(nodes(tree).filter(node => node.type === 'JourneyToggle').length, 1);
     const identity = nodes(tree).find(node => node.type?.name === 'ProfileIdentityAndLinks');
-    assert.equal(identity.props.profileView.props, toggle.props);
+    assert.equal(identity.props.profileView, undefined);
+    const header = nodes(tree).find(node => node.type === DesktopProfileHeader);
+    assert.equal(header.props.navigation.props, toggle.props);
     assert.ok(nodes(tree).find(node => node.type === 'EmployerOverview'));
     const tools = nodes(tree).find(node => node.props?.id === 'profile-navigation-tools');
     assert.equal(nodes(tools).some(node => node.type === 'JourneyToggle'), false);
@@ -890,7 +901,7 @@ test('mobile other-creator profiles omit options and hold actions while preservi
   let webBacks = 0;
   const web = profileHarness('', { presentation: 'web', viewerRole: 'visitor', props: { onBack: () => webBacks++ } });
   const webTree = web.render();
-  const header = nodes(webTree).find(node => node.props?.className === 'profile-compact-header');
+  const header = nodes(webTree).find(node => node.type === DesktopProfileHeader);
   const back = nodes(header).find(node => node.props?.['aria-label'] === 'Back to previous screen');
   assert.ok(back); back.props.onClick(); assert.equal(webBacks, 1);
   assert.equal(nodes(webTree).some(node => node.props?.['aria-label'] === 'Profile options'), false);

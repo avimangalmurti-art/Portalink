@@ -62,6 +62,7 @@ function fixture({ presentation = 'mobile', installed = false, installedHomeIntr
   const { ApplicationBootstrap } = sourceModule('src/app/ApplicationBootstrap.tsx', {
     react, 'framer-motion': { AnimatePresence: 'presence' }, 'react-router-dom': { Navigate: 'navigate', matchPath, useLocation: () => location },
     '../App': { App: 'app' }, '../components/ui/PortalinkSplashLoader': { PortalinkSplashLoader: 'splash' },
+    '../components/ui/DesktopStartupSplash': { DesktopStartupSplash: 'desktop-splash' },
     '../components/auth/ProfessionalEntry': { ProfessionalEntry: 'professional-entry' }, '../presentation/usePresentation': { PresentationContext: { Provider: 'presentation-provider' } },
     '../components/ui/StateViews': { LoadingState: 'loading', ErrorState: 'error' }, '../contexts/AuthContext': { useAuth: () => auth },
     './routes': { routes, buildPath: (_name, params) => `/share/${params.profileId}` }, './splashLifecycle': { PORTALINK_SPLASH_EXIT_EVENT: 'splash-exited' },
@@ -197,12 +198,12 @@ test('MOBILE account entry stays gated through cancellation and ignores another 
 
 test('restored WEB prepares Home under the intro without using MOBILE resume or install capture', () => {
   const h = fixture({ presentation: 'web', initializing: false }); h.render(); h.settle();
-  assert.equal(h.app.type, 'app'); assert.equal(h.splash.type, 'splash');
+  assert.equal(h.app.type, 'app'); assert.equal(h.splash.type, 'desktop-splash');
   const key = h.splash.key;
   assert.equal(h.app.props.homeStartupPending, true); assert.equal(h.destination.props.enabled, false); assert.ok(h.captures.every(enabled => enabled === false));
   h.app.props.onHomeStartupShellReady(true); h.rerender(); h.settle(); assert.equal(h.app.props.homeStartupPending, true);
   h.app.props.onHomeStartupReady(true); h.app.props.onHomeStartupShellReady(true); h.rerender(); h.settle();
-  assert.equal(h.splash.key, key); assert.equal(h.splash.props.stillOnly, false);
+  assert.equal(h.splash.key, key); assert.equal(h.splash.props.introCompleted, false);
   assert.equal(h.trace.some(item => item[0] === 'pause-video'), false);
   h.splash.props.onComplete(); h.rerender(); h.settle(); assert.equal(h.splash, null);
   assert.equal(h.app.props.homeStartupPending, false);

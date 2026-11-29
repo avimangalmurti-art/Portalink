@@ -34,11 +34,12 @@ type Props = {
   fullScreenEditor?: boolean;
   directEditAction?: boolean;
   centeredOwnerMenu?: boolean;
+  desktopSidePanel?: boolean;
   onClose: () => void;
 };
 
 /** A mobile reading sheet. Authoring still belongs to the existing project boundary. */
-export function MobileProjectDescriptionSheet({ projectId, projectTitle, description, typeface, details, ownerActions, creatorHeader, editor, textEditor, contentLabel = 'Description', emptyMessage = 'This project has no description.', fullScreenEditor = false, directEditAction = false, centeredOwnerMenu = false, onClose }: Props) {
+export function MobileProjectDescriptionSheet({ projectId, projectTitle, description, typeface, details, ownerActions, creatorHeader, editor, textEditor, contentLabel = 'Description', emptyMessage = 'This project has no description.', fullScreenEditor = false, directEditAction = false, centeredOwnerMenu = false, desktopSidePanel = false, onClose }: Props) {
   const viewportRef = useDialogViewport();
   useDescriptionSheetScrollBoundary(viewportRef);
   const panelRef = useRef<HTMLElement>(null);
@@ -101,13 +102,14 @@ export function MobileProjectDescriptionSheet({ projectId, projectTitle, descrip
   const topEditorActions = writingScreen && (directEditAction || contentLabel === 'Description');
   const host = document.fullscreenElement ?? document.querySelector('.app-shell') ?? document.body;
   return createPortal(<div data-presentation="mobile"><div ref={viewportRef} data-project-description-overlay="" data-centered-owner-menu={centeredOwnerMenu || undefined} data-centered-project={contentLabel === 'Description' || undefined}
+    data-presentation={desktopSidePanel ? 'web' : undefined} data-desktop-side-panel={desktopSidePanel || undefined}
     style={{ top: 'var(--dialog-viewport-top, 0px)', height: 'var(--dialog-viewport-height, 100dvh)' }}
-    onPointerDown={event => { stop(event); if (event.target === event.currentTarget) dismiss(); }}
+    onPointerDown={event => { stop(event); if (event.target === event.currentTarget) { if (desktopSidePanel) event.preventDefault(); dismiss(); } }}
     onPointerUp={stop} onClick={event => { stop(event); if (menuOpen) setMenuOpen(false); }}
     onDoubleClick={stop} onTouchMove={stop} onWheel={stop} onKeyDown={stop}>
     <section ref={panelRef} id="mobile-project-popup" role="dialog" aria-modal="true" aria-labelledby={contentLabel !== 'Description' || projectTitle ? 'project-description-title' : undefined} aria-label={contentLabel === 'Description' && !projectTitle ? 'Project information' : undefined}
       tabIndex={-1} data-ui-surface={writingScreen ? undefined : contentLabel === 'Description' ? 'popup' : 'sheet'} data-media-interaction="" data-writing-screen={writingScreen || undefined} data-top-editor-actions={topEditorActions || undefined} data-expanded={expanded || undefined} className="mobile-project-description-sheet">
-      {contentLabel !== 'Description' && !writingScreen && <button type="button" className="project-description-grabber" aria-label={expanded ? `Reduce ${label} sheet` : `Expand ${label} sheet`} aria-expanded={expanded}
+      {!desktopSidePanel && contentLabel !== 'Description' && !writingScreen && <button type="button" className="project-description-grabber" aria-label={expanded ? `Reduce ${label} sheet` : `Expand ${label} sheet`} aria-expanded={expanded}
         onClick={() => { if (!moved.current) setExpanded(value => !value); moved.current = false; }}
         onPointerDown={event => {
           if (!event.isPrimary || event.button !== 0 || busy) return;
@@ -140,6 +142,7 @@ export function MobileProjectDescriptionSheet({ projectId, projectTitle, descrip
         }} onPointerCancel={() => { moved.current = false; resetDrag(); }} onLostPointerCapture={() => { if (drag.current) { moved.current = false; resetDrag(); } }}><span /></button>}
       {creatorHeader && !editing && <div className="project-popup-identity">{creatorHeader}<button type="button" data-ui-control="icon" data-control-size="md" data-control-variant="secondary" className="project-popup-close" aria-label={`Close ${label}`} onClick={() => dismiss()}><XIcon aria-hidden="true" /></button></div>}
       <header className="project-description-heading">
+        {desktopSidePanel && <button type="button" aria-label={`Close ${label}`} disabled={busy} onClick={() => dismiss()}><XIcon aria-hidden="true" /></button>}
         {(contentLabel !== 'Description' || projectTitle) && <h2 id="project-description-title" style={{ fontFamily: typeface }}>{contentLabel === 'Description' ? projectTitle : contentLabel}</h2>}
         {writingScreen && phase !== 'load-failed' && <TextFormattingToolbar variant="dropdown" inputRef={textareaRef} value={activeEditor.value} onChange={activeEditor.onChange} disabled={busy || phase === 'loading'} maxLength={activeEditor.maxLength} />}
         {topEditorActions && (phase === 'load-failed'
@@ -154,7 +157,7 @@ export function MobileProjectDescriptionSheet({ projectId, projectTitle, descrip
             </>}
           </div>}
         </div>}
-        {(!creatorHeader || editing) && <button type="button" aria-label={`Close ${label}`} disabled={busy} onClick={() => dismiss()}><XIcon aria-hidden="true" /></button>}
+        {!desktopSidePanel && (!creatorHeader || editing) && <button type="button" aria-label={`Close ${label}`} disabled={busy} onClick={() => dismiss()}><XIcon aria-hidden="true" /></button>}
       </header>
       {discard ? null : editing && !saved ? <form className="project-description-editor" onSubmit={event => { event.preventDefault(); if (!busy) void activeEditor.save(); }}>
         {phase === 'loading' ? <p role="status">Loading {label}…</p> : phase !== 'load-failed' && <><textarea ref={textareaRef}

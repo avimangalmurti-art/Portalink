@@ -35,6 +35,7 @@ function bootstrap(presentation, authenticated = true, search = authenticated ? 
     react, 'framer-motion': { AnimatePresence: 'presence' },
     'react-router-dom': { Navigate: 'navigate', matchPath: () => null, useLocation: () => ({ pathname: '/', search, hash: '' }) },
     '../App': { App: 'app' }, '../components/ui/PortalinkSplashLoader': { PortalinkSplashLoader: 'splash' },
+    '../components/ui/DesktopStartupSplash': { DesktopStartupSplash: 'desktop-splash' },
     '../components/auth/ProfessionalEntry': { ProfessionalEntry: 'professional-entry' },
     '../components/ui/StateViews': { ErrorState: 'error', LoadingState: 'loading' },
     '../contexts/AuthContext': { useAuth: () => auth },
@@ -63,9 +64,9 @@ function bootstrap(presentation, authenticated = true, search = authenticated ? 
 }
 
 test('restored WEB plays the opening before Home Retry and retains account and attempt readiness', () => {
- const h=bootstrap('web');let [app,presence]=h.render();const splash=presence.props.children;assert.equal(splash.props.stillOnly,false);assert.equal(app.props.homeStartupPending,true);const old=app.props;
+ const h=bootstrap('web');let [app,presence]=h.render();const splash=presence.props.children;assert.equal(splash.type,'desktop-splash');assert.equal(splash.props.introCompleted,false);assert.equal(app.props.homeStartupPending,true);const old=app.props;
  h.timeout();const pending=h.render();assert.equal(pending[1].props.children.key,splash.key);assert.equal(pending[3],false);
- splash.props.onComplete();const timeout=h.render();assert.equal(timeout[1].props.children,null);timeout[3].props.children.props.onRetry();[app,presence]=h.render();assert.equal(app.props.homeStartupAttempt,1);assert.equal(presence.props.children.props.loading,true);assert.equal(presence.props.children.props.stillOnly,true);
+ splash.props.onComplete();const timeout=h.render();assert.equal(timeout[1].props.children,null);timeout[3].props.children.props.onRetry();[app,presence]=h.render();assert.equal(app.props.homeStartupAttempt,1);assert.equal(presence.props.children.type,'desktop-splash');assert.equal(presence.props.children.props.loading,true);assert.equal(presence.props.children.props.introCompleted,true,'Retry retains the completed intro without replay');
  old.onHomeStartupReady(true);old.onHomeStartupShellReady(true);assert.equal(h.render()[0].props.homeStartupPending,true,'Old attempt cannot uncover Home');
  app.props.onHomeStartupReady(true);app.props.onHomeStartupShellReady(true);h.render();assert.equal(h.render()[0].props.homeStartupPending,false);
 });
@@ -75,17 +76,17 @@ test('restored WEB keeps playing even when Home is already ready', () => {
  const splash=presence.props.children;
  app.props.onHomeStartupReady(true);app.props.onHomeStartupShellReady(true);
  [app,presence]=h.render();assert.equal(app.props.homeStartupPending,false);
- assert.equal(presence.props.children.key,splash.key);assert.equal(presence.props.children.props.stillOnly,false);
+ assert.equal(presence.props.children.key,splash.key);assert.equal(presence.props.children.type,'desktop-splash');assert.equal(presence.props.children.props.introCompleted,false);
  splash.props.onComplete();assert.equal(h.render()[1].props.children,null);
 });
 
 test('completed WEB opening stays visible with a loading mark until Home content and shell settle', () => {
  const h=bootstrap('web');let [app,presence]=h.render();const opening=presence.props.children;
- assert.equal(opening.props.loading,false);
+ assert.equal(opening.type,'desktop-splash');assert.equal(opening.props.introCompleted,false);
  opening.props.onComplete();[app,presence]=h.render();
  assert.equal(presence.props.children.key,opening.key);
  assert.equal(presence.props.children.props.loading,true);
- assert.equal(presence.props.children.props.stillOnly,false,'The completed native frame remains visible');
+ assert.equal(presence.props.children.type,'desktop-splash');assert.equal(presence.props.children.props.introCompleted,true,'The completed desktop artwork remains visible without replay');
  app.props.onHomeStartupReady(true);[app,presence]=h.render();
  assert.equal(presence.props.children.props.loading,true);
  app.props.onHomeStartupShellReady(true);[app,presence]=h.render();
@@ -95,10 +96,11 @@ test('completed WEB opening stays visible with a loading mark until Home content
 
 test('ordinary signed-out WEB keeps the intro mounted until account choices can appear', () => {
  const h=bootstrap('web',false,'');const splash=h.render()[1].props.children;
+ assert.equal(splash.type,'desktop-splash');
  assert.equal(splash.props.landing,undefined);
- assert.equal(splash.props.stillOnly,false);
+ assert.equal(splash.props.introCompleted,false);
  splash.props.onComplete();const accountEntry=h.render()[1].props.children;
- assert.equal(accountEntry.key,splash.key);
+ assert.equal(accountEntry.type,'splash');assert.equal(accountEntry.key,splash.key);
  assert.equal(accountEntry.props.landing.ready,true);
 });
 
