@@ -166,9 +166,8 @@ function NavTile({
 
 
 }: {label: string;icon: InterfaceIconSource;isActive: boolean;activeClassName: string;onSelect?: () => void;href?: string;ariaLabel?: string;title?: string;isProfileTile?: boolean;disabled?: boolean;}) {
-  // The destination name remains available to assistive technology and as a
-  // native tooltip, while the four-button panel itself stays icon-only.
-  const className = `ps-nav-item nav-button sidebar-primary-control shape-compact mx-auto flex items-center justify-center text-center transition-colors focus:outline-none ${isActive ? `${activeClassName} font-semibold` : 'font-medium'}`;
+  // Icon-only rail controls keep their destination names and native tooltips.
+  const className = `nav-button sidebar-rail-slot shape-compact mx-auto flex shrink-0 items-center justify-center text-center transition-colors focus:outline-none ${isActive ? `${activeClassName} font-semibold` : 'font-medium'}`;
   if (href && !disabled) {
     return <Link to={href} aria-label={ariaLabel ?? label} title={title ?? ariaLabel ?? label} aria-current={isActive ? 'page' : undefined} data-profile-tile={isProfileTile ? '' : undefined} className={className}>
         <InterfaceIcon icon={Icon} weight="medium" />
@@ -181,22 +180,25 @@ function NavTile({
 
 /** A visible Portal destination marker, reserved until its route is designed. */
 function PortalNetworkTile() {
-  return <button type="button" disabled aria-label="Portals unavailable" title="Portals is not available yet" className="ps-nav-item nav-button sidebar-primary-control reserved-network-control shape-compact mx-auto flex items-center justify-center focus:outline-none">
+  return <button type="button" disabled aria-label="Portals unavailable" title="Portals is not available yet" className="nav-button sidebar-rail-slot reserved-network-control shape-compact mx-auto flex shrink-0 items-center justify-center focus:outline-none">
       <InterfaceIcon icon={PortalRingIcon} weight="medium" />
     </button>;
 }
 
 /** Personal destinations keep their routes and selected states in either rail. */
-function PersonalNavigationTile({ destination, collapsed = false, active }: {destination: 'notifications' | 'insights' | 'studio' | 'portalSearch';collapsed?: boolean;active: boolean;}) {
-  const label = destination === 'notifications' ? 'Activity' : destination === 'insights' ? 'Insights' : destination === 'studio' ? 'Studio' : 'Portal search';
-  const Icon = destination === 'notifications' ? BellIcon : destination === 'insights' ? ChartNoAxesColumnIcon : destination === 'studio' ? WarehouseIcon : PortalRingIcon;
-  const href = destination === 'portalSearch' ? '/portal-search' : buildPath(destination);
-  if (!collapsed) return <NavTile label={label} icon={Icon} isActive={active} activeClassName="" href={href} ariaLabel={`Open ${label}`} title={label} />;
-  return <Link to={href} aria-label={`Open ${label}`} title={label} aria-current={active ? 'page' : undefined} className={`sidebar-rail-slot nav-button shape-compact flex shrink-0 items-center justify-center transition-colors hover:bg-[var(--surface-hover)] focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${active ? 'bg-[var(--surface-selected)] text-[var(--accent-text)]' : 'text-[var(--text-secondary)]'}`}><InterfaceIcon icon={Icon} size="sm" weight="medium" /></Link>;
+function DesktopPortalSearchIcon() {
+  return <span data-desktop-splash-target="" className="desktop-portal-search-globe" aria-hidden="true" />;
 }
 
-function SettingsTrigger({ collapsed, onOpen }: { collapsed: boolean; onOpen: () => void }) {
-  return <button type="button" onClick={onOpen} aria-label="Open settings" title="Settings" className={`nav-button ${collapsed ? 'sidebar-rail-slot' : 'sidebar-primary-control mx-auto'} shape-compact flex shrink-0 items-center justify-center transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]`}>
+function PersonalNavigationTile({ destination, active }: {destination: 'notifications' | 'insights' | 'studio' | 'portalSearch';active: boolean;}) {
+  const label = destination === 'notifications' ? 'Activity' : destination === 'insights' ? 'Insights' : destination === 'studio' ? 'Studio' : 'Portal search';
+  const Icon = destination === 'notifications' ? BellIcon : destination === 'insights' ? ChartNoAxesColumnIcon : destination === 'studio' ? WarehouseIcon : DesktopPortalSearchIcon;
+  const href = destination === 'portalSearch' ? '/portal-search' : buildPath(destination);
+  return <NavTile label={label} icon={Icon} isActive={active} activeClassName="" href={href} ariaLabel={`Open ${label}`} title={label} />;
+}
+
+function SettingsTrigger({ onOpen }: { onOpen: () => void }) {
+  return <button type="button" onClick={onOpen} aria-label="Open settings" title="Settings" className="nav-button sidebar-rail-slot shape-compact flex shrink-0 items-center justify-center transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">
     <InterfaceIcon icon={SettingsIcon} size="sm" weight="medium" />
   </button>;
 }
@@ -632,22 +634,43 @@ export function Sidebar({
     </button>;
   if (isMobile) return <MobileNavigation onMessages={fromDock=>onMessagesOpen(undefined,fromDock)}
     onProfile={onProfileOpen} profileHref={profileHref} isProfileActive={isProfileActive} />;
-  const workspaceTools = <>
-    <SettingsTrigger collapsed={isSidebarCollapsed} onOpen={onControlCenterOpen} />
-    {isAuthenticated && <>
-      <PersonalNavigationTile destination="studio" collapsed={isSidebarCollapsed} active={isStudioActive} />
-      <PersonalNavigationTile destination="notifications" collapsed={isSidebarCollapsed} active={isActivityActive} />
-      {!isSidebarCollapsed && <button type="button" onClick={onUploadProject} aria-label="Upload project" title="Upload project" className="nav-button sidebar-primary-control shape-compact flex shrink-0 items-center justify-center transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">
-        <InterfaceIcon icon={PlusIcon} size="sm" weight="medium" />
-      </button>}
-    </>}
-    <button type="button" onClick={() => onThemeChange(theme === 'dark' ? 'light' : 'dark')}
-      aria-label={theme === 'dark' ? 'Switch to light appearance' : 'Switch to dark appearance'}
-      title={theme === 'dark' ? 'Light appearance' : 'Dark appearance'} data-system-color=""
-      className={`nav-button ${isSidebarCollapsed ? 'sidebar-rail-slot' : 'sidebar-primary-control'} shape-compact flex items-center justify-center bg-transparent text-[var(--text-secondary)] transition-colors duration-[var(--m-fast)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]`}>
-      <InterfaceIcon icon={theme === 'dark' ? SunIcon : MoonIcon} size="sm" weight="medium" />
-    </button>
-  </>;
+  const desktopNavigation = <nav className="sidebar-tools-rail" data-collapsed={isSidebarCollapsed ? '' : undefined} aria-label="Main destinations">
+    {liveShow && isSidebarCollapsed && <button type="button" onClick={onLeaveShow} aria-label={`Leave live session: ${liveShow}`} title={`Live — ${liveShow}`} data-static-icon="" className="sidebar-rail-slot shape-compact shrink-0 focus:outline-none">
+      <Disc3Icon data-keep-color="" className="h-4 w-4" aria-hidden="true" style={{ color: 'var(--live-accent)' }} />
+    </button>}
+    <div className="sidebar-rail-destinations scrollbar-hidden">
+      <div role="group" aria-label="Explore" className="sidebar-rail-category">
+        {primaryNav.map((item) => <NavTile key={item.label} label={item.displayLabel} icon={item.icon} isActive={activeTarget === 'home'} activeClassName="" onSelect={() => handleNavigate(item.label)} ariaLabel={`Open ${item.displayLabel}`} />)}
+        <NavTile label="Portalink connection" icon={SatelliteDishIcon} isActive={activeTarget === 'portalink'} activeClassName="" onSelect={onPortalinkOpen} ariaLabel="Open Portalink world view" />
+        {isAuthenticated ? <PersonalNavigationTile destination="portalSearch" active={isPortalSearchActive} /> : <NavTile label="Studio" icon={WarehouseIcon} isActive={false} activeClassName="" ariaLabel="Studio unavailable" title="Studio is not available yet" disabled />}
+        <NavTile label="Search" icon={UserSearchIcon} isActive={activeTarget === 'search'} activeClassName="" ariaLabel="Search accounts" onSelect={onSearchOpen} />
+      </div>
+      <div role="group" aria-label="Work" className="sidebar-rail-category">
+        <NavTile label="Saved" icon={BookmarkIcon} isActive={isSavedActive} activeClassName="" ariaLabel="Open Saved" title="Saved" href={buildPath('saved')} />
+        {isAuthenticated ? <PersonalNavigationTile destination="insights" active={isInsightsActive} /> : <PortalNetworkTile />}
+        {isAuthenticated && <>
+          <PersonalNavigationTile destination="studio" active={isStudioActive} />
+          {!isSidebarCollapsed && <button type="button" onClick={onUploadProject} aria-label="Upload project" title="Upload project" className="nav-button sidebar-rail-slot shape-compact flex shrink-0 items-center justify-center transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">
+            <InterfaceIcon icon={PlusIcon} size="sm" weight="medium" />
+          </button>}
+        </>}
+      </div>
+      <div role="group" aria-label="Connect" className="sidebar-rail-category">
+        {isAuthenticated && <PersonalNavigationTile destination="notifications" active={isActivityActive} />}
+        <NavTile label="Messages" icon={MessageCircleIcon} isActive={activeTarget === 'messages'} activeClassName="" onSelect={() => onMessagesOpen()} ariaLabel="Open messages" isProfileTile />
+        <NavTile label="Profile" icon={CircleUserRoundIcon} isActive={activeTarget === 'profile'} activeClassName="" onSelect={handleProfileOpen} href={profileHref} ariaLabel="Open your profile" isProfileTile />
+      </div>
+    </div>
+    <div role="group" aria-label="Preferences" className="sidebar-rail-category sidebar-rail-preferences">
+      <SettingsTrigger onOpen={onControlCenterOpen} />
+      <button type="button" onClick={() => onThemeChange(theme === 'dark' ? 'light' : 'dark')}
+        aria-label={theme === 'dark' ? 'Switch to light appearance' : 'Switch to dark appearance'}
+        title={theme === 'dark' ? 'Light appearance' : 'Dark appearance'} data-system-color=""
+        className="nav-button sidebar-rail-slot shape-compact flex shrink-0 items-center justify-center bg-transparent text-[var(--text-secondary)] transition-colors duration-[var(--m-fast)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">
+        <InterfaceIcon icon={theme === 'dark' ? SunIcon : MoonIcon} size="sm" weight="medium" />
+      </button>
+    </div>
+  </nav>;
   return <>
       {/* Collapsed, the rail is the whole width: the aside's own side padding was
          insetting the surface by 10px on each side while the divider sat inside
@@ -664,7 +687,6 @@ export function Sidebar({
            mark off the rail's axis. With the padding gone the tile centres in the
            column, which is the sidebar's own centre. */}
         <div data-material="navigation" className={`ps-panel sidebar-surface relative z-10 flex h-full min-h-0 flex-col overflow-hidden border-r pb-2 ${isSidebarCollapsed ? 'px-0' : 'side-panel-content-inset'}`}>
-          {!isSidebarCollapsed && <nav className="sidebar-tools-rail" aria-label="Workspace tools">{workspaceTools}</nav>}
           {/* Collapsed, the rail owns the rhythm: brand, then destinations, all
              on one axis with one gap. Expanded, this is the header row. */}
           <div className={`global-control-header shrink-0 ${isSidebarCollapsed ? 'sidebar-rail sidebar-rail-brand justify-center' : 'justify-between gap-1.5'}`}>
@@ -682,67 +704,8 @@ export function Sidebar({
             {!isSidebarCollapsed && sidebarToggle}
           </div>
 
-          {/* The live indicator joins the same rail so it inherits the rhythm
-             instead of carrying its own margin. */}
-          {liveShow && isSidebarCollapsed && <div className="sidebar-rail shrink-0">
-              <button type="button" onClick={onLeaveShow} aria-label={`Leave live session: ${liveShow}`} title={`Live — ${liveShow}`} data-static-icon="" className="sidebar-rail-slot shape-compact focus:outline-none">
-                <Disc3Icon data-keep-color="" className="h-4 w-4" aria-hidden="true" style={{
-              color: 'var(--live-accent)'
-            }} />
-              </button>
-            </div>}
-
-          {isSidebarCollapsed ? <>
-              {/* One stacked group on one axis: identical squares, one shared
-               gap, no per-item margins or padding. */}
-              <nav className="scrollbar-hidden sidebar-rail sidebar-group min-h-0 flex-1 overflow-y-auto" aria-label="Compact main destinations">
-                {isAuthenticated ? <PersonalNavigationTile destination="insights" collapsed active={isInsightsActive} /> : <button type="button" disabled aria-label="Portals unavailable" title="Portals is not available yet" className="nav-button reserved-network-control shape-compact sidebar-rail-slot focus:outline-none">
-                  <InterfaceIcon icon={PortalRingIcon} weight="medium" />
-                </button>}
-                <Link to={buildPath('saved')} aria-label="Open Saved" title="Saved" aria-current={isSavedActive ? 'page' : undefined} className="nav-button shape-compact sidebar-rail-slot flex items-center justify-center transition-colors focus:outline-none">
-                  <InterfaceIcon icon={BookmarkIcon} weight="medium" />
-                </Link>
-                <button type="button" onClick={onPortalinkOpen} aria-label="Open Portalink world view" aria-current={activeTarget === 'portalink' ? 'page' : undefined} className="nav-button shape-compact sidebar-rail-slot transition-colors focus:outline-none">
-                  <InterfaceIcon icon={SatelliteDishIcon} weight="medium" />
-                </button>
-                {primaryNav.map((item) => {
-              const Icon = item.icon;
-              return <button key={item.label} type="button" onClick={() => handleNavigate(item.label)} aria-label={`Open ${item.displayLabel}`} title={item.displayLabel} aria-current={activeTarget === 'home' ? 'page' : undefined} className="nav-button shape-compact sidebar-rail-slot transition-colors focus:outline-none"><InterfaceIcon icon={Icon} weight="medium" /></button>;
-            })}
-                {isAuthenticated ? <PersonalNavigationTile destination="portalSearch" collapsed active={isPortalSearchActive} /> : <button type="button" disabled aria-label="Studio unavailable" title="Studio is not available yet" className="nav-button shape-compact sidebar-rail-slot transition-colors focus:outline-none">
-                  <InterfaceIcon icon={WarehouseIcon} weight="medium" />
-                </button>}
-                <button type="button" onClick={onSearchOpen} aria-label="Search accounts" className="nav-button shape-compact sidebar-rail-slot transition-colors focus:outline-none">
-                  <InterfaceIcon icon={UserSearchIcon} weight="medium" />
-                </button>
-                <button type="button" onClick={() => onMessagesOpen()} aria-label="Open messages" aria-current={activeTarget === 'messages' ? 'page' : undefined} className="nav-button shape-compact sidebar-rail-slot transition-colors focus:outline-none" data-profile-tile="">
-                  <InterfaceIcon icon={MessageCircleIcon} weight="medium" />
-                </button>
-                {profileHref ? <Link to={profileHref} aria-label="Open your profile" title="Profile" aria-current={activeTarget === 'profile' ? 'page' : undefined} data-profile-tile="" className="nav-button shape-compact sidebar-rail-slot flex items-center justify-center transition-colors focus:outline-none">
-                    <InterfaceIcon icon={CircleUserRoundIcon} weight="medium" />
-                  </Link> : <button type="button" onClick={handleProfileOpen} aria-label="Open your profile" title="Profile" aria-current={activeTarget === 'profile' ? 'page' : undefined} data-profile-tile="" className="nav-button shape-compact sidebar-rail-slot transition-colors focus:outline-none">
-                    <InterfaceIcon icon={CircleUserRoundIcon} weight="medium" />
-                  </button>}
-              </nav>
-            </> : <>
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden" aria-label="Navigation and work">
-            <nav className="ps-nav-grid side-panel-control-stack shrink-0" aria-label="Main destinations">
-              <div className="sidebar-network-grid w-full">
-                <div role="group" aria-label="Main navigation row one" className="contents">
-                  {isAuthenticated ? <PersonalNavigationTile destination="insights" active={isInsightsActive} /> : <PortalNetworkTile />}
-                  <NavTile label="Saved" icon={BookmarkIcon} isActive={isSavedActive} activeClassName="" ariaLabel="Open Saved" title="Saved" href={buildPath('saved')} />
-                  <NavTile label="Portalink connection" icon={SatelliteDishIcon} isActive={activeTarget === 'portalink'} activeClassName="" onSelect={onPortalinkOpen} ariaLabel="Open Portalink world view" />
-                  {primaryNav.map((item) => <NavTile key={item.label} label={item.displayLabel} icon={item.icon} isActive={activeTarget === 'home'} activeClassName="" onSelect={() => handleNavigate(item.label)} ariaLabel={`Open ${item.displayLabel}`} />)}
-                </div>
-                <div role="group" aria-label="Main navigation row two" className="contents">
-                  {isAuthenticated ? <PersonalNavigationTile destination="portalSearch" active={isPortalSearchActive} /> : <NavTile label="Studio" icon={WarehouseIcon} isActive={false} activeClassName="" ariaLabel="Studio unavailable" title="Studio is not available yet" disabled />}
-                  <NavTile label="Search" icon={UserSearchIcon} isActive={activeTarget === 'search'} activeClassName="" ariaLabel="Search accounts" onSelect={onSearchOpen} />
-                  <NavTile label="Messages" icon={MessageCircleIcon} isActive={activeTarget === 'messages'} activeClassName="" onSelect={() => onMessagesOpen()} ariaLabel="Open messages" isProfileTile />
-                  <NavTile label="Profile" icon={CircleUserRoundIcon} isActive={activeTarget === 'profile'} activeClassName="" onSelect={handleProfileOpen} href={profileHref} ariaLabel="Open your profile" isProfileTile />
-                </div>
-              </div>
-            </nav>
-
+          {desktopNavigation}
+          {!isSidebarCollapsed && <div className="flex min-h-0 flex-1 flex-col overflow-hidden" aria-label="Navigation and work">
             {/* Major separation: primary navigation → portfolio context. The
                  section label needs air on both sides to read as a section
                  rather than as another navigation item. */}
@@ -816,11 +779,7 @@ export function Sidebar({
                 </div>
               </SidebarSection>
             </div>}
-          </div>
-
-          </>}
-
-          {isSidebarCollapsed && <div className="sidebar-account-footer sidebar-rail mt-auto shrink-0 border-t border-[var(--hairline)]">{workspaceTools}</div>}
+          </div>}
         </div>
         {!isSidebarCollapsed && <ResizablePanelHandle side="right" value={mainSidebarWidth.width} min={184} max={360} onResize={mainSidebarWidth.updateWidth} onResizeEnd={mainSidebarWidth.commitWidth} onReset={mainSidebarWidth.resetWidth} label="Resize main navigation. Double-click to restore the default width." />}
       </aside>

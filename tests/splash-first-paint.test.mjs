@@ -6,11 +6,12 @@ import vm from 'node:vm';
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const poster = readFileSync(new URL('../src/components/ui/splashPoster.ts', import.meta.url), 'utf8').match(/SPLASH_POSTER_DATA_URL = '([^']+)'/)[1];
 
-test('first artwork is identical and embedded in HTML and React without waiting for an image request', () => {
+test('MOBILE first artwork is identical and embedded in HTML and React without waiting for an image request', () => {
   const preboot = html.slice(html.indexOf('id="portalink-preboot"'), html.indexOf('<script type="module" src="/src/index.tsx"'));
   assert.ok(preboot.includes(`src="${poster}"`));
   assert.doesNotMatch(preboot, /<source/);
-  assert.match(preboot, /<video id="portalink-preboot-video" src="\/portalink-splash-mobile\.mp4\?v=9c1a9457"[^>]*autoplay muted playsinline/);
+  assert.match(preboot, /<video id="portalink-preboot-video" data-mobile-src="\/portalink-splash-mobile\.mp4\?v=9c1a9457"[^>]*autoplay muted playsinline/);
+  assert.doesNotMatch(preboot, /<video[^>]*\ssrc=/, 'The browser must not request MOBILE media before the presentation branch runs');
   assert.ok(html.indexOf('id="portalink-preboot-video"') < html.indexOf('id="root"'), 'React cannot replace the already-playing video while mounting');
   assert.match(preboot, /width="512" height="720" decoding="sync" fetchpriority="high"/);
   const bytes = Buffer.from(poster.split(',')[1], 'base64');
@@ -19,34 +20,39 @@ test('first artwork is identical and embedded in HTML and React without waiting 
   assert.match(readFileSync(new URL('../src/components/ui/PortalinkSplashLoader.tsx', import.meta.url), 'utf8'), /SPLASH_POSTER_DATA_URL/);
 });
 
-function earlyVideoFixture({ shared = false, reduced = false, legacy = false, hidden = false, blocked = false } = {}) {
+function earlyVideoFixture({ shared = false, reduced = false, legacy = false, hidden = false, blocked = false, mobile = true, appearance = 'light', installed = false } = {}) {
   const videoEvents = new Map(), documentEvents = new Map(), windowEvents = new Map(), frames = new Map();
-  let plays = 0, pauses = 0, frameId = 0;
+  let plays = 0, pauses = 0, loads = 0, frameId = 0;
   const video = {
-    dataset: {}, style: { opacity: '0' }, paused: true, readyState: 0, ended: false, currentTime: 0,
+    dataset: { mobileSrc: '/portalink-splash-mobile.mp4?v=9c1a9457' }, style: { opacity: '0' }, paused: true, readyState: 0, ended: false, currentTime: 0,
     removeAttribute(name) { this.removedAttribute = name; },
     addEventListener: (name, callback) => videoEvents.set(name, callback),
     removeEventListener: name => videoEvents.delete(name),
     play() { plays++; return blocked ? Promise.reject(Error('autoplay blocked')) : Promise.resolve(); },
     pause() { pauses++; this.paused = true; },
+    load() { loads++; },
     requestVideoFrameCallback: legacy ? undefined : callback => { const id = ++frameId; frames.set(id, callback); return id; },
     cancelVideoFrameCallback: id => frames.delete(id),
   };
-  const document = { hidden, documentElement: { hasAttribute: () => shared }, getElementById: () => video,
+  const desktopPoster = { dataset: { lightSrc: '/desktop-splash/poster-light.webp', darkSrc: '/desktop-splash/poster-dark.webp' } };
+  const document = { hidden, documentElement: { dataset: { appearance }, hasAttribute: name => name === 'data-shared-view' ? shared : name === 'data-installed-home-launch' ? installed : false },
+    getElementById: id => id === 'portalink-preboot-video' ? video : id === 'portalink-desktop-preboot-poster' ? desktopPoster : null,
     addEventListener: (name, callback) => documentEvents.set(name, callback), removeEventListener: name => documentEvents.delete(name) };
-  const window = { matchMedia: () => ({ matches: reduced }),
+  const window = { matchMedia: query => ({ matches: query === '(max-width: 639px)' ? mobile : reduced }),
     addEventListener: (name, callback) => windowEvents.set(name, callback), removeEventListener: name => windowEvents.delete(name) };
   const script = html.match(/<script data-portalink-early-video>([\s\S]*?)<\/script>/)[1];
   vm.runInNewContext(script, { document, window });
-  return { video, videoEvents, documentEvents, windowEvents, frames, document,
-    get plays() { return plays; }, get pauses() { return pauses; },
+  return { video, desktopPoster, videoEvents, documentEvents, windowEvents, frames, document,
+    get plays() { return plays; }, get pauses() { return pauses; }, get loads() { return loads; },
     playing() { video.paused = false; video.readyState = 2; videoEvents.get('playing')?.(); },
     paint() { const callbacks = [...frames.values()]; frames.clear(); callbacks.forEach(callback => callback()); } };
 }
 
-test('the HTML starts muted playback before app code, without waiting for decoded or fully buffered data', () => {
+test('MOBILE HTML starts the unchanged muted clip before app code, without waiting for decoded or fully buffered data', () => {
   const f = earlyVideoFixture();
   assert.equal(f.plays, 1); assert.equal(f.video.readyState, 0);
+  assert.equal(f.video.src, '/portalink-splash-mobile.mp4?v=9c1a9457');
+  assert.equal(f.desktopPoster.src, undefined, 'MOBILE must not request desktop splash artwork');
   assert.equal(f.video.muted, true); assert.equal(f.video.defaultMuted, true); assert.equal(f.video.playsInline, true);
   assert.equal(f.video.style.opacity, '0'); f.playing();
   assert.equal(f.video.style.opacity, '0', 'Keep the embedded artwork until a real frame is painted');
@@ -82,16 +88,35 @@ test('undecoded, hidden, paused and failed HTML video cannot reveal through a pr
   }
 });
 
-test('HTML playback respects background suspension, completed clips, shared entry and WEB reduced motion', () => {
+test('HTML MOBILE playback respects background suspension and completed clips while shared and WEB entries skip it', () => {
   const f = earlyVideoFixture({ hidden: true }); assert.equal(f.plays, 0);
   f.document.hidden = false; f.documentEvents.get('visibilitychange')(); assert.equal(f.plays, 1);
   f.playing(); f.paint(); f.video.ended = true; f.windowEvents.get('pageshow')(); assert.equal(f.plays, 1, 'A finished intro is never restarted during handoff');
   f.document.hidden = true; f.documentEvents.get('visibilitychange')(); assert.equal(f.pauses, 1);
-  for (const options of [{ shared: true }, { reduced: true }]) {
+  for (const options of [{ shared: true }, { mobile: false }, { mobile: false, reduced: true }]) {
     const skipped = earlyVideoFixture(options); assert.equal(skipped.plays, 0); assert.equal(skipped.pauses, 1);
     assert.equal(skipped.video.removedAttribute, 'autoplay'); assert.equal(skipped.videoEvents.size, 0);
   }
   const legacy = earlyVideoFixture({ legacy: true }); legacy.playing(); assert.equal(legacy.video.style.opacity, '1');
+  const mobileReduced = earlyVideoFixture({ reduced: true });
+  assert.equal(mobileReduced.plays, 1, 'The established MOBILE policy still plays its supplied clip with reduced motion');
+});
+
+test('WEB first paint chooses its theme-specific poster without requesting or playing the MOBILE clip', () => {
+  for (const appearance of ['light', 'dark']) {
+    const f = earlyVideoFixture({ mobile: false, appearance });
+    assert.equal(f.desktopPoster.src, `/desktop-splash/poster-${appearance}.webp`);
+    assert.equal(f.video.src, undefined);
+    assert.equal(f.plays, 0); assert.equal(f.pauses, 1);
+    assert.equal(f.videoEvents.size, 0); assert.equal(f.documentEvents.size, 0);
+    assert.equal(f.windowEvents.size, 0); assert.equal(f.frames.size, 0);
+  }
+  const shared = earlyVideoFixture({ mobile: false, shared: true });
+  assert.equal(shared.desktopPoster.src, undefined, 'Shared entry keeps ownership of its own opening');
+  assert.equal(shared.video.src, undefined); assert.equal(shared.plays, 0);
+  const installed = earlyVideoFixture({ installed: true });
+  assert.equal(installed.video.src, undefined); assert.equal(installed.plays, 0);
+  assert.equal(installed.loads, 1, 'The existing installed-MOBILE launch keeps its own media owner');
 });
 
 test('autoplay rejection preserves the embedded artwork for the app recovery path', async () => {

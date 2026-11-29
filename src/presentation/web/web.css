@@ -31,10 +31,12 @@
   fill: var(--accent-primary) !important;
 }
 
-/* The tools sit inside the saved sidebar width. The compact sidebar keeps
-   its existing footer, and only the portal list scrolls beside the tools. */
-#root .codex-shell[data-presentation='web'] .sidebar-surface:has(> .sidebar-tools-rail) {
+/* Desktop destinations share the far-left rail; the saved Portal list width
+   stays intact. Compact navigation uses the same groups without the list. */
+#root .codex-shell[data-presentation='web'] .sidebar-surface {
   --sidebar-tools-width: 48px;
+}
+#root .codex-shell[data-presentation='web'] .sidebar-surface:has(> .sidebar-tools-rail:not([data-collapsed])) {
   padding-inline-start: calc(var(--sidebar-tools-width) + var(--side-panel-content-inset));
 }
 #root .codex-shell[data-presentation='web'] .sidebar-tools-rail {
@@ -52,22 +54,53 @@
     + (var(--side-panel-header-height) - var(--sidebar-primary-control)) / 2
   );
   padding-block-end: 8px;
-  overflow-y: auto;
+  min-height: 0;
+  overflow: hidden;
   border-inline-end: 1px solid var(--navigation-border);
   background: color-mix(in srgb, var(--navigation-surface) 96%, var(--navigation-foreground));
-  scrollbar-width: thin;
 }
-#root .codex-shell[data-presentation='web'] .sidebar-tools-rail > :is(a, button) {
+#root .codex-shell[data-presentation='web'] .sidebar-tools-rail[data-collapsed] {
+  inset-block-start: calc(var(--side-panel-header-height) + var(--rail-brand-gap));
+  width: 100%;
+  padding-block-start: 0;
+  border-inline-end: 0;
+  background: transparent;
+}
+#root .codex-shell[data-presentation='web'] .sidebar-rail-destinations {
+  min-height: 0;
+  width: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-block: 2px;
+}
+#root .codex-shell[data-presentation='web'] .sidebar-rail-category {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--cdx-dense-gap);
+  width: 100%;
+}
+/* Short, quiet grey rules separate categories without adding visible labels. */
+#root .codex-shell[data-presentation='web'] .sidebar-rail-category + .sidebar-rail-category::before,
+#root .codex-shell[data-presentation='web'] .sidebar-rail-preferences::before {
+  content: '';
   flex: none;
-  max-inline-size: var(--sidebar-primary-control);
+  width: 24px;
+  height: 1px;
+  margin-block: 6px;
+  background: var(--hairline);
 }
-#root .codex-shell[data-presentation='web'] .sidebar-tools-rail > [data-system-color] {
+#root .codex-shell[data-presentation='web'] .sidebar-rail-destinations > .sidebar-rail-category + .sidebar-rail-category {
+  margin-block-start: var(--cdx-dense-gap);
+}
+#root .codex-shell[data-presentation='web'] .sidebar-rail-preferences {
+  flex: none;
   margin-block-start: auto;
 }
-/* At the narrowest saved width, keep the four destinations inside their
-   grid cells. The toolbar's existing target height still applies. */
-#root .codex-shell[data-presentation='web'] .sidebar-surface:has(> .sidebar-tools-rail) .sidebar-network-grid .sidebar-primary-control {
-  min-width: min(100%, var(--ui-navigation-target)) !important;
+#root .codex-shell[data-presentation='web'] .sidebar-tools-rail .sidebar-rail-slot {
+  flex: none;
+  width: var(--sidebar-primary-control);
+  min-width: var(--sidebar-primary-control);
 }
 
 /* Paint hover on the whole disclosure so its heading and open body stay together. */
@@ -133,15 +166,62 @@
   margin-inline: auto;
 }
 
-/* Keep each page's existing controls above the content in its own scrollport.
-   Nested search, reader and message panes already have stationary headers. */
+/* Center every desktop profile in a YouTube-sized column with side breathing
+   room. Both profile entries share this marker; project readers omit it. */
+#root .codex-shell[data-presentation='web'] [data-profile-page] {
+  width: min(calc(100% - 48px), 1284px);
+  margin-inline: auto;
+}
+
+/* Profile information uses an attached desktop panel over the existing page.
+   Its own portal scope retains the shared sheet's reading/editing lifecycle. */
+#root .codex-shell[data-presentation='web'] [data-presentation='web'][data-desktop-side-panel] {
+  --ui-modal-filter: none;
+  display: block;
+  padding: 0;
+  background: rgb(0 0 0 / 48%) !important;
+}
+#root .codex-shell[data-presentation='web'] [data-desktop-side-panel] > .mobile-project-description-sheet {
+  inset-block: 0;
+  inset-inline-start: auto;
+  inset-inline-end: 0;
+  width: min(720px, 100%);
+  height: 100% !important;
+  max-height: 100%;
+  margin: 0;
+  padding-bottom: 0;
+  border: 0 !important;
+  border-inline-start: 1px solid var(--hairline) !important;
+  border-radius: 0 !important;
+  background: var(--surface-canvas, var(--surface-raised)) !important;
+  box-shadow: -16px 0 48px rgb(0 0 0 / 18%) !important;
+  animation: none;
+  transition: none;
+}
+@layer portalink-interface-shapes {
+  #root .codex-shell[data-presentation='web'] [data-desktop-side-panel] > .mobile-project-description-sheet {
+    border-radius: 0 !important;
+  }
+}
+#root .codex-shell[data-presentation='web'] [data-desktop-side-panel] .project-description-heading {
+  min-height: 72px;
+  gap: 12px;
+  padding: 12px 24px 12px 12px;
+  border-bottom: 1px solid var(--hairline);
+}
+#root .codex-shell[data-presentation='web'] [data-desktop-side-panel] .project-description-body {
+  padding: 24px;
+}
+#root .codex-shell[data-presentation='web'] [data-desktop-side-panel] .project-description-editor {
+  padding: 24px;
+}
+
+/* Profile identity scrolls normally; its separate desktop navigation is sticky.
+   Nested search, reader and message panes retain their stationary headers. */
 #root .codex-shell[data-presentation='web'] [data-profile-page] > .profile-header-region {
   display: block;
-  position: sticky;
-  top: 0;
-  z-index: 30;
+  position: static;
   flex-shrink: 0;
-  isolation: isolate;
 }
 /* The city gallery's layout slider scrolls with the artwork in its own row. */
 #root .codex-shell[data-presentation='web'] :is(
@@ -506,3 +586,16 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* The arriving Earth keeps the existing desktop Portal search link and hit area. */
+#root [data-presentation='web'] .desktop-portal-search-globe {
+  display:block;
+  width:20px;
+  height:20px;
+  background: url('/desktop-splash/globe-light.svg') center / contain no-repeat;
+  pointer-events:none;
+}
+#root [data-presentation='web'] .desktop-portal-search-globe:where(html[data-appearance='dark'] *) {
+  background-image:url('/desktop-splash/globe-dark.svg');
+}
+#root [data-presentation='web'] [data-desktop-splash-target]:where(html[data-desktop-splash-flight] *) { visibility:hidden; }
