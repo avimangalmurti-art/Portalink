@@ -265,9 +265,10 @@ test('viewer observer is detachable and throwing checkpoint subscribers cannot i
 });
 
 function nodes(element) { return React.isValidElement(element) ? [element, ...React.Children.toArray(element.props.children).flatMap(nodes)] : []; }
-function bootstrapFixture({ pathname = '/', search = '', hash = '', mobile = true, guest = false, pendingView = null } = {}) {
+function bootstrapFixture({ pathname = '/', search = '', hash = '', mobile = true, guest = false, pendingView = null, savedPath = project } = {}) {
   const d = device(), r = runtime(d), core = r.load('src/presentation/mobile/mobileResumeState.ts');
-  core.saveMobileResumeRoute(account, project);
+  assert.equal(core.saveMobileResumeRoute(account, savedPath), true);
+  assert.equal(core.saveMobileResumeFeed(account, '/', { scrollTop: 604, loadedCount: 24, anchorId: 'card-20', anchorOffset: 100 }), true);
   let route = { pathname, search, hash, key: 'initial' };
   let auth = { isAuthenticated: !guest, isInitializing: false, isSessionUnavailable: false, pendingView, phase: 'authenticated', session: null, user: guest ? null : { id: account } };
   const messageDrafts = r.load('src/presentation/mobile/mobileMessageDrafts.ts');
@@ -292,15 +293,28 @@ function bootstrapFixture({ pathname = '/', search = '', hash = '', mobile = tru
   };
 }
 
-test('actual bootstrap selects an eligible mobile destination before mounting App/Home and passes the same launch context afterward', () => {
-  const f = bootstrapFixture();
-  let tree = nodes(f.r.value);
-  assert.equal(tree.find(node => node.type === 'navigate')?.props.to, project);
-  assert.equal(tree.some(node => node.type === 'app-boundary'), false);
-  tree = nodes(f.update({ pathname: project, key: 'resume-replacement' }));
+test('actual bootstrap starts both platforms at Explore without redirecting or restoring an old feed position', () => {
+  for (const mobile of [true, false]) for (const savedPath of [project, '/p/creator?view=projects', '/']) {
+    const f = bootstrapFixture({ mobile, savedPath }), tree = nodes(f.r.value);
+    assert.equal(f.core.readMobileResume(account).path, savedPath, 'A valid prior checkpoint exists');
+    assert.equal(tree.some(node => node.type === 'navigate'), false);
+    assert.equal(tree.some(node => node.type === 'app-boundary'), true);
+    const provider = tree.find(node => node.type === 'resume-provider');
+    assert.equal(provider?.props.enabled, mobile);
+    assert.equal(provider?.props.record, null, 'Explore receives no old reader or feed restoration context');
+    assert.equal(tree.some(node => node.type === (mobile ? 'mobile-splash' : 'desktop-splash')), true);
+    f.r.dispose();
+  }
+});
+
+test('mobile navigation still checkpoints this visit without inheriting a previous launch context', () => {
+  const f = bootstrapFixture(), chosen = '/p/other/c/portal/chosen';
+  const tree = nodes(f.update({ pathname: chosen, search: '?media=pdf&page=2&view=page', key: 'ordinary-navigation' }));
   assert.equal(tree.some(node => node.type === 'navigate'), false);
   assert.equal(tree.some(node => node.type === 'app-boundary'), true);
-  assert.equal(tree.find(node => node.type === 'resume-provider')?.props.record.path, project);
+  assert.equal(tree.find(node => node.type === 'resume-provider')?.props.record, null);
+  f.d.window.emit('pagehide');
+  assert.equal(f.core.readMobileResume(account).path, `${chosen}?media=pdf&page=2&view=page`);
   f.r.dispose();
 });
 

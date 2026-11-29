@@ -44,7 +44,7 @@ export function MobileStartupSplash({ onComplete, hidden = false, introCompleted
     if (!reported.current) { reported.current = true; completeRef.current(); }
   }, []);
   const closed = hidden || time >= MOBILE_SPLASH_END_MS;
-  useModalFocus(!closed, overlay, finish, true);
+  useModalFocus(!closed, overlay, () => undefined, true);
 
   useLayoutEffect(() => {
     const unusedVideo = document.getElementById('portalink-preboot-video') as HTMLVideoElement | null;
@@ -188,6 +188,5 @@ export function MobileStartupSplash({ onComplete, hidden = false, introCompleted
       onError={cancelFlight} style={{ width: point.size, height: point.size, opacity: 1 - scene.morph,
         transform: `translate3d(${point.x - point.size / 2}px,${point.y - point.size / 2}px,0) rotate(${point.angle}deg) scale(${point.scale},${2 - point.scale})` }} />}
     <span role="status" aria-live="polite" className="sr-only">Portalink Networks is opening</span>
-    {!closed && <button type="button" className="mobile-startup-skip" onClick={finish}>Skip intro</button>}
   </motion.div>;
 }

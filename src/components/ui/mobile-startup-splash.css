@@ -6,6 +6,3 @@
 .mobile-startup-wordmark span{display:block}.mobile-startup-wordmark span+span{text-align:right;margin-top:1%}
 .mobile-startup-character{position:absolute;inset:0;z-index:2;background-repeat:no-repeat}
 .mobile-startup-earth{position:fixed;left:0;top:0;z-index:3;pointer-events:none;will-change:transform;transform-origin:50% 50%}
-.mobile-startup-skip{position:absolute;top:max(16px,env(safe-area-inset-top,0px));right:max(20px,env(safe-area-inset-right,0px));z-index:4;min-height:44px;padding:9px 16px;border:1px solid color-mix(in srgb,var(--mobile-splash-ink) 22%,transparent);border-radius:24px;background:transparent;color:var(--mobile-splash-ink);font:14px/1.4 Inter,'Segoe UI',sans-serif;cursor:pointer;touch-action:manipulation}
-.mobile-startup-skip:focus-visible{outline:2px solid var(--mobile-splash-ink);outline-offset:3px}
-.mobile-startup-skip{--mobile-component-radius:24px;corner-shape:round}

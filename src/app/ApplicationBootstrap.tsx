@@ -80,7 +80,9 @@ export function ApplicationBootstrap() {
   const accountId = auth.isAuthenticated ? auth.user?.id ?? null : null;
   const installedMobile = presentation === 'mobile' && document.documentElement?.hasAttribute('data-standalone');
   const plainHome = pathname === '/' && !search && !hash;
-  const resume = useMobileResumeSession({ mobile: presentation === 'mobile', restoreOnLaunch: !installedMobile, accountId,
+  // Explore is the front door on every normal launch. Keep navigation/reader
+  // checkpoints for the current visit without reopening yesterday's screen.
+  const resume = useMobileResumeSession({ mobile: presentation === 'mobile', restoreOnLaunch: false, accountId,
     authReady: !auth.isInitializing && !auth.isSessionUnavailable, pathname, search, hash, locationKey, blocked: resumeBlocked });
   const [homeOpening, setHomeOpening] = useState<'launch' | { accountId: string; from: string } | null>(() => installedMobile && plainHome ? 'launch' : null);
   const completeHomeOpening = useCallback(() => setHomeOpening(null), []);

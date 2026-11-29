@@ -169,18 +169,25 @@ test('foregrounding preserves browser tabs, WEB, auth, active forms and newly de
   h.dispose();
 });
 
-test('authenticated MOBILE restores its saved route beneath the one-shot intro without mounting unrelated Home', () => {
-  const h = fixture(); h.render(); assert.equal(h.app, null); assert.equal(h.splash.type, 'mobile-splash');
-  assert.equal(h.trace.some(item => item[0] === 'pause-video'), false);
-  h.auth.isInitializing = false; h.rerender(); h.settle();
-  assert.equal(h.destination.type, 'navigate'); assert.equal(h.destination.props.to, '/p/creator/c/work/project'); assert.equal(h.destination.props.replace, true);
-  assert.equal(h.splash.type, 'mobile-splash'); assert.equal(h.app.type, 'navigate', 'Unrelated root Home is never mounted before resume');
-  assert.deepEqual(h.trace.filter(item => ['video-event', 'pause-video', 'remove-preboot'].includes(item[0])), []);
-  h.completeIntro(); assert.equal(h.splash, null);
-  h.location.pathname = '/p/creator/c/work/project'; h.location.key = 'resumed'; h.rerender(); h.settle();
-  assert.equal(h.app.type, 'app'); assert.equal(h.destination.props.enabled, true); assert.equal(h.destination.props.accountId, 'account');
-  assert.equal(h.destination.props.record.path, '/p/creator/c/work/project'); assert.equal(h.app.props.homeStartupPending, false);
-  assert.equal(h.splash, null); h.dispose();
+test('authenticated WEB and MOBILE plain launches prepare Explore instead of a saved reader or profile', () => {
+  for (const presentation of ['mobile', 'web']) for (const savedPath of ['/p/creator/c/work/project?media=pdf&page=6&view=page', '/p/creator?view=projects']) {
+    const h = fixture({ presentation, savedPath }); h.render();
+    assert.equal(h.app, null);
+    assert.equal(h.splash.type, presentation === 'mobile' ? 'mobile-splash' : 'desktop-splash');
+    h.auth.isInitializing = false; h.rerender(); h.settle();
+    assert.equal(h.destination.type, 'resume-provider');
+    assert.equal(h.app.type, 'app', `${presentation} prepares the root screen beneath its intro`);
+    assert.equal(h.destination.props.enabled, presentation === 'mobile');
+    assert.equal(h.destination.props.accountId, 'account');
+    assert.equal(h.destination.props.record, null, 'A new visit cannot prime a previous reader or feed position');
+    assert.equal(h.location.pathname + h.location.search + h.location.hash, '/');
+    assert.deepEqual(h.trace.filter(item => ['video-event', 'pause-video', 'remove-preboot'].includes(item[0])), []);
+    h.app.props.onHomeStartupReady(true); h.app.props.onHomeStartupShellReady(true); h.rerender(); h.settle();
+    h.completeIntro();
+    assert.equal(h.splash, null); assert.equal(h.app.props.homeStartupPending, false);
+    assert.equal(h.homeRedirect, false); assert.equal(h.location.pathname, '/');
+    h.dispose();
+  }
 });
 
 test('authenticated MOBILE prepares Home beneath its intro and never adds the WEB feed-readiness timeout', () => {
@@ -205,7 +212,7 @@ test('MOBILE account entry stays gated through cancellation and ignores another 
   assert.equal(h.app.type, 'app'); assert.equal(h.splash, null); assert.equal(h.app.props.homeStartupPending, false); h.dispose();
 });
 
-test('restored WEB prepares Home under the intro without using MOBILE resume or install capture', () => {
+test('authenticated WEB prepares Home under the intro without using MOBILE resume or install capture', () => {
   const h = fixture({ presentation: 'web', initializing: false }); h.render(); h.settle();
   assert.equal(h.app.type, 'app'); assert.equal(h.splash.type, 'desktop-splash');
   const key = h.splash.key;
@@ -220,8 +227,8 @@ test('restored WEB prepares Home under the intro without using MOBILE resume or 
 });
 
 test('explicit projects, city pages and Settings/security links stay authoritative over saved route hints', () => {
-  for (const [path, search, hash] of [['/p/other/c/work/chosen', '?page=2&media=image', ''], ['/portalink/san-francisco', '', ''], ['/settings', '?section=account&security=1', ''], ['/', '?welcome=1', ''], ['/', '', '#projects']]) {
-    const h = fixture({ initializing: false, path, search, hash }); h.render(); h.settle();
+  for (const presentation of ['mobile', 'web']) for (const [path, search, hash] of [['/p/other/c/work/chosen', '?page=2&media=image', ''], ['/p/other', '?view=portals', ''], ['/portalink/san-francisco', '', ''], ['/settings', '?section=account&security=1', ''], ['/', '?welcome=1', ''], ['/', '', '#projects']]) {
+    const h = fixture({ presentation, initializing: false, path, search, hash }); h.render(); h.settle();
     assert.equal(h.destination.type, 'resume-provider'); assert.equal(h.app.type, 'app');
     assert.equal(h.location.pathname + h.location.search + h.location.hash, path + search + hash); assert.equal(h.destination.props.record, null); h.dispose();
   }
@@ -295,6 +302,7 @@ test('the completed MOBILE intro keeps guest account entry until sign-in, then e
   assert.equal(h.splash.key, accountEntryKey); assert.equal(h.splash.props.landing.ready, true);
   h.auth.isAuthenticated = true; h.auth.user = { id: 'account' }; h.auth.session = { user: h.auth.user }; h.auth.phase = 'authenticated'; h.rerender();
   assert.equal(h.splash, null); assert.equal(h.app.type, 'app'); assert.equal(h.app.props.homeStartupPending, false);
+  assert.equal(h.location.pathname + h.location.search + h.location.hash, '/'); assert.equal(h.destination.props.record, null);
   assert.equal(h.trace.some(item => item[0] === 'pause-video'), false);
   h.settle(); assert.equal(h.splash, null); h.dispose();
 });
@@ -305,7 +313,7 @@ test('bootstrap passes only MOBILE presentation to install capture, including la
   h.setPresentation('mobile'); h.rerender(); assert.equal(h.captures.at(-1), true); h.dispose();
 });
 
-test('a skipped MOBILE intro stays complete when session revalidation temporarily returns to initializing', () => {
+test('a completed MOBILE intro stays complete when session revalidation temporarily returns to initializing', () => {
   const h = fixture({ initializing: false, savedPath: null }); h.render(); h.settle(); h.completeIntro(); assert.equal(h.splash, null);
   h.auth.isInitializing = true; h.rerender(); h.settle();
   assert.equal(h.app, null); assert.equal(h.splash, null); assert.equal(h.waiting.props.children.props.role, 'status');

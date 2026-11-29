@@ -116,15 +116,19 @@ const assertRestored = h => {
   assert.equal(h.properties.has('--mobile-splash-morph'), false);
 };
 
-test('the approved mobile throw lands on Explore’s measured glyph, morphs once, then releases focus and startup', () => {
+test('the automatic mobile throw ignores Escape, lands on Explore’s glyph, then releases focus and startup', () => {
   const h = harness(); let tree = h.render();
   assert.equal(tree.props['data-presentation'], 'mobile'); assert.equal(tree.props['data-phase'], 'hold');
   assert.equal(tree.props.role, 'dialog'); assert.equal(h.focus.at(-1).enabled, true);
+  assert.equal(nodes(tree).some(node => node.type === 'button'), false, 'The opening has no manual skip control');
+  h.focus.at(-1).dismiss(); assert.equal(h.completed, 0, 'Escape cannot complete the intro while artwork loads');
   assert.equal(h.removed, 1); assert.equal(h.videoStopped, 1, 'A cached legacy clip is stopped rather than adopted');
   assert.match(byClass(tree, 'mobile-startup-character').props.style.backgroundImage, /poster-light/);
   assert.equal(h.images[0].src, '/desktop-splash/atlas-light.webp');
   h.load(); h.frameAt(HANDOFF); tree = h.render();
   assert.equal(tree.props['data-phase'], 'flight'); assert.ok(byClass(tree, 'mobile-startup-earth'));
+  assert.equal(nodes(tree).some(node => node.type === 'button'), false);
+  h.focus.at(-1).dismiss(); assert.equal(h.completed, 0, 'Escape cannot short-circuit the flight');
   assert.equal(h.document.documentElement.dataset.mobileSplashFlight, '');
   assert.equal(h.properties.get('--mobile-splash-morph'), '0');
   h.frameAt(LAND); tree = h.render();
@@ -132,7 +136,7 @@ test('the approved mobile throw lands on Explore’s measured glyph, morphs once
   assert.equal(earth.props.src, '/desktop-splash/globe-light.svg');
   assert.equal(earth.props.style.width, 16); assert.match(earth.props.style.transform, /^translate3d\(67\.46px,22px,0\)/);
   h.frameAt(LAND + MORPH / 2); h.render();
-  assert.equal(Number(h.properties.get('--mobile-splash-morph')), .5, 'The outline fades in while the Earth fades out');
+  assert.equal(Number(h.properties.get('--mobile-splash-morph')), .5, 'The native Earth fades in while the flying Earth fades out');
   h.frameAt(LAND + MORPH); assert.equal(byClass(h.render(), 'mobile-startup-earth'), undefined); assertRestored(h);
   assert.equal(h.completed, 0); h.frameAt(END); tree = h.render();
   assert.equal(END, 2200); assert.equal(h.completed, 1); assert.equal(tree.props['data-phase'], 'complete');
@@ -195,15 +199,12 @@ test('background time consumes neither the animation nor its asset-loading deadl
   playing.frameAt(12_200); assert.equal(playing.completed, 1); playing.cleanup();
 });
 
-test('Skip/Escape, reduced motion and hidden auth handoff finish once without retaining download or focus work', () => {
-  for (const action of ['skip', 'escape', 'hidden']) {
-    const h = harness(); const tree = h.render(); const staleLoad = h.images[0].onload;
-    if (action === 'skip') byClass(tree, 'mobile-startup-skip').props.onClick();
-    else if (action === 'escape') h.focus.at(-1).dismiss();
-    else h.render({ hidden: true });
-    staleLoad(); const ended = h.render(); assert.equal(h.completed, 1); assert.equal(ended.props['aria-hidden'], true);
-    assert.equal(h.focus.at(-1).enabled, false); assert.equal(h.frames.size, 0); assert.equal(h.timers.size, 0); assertRestored(h); h.cleanup();
-  }
+test('hidden auth handoff and reduced/completed motion finish once without retaining download or focus work', () => {
+  const hidden = harness(); hidden.render(); const staleLoad = hidden.images[0].onload;
+  hidden.render({ hidden: true });
+  staleLoad(); const ended = hidden.render(); assert.equal(hidden.completed, 1); assert.equal(ended.props['aria-hidden'], true);
+  assert.equal(hidden.focus.at(-1).enabled, false); assert.equal(hidden.frames.size, 0); assert.equal(hidden.timers.size, 0);
+  assertRestored(hidden); hidden.cleanup();
   for (const options of [{ reduced: true }, { introCompleted: true }]) {
     const h = harness(options); assert.equal(h.render().props['data-phase'], 'complete');
     assert.equal(h.images.length, 0); assert.equal(h.frames.size, 0); assert.equal(h.timers.size, 0);
