@@ -47,6 +47,7 @@ import { Button } from './ui/Button';
 import { InterfaceIcon } from './ui/InterfaceIcon';
 import { ResponsiveImage } from './ui/ResponsiveImage';
 import { ProfileAvatar } from './profile/ProfileAvatar';
+import { DesktopProfileHeader } from './profile/DesktopProfileHeader';
 import { resolveProfileLinks } from '../features/profile/profileLinks';
 import { ProjectPreviewCard } from './profile/ProjectPreviewCard';
 import { DeleteProjectDialog, ProjectEditorDialog } from '../features/projects/ProjectEditorDialog';
@@ -800,6 +801,16 @@ export function UserProfilePage({
   const mobileCatalogueSpacing = isMobile && !isSharedView && !mobileContent && !mobileProjectSelected && activeView === 'projects' && !isJourney;
   const showsWebDensity = webProfileHeader && activeView === 'projects' && !isJourney && !isReorderingProjects;
   const profileControlsDisabled = isReorderingProjects || projectManagement.editor.projectId !== null;
+  const desktopProfileActions = webVisitorHeader ? <button type="button" className="profile-header-options" aria-label="Back to previous screen" title="Back" onClick={dismissProfile}><InterfaceIcon icon={ArrowLeftIcon} mirroredInRtl /></button>
+    : (!isJourney || showsOwnerTools) ? <button type="button" ref={profileOptionsRef} className="profile-header-options" aria-label="Profile options"
+          aria-haspopup={usesWebProfileActions ? 'menu' : undefined} aria-expanded={usesWebProfileActions ? profileMenuOpen : isMobileToolsOpen}
+          aria-controls={usesWebProfileActions ? (profileMenuOpen ? profileMenuId : undefined) : 'profile-navigation-tools'}
+          onKeyDown={usesWebProfileActions ? profileMenuFocus.onTriggerKeyDown : undefined}
+          onClick={() => {
+            if (!usesWebProfileActions) setIsMobileToolsOpen(open => !open);
+            else if (profileMenuOpen) closeProfileMenu();
+            else openProfileMenu();
+          }}><InterfaceIcon icon={MoreHorizontalIcon} /></button> : undefined;
   const projectWall = isMobile && showsOwnerTools && profile.projects.length === 0 ? <div className="first-project-empty-grid"><button type="button" className="first-project-empty-tile" onClick={onPublishProject}><span aria-hidden="true">+</span><span>Publish your first project</span></button></div> : imageryCells.length === 0 ? <EmptyState title="No work published yet" description={showsOwnerTools ? 'Add a project to start building your catalogue and share your work.' : `${displayName} has not published any work yet.`} action={showsOwnerTools && onPublishProject ? { label: 'Add a project', onClick: onPublishProject } : undefined} /> : <div className="w-full" style={{ maxWidth: gridWidth ? `${gridWidth}px` : undefined }}>
     <JustifiedImageWall key={profile.id} label={`${displayName} — profile imagery`} columns={columnsPerRow} onColumnsChange={density.setColumns} allowLayoutControls={!isSharedView} showDensityControl={!webProfileHeader} items={imageryCells} reorderMode={isReorderingProjects ? {
       enabled: isReorderingProjects,
@@ -825,23 +836,14 @@ export function UserProfilePage({
       {canDismissMobileProfile && <div className="profile-return-navigation"><button type="button" className="profile-return-back" aria-label="Back to previous screen" onClick={dismissProfile}><InterfaceIcon icon={ArrowLeftIcon} mirroredInRtl /></button></div>}
       <header className="profile-compact-header" data-expanded={isMobileToolsOpen || undefined}>
         <ProfileIdentityAndLinks profile={profile} displayName={displayName} links={profileLinks} showLinks={false} avatarPriority={isSharedView}
-          profileView={mobilePortalTab || ((isMobile || webProfileHeader) && canSeeJourney) ? <JourneyToggle view={isJourney ? 'journey' : 'portfolio'} disabled={profileControlsDisabled} showTimeline={canSeeJourney} portalsOpen={mobilePortalsOpen}
+          profileView={mobilePortalTab || (isMobile && canSeeJourney) ? <JourneyToggle view={isJourney ? 'journey' : 'portfolio'} disabled={profileControlsDisabled} showTimeline={canSeeJourney} portalsOpen={mobilePortalsOpen}
             portalsButton={mobilePortalTab && <button type="button" aria-haspopup="dialog" aria-expanded={mobilePortalsOpen} disabled={profileControlsDisabled} onClick={() => selectProfileContent('portals')}>Portals</button>}
             onChange={view => { selectJourneyView(view); setActiveView('projects'); }} /> : undefined}
           summaryCounts={isJourney || isSharedView || (isMobile && !mobileContent && !isMobileToolsOpen) ? undefined : { projectCount, portalCount: profile.categories.length, showPortalCount: !mobilePortalTab, followers, following, expanded: isMobileToolsOpen || webProfileHeader, canViewConnections, activeView: mobileProjectIndexOpen ? 'portals' : activeView, onSelect: selectProfileContent, disabled: profileControlsDisabled }} />
-        {webVisitorHeader ? <button type="button" className="profile-header-options" aria-label="Back to previous screen" title="Back" onClick={dismissProfile}><InterfaceIcon icon={ArrowLeftIcon} mirroredInRtl /></button>
-        : isReorderingProjects && isMobile ? <div data-profile-reorder-controls="" className="mobile-profile-reorder-actions" aria-label="Project order">
+        {isReorderingProjects && isMobile && <div data-profile-reorder-controls="" className="mobile-profile-reorder-actions" aria-label="Project order">
           <Button variant="secondary" disabled={projectOrder.isSaving} onClick={cancelReordering}>Cancel</Button>
           <Button variant="primary" isLoading={projectOrder.isSaving} onClick={() => { void finishReordering(); }}>{projectOrder.isSaving ? 'Saving…' : 'Done'}</Button>
-        </div> : !isMobile && (!isJourney || showsOwnerTools) && <button type="button" ref={profileOptionsRef} className="profile-header-options" aria-label="Profile options"
-          aria-haspopup={usesWebProfileActions ? 'menu' : undefined} aria-expanded={usesWebProfileActions ? profileMenuOpen : isMobileToolsOpen}
-          aria-controls={usesWebProfileActions ? (profileMenuOpen ? profileMenuId : undefined) : 'profile-navigation-tools'}
-          onKeyDown={usesWebProfileActions ? profileMenuFocus.onTriggerKeyDown : undefined}
-          onClick={() => {
-            if (!usesWebProfileActions) setIsMobileToolsOpen(open => !open);
-            else if (profileMenuOpen) closeProfileMenu();
-            else openProfileMenu();
-          }}><InterfaceIcon icon={MoreHorizontalIcon} /></button>}
+        </div>}
       </header>
       {showsOwnerTools && !isReorderingProjects && <SavedChangeNotice history={projectOrder.history} />}
       {showsFollow && isMobile && !isMobileToolsOpen && follow?.mutationError && <p role="alert" className="px-2 py-2 text-sm text-[var(--status-danger)]">{follow.mutationError}{follow.onRetry && <button type="button" onClick={follow.onRetry} className="ml-2 underline">Try again</button>}</p>}
@@ -929,10 +931,15 @@ export function UserProfilePage({
         </div>
       </header>}
 
-      {!isMobile && !webProfileHeader && isJourney && <JourneyToggle view="journey" disabled={isReorderingProjects || projectManagement.editor.projectId !== null} onChange={view => { selectJourneyView(view); setActiveView('projects'); }} />}
       {isMobile && isJourney && <div className="timeline-header-controls" ref={setTimelineToolbarHost} />}
-      {(isMobileWall || showsWebDensity) && !isSharedView && !isReorderingProjects && <DensitySeparator columns={columnsPerRow} onChange={density.setColumns} onPreview={density.previewColumns} label="Profile content per row" />}
+      {isMobileWall && !isSharedView && !isReorderingProjects && <DensitySeparator columns={columnsPerRow} onChange={density.setColumns} onPreview={density.previewColumns} label="Profile content per row" />}
       </div>
+      {!isMobile && !isWebWorkspace && <DesktopProfileHeader profile={profile} displayName={displayName} active={screenActive}
+        navigation={<JourneyToggle view={isJourney ? 'journey' : 'portfolio'} showTimeline={canSeeJourney} disabled={profileControlsDisabled}
+          onChange={view => { selectJourneyView(view); if (activeView !== 'projects') setActiveView('projects'); }} />}
+        actions={desktopProfileActions}>
+        {showsWebDensity && !isSharedView && !isReorderingProjects && <DensitySeparator columns={columnsPerRow} onChange={density.setColumns} onPreview={density.previewColumns} label="Profile content per row" />}
+      </DesktopProfileHeader>}
       {isBioOpen && <ProfileBioSheet key={profile.id} profileId={profile.id} bio={profile.headline}
         canEdit={showsOwnerTools && !isSharedView} onClose={() => setIsBioOpen(false)} />}
       {!isMobile && isReorderingProjects && showsOwnerTools && !isSharedView ? <section aria-label="Reorder projects" className="mx-2 mt-3 flex flex-wrap items-center gap-3 rounded-[12px] bg-[var(--surface-raised)] px-3 py-2.5 shadow-[var(--shadow-pop)] ring-1 ring-inset ring-[var(--hairline)]">
@@ -970,7 +977,6 @@ export function UserProfilePage({
          Holding the photographs off the same margin only narrowed the rows and
          left the sides of the page bare. */}
       {!mobileContent && activeView === 'projects' && <EmployerOverview profile={profile} onOpen={project => onOpenProject(project.id,project.categoryId)} />}
-      {!isMobile && !webProfileHeader && canSeeJourney && !mobileContent && !isJourney && <JourneyToggle view="portfolio" disabled={isReorderingProjects || projectManagement.editor.projectId !== null} onChange={view => { selectJourneyView(view); setActiveView('projects'); }} />}
       <main id="profile-content" data-profile-empty-work={imageryCells.length === 0 && !showsOwnerTools && !isSharedView ? '' : undefined} data-mobile-project-selected={isMobileProject ? '' : undefined} className={isWebWorkspace ? 'contents' : nestedMobileContent || isMobileWall ? "mobile-profile-workspace-content" : "w-full flex-1 px-2 pb-8 pt-1"} aria-label={`${displayName} ${activeView}`}>
         {isJourney ? <Suspense fallback={<LoadingSkeleton kind="journey" label="Opening Timeline…"/>}><JourneyView active={screenActive} toolbarHost={isMobile?timelineToolbarHost:null} profile={profile} owner={showsOwnerTools} timelineReturn={journey.restoring ? timelineReturn : undefined} onOpen={(project, categoryId, timelineSource) => onOpenProject(project.id, categoryId ?? project.categoryId, { fromTimeline: true, timelineSource })} onEdit={showsOwnerTools ? project => projectManagement.editor.open(project.id, isMobile ? undefined : 'journey') : undefined} onEditDescription={showsOwnerTools ? project => projectManagement.editor.open(project.id, 'description') : undefined} onDelete={showsOwnerTools ? project => projectManagement.deletion.request(project.id) : undefined} onAdd={showsOwnerTools ? onAddJourneyProject ?? (() => onPublishProject?.()) : undefined} onPair={showsOwnerTools ? () => setPairSelection('') : undefined} onEditPair={showsOwnerTools && isMobile ? pair => setPairEdit({ profileId: profile.id, pair }) : undefined} /></Suspense> : isMobileWall || nestedMobileContent ? <>
           {isMobile && <div className="mobile-profile-wall scrollbar-overlay" hidden={!isMobileWall} style={!isMobileWall ? { display: 'none' } : undefined} aria-hidden={!isMobileWall || mobilePortalOverlay ? true : undefined} onScroll={event => {

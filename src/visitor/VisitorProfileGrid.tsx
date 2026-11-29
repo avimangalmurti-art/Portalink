@@ -8,6 +8,7 @@ import React, { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, use
 import { MoonIcon, SunIcon } from 'lucide-react';
 import type { Profile } from '../types/domain';
 import { ProfileAvatar } from '../components/profile/ProfileAvatar';
+import { DesktopProfileHeader } from '../components/profile/DesktopProfileHeader';
 import { AppearanceSwitch } from '../components/ui/AppearanceSwitch';
 import { InterfaceIcon } from '../components/ui/InterfaceIcon';
 import { PlatformGrid } from '../components/profile/PlatformGrid';
@@ -84,7 +85,7 @@ export function VisitorProfileGrid({ profile, categoryId, onOpen, onMessage, onB
             <div className="profile-identity-copy flex min-w-0 flex-col justify-center">
               <h1 tabIndex={isMobile ? -1 : undefined} className="cdx-panel-title min-w-0 truncate font-semibold" title={profile.name}>{profile.name}</h1>
               {profile.location && <p className="mt-0.5 truncate text-[12px] font-medium leading-[1.2] text-[var(--text-secondary)]">{profile.location}</p>}
-              {(showTimeline || openPortals) && <div className="profile-identity-view" data-shared-portal-tabs={openPortals ? '' : undefined}><JourneyToggle view={isJourney ? 'journey' : 'portfolio'} showTimeline={showTimeline}
+              {isMobile && (showTimeline || openPortals) && <div className="profile-identity-view" data-shared-portal-tabs={openPortals ? '' : undefined}><JourneyToggle view={isJourney ? 'journey' : 'portfolio'} showTimeline={showTimeline}
                 portalsButton={openPortals && <button type="button" data-shared-drawer-opener="" aria-haspopup="dialog" aria-controls="mobile-shared-profile-navigation" onClick={openPortals}>Portals</button>}
                 onChange={view => {
                   if (view === 'portfolio') onLeaveTimeline?.();
@@ -114,8 +115,17 @@ export function VisitorProfileGrid({ profile, categoryId, onOpen, onMessage, onB
         </div>
       </header>}
       {isMobile && isJourney && <div className="timeline-header-controls" ref={setTimelineToolbarHost} />}
-      {imageCatalogue && <DensitySeparator columns={density.columns} onChange={density.setColumns} onPreview={density.previewColumns} label="Projects per row" />}
+      {isMobile && imageCatalogue && <DensitySeparator columns={density.columns} onChange={density.setColumns} onPreview={density.previewColumns} label="Projects per row" />}
     </div>
+    {!isMobile && <DesktopProfileHeader profile={profile} active={active}
+      navigation={<JourneyToggle view={isJourney ? 'journey' : 'portfolio'} showTimeline={showTimeline} onChange={view => {
+        if (view === 'portfolio') onLeaveTimeline?.();
+        journey.select(view);
+        if (categoryId) onBack?.();
+        else if (portalsView) setSearch(previous => { const next = new URLSearchParams(previous); next.delete('view'); return next; });
+      }} />}>
+      {imageCatalogue && <DensitySeparator columns={density.columns} onChange={density.setColumns} onPreview={density.previewColumns} label="Projects per row" />}
+    </DesktopProfileHeader>}
     {active && bioOpen && <Suspense fallback={null}><ProfileBioSheet profileId={profile.id} bio={profile.headline} canEdit={false} onClose={() => setBioOpen(false)} /></Suspense>}
     {!categoryId && !portalsView && <EmployerOverview profile={profile} onOpen={project => onOpen(project.categoryId,project.id)} />}
     <div id="profile-content" className={`min-w-0 w-full pb-4 ${contentGutter}`}>

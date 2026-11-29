@@ -994,7 +994,7 @@ test('authenticated handoff replaces company entry with visible, focus-contained
   }
 });
 
-test('preboot matches the supplied clip ratio and canvas on MOBILE and WEB', () => {
+test('MOBILE preboot retains the supplied clip ratio, canvas and embedded artwork', () => {
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   const { MOBILE_PRESENTATION_QUERY } = compile('../src/presentation/useViewportPresentation.ts', { react: React });
   const preboot = html.match(/<div id="portalink-preboot"[\s\S]*?<\/div>/)?.[0];
@@ -1015,7 +1015,8 @@ test('preboot matches the supplied clip ratio and canvas on MOBILE and WEB', () 
     'normal startup retains its picture; shared entry may hide it with a scoped rule');
   assert.match(html, /#portalink-preboot\s*\{[^}]*background-color:\s*#fdffff/);
   assert.match(html, /#portalink-preboot\s*\{[^}]*--portalink-media-ratio:\s*0\.7111111111/);
-  assert.match(preboot, /<video id="portalink-preboot-video"[^>]*src="\/portalink-splash-mobile\.mp4\?v=9c1a9457"/);
+  assert.match(preboot, /<video id="portalink-preboot-video"[^>]*data-mobile-src="\/portalink-splash-mobile\.mp4\?v=9c1a9457"/);
+  assert.doesNotMatch(preboot, /<video[^>]*\ssrc=/, 'Only the MOBILE early branch assigns its clip source');
   assert.match(preboot, /<video[^>]*autoplay muted playsinline[^>]*preload="auto"/);
 });
 
@@ -1028,6 +1029,7 @@ test('desktop startup waits for restoration and the full opening; navigation and
     react: h.react, 'framer-motion': { AnimatePresence: 'presence' },
     'react-router-dom': { Navigate: 'redirect', matchPath: () => null, useLocation: () => location },
     '../App': { App: 'app' }, '../components/ui/PortalinkSplashLoader': { PortalinkSplashLoader: 'splash' },
+    '../components/ui/DesktopStartupSplash': { DesktopStartupSplash: 'desktop-splash' },
     '../components/ui/StateViews': { LoadingState: 'loading' },
     '../contexts/AuthContext': { useAuth: () => auth },
     './routes': { routes: { controlCenter: {path:'/settings'}, sharedCollaboration: {}, sharedProject: {}, sharedProfileCategory: {}, sharedProfile: {} }, buildPath: (_, p) => `/share/${p.profileId}` },
@@ -1040,23 +1042,25 @@ test('desktop startup waits for restoration and the full opening; navigation and
   }, { window: { ...h.window, sessionStorage: { getItem: k => storage.get(k), setItem: (k, v) => storage.set(k, v) } } });
   const render = () => { const tree = h.render(ApplicationBootstrap); h.flush(); const app = tree.props.children[0]; if (app?.type === 'app') { app.props.onHomeStartupReady(true); app.props.onHomeStartupShellReady(true); } return tree.props.children; };
   let [app, presence] = render();
-  assert.equal(app, null); assert.equal(presence.props.children.props.stillOnly, false);
+  assert.equal(app, null); assert.equal(presence.props.children.type, 'desktop-splash');
+  assert.equal(presence.props.children.props.introCompleted, false);
   assert.deepEqual(warmed, ['/'], 'requested screen code starts while authentication is still initializing');
   if (first === 'media') {
     presence.props.children.props.onComplete(); [app, presence] = render();
     assert.equal(app, null, 'completed intro cannot bypass session restoration');
-    assert.equal(presence.props.children.type, 'splash');
+    assert.equal(presence.props.children.type, 'desktop-splash');
+    assert.equal(presence.props.children.props.introCompleted, true);
   }
   auth.isInitializing = false;
   [app, presence] = render();
   assert.equal(app.type, 'app', 'data starts loading before the intro completes');
   if (first === 'auth') {
     const intro = presence.props.children;
-    assert.equal(intro.type, 'splash');
+    assert.equal(intro.type, 'desktop-splash');
     [app, presence] = render();
     assert.equal(app.type, 'app');
     assert.equal(presence.props.children.key, intro.key, 'readiness cannot replace the playing intro');
-    assert.equal(presence.props.children.props.stillOnly, false);
+    assert.equal(presence.props.children.props.introCompleted, false);
     intro.props.onComplete();
   } else assert.equal(presence.props.children.props.loading, true);
   render(); [app, presence] = render();
@@ -1064,7 +1068,8 @@ test('desktop startup waits for restoration and the full opening; navigation and
   location.pathname = '/messages'; [app, presence] = render();
   assert.equal(presence.props.children, null);
   auth.isInitializing = true; [app, presence] = render();
-  assert.equal(app, null); assert.equal(presence.props.children.props.stillOnly, true);
+  assert.equal(app, null); assert.equal(presence.props.children.type, 'desktop-splash');
+  assert.equal(presence.props.children.props.introCompleted, true, 'A later session check cannot replay the opening');
   auth.isInitializing = false; [app, presence] = render();
   assert.equal(app.type, 'app'); assert.equal(presence.props.children, null);
   h.unmount();
@@ -1089,6 +1094,7 @@ function sharedBootstrap({ presentation = 'mobile', path = '/share/a/c/b/c', sea
     react:h.react, 'framer-motion':{AnimatePresence:'presence'},
     'react-router-dom':{Navigate:'redirect',matchPath,useLocation:()=>location},
     '../App':{App:'app'}, '../components/ui/PortalinkSplashLoader':{PortalinkSplashLoader:'splash'},
+    '../components/ui/DesktopStartupSplash':{DesktopStartupSplash:'desktop-splash'},
     '../components/ui/StateViews':{LoadingState:'loading',ErrorState:'home-error'},
     '../contexts/AuthContext':{useAuth:()=>auth},
     './routes':{routes:{controlCenter:{path:'/settings'},sharedCollaboration:{path:'/share/:profileId/collaboration'},sharedProject:{path:'/share/:profileId/c/:categoryId/:projectId'},sharedProfileCategory:{path:'/share/:profileId/c/:categoryId'},sharedProfile:{path:'/share/:profileId'}},buildPath:(_,p)=>`/share/${p.profileId}`},
@@ -1157,9 +1163,11 @@ test('account-only landing exposes professional entry after the desktop intro an
     h.render(); h.auth.isInitializing = false;
     let opening = h.render();
     if (presentation === 'web') {
+      assert.equal(opening.type, 'desktop-splash');
       assert.equal(opening.props.landing, undefined);
       opening.props.onComplete();
       opening = h.render();
+      assert.equal(opening.type, 'splash', 'The existing account-entry loader owns the welcome after the new desktop intro');
     }
     const landing = opening.props.landing;
     assert.equal(landing.hideMedia, true);
@@ -1196,22 +1204,25 @@ test('invites open root welcome without a previous shared-profile redirect or ac
   assert.equal(reopened.render().props.landing.ready,true,'opening a new invitation shows welcome again');
 });
 
-test('desktop invites keep the opening splash mounted until playback reports completion', () => {
+test('desktop invites keep the opening splash mounted until the intro reports completion', () => {
   for (const authReadyFirst of [false, true]) {
     const h = sharedBootstrap({ path: '/', search: '?welcome=1', presentation: 'web' });
     h.auth.isInitializing = !authReadyFirst;
     const initial = h.render();
-    assert.equal(initial.props.inviteOpening, true);
+    assert.equal(initial.type, 'desktop-splash');
+    assert.equal(initial.props.introCompleted, false);
     assert.equal(initial.props.landing, undefined);
     h.auth.isInitializing = false;
     const restored = h.render();
     assert.equal(restored.key, initial.key);
     assert.equal(restored.props.landing, undefined);
-    assert.equal(restored.props.stillOnly, false);
+    assert.equal(restored.type, 'desktop-splash');
+    assert.equal(restored.props.introCompleted, false);
 
     initial.props.onComplete();
     const entry = h.render();
     assert.equal(entry.key, initial.key);
+    assert.equal(entry.type, 'splash');
     assert.equal(entry.props.landing.ready, true);
     assert.equal(entry.props.landing.hideMedia, true);
     assert.equal(h.requested.length, 0);
@@ -1278,13 +1289,15 @@ test('restored MOBILE sessions open directly and restored WEB sessions finish th
  for (const presentation of ['mobile','web']) {
   const h=sharedBootstrap({path:'/',search:'',presentation}); let splash=h.render();
   assert.equal(splash.props.landing,undefined); assert.equal(splash.props.hidden,false);
-  assert.equal(splash.props.timedIntro,presentation==='mobile'); assert.equal(h.app,null);
+  if (presentation === 'mobile') assert.equal(splash.props.timedIntro,true);
+  else { assert.equal(splash.type,'desktop-splash'); assert.equal(splash.props.introCompleted,false); }
+  assert.equal(h.app,null);
   h.auth.isInitializing=false; h.auth.isAuthenticated=true;
   splash=h.render(); splash=h.render();
   assert.equal(h.app.type,'app');
   if (presentation === 'web') {
-    assert.equal(splash.type, 'splash');
-    assert.equal(splash.props.stillOnly, false);
+    assert.equal(splash.type, 'desktop-splash');
+    assert.equal(splash.props.introCompleted, false);
     splash.props.onComplete();
     splash = h.render();
   }
@@ -1377,13 +1390,13 @@ test('authenticated visitors, recovery and callbacks bypass account entry until 
   }
 });
 
-test('WEB opening Home retains feed and shell readiness after the film finishes', () => {
+test('WEB opening Home retains feed and shell readiness after the desktop intro finishes', () => {
  const h=sharedBootstrap({path:'/',search:'',authenticated:true,presentation:'web',homeReady:false});h.auth.isInitializing=false;
- const splash=h.render();assert.equal(splash.type,'splash');assert.equal(h.app.type,'app');assert.equal(h.app.props.homeStartupPending,true);
+ const splash=h.render();assert.equal(splash.type,'desktop-splash');assert.equal(h.app.type,'app');assert.equal(h.app.props.homeStartupPending,true);
  h.app.props.onHomeStartupShellReady(true);assert.equal(h.render().key,splash.key);assert.equal(h.app.props.homeStartupPending,true);
  splash.props.onComplete();assert.equal(h.render().props.loading,true);assert.equal(h.app.props.homeStartupPending,true);
  assert.equal(h.render().key,splash.key);
- assert.equal(h.render().props.stillOnly,false);
+ assert.equal(h.render().props.introCompleted,true);
  h.app.props.onHomeStartupReady(false);assert.equal(h.render().props.loading,true);assert.equal(h.app.props.homeStartupPending,true);
  h.app.props.onHomeStartupReady(true);h.render();assert.equal(h.render(),null);assert.equal(h.app.props.homeStartupPending,false);
  h.location.pathname='/messages';assert.equal(h.render(),null);
@@ -1406,10 +1419,10 @@ test('returning MOBILE sessions enter unready Home immediately without a startup
 
 test('an opening WEB visit retains Home readiness and retry ownership after rotation to MOBILE', () => {
   const h=sharedBootstrap({path:'/',search:'',presentation:'web',authenticated:true,homeReady:false});
-  const initial=h.render();h.setPresentation('mobile');h.auth.isInitializing=false;
-  const rotated=h.render();assert.equal(rotated.key,initial.key);assert.equal(rotated.props.onComplete,initial.props.onComplete);
+  const initial=h.render();assert.equal(initial.type,'desktop-splash');h.setPresentation('mobile');h.auth.isInitializing=false;
+  const rotated=h.render();assert.equal(rotated.type,'desktop-splash','Resizing cannot replace the new desktop scene with the legacy MOBILE video');assert.equal(rotated.key,initial.key);assert.equal(rotated.props.onComplete,initial.props.onComplete);
   rotated.props.onComplete();
-  assert.equal(h.render().key,initial.key);assert.equal(h.render().props.loading,true);assert.equal(h.app.props.homeStartupPending,true);assert.equal(h.homeTimerCount,1);
+  assert.equal(h.render().type,'desktop-splash');assert.equal(h.render().key,initial.key);assert.equal(h.render().props.loading,true);assert.equal(h.app.props.homeStartupPending,true);assert.equal(h.homeTimerCount,1);
   h.app.props.onHomeStartupReady(true);h.app.props.onHomeStartupShellReady(true);h.render();assert.equal(h.render(),null);
 });
 
@@ -1420,7 +1433,8 @@ test('ready Home enters directly on MOBILE and immediately after the intro on WE
   let splash=h.render();
   if (presentation === 'web') {
     assert.equal(splash.key, opening.key);
-    assert.equal(splash.props.stillOnly, false);
+    assert.equal(splash.type, 'desktop-splash');
+    assert.equal(splash.props.introCompleted, false);
     splash.props.onComplete();
     splash = h.render();
   }
@@ -1432,9 +1446,9 @@ test('WEB Home timeout retains Retry and rejects stale account or startup-attemp
  const h=sharedBootstrap({path:'/',search:'',authenticated:true,presentation:'web',homeReady:false});h.auth.isInitializing=false;
  h.render(); h.render();
  const old=h.app.props;
- h.timer();const opening=h.render();assert.equal(opening.type,'splash');assert.equal(h.homeError,false);
+ h.timer();const opening=h.render();assert.equal(opening.type,'desktop-splash');assert.equal(h.homeError,false);
  opening.props.onComplete();assert.equal(h.render(),null);assert.equal(h.homeError.props.children.type,'home-error');
- h.homeError.props.children.props.onRetry();assert.equal(h.render().props.loading,true);assert.equal(h.render().props.stillOnly,true);assert.equal(h.app.props.homeStartupAttempt,1);
+ h.homeError.props.children.props.onRetry();assert.equal(h.render().props.loading,true);assert.equal(h.render().type,'desktop-splash');assert.equal(h.render().props.introCompleted,true,'Retry holds the completed desktop scene without replay');assert.equal(h.app.props.homeStartupAttempt,1);
  old.onHomeStartupReady(true);old.onHomeStartupShellReady(true);assert.equal(h.render().props.loading,true);
  const retry=h.app.props;h.auth.user={id:'different'};h.auth.session={user:h.auth.user};h.render();
  retry.onHomeStartupReady(true);retry.onHomeStartupShellReady(true);assert.equal(h.render().props.loading,true);
