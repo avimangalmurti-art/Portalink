@@ -127,7 +127,7 @@ function ProfileAudioPlayer({ profileId, source, previous, next }: { profileId: 
         setOutputError('');
         void chooseProfileAudioOutput().catch(() => setOutputError('The audio output couldn’t be changed.'));
       }}><InterfaceIcon icon={HeadphonesIcon} size="sm" /> Audio output</button>}
-    {interrupted && <p role="status" className="profile-audio-muted">Paused while video is open.</p>}
+    {interrupted && <p role="status" className="profile-audio-muted">Paused for project media.</p>}
     {current && playback.error && <p role="status" className="profile-audio-muted">{playback.error}</p>}
     {outputError && <p role="status" className="profile-audio-muted">{outputError}</p>}
   </div>;

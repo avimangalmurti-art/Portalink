@@ -332,6 +332,126 @@ test('manual Pause while a video holds playback cancels the scheduled resume', a
   assert.equal(playback.attempts.length, 1);
 });
 
+test('project audio and video holds share one interruption and resume the same position and volume only after the last release', async () => {
+  for (const audioClosesFirst of [true, false]) {
+    const playback = createPlayback({ mediaSessionSupported: true });
+    playback.startProfileAudio({ ...track, artwork });
+    await setImmediate();
+    const player = playback.player;
+    player.currentTime = 41;
+    player.dispatchEvent(new Event('timeupdate'));
+    playback.setProfileAudioVolume(0.3);
+    const leaveAudio = playback.suspendProfileAudioForMedia();
+    const leaveVideo = playback.suspendProfileAudioForVideo();
+    await setImmediate();
+    assert.equal(player.paused, true);
+    assert.equal(playback.getProfileAudioSnapshot().wantsPlayback, true);
+    assert.equal(playback.getProfileAudioSnapshot().videoOpen, true, 'Legacy interruption readers also observe project audio holds');
+    assert.equal(playback.mediaSession.metadata, null);
+    assert.equal(playback.getProfileAudioSnapshot().position, 41);
+
+    const first = audioClosesFirst ? leaveAudio : leaveVideo;
+    const last = audioClosesFirst ? leaveVideo : leaveAudio;
+    first(); first();
+    await setImmediate();
+    assert.equal(playback.attempts.length, 1, 'A duplicated release cannot release the other player’s hold');
+    assert.equal(player.paused, true);
+    assert.equal(playback.getProfileAudioSnapshot().videoOpen, true);
+    last(); last();
+    assert.equal(playback.getProfileAudioSnapshot().videoOpen, true, 'The final release waits for same-commit player handoffs');
+    assert.equal(playback.attempts.length, 1);
+    await setImmediate();
+    assert.equal(playback.player, player);
+    assert.deepEqual(playback.attempts, [{ source: track.url, position: 0 }, { source: track.url, position: 41 }]);
+    assert.equal(player.volume, 0.3);
+    assert.equal(playback.getProfileAudioSnapshot().volume, 0.3);
+    assert.equal(playback.getProfileAudioSnapshot().position, 41);
+    assert.equal(playback.getProfileAudioSnapshot().playing, true);
+    assert.equal(playback.getProfileAudioSnapshot().videoOpen, false);
+    assert.deepEqual(playback.mediaSession.metadata.artwork, [{ src: artwork.avatar }]);
+    first(); last();
+    await setImmediate();
+    assert.equal(playback.attempts.length, 2);
+  }
+});
+
+test('a project audio handoff in the final-release turn never briefly restarts the soundtrack', async () => {
+  const playback = createPlayback();
+  playback.startProfileAudio(track);
+  await setImmediate();
+  const leaveFirst = playback.suspendProfileAudioForMedia();
+  leaveFirst();
+  const leaveReplacement = playback.suspendProfileAudioForMedia();
+  await setImmediate();
+  assert.equal(playback.player.paused, true);
+  assert.equal(playback.getProfileAudioSnapshot().videoOpen, true);
+  assert.equal(playback.attempts.length, 1);
+  leaveReplacement();
+  await setImmediate();
+  assert.equal(playback.getProfileAudioSnapshot().playing, true);
+  assert.equal(playback.attempts.length, 2);
+});
+
+test('manual soundtrack Pause prevents resume both during a project audio hold and after its queued release', async () => {
+  for (const pauseAfterRelease of [false, true]) {
+    const playback = createPlayback();
+    playback.startProfileAudio(track);
+    await setImmediate();
+    const leaveAudio = playback.suspendProfileAudioForMedia();
+    if (pauseAfterRelease) leaveAudio();
+    playback.toggleProfileAudio(track);
+    if (!pauseAfterRelease) leaveAudio();
+    await setImmediate();
+    playback.startProfileAudio(track);
+    playback.retryProfileAudioOnGesture(track);
+    await setImmediate();
+    assert.equal(playback.getProfileAudioSnapshot().wantsPlayback, false);
+    assert.equal(playback.getProfileAudioSnapshot().videoOpen, false);
+    assert.equal(playback.player.paused, true);
+    assert.equal(playback.attempts.length, 1);
+  }
+});
+
+test('profile and account exit before a project audio release cannot revive the old soundtrack', async () => {
+  for (const leaveAccount of [false, true]) {
+    const playback = createPlayback({ mediaSessionSupported: true });
+    playback.setProfileAudioAccount('account-a');
+    playback.startProfileAudio({ ...track, artwork });
+    await setImmediate();
+    const leaveAudio = playback.suspendProfileAudioForMedia();
+    leaveAudio();
+    if (leaveAccount) playback.setProfileAudioAccount('account-b');
+    else playback.clearProfileAudioForProfile('creator');
+    await setImmediate();
+    assert.equal(playback.getProfileAudioSnapshot().key, null);
+    assert.equal(playback.getProfileAudioSnapshot().wantsPlayback, false);
+    assert.equal(playback.getProfileAudioSnapshot().videoOpen, false);
+    assert.equal(playback.player.paused, true);
+    assert.equal(playback.player.src, '');
+    assert.equal(playback.mediaSession.metadata, null);
+    assert.equal(playback.attempts.length, 1);
+  }
+});
+
+test('an active project audio hold survives account clearing until its original owner releases it', async () => {
+  const playback = createPlayback();
+  playback.setProfileAudioAccount('account-a');
+  playback.startProfileAudio(track);
+  await setImmediate();
+  const leaveAudio = playback.suspendProfileAudioForMedia();
+  playback.setProfileAudioAccount('account-b');
+  playback.startProfileAudio(otherTrack);
+  await setImmediate();
+  assert.equal(playback.getProfileAudioSnapshot().key, otherTrack.key);
+  assert.equal(playback.getProfileAudioSnapshot().videoOpen, true);
+  assert.equal(playback.player.paused, true);
+  assert.equal(playback.attempts.length, 1);
+  leaveAudio(); leaveAudio();
+  await setImmediate();
+  assert.equal(playback.getProfileAudioSnapshot().playing, true);
+  assert.deepEqual(playback.attempts.map(attempt => attempt.source), [track.url, otherTrack.url]);
+});
+
 test('leaving a platform profile clears only that creator and prevents a pending video resume', async () => {
   const playback = createPlayback();
   playback.startProfileAudio(track);

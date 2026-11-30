@@ -8,6 +8,7 @@ type ProfileAudioSnapshot = {
   playing: boolean;
   wantsPlayback: boolean;
   needsGesture: boolean;
+  /** Legacy snapshot field: any project audio/video hold suspends the soundtrack. */
   videoOpen: boolean;
   position: number;
   duration: number;
@@ -23,7 +24,7 @@ let audio: HTMLAudioElement | null = null;
 let volumeSupported: boolean | undefined;
 let request = 0;
 let starting = false;
-let openVideos = 0;
+let heldMedia = 0;
 let playbackAccount: string | null | undefined;
 let artwork: NowPlayingMetadata | undefined;
 let publishedMetadata: MediaMetadata | null = null;
@@ -138,13 +139,13 @@ function getAudio() {
   player.addEventListener('timeupdate', readTime);
   player.addEventListener('volumechange', () => update({ volume: player.volume }));
   player.addEventListener('playing', () => {
-    if (player.paused || !snapshot.key || !snapshot.wantsPlayback || openVideos) return;
+    if (player.paused || !snapshot.key || !snapshot.wantsPlayback || heldMedia) return;
     update({ playing: true, error: null });
   });
   player.addEventListener('waiting', () => update({ playing: false }));
   player.addEventListener('pause', () => {
     if (!player.paused) return;
-    if (!openVideos && !snapshot.videoOpen && !starting && !player.ended) {
+    if (!heldMedia && !snapshot.videoOpen && !starting && !player.ended) {
       update({ playing: false, wantsPlayback: false });
     } else update({ playing: false });
   });
@@ -321,9 +322,9 @@ export function setProfileAudioAccount(accountId: string | null) {
   playbackAccount = accountId;
 }
 
-export function suspendProfileAudioForVideo() {
-  openVideos++;
-  if (openVideos === 1) {
+export function suspendProfileAudioForMedia() {
+  heldMedia++;
+  if (heldMedia === 1) {
     pauseAudio();
     clearNowPlayingArtwork();
     update({ videoOpen: true });
@@ -332,12 +333,17 @@ export function suspendProfileAudioForVideo() {
   return () => {
     if (released) return;
     released = true;
-    if (--openVideos) return;
-    // A route can close one video and mount another in the same commit.
+    if (--heldMedia) return;
+    // A route can release one player and acquire another in the same commit.
     queueMicrotask(() => {
-      if (openVideos || !snapshot.videoOpen) return;
+      if (heldMedia || !snapshot.videoOpen) return;
       update({ videoOpen: false });
       playAudio();
     });
   };
+}
+
+/** Existing video readers retain their interruption lifecycle. */
+export function suspendProfileAudioForVideo() {
+  return suspendProfileAudioForMedia();
 }
