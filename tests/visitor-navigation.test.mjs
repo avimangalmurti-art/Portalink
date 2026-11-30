@@ -355,6 +355,18 @@ function appHarness({ catalogueOrigin = null, timelineViewport = null, deviceApp
     requestAnimationFrame: fn => { fn(); return 1; }, cancelAnimationFrame() {} };
   let appearanceHook = () => deviceAppearance;
   if (appearanceStorage) {
+    // The platform/public WEB hooks share a key and synchronize native local choices.
+    const appearanceEvents = new Map();
+    window.addEventListener = (type, listener) => {
+      if (!appearanceEvents.has(type)) appearanceEvents.set(type, new Set());
+      appearanceEvents.get(type).add(listener);
+    };
+    window.removeEventListener = (type, listener) => appearanceEvents.get(type)?.delete(listener);
+    window.CustomEvent = class { constructor(type, options) { this.type = type; this.detail = options.detail; } };
+    window.dispatchEvent = event => {
+      for (const listener of [...(appearanceEvents.get(event.type) ?? [])]) listener(event);
+      return true;
+    };
     window.localStorage = { getItem: key => appearanceStorage.get(key) ?? null, setItem: (key, value) => appearanceStorage.set(key, value) };
     window.matchMedia = () => ({ matches: systemDark });
     const preferences = load('utils/appearancePreferences.ts', undefined, browser);
@@ -1780,7 +1792,7 @@ test('shared account sign-in opens the signed-in member profile in the full plat
   }
 });
 
-test('shared catalogues use and persist the platform mode while preserving creator colors and visitor accessibility choices', () => {
+test('shared catalogues persist platform mode with scoped WEB-dark defaults while preserving creator data and visitor accessibility choices', () => {
   const platformKey = presentation => `portalinknetworks.interfaceAppearance.${presentation}`;
   const publicMobileKey = 'portalinknetworks.publicAppearance.mobile';
   for (const presentation of ['web', 'mobile']) {
@@ -1792,7 +1804,7 @@ test('shared catalogues use and persist the platform mode while preserving creat
       [platformKey(presentation), JSON.stringify(viewerSettings)],
       [publicMobileKey, JSON.stringify(publicMobile)],
     ]);
-    const publicAppearance = { mode: oppositeMode, accentColor: '#34c759', systemGray: 'gray3' };
+    const publicAppearance = Object.freeze({ mode: oppositeMode, accentColor: '#34c759', systemGray: 'gray3' });
     const open = (systemDark = oppositeMode === 'dark') => {
       const h = appHarness({ appearanceStorage, systemDark });
       h.state.presentation = presentation;
@@ -1803,7 +1815,9 @@ test('shared catalogues use and persist the platform mode while preserving creat
       assert.ok(tree.props.className.includes(`theme-${theme}`));
       assert.ok(tree.props.className.includes('high-contrast'));
       assert.ok(tree.props.className.includes('reduce-translucency'));
-      assert.equal(tree.props.style['--accent-color'], publicAppearance.accentColor);
+      // WEB dark has a separate viewer default; light and MOBILE retain the creator accent.
+      const expectedAccent = presentation === 'web' && theme === 'dark' ? '#3a83f7' : publicAppearance.accentColor;
+      assert.equal(tree.props.style['--accent-color'], expectedAccent);
       assert.equal(one(tree, 'SharedProfileSidebar').props.theme, theme);
     };
 
@@ -1829,6 +1843,7 @@ test('shared catalogues use and persist the platform mode while preserving creat
     one(reloaded.render(), 'SharedProfileSidebar').props.onThemeChange('auto');
     assertTheme(reloaded.render(), initialMode);
     assert.equal(JSON.parse(appearanceStorage.get(platformKey(presentation))).mode, 'auto');
+    assert.deepEqual(publicAppearance, { mode: oppositeMode, accentColor: '#34c759', systemGray: 'gray3' });
     reloaded.dispose();
   }
 });
