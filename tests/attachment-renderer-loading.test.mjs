@@ -116,7 +116,7 @@ test('each real media kind requests only its renderer and retains a polite loadi
     assert.equal(resolved.default, h.components[name]);
     assert.deepEqual(h.loaded, [module]);
     assert.equal(pending.props.children.props.attachment.kind, kind);
-    if (kind === 'video') assert.equal(pending.props.children.props.active, false);
+    if (kind === 'video' || kind === 'audio') assert.equal(pending.props.children.props.active, false);
   }
 });
 
