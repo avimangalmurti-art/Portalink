@@ -404,6 +404,7 @@ export function ProfileAudio({ tracks, profileId, profileName, profileAvatar, ed
               disabled={busy} aria-label="Close profile audio" onClick={close}><InterfaceIcon icon={XIcon} /></button>}
           </header>}
           {visible && player && track && <>
+            <div className="profile-audio-now-playing">
             <TrackCover key={JSON.stringify([track.coverUrl, profileAvatar])} url={track.coverUrl} avatar={profileAvatar} />
             {presentation === 'web' && <button type="button" className="profile-audio-player-close" data-ui-control="icon" data-control-size="md" data-control-variant="secondary"
               disabled={busy} aria-label="Close profile audio" onClick={close}><InterfaceIcon icon={XIcon} /></button>}
@@ -432,6 +433,7 @@ export function ProfileAudio({ tracks, profileId, profileName, profileAvatar, ed
               {source && <ProfileAudioPlayer profileId={profileId} source={source} previous={sourceIndex > 0} next={sourceIndex < sources.length - 1} />}
               {!source && currentSource && <button type="button" data-ui-control="button" data-control-variant="secondary"
                 onClick={() => setInspectedTrackId(null)}>Return to playback</button>}
+            </div>
             </div>
             {track.description && <p className="profile-audio-description">{track.description}</p>}
             {(canEdit || tracks.length > 1) && <section className="profile-audio-queue" aria-labelledby={`${id}-tracks`}>
