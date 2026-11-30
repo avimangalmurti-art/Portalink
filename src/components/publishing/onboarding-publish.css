@@ -400,6 +400,41 @@
   color:inherit;
 }
 [data-onboarding-idea-review] .onboarding-review-fields .onboarding-review-empty-description { margin:0; color:var(--text-secondary); font-weight:400; }
+
+/* WEB creation follows New project's centered column and continuous canvas. */
+#root .codex-shell[data-presentation='web'] .project-form-dialog[data-project-creation][data-onboarding-publish] {
+  --fixed-header-canvas:var(--surface-raised);
+  overflow:hidden;
+}
+#root .codex-shell[data-presentation='web'] .project-form-dialog[data-project-creation][data-onboarding-publish] > .onboarding-publish-heading {
+  margin-block-start:auto;
+  padding-inline:32px;
+}
+#root .codex-shell[data-presentation='web'] .project-form-dialog[data-project-creation][data-onboarding-publish] > .mobile-publish-flow[data-onboarding-publish] {
+  flex:0 1 auto;
+  margin-block-end:auto;
+  overflow:hidden;
+}
+#root .codex-shell[data-presentation='web'] .project-form-dialog[data-project-creation][data-onboarding-publish] > .mobile-publish-flow > .mobile-publish-body {
+  flex:0 1 auto;
+  overflow-y:auto;
+  overflow-x:hidden;
+  padding-block-end:0;
+}
+#root .codex-shell[data-presentation='web'] .project-form-dialog[data-project-creation][data-onboarding-publish] > .mobile-publish-flow > .mobile-publish-actions {
+  padding-block:16px 12px;
+}
+#root .codex-shell[data-presentation='web'] .project-form-dialog[data-project-creation][data-onboarding-publish] :is([data-onboarding-files-cover], [data-onboarding-idea-review]) {
+  flex:none;
+}
+#root .codex-shell[data-presentation='web'] .project-form-dialog[data-project-creation][data-onboarding-publish] .onboarding-review-idea {
+  flex:none;
+  grid-template-rows:auto auto minmax(44px,auto) auto;
+}
+#root .codex-shell[data-presentation='web'] .project-form-dialog[data-project-creation][data-onboarding-publish] .onboarding-review-summary {
+  contain:none;
+  max-height:min(30dvh,240px);
+}
 /* A short desktop window gives space to crop controls before the preview. */
 #root .codex-shell [data-project-creation][data-presentation='web'] [data-onboarding-files-cover] [data-focused-cover] .cover-filmstrip-track {
   height:clamp(112px,calc(var(--dialog-viewport-height,100dvh) - 480px),280px);
