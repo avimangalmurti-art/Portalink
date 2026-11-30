@@ -55,6 +55,7 @@ test('both entry presentations expose only Create account and Sign in immediatel
       assert.equal(h.calls.at(-1), action);
     }
     assert.deepEqual(h.presentationCalls, [presentation], 'Device appearance retains the actual presentation context');
+    assert.equal(tree.props['data-presentation'],presentation);
   }
 });
 test('the landing page has no story action, overlay or character artwork in either presentation', () => {
@@ -131,7 +132,7 @@ test('both entry presentations apply appearance tokens through the same persiste
   tree = h.render();
   assert.equal(tree.props['data-entry-contrast'], true);
   assert.equal(tree.props['data-entry-solid'], true);
-  assert.equal(tree.props.style['--accent-primary'], '#BF5AF2', 'Accent resolves for the selected dark theme');
+  assert.equal(tree.props.style['--accent-primary'], presentation==='web'?'#A550D8':'#BF5AF2', 'WEB dark keeps the effective accent while MOBILE retains its theme mapping');
   assert.equal(tree.props.style['--navigation-blur'], 'none');
   assert.equal(tree.props.style['--navigation-surface'], '#3A3A3C');
   assert.equal(nodes(tree).some(n => n.props.role === 'status' && words(n) === 'High contrast strengthens text and borders.'), true);
@@ -190,10 +191,20 @@ test('Team shows aviwashere and VennCo with their photographs on both presentati
 test('WEB and MOBILE render identical entry content and controls from the shared markup', () => {
   const shape = tree => !React.isValidElement(tree) ? tree : {
     type: tree.type,
-    props: Object.fromEntries(Object.entries(tree.props).filter(([name, value]) => !['children', 'ref', 'previewHost'].includes(name) && typeof value !== 'function')),
+    props: Object.fromEntries(Object.entries(tree.props).filter(([name, value]) => !['children', 'ref', 'previewHost', 'data-presentation'].includes(name) && typeof value !== 'function')),
     children: React.Children.toArray(tree.props.children).map(shape),
   };
   const mobile = fixture(true, 'mobile', { theme: 'dark', highContrast: true, reduceTranslucency: true }).render();
   const web = fixture(true, 'web', { theme: 'dark', highContrast: true, reduceTranslucency: true }).render();
   assert.deepEqual(JSON.parse(JSON.stringify(shape(web))), JSON.parse(JSON.stringify(shape(mobile))));
+});
+
+test('WEB dark entry preserves the exact effective accent without changing other mode mappings',()=>{
+ const palette=sourceModule('src/data/navButtonTokens.ts');
+ for(const presentation of ['web','mobile'])for(const theme of ['light','dark'])for(const accentColor of ['#3a83f7','#123456','#0A84FF']){
+  const h=fixture(true,presentation,{theme,accentColor}),tree=h.render();
+  const expected=presentation==='web'&&theme==='dark'?accentColor:palette.findNavAccent(accentColor)[theme];
+  assert.equal(tree.props.style['--accent-primary'],expected);
+  assert.deepEqual(h.appearanceCalls,[]);
+ }
 });

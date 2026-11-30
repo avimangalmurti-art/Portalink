@@ -131,6 +131,7 @@ function component(file, name, props) {
       findSystemGray: () => ({ label: 'System Gray 6' }), navAccents: [], systemGrays: [],
     };
     if (dependency === 'framer-motion') return { useReducedMotion: () => true };
+    if (dependency.endsWith('/usePresentation')) return { usePresentation: () => 'mobile' };
     return new Proxy({}, { get: (_, key) => key });
   } });
   return () => { cursor = 0; return exports[name](props); };

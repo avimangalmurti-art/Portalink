@@ -285,6 +285,12 @@
 @media (prefers-color-scheme: dark) {
   .professional-entry { --entry-bg: #111112; --entry-ink: #f3f3f1; --entry-muted: #aaaab0; --entry-card: #f7f7f5; --entry-rule: #343437; --entry-preview: #1c1c1e; --entry-surface: #2c2c2e; color-scheme: dark; }
 }
+.professional-entry[data-presentation='web'][data-entry-theme='dark'] {
+  --entry-bg: #000000;
+  --entry-ink: #ededed;
+  --entry-preview: #111111;
+  --entry-surface: #111111;
+}
 @media (forced-colors: active) {
   .professional-entry button.professional-entry-create { border: 1px solid ButtonText; }
   .professional-entry-company-card, .professional-entry-company-sections > li { border: 1px solid CanvasText; }

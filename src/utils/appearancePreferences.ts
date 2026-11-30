@@ -156,8 +156,13 @@ export type InterfaceAppearance = {
   systemGray: string;
   highContrast: boolean;
   reduceTranslucency: boolean;
+  /** Explicit WEB-dark choices leave the existing light/MOBILE values intact. */
+  webDarkAccentColor?: string;
+  webDarkReduceTranslucency?: boolean;
+  webDarkPublicAccentColor?: string;
 };
 
+export const DEFAULT_WEB_DARK_ACCENT_COLOR = '#3a83f7';
 export type AppearanceScope = 'platform' | 'public';
 export const INTERFACE_APPEARANCE_EVENT = 'portalink:interface-appearance';
 export function interfaceAppearanceKey(presentation: Presentation, scope: AppearanceScope = 'platform'): string {
@@ -189,6 +194,11 @@ export function readInterfaceAppearance(presentation: Presentation, scope: Appea
       systemGray: typeof value.systemGray === 'string' && /^gray(?:[2-6])?$/.test(value.systemGray) ? value.systemGray : fallback.systemGray,
       highContrast: typeof value.highContrast === 'boolean' ? value.highContrast : fallback.highContrast,
       reduceTranslucency: typeof value.reduceTranslucency === 'boolean' ? value.reduceTranslucency : fallback.reduceTranslucency,
+      ...(presentation === 'web' ? {
+        webDarkAccentColor: typeof value.webDarkAccentColor === 'string' && /^#[\da-f]{6}$/i.test(value.webDarkAccentColor) ? value.webDarkAccentColor : undefined,
+        webDarkReduceTranslucency: typeof value.webDarkReduceTranslucency === 'boolean' ? value.webDarkReduceTranslucency : undefined,
+        webDarkPublicAccentColor: typeof value.webDarkPublicAccentColor === 'string' && /^#[\da-f]{6}$/i.test(value.webDarkPublicAccentColor) ? value.webDarkPublicAccentColor : undefined,
+      } : {}),
     };
   } catch { return fallback; }
 }
