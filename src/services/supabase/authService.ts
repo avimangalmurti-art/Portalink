@@ -184,11 +184,10 @@ function authFailure(error: { message: string; status?: number | null; code?: st
 }
 
 /** Removes the account's likes, saves and page comments from the Sites D1 store. */
-async function removeSiteActivity(): Promise<void> {
+async function removeSiteActivity(token: string): Promise<void> {
   if (typeof window === 'undefined' || typeof fetch !== 'function') return;
-  const { data } = await requireSupabase().auth.getSession();
-  const token = data.session?.access_token;
-  if (!token) throw new AuthServiceError('reauthentication_required', 'Sign in again to delete your account.');
+  // The caller verified this bearer for the account whose deletion was confirmed.
+  // Reading the mutable app session here could instead clear a replacement account.
   const response = await fetch('/api/account/interactions', { method: 'DELETE', headers: { authorization: `Bearer ${token}` } }).catch(() => null);
   // 404 means no Sites worker (local development); there is no activity store to clear.
   if (!response || (!response.ok && response.status !== 404)) {
@@ -405,21 +404,45 @@ export const supabaseAuthService: AuthService = {
     if (!accountDeletionEnabled) {
       throw new AuthServiceError('deletion_unavailable', 'Account deletion is not enabled for this deployment.');
     }
-    const user = await currentProviderUser();
+    const client = requireSupabase();
+    const generation = sessionGeneration;
+    const current = await client.auth.getSession();
+    assertSessionGeneration(generation);
+    if (current.error) throw authFailure(current.error, 'Your session could not be checked.');
+    const session = current.data.session;
+    if (!session?.access_token || session.user.id !== input.accountId) {
+      throw new AuthServiceError('reauthentication_required', 'Sign in again to delete your account.');
+    }
+    const token = session.access_token;
+    const verified = await client.auth.getUser(token);
+    assertSessionGeneration(generation);
+    if (verified.error) throw authFailure(verified.error, 'Your account could not be read.');
+    const user = verified.data.user;
+    if (!user) throw new AuthServiceError('reauthentication_required', 'Sign in again to delete your account.');
     if (!user.email?.trim() || user.id !== input.accountId || user.email.toLowerCase() !== input.confirmation.trim().toLowerCase()) {
       throw new AuthServiceError('confirmation_mismatch', 'That does not match the email address on this account.');
     }
-    const preflight = await requireSupabase().functions.invoke('delete-account', { body: { action: 'preflight' } });
+    await assertCurrentAccount(input.accountId, generation);
+    assertSessionGeneration(generation);
+    const headers = { Authorization: `Bearer ${token}` };
+    const preflight = await client.functions.invoke('delete-account', { body: { action: 'preflight' }, headers });
+    assertSessionGeneration(generation);
     if (preflight.error) {
       const response = preflight.error.context instanceof Response ? preflight.error.context : null;
       const details = response ? await response.clone().json().catch(() => null) as { message?: string } | null : null;
       if (response?.status === 401) throw new AuthServiceError('reauthentication_required', details?.message ?? 'Sign in again to delete your account.');
       throw new AuthServiceError(response?.status === 503 ? 'deletion_unavailable' : 'network', details?.message ?? 'Account deletion is unavailable right now. Nothing was changed.');
     }
-    await removeSiteActivity();
-    const { data, error } = await requireSupabase().functions.invoke('delete-account', {
+    await assertCurrentAccount(input.accountId, generation);
+    assertSessionGeneration(generation);
+    await removeSiteActivity(token);
+    await assertCurrentAccount(input.accountId, generation);
+    assertSessionGeneration(generation);
+    const { data, error } = await client.functions.invoke('delete-account', {
       body: { action: 'request', confirmation: input.confirmation },
+      headers,
     });
+    assertSessionGeneration(generation);
     if (error) {
       const response = error.context instanceof Response ? error.context : null;
       const details = response ? await response.clone().json().catch(() => null) as { message?: string } | null : null;
