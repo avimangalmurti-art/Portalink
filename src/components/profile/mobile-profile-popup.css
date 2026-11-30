@@ -76,22 +76,22 @@
 #root .codex-shell[data-presentation='mobile'] :is(.mobile-portals-page[data-mobile-profile-popup], [data-mobile-profile-popup] > .shared-mobile-portals) > .global-control-header {
   position: relative;
   display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
+  flex-wrap: nowrap;
+  justify-content: flex-start;
   flex: none;
   height: auto !important;
-  min-height: 96px;
+  min-height: 88px;
   max-height: none !important;
   gap: 8px;
-  padding: 20px 20px 12px !important;
+  padding: 20px 96px 12px 20px !important;
   background: transparent !important;
 }
 #root .codex-shell[data-presentation='mobile'] :is(.mobile-portals-page[data-mobile-profile-popup], [data-mobile-profile-popup] > .shared-mobile-portals) > .global-control-header > h1 {
-  flex: 1 0 100%;
+  flex: 1 1 0;
   min-height: 56px;
   display: flex;
   align-items: center;
-  padding-inline-end: 76px;
+  padding-inline-end: 0;
 }
 #root .codex-shell[data-presentation='mobile'] [data-mobile-profile-popup] .mobile-portals-scroll { padding-bottom: 20px !important; scroll-padding-bottom: 20px; clip-path: none !important; }
 #root .codex-shell[data-presentation='mobile'] [data-mobile-profile-popup] > .mobile-portal-index-toolbar { padding: 20px 20px 4px !important; }

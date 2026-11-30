@@ -5981,8 +5981,12 @@ body:has(#root .codex-shell[data-presentation='mobile'] .app-screen-layer.screen
   overflow: hidden;
 }
 #root .codex-shell[data-presentation='mobile'].codex-shell .portalink-world-header {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
   flex: none;
-  padding-bottom: 12px;
+  padding: calc(12px + var(--mobile-content-safe-top, var(--safe-area-top, env(safe-area-inset-top, 0px)))) 16px 12px;
   background: #000 !important;
   filter: none !important;
   backdrop-filter: none !important;
@@ -5998,6 +6002,15 @@ body:has(#root .codex-shell[data-presentation='mobile'] .app-screen-layer.screen
   pointer-events: none;
 }
 /* World search uses the same rounded Back surface as other mobile destinations. */
+#root .codex-shell[data-presentation='mobile'].codex-shell .portalink-world-header .global-control-header {
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+  max-height: 44px;
+  margin: 0;
+  padding: 0;
+  justify-content: center;
+}
 #root .codex-shell[data-presentation='mobile'] .portalink-world-header .global-control-header::after {
   display: none;
 }
@@ -6027,17 +6040,24 @@ body:has(#root .codex-shell[data-presentation='mobile'] .app-screen-layer.screen
   position: relative;
   inset: auto;
   flex: 1 1 0;
+  grid-column: 2;
   width: 100%;
   min-width: 0;
   max-width: 520px;
   height: 44px;
   margin: 0 auto;
-  padding: 0 16px;
+  padding: 0;
   display: block;
   background: transparent;
 }
 #root .codex-shell[data-presentation='mobile'] .portalink-world-header:has(.portalink-world-search:focus-within) .global-control-header {
   display: none;
+}
+#root .codex-shell[data-presentation='mobile'].codex-shell .portalink-world-header:has(.portalink-world-search:focus-within) {
+  grid-template-columns: minmax(0, 1fr);
+}
+#root .codex-shell[data-presentation='mobile'].codex-shell .portalink-world-header .portalink-world-search:focus-within {
+  grid-column: 1;
 }
 #root .codex-shell[data-presentation='mobile'].codex-shell .portalink-world-search .location-search {
   display: block;

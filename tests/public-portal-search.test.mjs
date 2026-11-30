@@ -52,8 +52,6 @@ function harness(initialQuery = '', account = 'account-a', options = {}) {
     '../../app/routes': routes,
     '../../contexts/AuthContext': { useAuth: () => auth },
     '../../contexts/ServicesContext': { useServices: () => ({ discovery }) },
-    '../../components/profile/CreatorAvatar': { CreatorAvatar: 'creator-avatar' },
-    '../../components/profile/categoryIcons': { getCategoryIcon: value => `chosen:${value ?? 'default'}` },
     '../../components/ui/DensitySeparator': { DensitySeparator: 'density-separator' },
     '../../components/ui/InterfaceIcon': { InterfaceIcon: 'interface-icon' },
     '../../components/ui/ResponsiveImage': { ResponsiveImage: 'responsive-image' },
@@ -103,92 +101,85 @@ test('the portal directory keeps one visible Back control and registers its acti
   assert.equal(h.back, 1); back[0].props.onClick(); assert.equal(h.back, 2); h.dispose();
 });
 
-test('public portal grid uses each chosen icon, creator avatar, portal name and canonical category link', async () => {
+test('public portal grid uses creator backdrops, portal names and canonical category links without portal icons', async () => {
   const h = harness();
   assert.equal(nodes(h.tree).some(node => node.type === 'loading'), true);
   h.runTimers(); assert.equal(h.calls.length, 1); assert.equal(h.calls[0].offset, 0);
   h.calls[0].response.resolve({ items: [portal('a'), portal('b', 'creator-b', 'Typography')], nextOffset: null });
   const tree = await h.flush();
   assert.deepEqual(links(tree).map(node => node.props.to), ['/p/creator-a/c/a', '/p/creator-b/c/b']);
-  assert.deepEqual(links(tree).map(node => node.props.title), ['Portal a — Creator creator-a', 'Typography — Creator creator-b']);
-  assert.equal(nodes(tree).filter(node => node.props.className === 'public-portal-glyph').length, 2);
-  assert.deepEqual(nodes(tree).filter(node => node.type === 'creator-avatar').map(node => [node.props.name, node.props.avatar]), [['Creator creator-a', '/creator-a.jpg'], ['Creator creator-b', '/creator-b.jpg']]);
-  assert.equal(nodes(tree).filter(node => node.type === 'interface-icon' && node.props.icon === 'chosen:camera').length, 2);
+  assert.deepEqual(links(tree).map(node => node.props.title), ['Portal a by Creator creator-a', 'Typography by Creator creator-b']);
+  assert.deepEqual(nodes(tree).filter(node => node.type === 'responsive-image').map(node => node.props.src), ['/creator-a.jpg', '/creator-b.jpg']);
+  assert.deepEqual(nodes(tree).filter(node => node.props.className === 'public-portal-creator-name').map(node => node.props.children), ['by Creator creator-a', 'by Creator creator-b']);
+  assert.equal(nodes(tree).some(node => ['public-portal-mark', 'public-portal-glyph', 'public-portal-avatar'].includes(node.props.className)), false);
   assert.equal(button(tree, 'Show more'), undefined);
   nodes(tree).find(node => node.props['aria-label'] === 'Go back').props.onClick(); assert.equal(h.back, 1);
   h.dispose();
 });
 
-test('each portal tile uses its creator accent without recoloring labels, avatars or the viewer interface', async () => {
+test('creator accents do not recolor frosted portal cards, captions or the viewer interface', async () => {
   const h = harness(); h.tree; h.runTimers();
   const first = portal('a'), second = portal('b', 'creator-b'), legacy = portal('c', 'creator-c');
   first.creator.accentColor = '#AF1e55'; second.creator.accentColor = '#007a31';
   h.calls[0].response.resolve({ items: [first, second, legacy], nextOffset: null });
   const tree = await h.flush();
-  const tiles = nodes(tree).filter(node => node.props.className === 'public-portal-glyph');
-  assert.deepEqual(tiles.map(node => node.props.style?.backgroundColor), [undefined, undefined, undefined]);
-  const glyphs = nodes(tree).filter(node => node.type === 'interface-icon' && node.props.icon === 'chosen:camera');
-  assert.deepEqual(glyphs.map(node => node.props.style?.color), ['#AF1e55', '#007a31', 'var(--text-secondary)']);
-  assert.deepEqual(glyphs.map(node => node.props.keepColor), [true, true, true]);
+  assert.equal(nodes(tree).some(node => node.props.className === 'public-portal-glyph'), false);
+  assert.deepEqual(nodes(tree).filter(node => node.type === 'responsive-image').map(node => node.props.src), ['/creator-a.jpg', '/creator-b.jpg', '/creator-c.jpg']);
   assert.ok(links(tree).every(node => node.props.style === undefined));
-  assert.ok(nodes(tree).filter(node => node.type === 'creator-avatar' || node.props.className === 'profile-collection-name' || node.props.className === 'public-portal-creator-name').every(node => node.props.style === undefined));
+  assert.ok(nodes(tree).filter(node => node.type === 'responsive-image' || node.props.className === 'profile-collection-name' || node.props.className === 'public-portal-creator-name').every(node => node.props.style === undefined));
   assert.equal(tree.props.style['--portal-search-columns'], 6);
   h.dispose();
 });
 
-test('MOBILE uses the avatar as a decorative backdrop and credits the creator below the title', async () => {
+test('both presentations use the ready creator backdrop and shared title/byline with neutral missing-avatar fallback', async () => {
   const item = portal('long', 'creator-b', 'A long structural engineering portal name');
   const legacy = portal('legacy', 'creator-c', 'Legacy portal');
-  item.creator.name = 'A creator with a longer public name';
+  const unnamed = portal('unnamed', 'creator-d', 'Uncredited portal');
+  item.creator.name = ' A creator with a longer public name ';
+  item.creator.avatar = ' /creator-b.jpg ';
   item.creator.accentColor = '#8a44bb';
   legacy.creator.name = ' ';
+  legacy.creator.handle = ' creator-c ';
   legacy.creator.avatar = ' ';
+  unnamed.creator.name = ' ';
+  unnamed.creator.handle = ' ';
+  unnamed.creator.avatar = null;
   for (const presentation of ['mobile', 'web']) {
     const h = harness('', 'account-a', { presentation });
     assert.equal(nodes(h.tree).find(node => node.type === 'loading').props.columns, presentation === 'mobile' ? 3 : undefined);
     h.runTimers();
-    h.calls[0].response.resolve({ items: [item, legacy], nextOffset: null });
+    h.calls[0].response.resolve({ items: [item, legacy, unnamed], nextOffset: null });
     const tree = await h.flush(); const link = links(tree)[0];
     assert.equal(link.props.to, '/p/creator-b/c/long');
-    const mobile = presentation === 'mobile';
-    const label = mobile ? `${item.label} by ${item.creator.name}` : `${item.label} — ${item.creator.name}`;
+    const label = `${item.label} by ${item.creator.name.trim()}`;
     assert.equal(link.props.title, label);
     assert.equal(link.props['aria-label'], label);
-    const tileClass = 'public-portal-glyph';
-    const tile = nodes(link).find(node => node.props.className === tileClass);
     assert.equal(link.props['data-ui-shape'], 'row');
-    assert.equal(tile.props.style?.backgroundColor, undefined);
-    const glyph = nodes(link).find(node => node.type === 'interface-icon' && node.props.icon === 'chosen:camera');
-    assert.equal(glyph.props.keepColor, true);
-    assert.equal(glyph.props.style.color, item.creator.accentColor);
-    const avatar = nodes(link).find(node => node.type === 'creator-avatar');
+    assert.equal(nodes(link).some(node => ['public-portal-mark', 'public-portal-glyph', 'public-portal-avatar'].includes(node.props.className)), false);
+    const crop = nodes(link).find(node => node.props.className === 'public-portal-avatar-crop');
     const backdrop = nodes(link).find(node => node.type === 'responsive-image');
     const caption = nodes(link).find(node => node.props.className === 'public-portal-caption');
-    if (mobile) {
-      assert.equal(avatar, undefined);
-      assert.equal(backdrop.props.src, item.creator.avatar);
-      assert.equal(backdrop.props.decorative, true);
-      assert.deepEqual(React.Children.toArray(caption.props.children).map(node => node.props.children), [item.label, `by ${item.creator.name}`]);
-    } else {
-      assert.equal(avatar.props.name, item.creator.name);
-      assert.equal(avatar.props.avatar, '/creator-b.jpg');
-      assert.equal(backdrop, undefined);
-      assert.equal(caption, undefined);
-    }
+    assert.equal(crop.props['aria-hidden'], 'true');
+    assert.equal(backdrop.props.src, item.creator.avatar.trim());
+    assert.equal(backdrop.props.decorative, true);
+    assert.deepEqual(React.Children.toArray(caption.props.children).map(node => node.props.children), [item.label, `by ${item.creator.name.trim()}`]);
+    const target = { dataset: {} };
+    assert.equal(target.dataset.portalAvatarReady, undefined);
+    backdrop.props.onLoad({ currentTarget: target });
+    assert.equal(target.dataset.portalAvatarReady, '', 'Only a successfully loaded image receives the ready marker used by the frosted treatment.');
     assert.equal(nodes(link).find(node => node.props.className === 'profile-collection-name').props.children, item.label);
     const legacyLink = links(tree)[1];
     assert.equal(legacyLink.props.to, '/p/creator-c/c/legacy');
-    const legacyTile = nodes(legacyLink).find(node => node.props.className === tileClass);
-    assert.equal(legacyTile.props.style, undefined, 'A missing creator accent keeps the neutral tile instead of borrowing a viewer accent.');
-    const legacyGlyph = nodes(legacyLink).find(node => node.type === 'interface-icon' && node.props.icon === 'chosen:camera');
-    assert.equal(legacyGlyph.props.keepColor, true);
-    assert.equal(legacyGlyph.props.style?.color, 'var(--text-secondary)');
-    if (mobile) {
-      assert.equal(nodes(legacyLink).find(node => node.props.className === 'public-portal-creator-name').props.children, 'by creator-c');
-      assert.equal(nodes(legacyLink).find(node => node.type === 'responsive-image'), undefined);
-    } else {
-      assert.equal(nodes(legacyLink).find(node => node.type === 'creator-avatar').props.avatar, legacy.creator.avatar);
-    }
+    assert.equal(legacyLink.props.title, 'Legacy portal by creator-c');
+    assert.equal(legacyLink.props['aria-label'], 'Legacy portal by creator-c');
+    assert.equal(nodes(legacyLink).find(node => node.props.className === 'public-portal-creator-name').props.children, 'by creator-c');
+    assert.equal(nodes(legacyLink).find(node => node.type === 'responsive-image'), undefined);
+    assert.equal(nodes(legacyLink).find(node => node.props.className === 'public-portal-avatar-crop'), undefined);
+    const unnamedLink = links(tree)[2];
+    assert.equal(unnamedLink.props.title, 'Uncredited portal');
+    assert.equal(unnamedLink.props['aria-label'], 'Uncredited portal');
+    assert.equal(nodes(unnamedLink).find(node => node.props.className === 'public-portal-creator-name'), undefined);
+    assert.equal(nodes(unnamedLink).find(node => node.type === 'responsive-image'), undefined);
     h.dispose();
   }
 });
