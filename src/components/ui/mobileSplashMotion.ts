@@ -1,0 +1,47 @@
+export const MOBILE_SPLASH_HOLD_MS = 350;
+export const MOBILE_SPLASH_HANDOFF_MS = 1050;
+export const MOBILE_SPLASH_FLIGHT_MS = 620;
+export const MOBILE_SPLASH_LAND_MS = 1670;
+export const MOBILE_SPLASH_MORPH_MS = 180;
+export const MOBILE_SPLASH_END_MS = 2200;
+export const MOBILE_SPLASH_ASSET_TIMEOUT_MS = 4000;
+
+const clamp = (n: number) => Math.max(0, Math.min(1, n));
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+
+export type MobileSplashTarget = { x: number; y: number; size: number };
+export type MobileSplashStageRect = { left: number; top: number; width: number; height: number };
+
+/** Phone artwork keeps its approved proportions while fitting shorter screens. */
+export function mobileSplashStage(viewportWidth: number, viewportHeight: number): MobileSplashStageRect {
+  const width = Math.max(0, Math.min(viewportWidth - 76, 344, viewportHeight * .86 * .676));
+  const height = width * 852 / 576;
+  return { left: (viewportWidth - width) / 2, top: (viewportHeight - height) / 2, width, height };
+}
+
+export function mobileSplashScene(time: number) {
+  return {
+    frame: Math.min(27, Math.floor(Math.max(0, time - MOBILE_SPLASH_HOLD_MS) * 30 / 1000)),
+    fade: clamp((time - 1320) / 560),
+    brand: 1 - clamp((time - 1070) / 330),
+    art: 1 - clamp((time - 1300) / 580),
+    flight: time >= MOBILE_SPLASH_HANDOFF_MS,
+    morph: clamp((time - MOBILE_SPLASH_LAND_MS) / MOBILE_SPLASH_MORPH_MS),
+  };
+}
+
+/** The Earth launches from the supplied art and lands only at a measured glyph. */
+export function mobileSplashPoint(time: number, stage: MobileSplashStageRect, target: MobileSplashTarget) {
+  const start = { x: stage.left + stage.width * .4507, y: stage.top + stage.height * .3228 };
+  const u = clamp((time - MOBILE_SPLASH_HANDOFF_MS) / MOBILE_SPLASH_FLIGHT_MS);
+  const e = 1 - (1 - u) ** 2, m = 1 - e;
+  const control = { x: start.x - 5, y: Math.max(30, target.y - 12) };
+  const z = clamp((time - MOBILE_SPLASH_LAND_MS) / MOBILE_SPLASH_MORPH_MS);
+  const scale = time < MOBILE_SPLASH_LAND_MS ? 1 : z < .3 ? lerp(1, 1.1, z / .3)
+    : z < .7 ? lerp(1.1, .97, (z - .3) / .4) : lerp(.97, 1, (z - .7) / .3);
+  return {
+    x: m * m * start.x + 2 * m * e * control.x + e * e * target.x,
+    y: m * m * start.y + 2 * m * e * control.y + e * e * target.y,
+    size: lerp(stage.width * .2513, target.size, e), angle: 180 * e, scale,
+  };
+}

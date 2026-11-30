@@ -154,7 +154,7 @@
   row-gap: 0;
   width: 100%;
 }
-#root .codex-shell[data-presentation='web'] [data-web-profile-header] .profile-identity-avatar { grid-column: 1; grid-row: 1 / 3; }
+#root .codex-shell[data-presentation='web'] [data-web-profile-header] .profile-identity-avatar { grid-column: 1; grid-row: 1 / 4; }
 /* The image owns its squircle; the surrounding button adds no square paint. */
 #root .codex-shell[data-presentation='web'] .profile-compact-header button.profile-identity-avatar {
   background-color: transparent !important;
@@ -165,7 +165,7 @@
 #root .codex-shell[data-presentation='web'] [data-web-profile-header] .profile-identity-copy > h1 { grid-row: 1; }
 #root .codex-shell[data-presentation='web'] [data-web-profile-header] .profile-identity-copy > p { grid-row: 2; }
 #root .codex-shell[data-presentation='web'] [data-web-profile-header] .profile-identity-main:has(.profile-identity-view) { grid-template-rows: auto auto minmax(0, 1fr) auto; }
-#root .codex-shell[data-presentation='web'] [data-web-profile-header] .profile-identity-main:has(.profile-identity-view) .profile-identity-avatar { grid-row: 1 / 4; }
+#root .codex-shell[data-presentation='web'] [data-web-profile-header] .profile-identity-main:has(.profile-identity-view) .profile-identity-avatar { grid-row: 1 / 5; }
 #root .codex-shell[data-presentation='web'] [data-web-profile-header] .profile-identity-view { grid-column: 2; grid-row: 3; min-width: 0; margin-top: 1px; }
 #root .codex-shell[data-presentation='web'] :is([data-web-profile-header] .profile-identity-view, .desktop-profile-views) .journey-toggle {
   width: fit-content;
@@ -204,7 +204,7 @@
   background: var(--accent-primary);
 }
 #root .codex-shell[data-presentation='web'] [data-web-profile-header] .profile-summary-counts {
-  grid-column: 1 / -1;
+  grid-column: 2;
   grid-row: 3;
   width: fit-content;
   max-width: 100%;
@@ -275,6 +275,9 @@
 #root .codex-shell[data-presentation='web'] .desktop-profile-header-actions {
   flex: none;
   margin-inline-start: auto;
+}
+#root .codex-shell[data-presentation='web'] .desktop-profile-header-actions:has(> .profile-header-options[aria-haspopup='menu']) {
+  margin-inline-start: 0;
 }
 #root .codex-shell[data-presentation='web'] .desktop-profile-header-actions .profile-header-options {
   position: static;

@@ -5,12 +5,16 @@ import { findNavAccent, isLightSurface, navAccents, resolveNavButtonTokens, syst
 import { handleRadioGroupKeyDown } from '../../utils/radioGroupKeyboard';
 import { AppearanceSwitch } from '../ui/AppearanceSwitch';
 import { Button } from '../ui/Button';
+import { usePresentation } from '../../presentation/usePresentation';
+import { DEFAULT_WEB_DARK_ACCENT_COLOR } from '../../utils/appearancePreferences';
 
 export type MobileSignupStep = 'appearance' | 'account' | 'profile' | 'verification';
 
 export function MobileOnboardingAppearance(props: AccountAppearanceProps & { children?: React.ReactNode; showPreview?: boolean; idPrefix?: string }) {
   const theme = props.theme ?? 'dark';
-  const selected = findNavAccent(props.accentColor);
+  const isWebDark = usePresentation() === 'web' && theme === 'dark';
+  const accents = isWebDark ? navAccents.map(option => option.id === 'blue' ? { ...option, dark: DEFAULT_WEB_DARK_ACCENT_COLOR } : option) : navAccents;
+  const selectedId = isWebDark && props.accentColor.toLowerCase() === DEFAULT_WEB_DARK_ACCENT_COLOR ? 'blue' : findNavAccent(props.accentColor).id;
   const prefix = props.idPrefix ?? 'onboarding';
   return <div className="mobile-onboarding-appearance">
     {/* Preview the same neutral material as navigation without making the form
@@ -28,8 +32,8 @@ export function MobileOnboardingAppearance(props: AccountAppearanceProps & { chi
     </fieldset>}
     <fieldset><legend>Accent colour</legend>
       <div role="radiogroup" aria-label="Accent colour" onKeyDown={handleRadioGroupKeyDown} className="mobile-onboarding-swatches">
-        {navAccents.map(option => <button key={option.id} type="button" role="radio" aria-label={option.label} aria-checked={selected.id === option.id} tabIndex={selected.id === option.id ? 0 : -1} data-keep-color="" onClick={() => props.onAccentColorChange(option[theme])}>
-          <span style={{ backgroundColor: option[theme] }}>{selected.id === option.id && <CheckIcon size={18} aria-hidden="true" style={{ color: isLightSurface(option[theme]) ? '#1c1c1e' : '#fff' }} />}</span>
+        {accents.map(option => <button key={option.id} type="button" role="radio" aria-label={option.label} aria-checked={selectedId === option.id} tabIndex={selectedId === option.id ? 0 : -1} data-keep-color="" onClick={() => props.onAccentColorChange(option[theme])}>
+          <span style={{ backgroundColor: option[theme] }}>{selectedId === option.id && <CheckIcon size={18} aria-hidden="true" style={{ color: isLightSurface(option[theme]) ? '#1c1c1e' : '#fff' }} />}</span>
         </button>)}
       </div>
     </fieldset>

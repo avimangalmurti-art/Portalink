@@ -20,6 +20,7 @@ export function ProjectFeedCard({ view: { project, creator }, onOpenProject, onO
   const contentTypeLabel = types.length > 1 ? 'Mixed media' : types[0] ?? (project.coverKind === 'document' ? 'PDF' : project.coverKind === 'video' ? 'Video' : 'Image');
   const openProject = () => onOpenProject(project.id, { profileId: creator.id, categoryId: project.categoryId });
   return <ProjectPreviewCard className="explore-feed-card" contentTypeLabel={contentTypeLabel} project={project} creator={creator} onOpen={openProject} onOpenComments={openProject}
+    showMobileMetadata
     onEditDescription={management ? () => management.editor.open(project.id, 'description') : undefined}
     contextHandlers={management ? {
       edit: () => management.editor.open(project.id),

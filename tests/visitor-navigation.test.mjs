@@ -66,6 +66,8 @@ function portalPopupFixture(presentation = 'mobile') {
   const focusCalls = [], h = hooks(), state = {};
   const { PortalProjectPopup } = load('components/profile/PortalProjectPopup.tsx', name => {
     if (name === 'react') return h.react;
+    if (name === 'lucide-react') return { XIcon: 'close-icon' };
+    if (name.endsWith('/useDialogViewport')) return { useDialogViewport: () => h.react.useRef(null) };
     if (name.endsWith('/projectPortals')) return projectPortals;
     if (name.endsWith('/portalHierarchy')) return portalHierarchy;
     if (name.endsWith('/useSavedPortalOrder')) return { useSavedPortalOrder: (_profile, _category, enabled) => enabled ? state.savedOrder : undefined };
@@ -81,6 +83,22 @@ function portalPopupFixture(presentation = 'mobile') {
   });
   return { PortalProjectPopup: props => h.render(() => PortalProjectPopup(props)), focusCalls, state };
 }
+
+test('MOBILE portal close dismisses independently from hierarchical Back and WEB keeps its existing controls', () => {
+  for (const presentation of ['mobile', 'web']) {
+    const h = portalPopupFixture(presentation), calls = [];
+    const tree = h.PortalProjectPopup({ profile, categoryId: 'portal', onClose: () => calls.push('close'),
+      onBack: () => calls.push('back'), onSelect() {} });
+    const dialog = nodes(tree).find(node => node.props?.role === 'dialog');
+    assert.equal(dialog.props['data-mobile-profile-popup'], presentation === 'mobile' ? '' : undefined);
+    const close = button(tree, 'Close portal');
+    assert.equal(Boolean(close), presentation === 'mobile');
+    if (close) { close.props.onClick(); assert.deepEqual(calls, ['close']); }
+    one(tree, 'MobilePortalProjectToolbar').props.onBack();
+    assert.equal(calls.at(-1), 'back');
+    assert.equal(calls.filter(call => call === 'close').length, presentation === 'mobile' ? 1 : 0);
+  }
+});
 
 test('shared portal shows the owner’s order on the first paint of project rows', () => {
   for (const presentation of ['mobile', 'web']) {
@@ -337,6 +355,18 @@ function appHarness({ catalogueOrigin = null, timelineViewport = null, deviceApp
     requestAnimationFrame: fn => { fn(); return 1; }, cancelAnimationFrame() {} };
   let appearanceHook = () => deviceAppearance;
   if (appearanceStorage) {
+    // The platform/public WEB hooks share a key and synchronize native local choices.
+    const appearanceEvents = new Map();
+    window.addEventListener = (type, listener) => {
+      if (!appearanceEvents.has(type)) appearanceEvents.set(type, new Set());
+      appearanceEvents.get(type).add(listener);
+    };
+    window.removeEventListener = (type, listener) => appearanceEvents.get(type)?.delete(listener);
+    window.CustomEvent = class { constructor(type, options) { this.type = type; this.detail = options.detail; } };
+    window.dispatchEvent = event => {
+      for (const listener of [...(appearanceEvents.get(event.type) ?? [])]) listener(event);
+      return true;
+    };
     window.localStorage = { getItem: key => appearanceStorage.get(key) ?? null, setItem: (key, value) => appearanceStorage.set(key, value) };
     window.matchMedia = () => ({ matches: systemDark });
     const preferences = load('utils/appearancePreferences.ts', undefined, browser);
@@ -959,7 +989,7 @@ test('a retained inactive catalogue hides from interaction and propagates inacti
 test('retained project cards discard body popup state while inactive and ordinary cards remain active by default', () => {
   const h = hooks(), state = { active: undefined }, project = profile.projects[0];
   const { ProjectPreviewCard } = load('components/profile/ProjectPreviewCard.tsx', name => {
-    if (name.endsWith('/ProjectPageBrowsingContext')) return { useInlineProjectPages: () => false };
+    if (name.endsWith('/ProjectPageBrowsingContext')) return { useInlineProjectPages: () => false, useProjectPreviewColumns: () => 13 };
     if (name.endsWith('/cataloguePagePosition')) return { getCataloguePagePosition: () => undefined, rememberCataloguePagePosition() {} };
     if (name.endsWith('/cataloguePageNavigation')) return { withCataloguePageTarget: href => href };
     if (name.endsWith('/useInlineProjectContent')) return { useInlineProjectContent: ({ project }) => ({ project, metadataComplete: false, loading: false, error: null, retry() {} }) };
@@ -1762,7 +1792,7 @@ test('shared account sign-in opens the signed-in member profile in the full plat
   }
 });
 
-test('shared catalogues use and persist the platform mode while preserving creator colors and visitor accessibility choices', () => {
+test('shared catalogues persist platform mode with scoped WEB-dark defaults while preserving creator data and visitor accessibility choices', () => {
   const platformKey = presentation => `portalinknetworks.interfaceAppearance.${presentation}`;
   const publicMobileKey = 'portalinknetworks.publicAppearance.mobile';
   for (const presentation of ['web', 'mobile']) {
@@ -1774,7 +1804,7 @@ test('shared catalogues use and persist the platform mode while preserving creat
       [platformKey(presentation), JSON.stringify(viewerSettings)],
       [publicMobileKey, JSON.stringify(publicMobile)],
     ]);
-    const publicAppearance = { mode: oppositeMode, accentColor: '#34c759', systemGray: 'gray3' };
+    const publicAppearance = Object.freeze({ mode: oppositeMode, accentColor: '#34c759', systemGray: 'gray3' });
     const open = (systemDark = oppositeMode === 'dark') => {
       const h = appHarness({ appearanceStorage, systemDark });
       h.state.presentation = presentation;
@@ -1785,7 +1815,9 @@ test('shared catalogues use and persist the platform mode while preserving creat
       assert.ok(tree.props.className.includes(`theme-${theme}`));
       assert.ok(tree.props.className.includes('high-contrast'));
       assert.ok(tree.props.className.includes('reduce-translucency'));
-      assert.equal(tree.props.style['--accent-color'], publicAppearance.accentColor);
+      // WEB dark has a separate viewer default; light and MOBILE retain the creator accent.
+      const expectedAccent = presentation === 'web' && theme === 'dark' ? '#3a83f7' : publicAppearance.accentColor;
+      assert.equal(tree.props.style['--accent-color'], expectedAccent);
       assert.equal(one(tree, 'SharedProfileSidebar').props.theme, theme);
     };
 
@@ -1811,6 +1843,7 @@ test('shared catalogues use and persist the platform mode while preserving creat
     one(reloaded.render(), 'SharedProfileSidebar').props.onThemeChange('auto');
     assertTheme(reloaded.render(), initialMode);
     assert.equal(JSON.parse(appearanceStorage.get(platformKey(presentation))).mode, 'auto');
+    assert.deepEqual(publicAppearance, { mode: oppositeMode, accentColor: '#34c759', systemGray: 'gray3' });
     reloaded.dispose();
   }
 });

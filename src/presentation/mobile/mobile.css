@@ -4942,6 +4942,20 @@ html:has(.codex-shell[data-presentation='mobile'] :is([role='dialog'], [role='al
   background: var(--surface-sunken); color: var(--text-primary);
 }
 #root .codex-shell[data-presentation='mobile'] .mobile-home-header-button:disabled { opacity: .5; }
+#root .codex-shell[data-presentation='mobile'] .mobile-explore-globe {
+  display: block;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  background: url('/desktop-splash/globe-light.svg') center / contain no-repeat;
+  pointer-events: none;
+}
+#root .codex-shell[data-presentation='mobile'] .mobile-explore-globe:where(html[data-appearance='dark'] *) {
+  background-image: url('/desktop-splash/globe-dark.svg');
+}
+#root .codex-shell[data-presentation='mobile'] .app-screen-layer.screen-active [data-mobile-splash-target] [data-mobile-splash-glyph]:where(html[data-mobile-splash-flight] *) {
+  opacity: var(--mobile-splash-morph, 0);
+}
 #root .codex-shell[data-presentation='mobile'] .mobile-home-search-header [data-inline-screen-actions] { width: 100%; }
 #root .codex-shell[data-presentation='mobile'] .mobile-home-search-header [data-inline-screen-actions] button.mobile-context-button {
   position: static; width: 100%;
@@ -5875,10 +5889,10 @@ html:has(.codex-shell[data-presentation='mobile'] :is([role='dialog'], [role='al
 }
 
 /* Profile's adjustable hairline retains the existing 1px neutral divider. */
-#root .codex-shell[data-presentation='mobile'] .profile-header-region:has(> .density-separator)::after {
+#root .codex-shell[data-presentation='mobile'] .profile-header-region:has(.density-separator)::after {
   content:''; position:absolute; inset-inline:16px; bottom:0; height:1px; background:var(--slider-edge, var(--hairline)); pointer-events:none;
 }
-#root .codex-shell[data-presentation='mobile'] .profile-header-region:has(> .density-separator) .profile-navigation-header::after { content:none; }
+#root .codex-shell[data-presentation='mobile'] .profile-header-region:has(.density-separator) .profile-navigation-header::after { content:none; }
 
 /* Keep the glyph in its thumbnail corner even when a dense row is below 44px. */
 #root .codex-shell[data-presentation='mobile'] .mobile-preview-details > [data-interface-icon-frame] {
@@ -5967,8 +5981,12 @@ body:has(#root .codex-shell[data-presentation='mobile'] .app-screen-layer.screen
   overflow: hidden;
 }
 #root .codex-shell[data-presentation='mobile'].codex-shell .portalink-world-header {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
   flex: none;
-  padding-bottom: 12px;
+  padding: calc(12px + var(--mobile-content-safe-top, var(--safe-area-top, env(safe-area-inset-top, 0px)))) 16px 12px;
   background: #000 !important;
   filter: none !important;
   backdrop-filter: none !important;
@@ -5984,6 +6002,15 @@ body:has(#root .codex-shell[data-presentation='mobile'] .app-screen-layer.screen
   pointer-events: none;
 }
 /* World search uses the same rounded Back surface as other mobile destinations. */
+#root .codex-shell[data-presentation='mobile'].codex-shell .portalink-world-header .global-control-header {
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+  max-height: 44px;
+  margin: 0;
+  padding: 0;
+  justify-content: center;
+}
 #root .codex-shell[data-presentation='mobile'] .portalink-world-header .global-control-header::after {
   display: none;
 }
@@ -6013,17 +6040,24 @@ body:has(#root .codex-shell[data-presentation='mobile'] .app-screen-layer.screen
   position: relative;
   inset: auto;
   flex: 1 1 0;
+  grid-column: 2;
   width: 100%;
   min-width: 0;
   max-width: 520px;
   height: 44px;
   margin: 0 auto;
-  padding: 0 16px;
+  padding: 0;
   display: block;
   background: transparent;
 }
 #root .codex-shell[data-presentation='mobile'] .portalink-world-header:has(.portalink-world-search:focus-within) .global-control-header {
   display: none;
+}
+#root .codex-shell[data-presentation='mobile'].codex-shell .portalink-world-header:has(.portalink-world-search:focus-within) {
+  grid-template-columns: minmax(0, 1fr);
+}
+#root .codex-shell[data-presentation='mobile'].codex-shell .portalink-world-header .portalink-world-search:focus-within {
+  grid-column: 1;
 }
 #root .codex-shell[data-presentation='mobile'].codex-shell .portalink-world-search .location-search {
   display: block;
@@ -6090,7 +6124,8 @@ body:has(#root .codex-shell[data-presentation='mobile'] .app-screen-layer.screen
 
 /* Reorder mode replaces profile chrome with two clear, stationary actions. */
 #root .codex-shell[data-presentation='mobile'] [data-profile-reordering] .profile-compact-header > :not(.mobile-profile-reorder-actions),
-#root .codex-shell[data-presentation='mobile'] [data-profile-reordering] .profile-header-region > :not(.profile-compact-header):not([data-profile-reorder-controls]) {
+#root .codex-shell[data-presentation='mobile'] [data-profile-reordering] .profile-header-region > :not(.profile-compact-header):not([data-profile-reorder-controls]):not([data-mobile-profile-details]),
+#root .codex-shell[data-presentation='mobile'] [data-profile-reordering] [data-mobile-profile-details-content] > :not([data-profile-reorder-controls]) {
   display: none !important;
 }
 #root .codex-shell[data-presentation='mobile'] [data-profile-reordering] .profile-compact-header {

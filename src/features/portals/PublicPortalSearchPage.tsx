@@ -4,8 +4,6 @@ import { ChevronLeftIcon, SearchIcon } from 'lucide-react';
 import { buildPath } from '../../app/routes';
 import { useAuth } from '../../contexts/AuthContext';
 import { useServices } from '../../contexts/ServicesContext';
-import { CreatorAvatar } from '../../components/profile/CreatorAvatar';
-import { getCategoryIcon } from '../../components/profile/categoryIcons';
 import { DensitySeparator } from '../../components/ui/DensitySeparator';
 import { InterfaceIcon } from '../../components/ui/InterfaceIcon';
 import { ResponsiveImage } from '../../components/ui/ResponsiveImage';
@@ -129,7 +127,7 @@ export function PublicPortalSearchPage({ onBack }: { onBack: () => void }) {
         <input type="search" value={query} maxLength={80} onChange={event => changeQuery(event.currentTarget.value)} placeholder="Search public portals" disabled={!directory.enabled} />
       </label>
       {directory.enabled && <div className="public-portal-search-density">
-        <DensitySeparator columns={displayedColumns} maxColumns={isMobile ? 5 : 13} onPreview={setDisplayedColumns} onChange={setDisplayedColumns} label="Portals per row" />
+        <DensitySeparator columns={displayedColumns} minColumns={1} maxColumns={isMobile ? 5 : 13} onPreview={setDisplayedColumns} onChange={setDisplayedColumns} label="Portals per row" />
       </div>}
     </header>
     <div className="public-portal-search-scroll scrollbar-overlay">
@@ -142,9 +140,8 @@ export function PublicPortalSearchPage({ onBack }: { onBack: () => void }) {
               {directory.items.map(portal => {
                 const creatorName = portal.creator.name?.trim() || portal.creator.handle?.trim();
                 const byline = creatorName ? `by ${creatorName}` : null;
-                const mobileLabel = byline ? `${portal.label} ${byline}` : portal.label;
-                const cardLabel = isMobile ? mobileLabel : `${portal.label} — ${portal.creator.name}`;
-                const backdropAvatar = isMobile ? portal.creator.avatar?.trim() : null;
+                const cardLabel = byline ? `${portal.label} ${byline}` : portal.label;
+                const backdropAvatar = portal.creator.avatar?.trim();
                 return <li key={`${portal.profileId}:${portal.id}`}>
                   <Link to={buildPath('profileCategory', { profileId: portal.profileId, categoryId: portal.id })} data-ui-shape="row" className="profile-collection-link public-portal-link" title={cardLabel} aria-label={cardLabel}
                     aria-haspopup={!isMobile ? 'dialog' : undefined} onClick={!isMobile ? event => {
@@ -156,16 +153,10 @@ export function PublicPortalSearchPage({ onBack }: { onBack: () => void }) {
                       <ResponsiveImage key={backdropAvatar} src={backdropAvatar} decorative className="public-portal-avatar-backdrop"
                         onLoad={({ currentTarget }) => { currentTarget.dataset.portalAvatarReady = ''; }} />
                     </span>}
-                    <span className="public-portal-mark" aria-hidden="true">
-                      <span className="public-portal-glyph">
-                        <InterfaceIcon icon={getCategoryIcon(portal.iconName ?? '')} size="xl" keepColor style={{ color: portal.creator.accentColor || 'var(--text-secondary)' }} />
-                      </span>
-                      {!isMobile && <span className="public-portal-avatar"><CreatorAvatar name={portal.creator.name} avatar={portal.creator.avatar} className="h-full w-full text-[12px]" /></span>}
-                    </span>
-                    {isMobile ? <span className="public-portal-caption">
+                    <span className="public-portal-caption">
                       <span className="profile-collection-name">{portal.label}</span>
                       {byline && <span className="public-portal-creator-name">{byline}</span>}
-                    </span> : <span className="profile-collection-name">{portal.label}</span>}
+                    </span>
                   </Link>
                 </li>;
               })}

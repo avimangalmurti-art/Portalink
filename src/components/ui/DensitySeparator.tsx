@@ -1,11 +1,13 @@
 import React, { startTransition, useEffect, useLayoutEffect, useRef } from 'react';
-import { MIN_PROJECT_GRID_COLUMNS, MAX_PROJECT_GRID_COLUMNS, normalizeProjectGridColumns } from '../../utils/projectGridDensity';
+import { MIN_PROJECT_GRID_COLUMNS, MIN_WEB_PROJECT_GRID_COLUMNS, MAX_PROJECT_GRID_COLUMNS, normalizeProjectGridColumns } from '../../utils/projectGridDensity';
 import { usePresentation } from '../../presentation/usePresentation';
 import './density-separator.css';
 
 /** The thumb moves freely between nearby magnetic stops; saves use whole columns. */
-export function DensitySeparator({columns,onChange,onPreview,label,maxColumns=MAX_PROJECT_GRID_COLUMNS}:{columns:number;onChange:(value:number)=>void;onPreview?:(value:number)=>void;label:string;maxColumns?:number}) {
+export function DensitySeparator({columns:providedColumns,onChange,onPreview,label,minColumns,maxColumns=MAX_PROJECT_GRID_COLUMNS}:{columns:number;onChange:(value:number)=>void;onPreview?:(value:number)=>void;label:string;minColumns?:number;maxColumns?:number}) {
   const presentation=usePresentation(),mobile=presentation==='mobile';
+  const minimum=minColumns??(mobile?MIN_PROJECT_GRID_COLUMNS:MIN_WEB_PROJECT_GRID_COLUMNS);
+  const columns=Math.min(maxColumns,normalizeProjectGridColumns(providedColumns,minimum));
   const scope=useRef({presentation});
   if(scope.current.presentation!==presentation)scope.current={presentation};
   const currentScope=scope.current;
@@ -17,15 +19,15 @@ export function DensitySeparator({columns,onChange,onPreview,label,maxColumns=MA
   const gesture=useRef<{scope:object;value:number;previewed:boolean;onPreview:typeof onPreview}|null>(null);
   const suppressUntilRelease=useRef(false);
   const callbacks=useRef({onChange,onPreview}); callbacks.current={onChange,onPreview};
-  const normalize=(value:number)=>Math.min(maxColumns,normalizeProjectGridColumns(value));
-  const thumbPosition=(value:number)=>(value-MIN_PROJECT_GRID_COLUMNS)/(maxColumns-MIN_PROJECT_GRID_COLUMNS);
+  const normalize=(value:number)=>Math.min(maxColumns,normalizeProjectGridColumns(value,minimum));
+  const thumbPosition=(value:number)=>(value-minimum)/(maxColumns-minimum);
   const syncThumb=(element:HTMLInputElement,value:number)=>{
-    rawValue.current=Number.isFinite(value)?Math.min(maxColumns,Math.max(MIN_PROJECT_GRID_COLUMNS,value)):columns;
+    rawValue.current=Number.isFinite(value)?Math.min(maxColumns,Math.max(minimum,value)):columns;
     if(mobile)element.style.setProperty('--density-position',String(thumbPosition(rawValue.current)));
   };
   const snapPointerValue=(raw:number)=>{
     if(!Number.isFinite(raw))return raw;
-    const value=Math.min(maxColumns,Math.max(MIN_PROJECT_GRID_COLUMNS,raw));
+    const value=Math.min(maxColumns,Math.max(minimum,raw));
     // A wider release zone prevents jitter while moving across a stop's edge.
     if(magneticStop.current!==null&&Math.abs(value-magneticStop.current)<=.2+1e-6)return magneticStop.current;
     const nearest=Math.round(value);
@@ -78,7 +80,7 @@ export function DensitySeparator({columns,onChange,onPreview,label,maxColumns=MA
     if(input.current){input.current.value=String(value);syncThumb(input.current,value);}
     callbacks.current.onChange(value);
   };
-  return <><input ref={input} className="density-separator" type="range" min={MIN_PROJECT_GRID_COLUMNS} max={maxColumns} step="any" defaultValue={columns}
+  return <><input ref={input} className="density-separator" type="range" min={minimum} max={maxColumns} step="any" defaultValue={columns}
     style={mobile?{'--density-position':thumbPosition(dragging.current||pending.current!==null?rawValue.current:columns)} as React.CSSProperties:undefined}
     aria-valuetext={`${columns} per row`}
     aria-label={label} onChange={event=>{
@@ -127,5 +129,5 @@ export function DensitySeparator({columns,onChange,onPreview,label,maxColumns=MA
       // No preventDefault or pointer capture: native vertical panning wins.
     }} onPointerUp={event=>{event.stopPropagation();commit();}}
     onPointerCancel={()=>{if(touch.current)cancelTouch();else commit();}} onKeyUp={commit} onBlur={()=>{if(touch.current)cancelTouch();else commit();}}
-    onClick={event=>event.stopPropagation()} /><span className="density-separator-ticks" aria-hidden="true">{Array.from({length:maxColumns-MIN_PROJECT_GRID_COLUMNS+1},(_,index)=><span key={index} data-density-tick={MIN_PROJECT_GRID_COLUMNS+index} style={{'--density-tick-position':thumbPosition(MIN_PROJECT_GRID_COLUMNS+index)} as React.CSSProperties} />)}</span></>;
+    onClick={event=>event.stopPropagation()} /><span className="density-separator-ticks" aria-hidden="true">{Array.from({length:maxColumns-minimum+1},(_,index)=><span key={index} data-density-tick={minimum+index} style={{'--density-tick-position':thumbPosition(minimum+index)} as React.CSSProperties} />)}</span></>;
 }

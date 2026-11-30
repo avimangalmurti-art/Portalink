@@ -1,17 +1,18 @@
-// Manual OS launch-image regeneration from the app's unchanged first frame.
+// Manual OS launch-image regeneration from the HQ mobile light first frame.
 // Normal app builds consume these checked-in PNGs and never require FFmpeg.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import process from 'node:process';
 
 const { values } = parseArgs({ options: { ffmpeg: { type: 'string' }, 'assets-only': { type: 'boolean', default: false } } });
 const ffmpeg = values.ffmpeg || process.env.PORTALINK_STARTUP_FFMPEG || 'ffmpeg';
-const poster = new URL('../public/portalink-splash-poster.png', import.meta.url);
+const poster = new URL('../public/splash-mobile-hq/light-poster.png', import.meta.url);
 const posterPath = fileURLToPath(poster);
 const posterBytes = readFileSync(poster);
-if (posterBytes.readUInt32BE(16) !== 512 || posterBytes.readUInt32BE(20) !== 720) throw new Error('Expected the existing 512x720 splash first frame.');
+if (posterBytes.readUInt32BE(16) !== 1152 || posterBytes.readUInt32BE(20) !== 1704) throw new Error('Expected the supplied 1152x1704 mobile splash first frame.');
 
 // CSS device width/height and DPR; include older, mini, and current phone classes.
 const devices = [
@@ -25,7 +26,7 @@ mkdirSync(directory, { recursive: true });
 function render(width, height, destination) {
   const result = spawnSync(ffmpeg, [
     '-hide_banner', '-loglevel', 'error', '-y', '-i', posterPath,
-    '-vf', `scale=${width}:${height}:force_original_aspect_ratio=decrease:flags=lanczos,setsar=1,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=0xfdffff,format=rgb24`,
+    '-vf', `lutrgb=r='val*253/255',scale=${width}:${height}:force_original_aspect_ratio=decrease:flags=lanczos,setsar=1,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=0xfdffff,format=rgb24`,
     '-map_metadata', '-1', '-frames:v', '1', '-update', '1', '-threads', '1', '-compression_level', '9', '-pred', 'mixed', fileURLToPath(destination),
   ], { windowsHide: true, encoding: 'utf8', maxBuffer: 1024 * 1024 });
   if (result.error) throw new Error('FFmpeg could not start. Supply --ffmpeg or PORTALINK_STARTUP_FFMPEG.', { cause: result.error });
@@ -51,4 +52,4 @@ if (!values['assets-only']) {
   if (!source.includes(start) || !source.includes(end)) throw new Error('Missing startup-image insertion markers');
   writeFileSync(html, source.slice(0, source.indexOf(start)) + start + '\n' + links.join('\n') + '\n' + source.slice(source.indexOf(end)));
 }
-process.stdout.write(`Rendered ${links.length} opaque startup images from the existing splash first frame${values['assets-only'] ? '; HTML unchanged' : '; startup URLs revised'}.\n`);
+process.stdout.write(`Rendered ${links.length} opaque startup images from the HQ mobile light first frame${values['assets-only'] ? '; HTML unchanged' : '; startup URLs revised'}.\n`);

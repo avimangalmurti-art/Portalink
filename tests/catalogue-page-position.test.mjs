@@ -192,8 +192,12 @@ test('the shared provider enables exactly one project per row, adds no DOM and n
   for (const [columns, reordering, enabled] of [[1, false, true], [2, false, false], [3, false, false], [1, true, false]]) {
     const provider = new h.ProjectPageBrowsingProvider({ columns, reordering, surfaceRef: { current: h.surface }, children: child });
     const rendered = provider.render();
-    assert.equal(rendered.props.value, enabled); assert.equal(rendered.props.children, child);
+    assert.equal(rendered.props.value, enabled);
+    const columnsProvider = rendered.props.children;
+    assert.equal(columnsProvider.props.value, columns);
+    assert.equal(columnsProvider.props.children, child);
     assert.notEqual(typeof rendered.type, 'string', 'The provider cannot introduce a layout wrapper.');
+    assert.notEqual(typeof columnsProvider.type, 'string', 'The column context cannot introduce a layout wrapper.');
     assert.equal(provider.getSnapshotBeforeUpdate({ columns, reordering }), null, 'Only a density transition captures a new scroll anchor.');
   }
 });

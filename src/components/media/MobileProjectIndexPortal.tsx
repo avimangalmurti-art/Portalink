@@ -1,6 +1,7 @@
-import React, { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import React, { useEffect, useLayoutEffect, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { useMobileScreenActive } from '../../presentation/mobile/MobileBackNavigation';
+import { useDialogViewport } from '../../hooks/useDialogViewport';
 
 const overlayHost = () => document.fullscreenElement ?? document.querySelector('.app-shell') ?? document.body;
 
@@ -8,7 +9,7 @@ const overlayHost = () => document.fullscreenElement ?? document.querySelector('
 export function MobileProjectIndexPortal({ anchorRef, children }: { anchorRef: RefObject<HTMLDivElement>; children: React.ReactNode }) {
   const active = useMobileScreenActive();
   const [host, setHost] = useState(overlayHost);
-  const overlayRef = useRef<HTMLDivElement>(null);
+  const overlayRef = useDialogViewport(active);
   useEffect(() => {
     if (!active) return;
     const updateHost = () => setHost(overlayHost());
@@ -43,7 +44,7 @@ export function MobileProjectIndexPortal({ anchorRef, children }: { anchorRef: R
     const frame = requestAnimationFrame(initialize);
     window.addEventListener('resize', updateInsets);
     return () => { cancelAnimationFrame(frame); observer.disconnect(); window.removeEventListener('resize', updateInsets); };
-  }, [active, anchorRef, host]);
+  }, [active, anchorRef, host, overlayRef]);
   // Retained screens stay mounted, but their root-level portals must not cover
   // the active screen or keep its document scrolling locked.
   if (!active) return null;

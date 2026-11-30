@@ -359,7 +359,7 @@ test('both launch entries use the viewer’s saved appearance and resolve System
       const resolved = mode === 'auto' ? (dark ? 'dark' : 'light') : mode;
       const invite = entry === 'index.html' && mobile && welcomeLink;
       const catalogue = entry === 'share.html' && mobile;
-      const color = invite ? '#fdffff' : catalogue || resolved === 'light' ? '#ffffff' : '#000000';
+      const color = catalogue || resolved === 'light' ? '#ffffff' : '#000000';
       assert.equal(attributes.has('data-invite-launch'), invite);
       assert.equal(attributes.has('data-mobile-catalogue-launch'), catalogue);
       assert.deepEqual(tags.map(tag => tag.getAttribute('content')), (mobile || entry === 'share.html') ? [color, color] : ['#ffffff', '#000000']);

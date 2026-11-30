@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { INTERFACE_APPEARANCE_EVENT, interfaceAppearanceKey, readInterfaceAppearance, resolveAppearance, writeInterfaceAppearance, type AppearanceScope, type InterfaceAppearance, type StoredAppearanceMode } from '../utils/appearancePreferences';
+import { DEFAULT_WEB_DARK_ACCENT_COLOR, INTERFACE_APPEARANCE_EVENT, interfaceAppearanceKey, readInterfaceAppearance, resolveAppearance, writeInterfaceAppearance, type AppearanceScope, type InterfaceAppearance, type StoredAppearanceMode } from '../utils/appearancePreferences';
 import type { Presentation } from '../presentation/usePresentation';
 
 /** Device appearance is independent of a signed-in account's public branding. */
@@ -7,6 +7,14 @@ export function useDeviceAppearance(presentation: Presentation, scope: Appearanc
   const [settings, setSettings] = useState(() => ({ web: readInterfaceAppearance('web', scope), mobile: readInterfaceAppearance('mobile', scope) }));
   const appearance = settings[presentation];
   const [systemTheme, setSystemTheme] = useState(() => resolveAppearance('auto'));
+  const theme = appearance.mode === 'auto' ? systemTheme : appearance.mode;
+  const webDark = presentation === 'web' && theme === 'dark';
+  const resolvedAppearance = webDark ? {
+    ...appearance,
+    accentColor: appearance.webDarkAccentColor ?? DEFAULT_WEB_DARK_ACCENT_COLOR,
+    reduceTranslucency: appearance.webDarkReduceTranslucency ?? true,
+    publicAccentColor: appearance.webDarkPublicAccentColor ?? DEFAULT_WEB_DARK_ACCENT_COLOR,
+  } : appearance;
   useEffect(() => {
     if (typeof window === 'undefined') return;
     let query: MediaQueryList | undefined;
@@ -51,7 +59,17 @@ export function useDeviceAppearance(presentation: Presentation, scope: Appearanc
     };
   }, [scope]);
   const chooseAppearance = useCallback((patch: Partial<InterfaceAppearance>) => {
-    setSettings(previous => ({ ...previous, [presentation]: { ...previous[presentation], ...patch } }));
+    setSettings(previous => {
+      const current = previous[presentation], mode = patch.mode ?? current.mode;
+      const targetTheme = mode === 'auto' ? resolveAppearance('auto') : mode;
+      const next = { ...current, ...patch };
+      if (presentation === 'web' && targetTheme === 'dark') {
+        if ('accentColor' in patch) { next.webDarkAccentColor = patch.accentColor; next.accentColor = current.accentColor; }
+        if ('reduceTranslucency' in patch) { next.webDarkReduceTranslucency = patch.reduceTranslucency; next.reduceTranslucency = current.reduceTranslucency; }
+        if ('publicAccentColor' in patch) { next.webDarkPublicAccentColor = patch.publicAccentColor; next.publicAccentColor = current.publicAccentColor; }
+      }
+      return { ...previous, [presentation]: next };
+    });
     if (patch.mode === 'auto') setSystemTheme(resolveAppearance('auto'));
   }, [presentation]);
   // Persist explicit slots, never whichever presentation happens to be active
@@ -59,5 +77,8 @@ export function useDeviceAppearance(presentation: Presentation, scope: Appearanc
   useEffect(() => { writeInterfaceAppearance('web', settings.web, scope); }, [settings.web, scope]);
   useEffect(() => { writeInterfaceAppearance('mobile', settings.mobile, scope); }, [settings.mobile, scope]);
   const chooseMode = useCallback((mode: StoredAppearanceMode) => chooseAppearance({ mode }), [chooseAppearance]);
-  return { ...appearance, chooseAppearance, chooseMode, systemTheme, theme: appearance.mode === 'auto' ? systemTheme : appearance.mode };
+  // A manual welcome choice can still seed legacy branding; a synthesized
+  // default must never become an account write when the app first mounts.
+  const brandingAccentColor = webDark ? appearance.webDarkAccentColor ?? appearance.accentColor : appearance.accentColor;
+  return { ...resolvedAppearance, brandingAccentColor, chooseAppearance, chooseMode, systemTheme, theme };
 }

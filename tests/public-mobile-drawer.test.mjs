@@ -81,7 +81,10 @@ function harness({ reducedMotion = false, inert = false, width = 312, onEscape, 
     if(name.endsWith('/motion/motion')) return motionFixture;
     if (name === 'react') return react;
     if (name === 'framer-motion') return motion;
-    if (name === 'lucide-react') return { PanelLeftOpenIcon: 'open-icon', PanelLeftCloseIcon: 'close-icon' };
+    if (name === 'lucide-react') return { PanelLeftOpenIcon: 'open-icon', PanelLeftCloseIcon: 'close-icon', XIcon: 'close-icon' };
+    if (name.endsWith('/InterfaceIcon')) return { InterfaceIcon: 'icon' };
+    if (name.endsWith('.css')) return {};
+    if (name.endsWith('/useDialogViewport')) return { useDialogViewport: () => react.useRef(null) };
     if (name === 'react-router-dom') return { useLocation: () => location };
     if (name.endsWith('/useModalFocus')) return { useModalFocus: (open, ref, close) => { outsideBinding = { open, ref, close }; } };
     throw new Error(`Unexpected drawer import: ${name}`);
@@ -265,6 +268,22 @@ test('viewport opener disappears while navigation is open and returns after outs
   assert.equal(h.render().props['data-visible'], true, 'Navigation remains mounted until the closing motion finishes');
   assert.equal(h.finish().props['data-visible'], false);
   assert.equal(opener(h.render()).props['aria-label'], 'Open profile navigation');
+  h.unmount();
+});
+
+test('the pinned Portals close uses the existing drawer dismissal and restores its opener', () => {
+  const h = harness();
+  const close = tree => nodes(tree).filter(node => node.type === 'button' && node.props['aria-label'] === 'Close portals');
+  assert.equal(close(h.render()).length, 0);
+  h.open();
+  const opened = h.render();
+  assert.equal(panel(opened).props['data-mobile-profile-popup'], '');
+  assert.equal(close(opened).length, 1);
+  h.document.activeElement = h.target('inside', { insidePanel: true });
+  close(opened)[0].props.onClick();
+  assert.equal(h.finish().props['data-visible'], false);
+  assert.equal(h.focused.at(-1), 'opener');
+  assert.equal(close(h.render()).length, 0);
   h.unmount();
 });
 

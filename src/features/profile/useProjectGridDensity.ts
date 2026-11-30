@@ -3,7 +3,7 @@ import { useServices } from '../../contexts/ServicesContext';
 import { useProfileData } from '../../contexts/ProfileDataContext';
 import type { ProfileService } from '../../services/interfaces';
 import type { Profile } from '../../types/domain';
-import { normalizeProjectGridColumns } from '../../utils/projectGridDensity';
+import { MIN_PROJECT_GRID_COLUMNS, MIN_WEB_PROJECT_GRID_COLUMNS, normalizeProjectGridColumns } from '../../utils/projectGridDensity';
 import { usePresentation, type Presentation } from '../../presentation/usePresentation';
 
 const DEFAULT_MOBILE_PROJECT_GRID_COLUMNS = 4;
@@ -19,8 +19,8 @@ type DensityState = {
   listeners: Set<() => void>;
 };
 
-function createState(columns: unknown): DensityState {
-  return { columns: normalizeProjectGridColumns(columns), saving: false, saveError: null,
+function createState(columns: unknown, minimum: number): DensityState {
+  return { columns: normalizeProjectGridColumns(columns, minimum), saving: false, saveError: null,
     pending: null, localChoice: false, previewing: false, listeners: new Set() };
 }
 
@@ -28,11 +28,11 @@ function createState(columns: unknown): DensityState {
 // unmounts without racing saves or resetting a device preference.
 const ownerStates = new WeakMap<ProfileService, Map<string, DensityState>>();
 
-function ownerState(service: ProfileService, id: string, columns: unknown): DensityState {
+function ownerState(service: ProfileService, id: string, columns: unknown, minimum: number): DensityState {
   let states = ownerStates.get(service);
   if (!states) { states = new Map(); ownerStates.set(service, states); }
   let state = states.get(id);
-  if (!state) { state = createState(columns); states.set(id, state); }
+  if (!state) { state = createState(columns, minimum); states.set(id, state); }
   return state;
 }
 
@@ -91,6 +91,7 @@ export function useProjectGridDensity(
   const { invalidateProfiles } = useProfileData();
   const presentation = usePresentation();
   const isMobile = presentation === 'mobile';
+  const minimum = isMobile ? MIN_PROJECT_GRID_COLUMNS : MIN_WEB_PROJECT_GRID_COLUMNS;
   const profileId = profile?.id ?? null;
   // The existing Home key belongs to WEB so its saved choice survives this split.
   const homeKey = `portalink.home-grid-columns:${isMobile ? 'mobile:' : ''}${profileId ?? 'guest'}`;
@@ -98,7 +99,7 @@ export function useProjectGridDensity(
   const publicCatalogueKey = scope === 'public-catalogue' && profileId
     ? `portalink.public-catalogue-grid-columns:${presentation}:${profileId}` : null;
   const saveProfile = canSave && scope === 'profile' && !isMobile;
-  const canonicalColumns = normalizeProjectGridColumns(profile?.projectGridColumns);
+  const canonicalColumns = normalizeProjectGridColumns(profile?.projectGridColumns, minimum);
   const [, render] = useState(0);
   // A new profile/service starts a new visitor view; resizing keeps both slots.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -106,17 +107,17 @@ export function useProjectGridDensity(
   const state = useMemo(() => {
     if (scope === 'home') {
       return ownerState(profiles, `home:${presentation}:${profileId ?? 'guest'}`,
-        storedColumns(homeKey) ?? (isMobile ? DEFAULT_MOBILE_PROJECT_GRID_COLUMNS : undefined));
+        storedColumns(homeKey) ?? (isMobile ? DEFAULT_MOBILE_PROJECT_GRID_COLUMNS : undefined), minimum);
     }
     if (scope === 'profile' && canSave && profileId) return isMobile
-      ? ownerState(profiles, `profile:mobile:${profileId}`, storedColumns(mobileProfileKey) ?? DEFAULT_MOBILE_PROJECT_GRID_COLUMNS)
-      : ownerState(profiles, profileId, canonicalColumns);
+      ? ownerState(profiles, `profile:mobile:${profileId}`, storedColumns(mobileProfileKey) ?? DEFAULT_MOBILE_PROJECT_GRID_COLUMNS, minimum)
+      : ownerState(profiles, profileId, canonicalColumns, minimum);
     let visitor = visitorStates.get(presentation);
     if (!visitor) {
       const savedPublicColumns = publicCatalogueKey ? storedColumns(publicCatalogueKey) : undefined;
       visitor = createState(scope === 'public-catalogue'
         ? savedPublicColumns ?? DEFAULT_PUBLIC_CATALOGUE_PROJECT_GRID_COLUMNS[presentation]
-        : isMobile ? storedColumns(mobileProfileKey) ?? DEFAULT_MOBILE_PROJECT_GRID_COLUMNS : canonicalColumns);
+        : isMobile ? storedColumns(mobileProfileKey) ?? DEFAULT_MOBILE_PROJECT_GRID_COLUMNS : canonicalColumns, minimum);
       visitor.localChoice = savedPublicColumns !== undefined;
       visitorStates.set(presentation, visitor);
     }
@@ -149,7 +150,7 @@ export function useProjectGridDensity(
   }, [state, canonicalColumns, canSave, columns, saving, saveError, scope, isMobile]);
 
   const setColumns = useCallback((value: number) => {
-    const next = normalizeProjectGridColumns(value);
+    const next = normalizeProjectGridColumns(value, minimum);
     if (state.columns === next && !state.saveError && !state.previewing) return;
     state.previewing = false;
     state.columns = next;
@@ -165,7 +166,7 @@ export function useProjectGridDensity(
     if (saveProfile && profileId) state.pending = next;
     notify(state);
     if (saveProfile && profileId) void savePending(state, profiles, profileId, invalidateProfiles);
-  }, [state, saveProfile, profileId, profiles, invalidateProfiles, scope, homeKey, publicCatalogueKey, isMobile, canSave, mobileProfileKey]);
+  }, [state, saveProfile, profileId, profiles, invalidateProfiles, scope, homeKey, publicCatalogueKey, isMobile, canSave, mobileProfileKey, minimum]);
 
   const retry = useCallback(() => {
     if (!saveProfile || !profileId || !state.saveError) return;
@@ -175,12 +176,12 @@ export function useProjectGridDensity(
   }, [state, saveProfile, profileId, profiles, invalidateProfiles]);
 
   const previewColumns = useCallback((value: number) => {
-    const next = normalizeProjectGridColumns(value);
+    const next = normalizeProjectGridColumns(value, minimum);
     state.previewing = true;
     state.localChoice = true;
     if (state.columns === next) return;
     state.columns = next;
     notify(state);
-  }, [state]);
+  }, [state, minimum]);
   return { columns, setColumns, previewColumns, saving, saveError, retry };
 }

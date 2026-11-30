@@ -8,15 +8,26 @@
   --codex-workspace-bg: #fafafa;
 }
 
-/* Codex charcoal surfaces for WEB dark appearance; keep saved navigation colours. */
-#root .codex-shell.theme-dark[data-presentation='web'] {
-  --codex-shell-bg: #181818;
-  --codex-sidebar-bg: #181818;
-  --codex-workspace-bg: #181818;
-  --codex-panel-bg: #1e1e1e;
-  --surface-raised: #1e1e1e;
-  --surface-overlay: #1e1e1e;
-  --surface-inset: #262626;
+/* Vercel dark palette supplied for WEB; MOBILE and light retain their tokens. */
+#root .codex-shell.theme-dark[data-presentation='web'],
+:where([data-presentation='web'])[data-typography-popover]:where(body.theme-dark *) {
+  --codex-shell-bg: #000000;
+  --codex-sidebar-bg: #000000;
+  --codex-workspace-bg: #000000;
+  --codex-panel-bg: #111111;
+  --surface-raised: #111111;
+  --surface-overlay: #111111;
+  --surface-inset: #1a1a1a;
+  --label-primary: #ededed;
+  --text-primary: var(--label-primary);
+  --mac-label-primary: var(--label-primary);
+  --mac-window-bg: #000000;
+  --mac-content-bg: #000000;
+  --mac-sidebar-bg: #000000;
+  --diff-added: #00ad3a;
+  --diff-removed: #f13342;
+  --skill-color: #ad7bf9;
+  color: var(--text-primary);
 }
 
 /* Give sidebar hover and selection the same quick colour fade. */

@@ -30,6 +30,7 @@ import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 
 import { flushSync } from 'react-dom';
 import { usePresentation } from '../presentation/usePresentation';
 import { useMobilePortalPopupSize } from '../presentation/mobile/useMobilePortalPopupSize';
+import { useDialogViewport } from '../hooks/useDialogViewport';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { buildPath } from '../app/routes';
 import { ArrowLeftIcon, CheckIcon, ClockIcon, GripVerticalIcon, Loader2Icon, MoreHorizontalIcon, MoveIcon, PencilIcon, UserPlusIcon } from 'lucide-react';
@@ -59,6 +60,7 @@ import { useProfileConnections } from '../features/follows/useProfileConnections
 import { ProfileCollectionGrid } from './profile/ProfileCollectionGrid';
 import { ProfileBioSheet } from '../features/profile/ProfileBioSheet';
 import './profile/profile-header.css';
+import { MobileProfileHeaderDetails } from './profile/MobileProfileHeaderDetails';
 const JourneyView = lazyWithMobileRecovery(() => import('../features/journey/JourneyView').then(m => ({ default: m.JourneyView })));
 const ThenNowDialog = lazyWithMobileRecovery(() => import('../features/journey/ThenNowDialog').then(m => ({ default: m.ThenNowDialog })));
 const StartHereDialog = lazyWithMobileRecovery(() => import('../features/employer/StartHereDialog').then(m => ({default:m.StartHereDialog})));
@@ -235,6 +237,8 @@ function ProfileProjectTile({
   project,
   creator,
   isSharedView,
+  showMobileMetadata,
+  showMobileCreator,
   disabled,
   onOpen,
   onOpenComments,
@@ -253,6 +257,8 @@ function ProfileProjectTile({
   project: Project;
   creator: Pick<Profile, 'id' | 'name' | 'avatar'>;
   isSharedView: boolean;
+  showMobileMetadata: boolean;
+  showMobileCreator: boolean;
   disabled: boolean;
   onOpen: () => void;
   onOpenComments?: () => void;
@@ -288,6 +294,8 @@ function ProfileProjectTile({
       allowVideoFallback={!isSharedView}
       priority={isSharedView ? 'viewport' : undefined}
       showCreator={showCreator}
+      showMobileMetadata={showMobileMetadata}
+      showMobileCreator={showMobileCreator}
       onCollapse={() => setIsMenuOpen(false)}
       disabled={disabled || Boolean(descriptionEditor)} showEngagementMetrics={showEngagementMetrics}
       creatorHref={isSharedView ? buildPath('sharedProfile', { profileId: creator.id }) : buildPath('profile', { profileId: creator.id })}
@@ -661,6 +669,8 @@ export function UserProfilePage({
             project={project}
             creator={profile}
             isSharedView={isSharedView}
+            showMobileMetadata
+            showMobileCreator={auth.viewerProfileId !== profile.id}
             disabled={isReorderingProjects}
             onOpen={() => onOpenProject(project.id, project.categoryId)}
             onOpenComments={!isSharedView ? () => onOpenProject(project.id, project.categoryId, { openComments: true }) : undefined}
@@ -689,7 +699,7 @@ export function UserProfilePage({
             onRepositionPreview={project.cover && showsOwnerTools && !isSharedView && !isReorderingProjects && projectManagement.editor.projectId === null ? () => projectManagement.editor.open(project.id, 'cover') : undefined}
           />
         </div>
-  })), [orderedCardProjects, profile, onOpenProject, isSharedView, showsOwnerTools, isReorderingProjects, projectManagement.editor, projectManagement.deletion, setSearchParams, readsNavigate, isMobile, screenActive, mobileProjectSelected]);
+  })), [orderedCardProjects, profile, onOpenProject, isSharedView, showsOwnerTools, isReorderingProjects, projectManagement.editor, projectManagement.deletion, setSearchParams, readsNavigate, isMobile, screenActive, mobileProjectSelected, auth.viewerProfileId]);
   useEffect(() => {
     if (!isSharedView && !showsOwnerTools) rememberAccount(auth.user?.id, { id: profile.id, name: profile.name, avatar: profile.avatar, kind: '', location: profile.location });
   }, [auth.user?.id, isSharedView, showsOwnerTools, profile.id, profile.name, profile.avatar, profile.location]);
@@ -705,7 +715,7 @@ export function UserProfilePage({
   const gridWidth = fitsInOneRow ? columnsPerRow * MAX_CARD_WIDTH + (columnsPerRow - 1) * GRID_GAP : undefined;
   const nestedMobileContent = mobileContent ?? (isMobile && !isSharedView && activeView === 'portals' ? mobilePortalsView : undefined);
   const mobilePortalOverlay = isMobile && activeView === 'portals' ? nestedMobileContent : undefined;
-  const portalOverlayRef = useRef<HTMLDivElement>(null);
+  const portalOverlayRef = useDialogViewport(Boolean(mobilePortalOverlay));
   const closePortalsRef = useRef(() => setActiveView('projects'));
   closePortalsRef.current = () => setActiveView('projects');
   const hasMobilePortalOverlay = Boolean(mobilePortalOverlay);
@@ -744,7 +754,7 @@ export function UserProfilePage({
       document.removeEventListener('pointercancel', cancel, true);
       document.removeEventListener('click', click, true);
     };
-  }, [hasMobilePortalOverlay]);
+  }, [hasMobilePortalOverlay, portalOverlayRef]);
   const isMobileWall = !isJourney && isMobile && (activeView === 'projects' || (activeView === 'portals' && Boolean(mobilePortalOverlay))) && (!nestedMobileContent || Boolean(mobilePortalOverlay));
   const wallMemoryRef = useRef(mobileWallScrollMemory);
   wallMemoryRef.current = mobileWallScrollMemory;
@@ -801,6 +811,7 @@ export function UserProfilePage({
   const mobileCatalogueSpacing = isMobile && !isSharedView && !mobileContent && !mobileProjectSelected && activeView === 'projects' && !isJourney;
   const showsWebDensity = webProfileHeader && activeView === 'projects' && !isJourney && !isReorderingProjects;
   const profileControlsDisabled = isReorderingProjects || projectManagement.editor.projectId !== null;
+  const summaryCounts = isJourney || isSharedView || (isMobile && !mobileContent && !isMobileToolsOpen) ? undefined : { projectCount, portalCount: profile.categories.length, showPortalCount: !mobilePortalTab, followers, following, expanded: isMobileToolsOpen || webProfileHeader, canViewConnections, activeView: mobileProjectIndexOpen ? 'portals' as const : activeView, onSelect: selectProfileContent, disabled: profileControlsDisabled };
   const desktopProfileActions = webVisitorHeader ? <button type="button" className="profile-header-options" aria-label="Back to previous screen" title="Back" onClick={dismissProfile}><InterfaceIcon icon={ArrowLeftIcon} mirroredInRtl /></button>
     : (!isJourney || showsOwnerTools) ? <button type="button" ref={profileOptionsRef} className="profile-header-options" aria-label="Profile options"
           aria-haspopup={usesWebProfileActions ? 'menu' : undefined} aria-expanded={usesWebProfileActions ? profileMenuOpen : isMobileToolsOpen}
@@ -839,12 +850,14 @@ export function UserProfilePage({
           profileView={mobilePortalTab || (isMobile && canSeeJourney) ? <JourneyToggle view={isJourney ? 'journey' : 'portfolio'} disabled={profileControlsDisabled} showTimeline={canSeeJourney} portalsOpen={mobilePortalsOpen}
             portalsButton={mobilePortalTab && <button type="button" aria-haspopup="dialog" aria-expanded={mobilePortalsOpen} disabled={profileControlsDisabled} onClick={() => selectProfileContent('portals')}>Portals</button>}
             onChange={view => { selectJourneyView(view); setActiveView('projects'); }} /> : undefined}
-          summaryCounts={isJourney || isSharedView || (isMobile && !mobileContent && !isMobileToolsOpen) ? undefined : { projectCount, portalCount: profile.categories.length, showPortalCount: !mobilePortalTab, followers, following, expanded: isMobileToolsOpen || webProfileHeader, canViewConnections, activeView: mobileProjectIndexOpen ? 'portals' : activeView, onSelect: selectProfileContent, disabled: profileControlsDisabled }} />
+          summaryCounts={isMobile ? undefined : summaryCounts} />
         {isReorderingProjects && isMobile && <div data-profile-reorder-controls="" className="mobile-profile-reorder-actions" aria-label="Project order">
           <Button variant="secondary" disabled={projectOrder.isSaving} onClick={cancelReordering}>Cancel</Button>
           <Button variant="primary" isLoading={projectOrder.isSaving} onClick={() => { void finishReordering(); }}>{projectOrder.isSaving ? 'Saving…' : 'Done'}</Button>
         </div>}
       </header>
+      <MobileProfileHeaderDetails scope={profile.id} active={screenActive && !isReorderingProjects && !isRequestsOpen && !isMobileProject && !nestedMobileContent}>
+      {isMobile && summaryCounts && <div className="mobile-profile-summary"><ProfileStats {...summaryCounts} compact={!summaryCounts.expanded} /></div>}
       {showsOwnerTools && !isReorderingProjects && <SavedChangeNotice history={projectOrder.history} />}
       {showsFollow && isMobile && !isMobileToolsOpen && follow?.mutationError && <p role="alert" className="px-2 py-2 text-sm text-[var(--status-danger)]">{follow.mutationError}{follow.onRetry && <button type="button" onClick={follow.onRetry} className="ml-2 underline">Try again</button>}</p>}
       {density.saveError && <p role="status" className="px-2 py-2 text-[13px] text-[var(--text-secondary)]">{density.saveError} <button type="button" onClick={() => { void density.retry(); }} className="text-[var(--accent-text)] underline">Retry layout save</button></p>}
@@ -933,6 +946,7 @@ export function UserProfilePage({
 
       {isMobile && isJourney && <div className="timeline-header-controls" ref={setTimelineToolbarHost} />}
       {isMobileWall && !isSharedView && !isReorderingProjects && <DensitySeparator columns={columnsPerRow} onChange={density.setColumns} onPreview={density.previewColumns} label="Profile content per row" />}
+      </MobileProfileHeaderDetails>
       </div>
       {!isMobile && !isWebWorkspace && <DesktopProfileHeader profile={profile} displayName={displayName} active={screenActive}
         navigation={<JourneyToggle view={isJourney ? 'journey' : 'portfolio'} showTimeline={canSeeJourney} disabled={profileControlsDisabled}

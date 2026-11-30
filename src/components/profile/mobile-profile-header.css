@@ -1,0 +1,44 @@
+/* Scroll position owns every frame; no timed transition or changing page height. */
+#root .codex-shell[data-presentation='mobile'] .profile-header-region[data-mobile-profile-collapse] {
+  margin-bottom: var(--profile-details-collapse, 0px);
+  overflow-anchor: none;
+}
+#root .codex-shell[data-presentation='mobile'] [data-mobile-profile-collapse] > [data-mobile-profile-details] {
+  height: max(0px, calc(var(--profile-details-height) - var(--profile-details-collapse)));
+}
+#root .codex-shell[data-presentation='mobile'] [data-mobile-profile-contracting] > [data-mobile-profile-details] { overflow: clip; }
+#root .codex-shell[data-presentation='mobile'] [data-mobile-profile-details-content] { display: flow-root; }
+#root .codex-shell[data-presentation='mobile'] [data-mobile-profile-collapse] > [data-mobile-profile-details] > [data-mobile-profile-details-content] {
+  transform: translateY(calc(0px - var(--profile-details-collapse)));
+}
+#root .codex-shell[data-presentation='mobile'] .profile-header-region[data-mobile-profile-collapse]::after { opacity: var(--profile-details-opacity, 1); }
+#root .codex-shell[data-presentation='mobile'] [data-mobile-profile-details-content] > header {
+  background: transparent !important;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* Counts retain their expanded position while leaving the identity independently pinned. */
+#root .codex-shell[data-presentation='mobile'] .mobile-profile-summary {
+  display: flow-root;
+  padding: 0 var(--mobile-screen-action-right) 2px var(--mobile-navigation-inset-start);
+}
+#root .codex-shell[data-presentation='mobile'] .mobile-profile-summary .profile-summary-counts {
+  margin: 3px 0 0;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+}
+#root .codex-shell[data-presentation='mobile'] .profile-header-region:has(.mobile-profile-summary) .profile-identity-main {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
+  row-gap: 0;
+  width: 100%;
+}
+#root .codex-shell[data-presentation='mobile'] .profile-header-region:has(.mobile-profile-summary) .profile-identity-avatar { grid-column: 1; grid-row: 1 / 4; }
+#root .codex-shell[data-presentation='mobile'] .profile-header-region:has(.mobile-profile-summary) .profile-identity-copy { display: contents; }
+#root .codex-shell[data-presentation='mobile'] .profile-header-region:has(.mobile-profile-summary) .profile-identity-copy > :is(h1, p) { grid-column: 2; padding-inline-end: 38px; }
+#root .codex-shell[data-presentation='mobile'] .profile-header-region:has(.mobile-profile-summary) .profile-identity-view { grid-column: 2; grid-row: 3; }
+@media (max-width: 430px) {
+  #root .codex-shell[data-presentation='mobile'] .mobile-profile-summary .profile-summary-counts { font-size: 12px; }
+}
