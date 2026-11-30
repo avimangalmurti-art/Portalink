@@ -1652,7 +1652,7 @@ test('WEB header density previews and commits the existing wall value without du
     const range = nodes(DensitySeparator(sliders()[0].props)).find(node => node.type === 'input');
     assert.equal(range.type, 'input');
     assert.equal(range.props.type, 'range');
-    assert.equal(range.props.min, 1);
+    assert.equal(range.props.min, 3);
     assert.equal(range.props.max, 13);
   }
 });
