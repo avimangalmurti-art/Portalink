@@ -28,14 +28,22 @@ export function useAccountDeletion({
   const {
     auth
   } = useServices();
+  const scopeRef = useRef({ accountId, accountEmail });
+  // Synchronous, per-account protection against repeated destructive requests.
+  const isDeletingRef = useRef(false);
+  if (scopeRef.current.accountId !== accountId || scopeRef.current.accountEmail !== accountEmail) {
+    scopeRef.current = { accountId, accountEmail };
+    isDeletingRef.current = false;
+  }
+  const scope = scopeRef.current;
+  const actionScopeRef = useRef(scope);
   const [capability, setCapability] = useState<AccountDeletionCapability | null>(null);
-  const [result, setResult] = useState<DeleteAccountResult | null>(null);
+  const [ownedResult, setResult] = useState<{ scope: typeof scope; value: DeleteAccountResult } | null>(null);
+  // Mask the previous account during render, before any identity-reset effect.
+  const result = ownedResult?.scope === scope ? ownedResult.value : null;
   const [error, setError] = useState<AuthError | null>(null);
   const [confirmation, setConfirmation] = useState('');
   const [fieldError, setFieldError] = useState<string | null>(null);
-  // Guards the boundary itself, so a fast double submit cannot send two
-  // destructive requests even if a control briefly re-enables.
-  const isDeletingRef = useRef(false);
   const isConfirmationMatched = Boolean(accountEmail?.trim()) && confirmation.trim().toLowerCase() === accountEmail?.trim().toLowerCase();
   const canSubmit = capability?.isAvailable === true && Boolean(accountId) && isConfirmationMatched;
   const loadCapability = useAsyncAction(async () => {
@@ -44,9 +52,9 @@ export function useAccountDeletion({
   const refreshStatus = useCallback(async () => {
     if (auth.getAccountDeletionStatus) {
       const pending = await auth.getAccountDeletionStatus().catch(() => null);
-      if (pending) setResult(pending);
+      if (scopeRef.current === scope && pending) setResult({ scope, value: pending });
     }
-  }, [auth]);
+  }, [auth, scope]);
   useEffect(() => {
     void loadCapability.run();
     // Read once per mount: the capability describes the implementation, not the
@@ -54,27 +62,29 @@ export function useAccountDeletion({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const action = useAsyncAction(async () => {
-    if (!canSubmit || !accountId || isDeletingRef.current || result?.isDeleted || result?.status === 'pending' || result?.status === 'processing') {
+    if (scopeRef.current !== scope || !canSubmit || !accountId || isDeletingRef.current || result?.isDeleted || result?.status === 'pending' || result?.status === 'processing') {
       return;
     }
     setError(null);
+    actionScopeRef.current = scope;
     isDeletingRef.current = true;
     try {
       const outcome = await auth.deleteAccount({
         accountId,
         confirmation
       });
-      setResult(outcome);
+      if (scopeRef.current === scope) setResult({ scope, value: outcome });
     } catch (caught) {
+      if (scopeRef.current !== scope) return;
       const authError = toAuthError(caught);
       // "No backend can do this" is an outcome, not a retryable failure: there
       // is nothing to try again, and the honest thing to report is that the
       // account is untouched.
       if (authError.code === 'deletion_unavailable') {
-        setResult({
+        setResult({ scope, value: {
           isDeleted: false,
           message: authError.message
-        });
+        } });
         return;
       }
       setError(authError);
@@ -85,13 +95,21 @@ export function useAccountDeletion({
       throw caught;
     } finally {
       // Released on failure too, so Try again works without reopening the flow.
-      isDeletingRef.current = false;
+      if (scopeRef.current === scope) isDeletingRef.current = false;
     }
   });
+  const resetAction = action.reset;
+  useEffect(() => {
+    setConfirmation('');
+    setFieldError(null);
+    setError(null);
+    setResult(current => current?.scope === scope ? current : null);
+    resetAction();
+  }, [scope, resetAction]);
 
   /** True only when the typed confirmation exactly matches the account email. */
   const submit = useCallback(() => {
-    if (!capability?.isAvailable || !accountId || isDeletingRef.current || result?.isDeleted || result?.status === 'pending' || result?.status === 'processing') return false;
+    if (scopeRef.current !== scope || !capability?.isAvailable || !accountId || isDeletingRef.current || result?.isDeleted || result?.status === 'pending' || result?.status === 'processing') return false;
     if (!isConfirmationMatched) {
       // Stated on the field rather than silently refusing.
       setFieldError(`Type ${accountEmail ?? 'your email address'} exactly to confirm.`);
@@ -100,7 +118,7 @@ export function useAccountDeletion({
     setFieldError(null);
     void action.run();
     return true;
-  }, [isConfirmationMatched, accountEmail, accountId, capability, action, result]);
+  }, [isConfirmationMatched, accountEmail, accountId, capability, action, result, scope]);
   return {
     capability,
     /** True while the capability is still being read. */
@@ -115,27 +133,31 @@ export function useAccountDeletion({
     fieldError,
     isConfirmationMatched,
     canSubmit,
-    isDeleting: action.isLoading,
-    hasFailed: action.status === 'error',
-    error,
+    isDeleting: actionScopeRef.current === scope && action.isLoading,
+    hasFailed: actionScopeRef.current === scope && action.status === 'error',
+    error: actionScopeRef.current === scope ? error : null,
     result,
     refreshStatus,
     submit,
     cancel: async () => {
-      if (!auth.cancelAccountDeletion || result?.status !== 'pending' || isDeletingRef.current) return;
+      if (scopeRef.current !== scope || !auth.cancelAccountDeletion || result?.status !== 'pending' || isDeletingRef.current) return;
       isDeletingRef.current = true;
+      actionScopeRef.current = scope;
       setError(null);
-      try { setResult(await auth.cancelAccountDeletion()); }
-      catch (caught) { setError(toAuthError(caught)); }
-      finally { isDeletingRef.current = false; }
+      try {
+        const outcome = await auth.cancelAccountDeletion();
+        if (scopeRef.current === scope) setResult({ scope, value: outcome });
+      }
+      catch (caught) { if (scopeRef.current === scope) setError(toAuthError(caught)); }
+      finally { if (scopeRef.current === scope) isDeletingRef.current = false; }
     },
     retry: submit,
     reset: useCallback(() => {
       setConfirmation('');
       setFieldError(null);
       setError(null);
-      setResult((current) => current?.status === 'pending' || current?.status === 'processing' ? current : null);
+      setResult((current) => current?.scope === scope && (current.value.status === 'pending' || current.value.status === 'processing') ? current : null);
       action.reset();
-    }, [action])
+    }, [action, scope])
   };
 }
