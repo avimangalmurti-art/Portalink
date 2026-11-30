@@ -38,6 +38,7 @@ function fixture(initial = {}) {
     '../features/journey/useJourneySelection': { useJourneySelection: () => ({ view: state.view, select(value) { state.view = value; } }) },
     '../components/profile/ProfileAvatar': { ProfileAvatar: 'profile-avatar' },
     '../components/profile/DesktopProfileHeader': { DesktopProfileHeader: 'desktop-profile-header' },
+    '../components/profile/MobileProfileHeaderDetails': { MobileProfileHeaderDetails: 'mobile-header-details' },
     '../components/ui/AppearanceSwitch': { AppearanceSwitch: 'appearance-switch' },
     '../components/profile/PlatformGrid': { PlatformGrid: 'profile-links' },
     '../components/profile/JustifiedImageWall': { JustifiedImageWall: 'image-wall' },
@@ -62,14 +63,18 @@ test('active public images expose one named density control in the MOBILE links 
   const controls = densityControls(tree);
   assert.equal(controls.length, 1);
   const header = nodes(tree).find(node => node.props['data-profile-header'] !== undefined);
-  const children = React.Children.toArray(header.props.children);
+  const headerChildren = React.Children.toArray(header.props.children);
+  const details = headerChildren.find(node => node.type === 'mobile-header-details');
+  assert.ok(details, 'The mobile details boundary remains below the retained identity');
+  assert.equal(headerChildren.at(-1), details, 'The details follow the retained identity');
+  const children = React.Children.toArray(details.props.children);
   const controlIndex = children.findIndex(node => node.type === 'density-control');
   const linksIndex = children.findIndex(node => node.props.id === 'profile-navigation-tools');
   assert.ok(linksIndex >= 0, 'The expanded identity retains its existing profile links');
   const desktop = nodes(tree).find(node => node.type === 'desktop-profile-header');
   if (presentation === 'mobile') {
     assert.ok(controlIndex > linksIndex, 'MOBILE retains the density control after the links');
-    assert.equal(controlIndex, children.length - 1, 'MOBILE retains a direct header child');
+    assert.equal(controlIndex, children.length - 1, 'MOBILE keeps density last inside its collapsing details');
     assert.equal(desktop, undefined);
   } else {
     assert.equal(controlIndex, -1, 'WEB does not duplicate the control in the scrolling identity');

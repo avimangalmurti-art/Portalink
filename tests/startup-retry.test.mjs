@@ -36,6 +36,7 @@ function bootstrap(presentation, authenticated = true, search = authenticated ? 
     'react-router-dom': { Navigate: 'navigate', matchPath: () => null, useLocation: () => ({ pathname: '/', search, hash: '' }) },
     '../App': { App: 'app' }, '../components/ui/PortalinkSplashLoader': { PortalinkSplashLoader: 'splash' },
     '../components/ui/DesktopStartupSplash': { DesktopStartupSplash: 'desktop-splash' },
+    '../components/ui/MobileStartupSplash': { MobileStartupSplash: 'mobile-splash' },
     '../components/auth/ProfessionalEntry': { ProfessionalEntry: 'professional-entry' },
     '../components/ui/StateViews': { ErrorState: 'error', LoadingState: 'loading' },
     '../contexts/AuthContext': { useAuth: () => auth },
@@ -83,6 +84,7 @@ test('restored WEB keeps playing even when Home is already ready', () => {
 test('completed WEB opening stays visible with a loading mark until Home content and shell settle', () => {
  const h=bootstrap('web');let [app,presence]=h.render();const opening=presence.props.children;
  assert.equal(opening.type,'desktop-splash');assert.equal(opening.props.introCompleted,false);
+ assert.equal(opening.props.loading,true,'Home readiness remains pending during the desktop intro');
  opening.props.onComplete();[app,presence]=h.render();
  assert.equal(presence.props.children.key,opening.key);
  assert.equal(presence.props.children.props.loading,true);
@@ -108,8 +110,8 @@ test('welcome sign-in enters MOBILE immediately and preserves the WEB Home-readi
   for (const presentation of ['mobile', 'web']) {
     const h = bootstrap(presentation, false);
     let [app, presence] = h.render();
-    if (presentation === 'web') assert.equal(presence.props.children.props.landing, undefined);
-    else assert.ok(presence.props.children.props.landing);
+    assert.equal(presence.props.children.props.landing, undefined);
+    assert.equal(presence.props.children.type, presentation === 'mobile' ? 'mobile-splash' : 'desktop-splash');
     presence.props.children.props.onComplete();
     [app, presence] = h.render();
     assert.equal(presence.props.children.props.stillOnly, false);

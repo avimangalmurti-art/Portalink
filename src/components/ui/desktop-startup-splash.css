@@ -6,7 +6,5 @@
 .desktop-startup-wordmark span{display:block}.desktop-startup-wordmark span+span{text-align:right;margin-top:1%}
 .desktop-startup-character{position:absolute;inset:0;z-index:2;background-repeat:no-repeat}
 .desktop-startup-earth{position:fixed;left:0;top:0;z-index:3;pointer-events:none;will-change:transform;transform-origin:50% 50%}
-.desktop-startup-skip{position:absolute;right:28px;top:24px;z-index:4;padding:9px 16px;border:1px solid color-mix(in srgb,var(--desktop-splash-ink) 22%,transparent);border-radius:24px;background:transparent;color:var(--desktop-splash-ink);font:14px/1.4 Inter,'Segoe UI',sans-serif;cursor:pointer}
-.desktop-startup-skip:focus-visible{outline:2px solid var(--desktop-splash-ink);outline-offset:3px}
 .desktop-startup-loading{position:absolute;bottom:12%;left:calc(50% - 10px)}
 @media(min-width:640px) and (max-width:900px){.desktop-startup-stage{width:min(60vw,calc(68svh * .676))}}

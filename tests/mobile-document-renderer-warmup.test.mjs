@@ -55,7 +55,7 @@ function fixture({ presentation = 'mobile', project: nextProject = {}, ...props 
   const preview = sourceModule('src/hooks/useContentPreview.ts', { react }, { document: { addEventListener() {}, removeEventListener() {} } });
   const { ProjectPreviewCard } = sourceModule('src/components/profile/ProjectPreviewCard.tsx', {
     react, 'react-router-dom': { Link: 'router-link' }, 'lucide-react': { MoreHorizontalIcon: 'dots' },
-    './ProjectPageBrowsingContext': { useInlineProjectPages: () => false },
+    './ProjectPageBrowsingContext': { useInlineProjectPages: () => false, useProjectPreviewColumns: () => 13 },
     '../../features/profile/cataloguePagePosition': { getCataloguePagePosition: () => undefined, rememberCataloguePagePosition() {} },
     '../../features/profile/cataloguePageNavigation': { withCataloguePageTarget: href => href },
     '../../features/media/videoPlayback': { videoSources: () => [] },

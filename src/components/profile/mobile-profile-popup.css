@@ -1,0 +1,101 @@
+/* Profile music and Portals share the inset mobile card from the reference.
+   This material layer also overrides the older glass-frame !important rules. */
+#root .codex-shell[data-presentation='mobile'].high-contrast { --mobile-profile-popup-scrim: var(--scrim); }
+@media (prefers-contrast: more) {
+  #root .codex-shell[data-presentation='mobile'] { --mobile-profile-popup-scrim: var(--scrim); }
+}
+@layer portalink-mobile-profile-popup {
+  #root .codex-shell[data-presentation='mobile'] [data-mobile-profile-popup] {
+    --ui-floating-radius: 36px;
+    --mobile-profile-popup-height: min(calc(var(--dialog-viewport-height, 100dvh) * .72), 760px);
+    box-sizing: border-box;
+    width: min(calc(100vw - 52px), 520px) !important;
+    max-width: calc(100vw - max(26px, env(safe-area-inset-left)) - max(26px, env(safe-area-inset-right))) !important;
+    height: var(--mobile-profile-popup-height) !important;
+    min-height: 0 !important;
+    max-height: calc(var(--dialog-viewport-height, 100dvh) - max(16px, env(safe-area-inset-top)) - max(16px, env(safe-area-inset-bottom))) !important;
+    border: 1px solid var(--hairline) !important;
+    border-radius: 36px !important;
+    background: var(--surface-raised) !important;
+    color: var(--text-primary);
+    box-shadow: var(--shadow-pop) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    overflow: hidden;
+  }
+  #root .codex-shell[data-presentation='mobile'] .profile-audio-dialog[data-mobile-profile-popup] { position: relative; }
+  #root .codex-shell[data-presentation='mobile'] :is(.mobile-profile-portal-overlay, .mobile-project-index-overlay:has(> [data-mobile-profile-popup]), .portal-project-popup-layer, .mobile-shared-drawer-layer) {
+    top: var(--dialog-viewport-top, 0px) !important;
+    bottom: auto !important;
+    height: var(--dialog-viewport-height, 100dvh) !important;
+  }
+  #root .codex-shell[data-presentation='mobile'] :is(.mobile-profile-portal-overlay > [data-mobile-profile-popup], .mobile-shared-drawer-panel[data-mobile-profile-popup], .mobile-project-index-overlay > [data-mobile-profile-popup]) {
+    inset: auto !important;
+    top: 50% !important;
+    left: 50% !important;
+    transform: translate(-50%, -50%) !important;
+    animation: none;
+  }
+  #root .codex-shell[data-presentation='mobile'] :is(.mobile-profile-portal-overlay, .mobile-project-index-overlay:has(> [data-mobile-profile-popup]), .portal-project-popup-layer, .profile-audio-overlay):not([hidden]),
+  #root .codex-shell[data-presentation='mobile'] .mobile-shared-drawer-scrim {
+    background: var(--mobile-profile-popup-scrim, rgb(0 0 0 / 40%)) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+  #root .codex-shell[data-presentation='mobile'] .mobile-project-index-overlay:has(> [data-mobile-profile-popup]) .mobile-project-index-dismiss { background: transparent !important; }
+  #root .codex-shell[data-presentation='mobile'] .mobile-profile-popup-close {
+    --ui-action-radius: 50%;
+    --ui-control-radius: 50%;
+    position: absolute;
+    z-index: 5;
+    top: 20px;
+    inset-inline-end: 20px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 56px !important;
+    height: 56px !important;
+    min-width: 56px !important;
+    min-height: 56px !important;
+    padding: 0 !important;
+    border: 1px solid var(--hairline-strong) !important;
+    border-radius: 50% !important;
+    background: var(--surface-raised) !important;
+    color: var(--text-primary) !important;
+    box-shadow: none !important;
+    touch-action: manipulation;
+  }
+  #root .codex-shell[data-presentation='mobile'] .mobile-profile-popup-close > [data-interface-icon-frame],
+  #root .codex-shell[data-presentation='mobile'] .mobile-profile-popup-close svg { width: 32px !important; height: 32px !important; }
+  #root .codex-shell[data-presentation='mobile'] .mobile-profile-popup-close:active { background: var(--surface-pressed) !important; }
+  #root .codex-shell[data-presentation='mobile'] .mobile-profile-popup-close:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
+}
+
+#root .codex-shell[data-presentation='mobile'] [data-mobile-profile-popup] .mobile-profile-popup-back { display: none !important; }
+#root .codex-shell[data-presentation='mobile'] :is(.mobile-portals-page[data-mobile-profile-popup], [data-mobile-profile-popup] > .shared-mobile-portals) > .global-control-header {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  flex: none;
+  height: auto !important;
+  min-height: 96px;
+  max-height: none !important;
+  gap: 8px;
+  padding: 20px 20px 12px !important;
+  background: transparent !important;
+}
+#root .codex-shell[data-presentation='mobile'] :is(.mobile-portals-page[data-mobile-profile-popup], [data-mobile-profile-popup] > .shared-mobile-portals) > .global-control-header > h1 {
+  flex: 1 0 100%;
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  padding-inline-end: 76px;
+}
+#root .codex-shell[data-presentation='mobile'] [data-mobile-profile-popup] .mobile-portals-scroll { padding-bottom: 20px !important; scroll-padding-bottom: 20px; clip-path: none !important; }
+#root .codex-shell[data-presentation='mobile'] [data-mobile-profile-popup] > .mobile-portal-index-toolbar { padding: 20px 20px 4px !important; }
+#root .codex-shell[data-presentation='mobile'] [data-mobile-profile-popup] .mobile-portal-index-heading { grid-template-columns: 44px minmax(0, 1fr) 56px !important; min-height: 56px !important; padding-inline-end: 0; }
+/* The owner's add action stays clear of the close control. */
+#root .codex-shell[data-presentation='mobile'] [data-mobile-profile-popup] .mobile-portal-index-heading > button:last-child:not(:first-child) { grid-row: 2; grid-column: 3; justify-self: end; margin-top: 8px; }
+#root .codex-shell[data-presentation='mobile'] .portal-project-popup-layer > [data-mobile-profile-popup] { position: relative; }

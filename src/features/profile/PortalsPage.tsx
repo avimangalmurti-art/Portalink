@@ -15,12 +15,15 @@ import { MAX_CATEGORY_LABEL, type CategoryManagement } from './useCategoryManage
 import { MobileReorderList } from '../../presentation/mobile/MobileReorderList';
 import { useMobilePortalScrollFade } from '../../presentation/mobile/useMobilePortalScrollFade';
 import { applyPortalOrder, portalChildren } from './portalHierarchy';
+import '../../components/profile/mobile-profile-popup.css';
 
 /** Mobile drill-down using the confirmed profile and canonical portals. */
-export function PortalsPage({ profileQuery, profileContext = false, onboardingStatus, management, accentColor, theme, onChangeCategoryIcon, onContinue, onSelectCategory, onBack }: {
+export function PortalsPage({ profileQuery, profileContext = false, profilePopup = profileContext, onboardingStatus, management, accentColor, theme, onChangeCategoryIcon, onContinue, onSelectCategory, onBack }: {
   profileQuery: ProfileQuery;
   /** App has resolved access to the profile being viewed; /portals remains account-only. */
   profileContext?: boolean;
+  /** Presentation only: the owner's /portals workspace also floats over a profile. */
+  profilePopup?: boolean;
   onboardingStatus: ProfileOnboardingStatus;
   management: CategoryManagement;
   accentColor: string;
@@ -120,10 +123,11 @@ export function PortalsPage({ profileQuery, profileContext = false, onboardingSt
       </>} />;
   }
 
-  return <section data-saved-change-scope="" className="mobile-portals-page" data-portals-layout={layout} aria-labelledby="mobile-portals-title">
+  return <section data-saved-change-scope="" data-mobile-profile-popup={profilePopup ? '' : undefined} className="mobile-portals-page" data-portals-layout={layout} aria-labelledby="mobile-portals-title">
     <header data-mobile-safe-header="" className="global-control-header shrink-0 gap-2 px-4">
-      <button type="button" aria-label="Go back" title="Go back" className="mobile-portal-action" onClick={onBack}><InterfaceIcon icon={ChevronLeftIcon} size="lg" weight="medium" mirroredInRtl /></button>
+      <button type="button" aria-label="Go back" title="Go back" className="mobile-portal-action mobile-profile-popup-back" onClick={onBack}><InterfaceIcon icon={ChevronLeftIcon} size="lg" weight="medium" mirroredInRtl /></button>
       <h1 id="mobile-portals-title" className="min-w-0 flex-1 truncate text-[20px] font-semibold">Portals</h1>
+      {profilePopup && <button type="button" data-ui-control="icon" data-control-size="md" data-control-variant="secondary" className="mobile-profile-popup-close" aria-label="Close portals" onClick={onBack}><InterfaceIcon icon={XIcon} size="lg" weight="semibold" /></button>}
       {profile && status === 'ready' && (profileContext || ownsProfile) && <button type="button" className="mobile-portal-action" aria-label={layout === 'list' ? 'Show portals as cards' : 'Show portals as list'} title={layout === 'list' ? 'Card view' : 'List view'} onClick={() => setLayout(current => current === 'list' ? 'grid' : 'list')}><InterfaceIcon icon={layout === 'list' ? LayoutGridIcon : ListIcon} size="lg" /></button>}
       {ownsProfile && <button type="button" aria-label="Add portal" aria-haspopup="dialog" disabled={actionsDisabled} className="mobile-portal-action" onClick={() => { management.dismissFailure(); setIsAdding(true); }}><InterfaceIcon icon={PlusIcon} size="lg" weight="medium" /></button>}
     </header>

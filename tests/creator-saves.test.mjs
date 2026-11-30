@@ -255,6 +255,7 @@ function timelineActionsHarness(presentation, viewerRole = 'visitor', followStat
     if (name.endsWith('/useMobileHeaderMaterial')) return { useMobileHeaderMaterial() {} };
     if (name.endsWith('/useProfileSwipeReturn')) return { useProfileSwipeReturn() {} };
     if (name.endsWith('/useMobilePortalPopupSize')) return { useMobilePortalPopupSize() {} };
+    if (name.endsWith('/useDialogViewport')) return { useDialogViewport: () => react.useRef(null) };
     if (name.endsWith('/useReorderOutsideTap')) return { useReorderOutsideTap() {} };
     return placeholder;
   } });

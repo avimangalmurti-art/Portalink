@@ -122,7 +122,7 @@ function harness({ theme = 'light', reduced: initialReduced = false, target: ini
   };
 }
 
-test('the desktop intro completes once on its timeline and lands on the measured, current sidebar slot', () => {
+test('the automatic desktop intro ignores Escape, completes once and lands on the current sidebar slot', () => {
   const h = harness();
   let tree = h.render();
   assert.equal(h.prebootRemovals, 1);
@@ -130,6 +130,8 @@ test('the desktop intro completes once on its timeline and lands on the measured
   assert.equal(tree.props['data-phase'], 'throw');
   assert.equal(tree.props.role, 'dialog');
   assert.equal(h.focus.at(-1).enabled, true);
+  assert.equal(nodes(tree).some(node => node.type === 'button'), false, 'The opening has no manual skip control');
+  h.focus.at(-1).dismiss(); assert.equal(h.completed, 0, 'Escape cannot complete the intro while artwork loads');
   assert.equal(h.images.length, 1); assert.equal(h.images[0].src, '/desktop-splash/atlas-light.webp');
   assert.match(byClass(tree, 'desktop-startup-character').props.style.backgroundImage, /poster-light/);
   h.load(); h.frameAt(16); tree = h.render();
@@ -137,6 +139,8 @@ test('the desktop intro completes once on its timeline and lands on the measured
   h.frameAt(HANDOFF); tree = h.render();
   assert.equal(tree.props['data-phase'], 'flight');
   assert.ok(byClass(tree, 'desktop-startup-earth'));
+  assert.equal(nodes(tree).some(node => node.type === 'button'), false);
+  h.focus.at(-1).dismiss(); assert.equal(h.completed, 0, 'Escape cannot short-circuit the flight');
   assert.equal(h.document.documentElement.dataset.desktopSplashFlight, '');
   h.setTarget({ left: 32, top: 56, width: 36, height: 36 }); h.window.emit('resize');
   h.frameAt(LAND); tree = h.render();
@@ -160,6 +164,8 @@ test('workspace loading cannot postpone intro completion, and the completed scen
   assert.equal(tree.props['data-theme'], 'dark');
   assert.equal(tree.props['data-phase'], 'loading');
   assert.ok(byClass(tree, 'desktop-startup-loading'));
+  assert.equal(nodes(tree).some(node => node.type === 'button'), false, 'The completed loading scene has no skip control');
+  h.focus.at(-1).dismiss(); assert.equal(h.completed, 1);
   assert.equal(nodes(tree).find(node => node.props.role === 'status').props.children, 'Opening your workspace…');
   tree = h.render({ loading: false });
   assert.equal(tree.props['data-phase'], 'complete'); assert.equal(h.completed, 1);
@@ -181,19 +187,16 @@ test('a completed intro and reduced motion avoid atlas downloads and never repla
   reduced.render(); assert.equal(reduced.completed, 1); reduced.cleanup();
 });
 
-test('Skip and hidden surfaces finish once, and queued asset callbacks cannot restart them', () => {
-  for (const hide of [false, true]) {
-    const h = harness(); let tree = h.render();
-    const staleLoad = h.images[0].onload;
-    if (hide) tree = h.render({ hidden: true });
-    else byClass(tree, 'desktop-startup-skip').props.onClick();
-    assert.equal(h.completed, 1);
-    staleLoad(); tree = h.render();
-    assert.equal(h.frames.size, 0); assert.equal(h.images.length, 1);
-    assert.match(byClass(tree, 'desktop-startup-character').props.style.backgroundImage, /poster-light/);
-    if (hide) { assert.equal(tree.props['aria-hidden'], true); assert.equal(tree.props.style.display, 'none'); assert.equal(h.focus.at(-1).enabled, false); }
-    h.focus.at(-1).dismiss(); assert.equal(h.completed, 1); h.cleanup();
-  }
+test('hidden surfaces finish once, and queued asset callbacks cannot restart them', () => {
+  const h = harness(); h.render();
+  const staleLoad = h.images[0].onload;
+  h.render({ hidden: true });
+  assert.equal(h.completed, 1);
+  staleLoad(); const tree = h.render();
+  assert.equal(h.frames.size, 0); assert.equal(h.images.length, 1);
+  assert.match(byClass(tree, 'desktop-startup-character').props.style.backgroundImage, /poster-light/);
+  assert.equal(tree.props['aria-hidden'], true); assert.equal(tree.props.style.display, 'none'); assert.equal(h.focus.at(-1).enabled, false);
+  h.focus.at(-1).dismiss(); assert.equal(h.completed, 1); h.cleanup();
 });
 
 test('asset failure and the four-second loading deadline release startup once and ignore late successful loads', () => {
@@ -246,12 +249,12 @@ test('completion uses the latest callback, while unmount clears requests, timers
   assert.equal(pending.document.listeners.size, 0); assert.equal(pending.window.listeners.size, 0);
 });
 
-test('Skip, asset failure and unmount restore a native glyph hidden during the globe flight', () => {
-  for (const action of ['skip', 'error', 'unmount']) {
+test('hidden auth handoff, asset failure and unmount restore a native glyph hidden during flight', () => {
+  for (const action of ['hidden', 'error', 'unmount']) {
     const h = harness(); h.render(); h.load(); h.frameAt(16); h.frameAt(HANDOFF);
-    const tree = h.render();
+    h.render();
     assert.equal(h.document.documentElement.dataset.desktopSplashFlight, '');
-    if (action === 'skip') byClass(tree, 'desktop-startup-skip').props.onClick();
+    if (action === 'hidden') h.render({ hidden: true });
     else if (action === 'error') h.fail();
     else h.cleanup();
     assert.equal(h.document.documentElement.dataset.desktopSplashFlight, undefined, action);

@@ -256,6 +256,7 @@ function profileHarness(search = '', options = {}) {
     if (name.endsWith('/mobileCatalogueScroll')) return { repairMobileCatalogueScroll() {}, observeMobileCatalogueScroll: () => () => {} };
     if (name.endsWith('/publicOrigin')) return { PUBLIC_ORIGIN: 'https://portalinknetworks.com' };
     if (name.endsWith('/copyPublicLink')) return { copyPublicLink: async value => options.onCopy?.(value) };
+    if (name.endsWith('/useDialogViewport')) return { useDialogViewport: () => react.useRef(null) };
     if (name.endsWith('/useMenuFocus')) return { useMenuFocus: () => ({ onTriggerKeyDown() {} }) };
     if (name.endsWith('/useModalFocus')) return { useModalFocus() {} };
     if (name === 'react') return react;
@@ -630,7 +631,7 @@ test('mobile project lists retain profile identity and tools, and count controls
     assert.equal(wall(tree), undefined);
     const identity = nodes(tree).find(node => node.type?.name === 'ProfileIdentityAndLinks');
     assert.equal(identity.props.profile.id, 'owner');
-    identity.props.summaryCounts.onSelect('portals');
+    nodes(tree).find(node => node.type?.name === 'ProfileStats').props.onSelect('portals');
     assert.deepEqual(selectedViews, ['portals']);
     assert.equal(h.navigation.length, 0, 'Nested count must not edit the project URL query');
     openProfileOptions(h);

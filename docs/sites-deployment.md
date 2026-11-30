@@ -1,3 +1,9 @@
+## Sites655 — MOBILE Earth splash and matching Explore icon
+
+Published https://portalinknetworks.com from GitHub source `0d4016373b0e246201189e02a6d1f9e35cd71bbd` in open draft PR191. Mobile startup now uses the approved2.2s Portalink Networks character/Earth sequence, with Explore retaining the same20px colored Earth as desktop. Current654 mobile changes, desktop, account media, public assets, services and data are preserved.
+
+Version `appgprj_6a9273ef43f8819198e0878a0020ad91~appgver_9758614ad2c48191b0db0ecf1dd5db7d`, deployment `appgdep_6b0cadfb89948191983b234245eafd8e` succeeded2026-11-29T22:58:09.794221UTC. Public access/runtime2 retained. All448 public assets, worker, hosting/bindings and fourD1SQL payloads match654 byte for byte. The680-file archive and deployed four routes/263assets perhost passed verification.203focused tests,5emitted checks, typecheck/lint/build/environment guards and independent audits passed. Live browser confirmed new mobile opening and original desktop selection; physical phone and live owner auth remain untested. Receipts: `logs/mobile-splash-release-20261129`. No migration/backend/native operation; main integration remains separate.
+
 ## Sites 595 - Mobile reader, Home and Messages published
 
 Published [Portalink](https://portalinknetworks.com) from `248e30462830a69430584b9fe08e6010768ab30e`, verified before publication in open [PR #148](https://github.com/avimangalmurti-art/Portalink/pull/148) against `main`. The release contains the mobile reader navigation pill, weekly reads loading background, inline reaction icons and text bubble changes.

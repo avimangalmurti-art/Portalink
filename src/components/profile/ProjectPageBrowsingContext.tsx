@@ -3,6 +3,8 @@ import { repairMobileCatalogueScroll } from './mobileCatalogueScroll';
 
 const InlineProjectPagesContext = createContext(false);
 export function useInlineProjectPages(): boolean { return useContext(InlineProjectPagesContext); }
+const ProjectPreviewColumnsContext = createContext(13);
+export function useProjectPreviewColumns(): number { return useContext(ProjectPreviewColumnsContext); }
 
 type DensityAnchor = { projectId: string; offset: number; scroller: HTMLElement | null };
 type Props = { columns: number; reordering?: boolean; surfaceRef: RefObject<HTMLElement | null>; children: React.ReactNode };
@@ -102,6 +104,8 @@ export class ProjectPageBrowsingProvider extends React.Component<Props, Record<s
   componentWillUnmount() { this.stopRestoration(); }
 
   render() {
-    return <InlineProjectPagesContext.Provider value={this.props.columns === 1 && !this.props.reordering}>{this.props.children}</InlineProjectPagesContext.Provider>;
+    return <InlineProjectPagesContext.Provider value={this.props.columns === 1 && !this.props.reordering}>
+      <ProjectPreviewColumnsContext.Provider value={this.props.columns}>{this.props.children}</ProjectPreviewColumnsContext.Provider>
+    </InlineProjectPagesContext.Provider>;
   }
 }

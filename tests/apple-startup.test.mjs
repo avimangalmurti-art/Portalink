@@ -63,7 +63,10 @@ function inkBounds(image) {
   assert.ok(right >= left && bottom >= top, 'real first-frame artwork exists');
   return { left, right, top, bottom };
 }
-const poster = decodePng(readFileSync(new URL('../public/portalink-splash-poster.png', import.meta.url)));
+const poster = decodePng(readFileSync(new URL('../public/splash-mobile-hq/light-poster.png', import.meta.url)));
+assert.equal(poster.width, 1152); assert.equal(poster.height, 1704);
+// Match the native generator's light-frame tint on the existing #fdffff canvas.
+for (let offset = 0; offset < poster.pixels.length; offset += 3) poster.pixels[offset] = Math.floor(poster.pixels[offset] * 253 / 255);
 const sourceInk = inkBounds(poster);
 const sourceSamples = [];
 for (let y = 3; y < poster.height - 3; y += 4) for (let x = 3; x < poster.width - 3; x += 4) {
@@ -108,7 +111,7 @@ test('every Apple startup class has an opaque, CRC-valid device-sized first fram
       const actual = pixel(image, left + Math.round((sample.x + 0.5) * scaleX - 0.5), top + Math.round((sample.y + 0.5) * scaleY - 0.5));
       if (actual.every((value, channel) => Math.abs(value - sample.colour[channel]) <= 20)) matches++;
     }
-    assert.ok(matches >= sourceSamples.length * 0.98, `${filename}: first-frame ink and globe colours match the unchanged poster`);
+    assert.ok(matches >= sourceSamples.length * 0.98, `${filename}: first-frame ink and globe colours match the HQ mobile light poster`);
   }
   assert.deepEqual([...assets].sort(), readdirSync(new URL('../public/startup/', import.meta.url)).filter(name => name.endsWith('.png')).sort());
 });

@@ -66,6 +66,8 @@ function portalPopupFixture(presentation = 'mobile') {
   const focusCalls = [], h = hooks(), state = {};
   const { PortalProjectPopup } = load('components/profile/PortalProjectPopup.tsx', name => {
     if (name === 'react') return h.react;
+    if (name === 'lucide-react') return { XIcon: 'close-icon' };
+    if (name.endsWith('/useDialogViewport')) return { useDialogViewport: () => h.react.useRef(null) };
     if (name.endsWith('/projectPortals')) return projectPortals;
     if (name.endsWith('/portalHierarchy')) return portalHierarchy;
     if (name.endsWith('/useSavedPortalOrder')) return { useSavedPortalOrder: (_profile, _category, enabled) => enabled ? state.savedOrder : undefined };
@@ -81,6 +83,22 @@ function portalPopupFixture(presentation = 'mobile') {
   });
   return { PortalProjectPopup: props => h.render(() => PortalProjectPopup(props)), focusCalls, state };
 }
+
+test('MOBILE portal close dismisses independently from hierarchical Back and WEB keeps its existing controls', () => {
+  for (const presentation of ['mobile', 'web']) {
+    const h = portalPopupFixture(presentation), calls = [];
+    const tree = h.PortalProjectPopup({ profile, categoryId: 'portal', onClose: () => calls.push('close'),
+      onBack: () => calls.push('back'), onSelect() {} });
+    const dialog = nodes(tree).find(node => node.props?.role === 'dialog');
+    assert.equal(dialog.props['data-mobile-profile-popup'], presentation === 'mobile' ? '' : undefined);
+    const close = button(tree, 'Close portal');
+    assert.equal(Boolean(close), presentation === 'mobile');
+    if (close) { close.props.onClick(); assert.deepEqual(calls, ['close']); }
+    one(tree, 'MobilePortalProjectToolbar').props.onBack();
+    assert.equal(calls.at(-1), 'back');
+    assert.equal(calls.filter(call => call === 'close').length, presentation === 'mobile' ? 1 : 0);
+  }
+});
 
 test('shared portal shows the owner’s order on the first paint of project rows', () => {
   for (const presentation of ['mobile', 'web']) {
@@ -959,7 +977,7 @@ test('a retained inactive catalogue hides from interaction and propagates inacti
 test('retained project cards discard body popup state while inactive and ordinary cards remain active by default', () => {
   const h = hooks(), state = { active: undefined }, project = profile.projects[0];
   const { ProjectPreviewCard } = load('components/profile/ProjectPreviewCard.tsx', name => {
-    if (name.endsWith('/ProjectPageBrowsingContext')) return { useInlineProjectPages: () => false };
+    if (name.endsWith('/ProjectPageBrowsingContext')) return { useInlineProjectPages: () => false, useProjectPreviewColumns: () => 13 };
     if (name.endsWith('/cataloguePagePosition')) return { getCataloguePagePosition: () => undefined, rememberCataloguePagePosition() {} };
     if (name.endsWith('/cataloguePageNavigation')) return { withCataloguePageTarget: href => href };
     if (name.endsWith('/useInlineProjectContent')) return { useInlineProjectContent: ({ project }) => ({ project, metadataComplete: false, loading: false, error: null, retry() {} }) };

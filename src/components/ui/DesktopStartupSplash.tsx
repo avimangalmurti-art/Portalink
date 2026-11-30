@@ -30,7 +30,7 @@ export function DesktopStartupSplash({ onComplete, loading = false, hidden = fal
     setPoint(null);
     if (!reported.current) { reported.current = true; completeRef.current(); }
   }, []);
-  useModalFocus(!hidden, overlay, finish, true);
+  useModalFocus(!hidden, overlay, () => undefined, true);
 
   useLayoutEffect(() => {
     // First paint and React use the same desktop artwork. MOBILE retains its
@@ -119,7 +119,6 @@ export function DesktopStartupSplash({ onComplete, loading = false, hidden = fal
     {point && !waiting && <img src={`/desktop-splash/globe-${theme}.svg`} alt="" aria-hidden="true" className="desktop-startup-earth"
       style={{ width: point.size, height: point.size, transform: `translate3d(${point.x - point.size / 2}px,${point.y - point.size / 2}px,0) rotate(${point.angle}deg) scale(${point.scale},${2 - point.scale})`, opacity: landed && !loading ? Math.min(1, scene.background * 3) : 1 }} />}
     <span role="status" aria-live="polite" className="sr-only">{waiting ? 'Opening your workspace…' : 'Portalink Networks is opening'}</span>
-    {waiting ? <span className="premium-media-loading-mark desktop-startup-loading" aria-hidden="true" />
-      : time < DESKTOP_SPLASH_END_MS && <button type="button" className="desktop-startup-skip" onClick={finish}>Skip intro</button>}
+    {waiting && <span className="premium-media-loading-mark desktop-startup-loading" aria-hidden="true" />}
   </motion.div>;
 }
