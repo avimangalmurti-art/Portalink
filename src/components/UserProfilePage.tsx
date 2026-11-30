@@ -812,6 +812,41 @@ export function UserProfilePage({
   const showsWebDensity = webProfileHeader && activeView === 'projects' && !isJourney && !isReorderingProjects;
   const profileControlsDisabled = isReorderingProjects || projectManagement.editor.projectId !== null;
   const summaryCounts = isJourney || isSharedView || (isMobile && !mobileContent && !isMobileToolsOpen) ? undefined : { projectCount, portalCount: profile.categories.length, showPortalCount: !mobilePortalTab, followers, following, expanded: isMobileToolsOpen || webProfileHeader, canViewConnections, activeView: mobileProjectIndexOpen ? 'portals' as const : activeView, onSelect: selectProfileContent, disabled: profileControlsDisabled };
+  const visitorActions = !isJourney && !isSharedView && !showsOwnerTools ? <div data-profile-visitor-actions="" style={{ display: isMobileToolsOpen ? undefined : 'none' }} className="side-panel-control-row ml-auto min-w-0 max-w-full flex-wrap justify-end">
+    {/* A signed-in visitor can follow. A guest is told plainly that this
+       needs an account rather than being shown a control that silently
+       fails, and reading the work stays open either way. */}
+    {/* The control appears once the service has answered, and is withheld
+       if that read failed — a button that cannot state the truth about
+       whether the viewer follows this creator is worse than none. While a
+       change is in flight it is disabled, so one press cannot become two
+       requests, and the label keeps showing the last confirmed state
+       rather than a state the service has not agreed to. */}
+    {showsFollow && follow && !follow.resolveError && <span className="side-panel-control-row">
+        {/* Following is the SELECTED state, so it is the one that carries
+         the accent — the accent belongs to selected controls. It read
+         the other way round before, which meant the button was loudest
+         when nothing had been chosen. The label and `aria-pressed`
+         change with it, so the state never rests on colour alone. */}
+        {/* A private profile is followed by REQUEST, so the control has
+         three confirmed states, not two. Requested is a waiting state
+         rather than a granted one, so it stays neutral with a clock —
+         only a confirmed follow earns the accent — and pressing it
+         withdraws the request instead of asking a second time. */}
+        <button data-profile-follow={follow.isFollowing ? 'following' : ''} type="button" onClick={follow.onToggle} disabled={follow.isResolving || follow.isPending} aria-pressed={follow.isFollowing || follow.isRequested} aria-busy={follow.isPending || undefined} aria-label={follow.isFollowing ? `Unfollow ${displayName}` : follow.isRequested ? `Withdraw your follow request to ${displayName}` : visibility.isPrivate ? `Request to follow ${displayName}` : `Follow ${displayName}`} className={`side-panel-primary-control side-panel-control-row px-3.5 text-[11px] font-semibold transition-colors duration-[var(--m-fast)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] disabled:opacity-60 ${follow.isFollowing ? 'border border-transparent bg-[var(--accent-primary)] text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)]' : 'border border-[var(--hairline-strong)] text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'}`}>
+          {follow.isRequested && !follow.isPending && <ClockIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+          {follow.isPending ? 'Working…' : follow.isFollowing ? 'Following' : follow.isRequested ? 'Requested' : visibility.isPrivate ? 'Request' : 'Follow'}
+        </button>
+        {follow.mutationError && <span role="alert" className="flex items-center gap-1.5 text-[11px] leading-none text-[var(--text-secondary)]">
+            {follow.mutationError}
+            {follow.onRetry && <button type="button" onClick={follow.onRetry} className="font-semibold text-[var(--text-primary)] underline focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">Try again</button>}
+          </span>}
+      </span>}
+    {showsSignInToFollow && onSignInRequest && <button type="button" onClick={onSignInRequest} className="side-panel-primary-control flex items-center border border-[var(--hairline-strong)] px-3.5 text-[11px] font-semibold text-[var(--text-primary)] transition-colors duration-[var(--m-fast)] hover:bg-[var(--surface-hover)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">
+        Sign in to follow
+      </button>}
+    {!isJourney && !showsOwnerTools && !isSharedView && <CreatorSaveButton profileId={profile.id} name={profile.name} registerScreenActions={!isMobile && !webVisitorHeader} />}
+  </div> : undefined;
   const desktopProfileActions = webVisitorHeader ? <button type="button" className="profile-header-options" aria-label="Back to previous screen" title="Back" onClick={dismissProfile}><InterfaceIcon icon={ArrowLeftIcon} mirroredInRtl /></button>
     : (!isJourney || showsOwnerTools) ? <button type="button" ref={profileOptionsRef} className="profile-header-options" aria-label="Profile options"
           aria-haspopup={usesWebProfileActions ? 'menu' : undefined} aria-expanded={usesWebProfileActions ? profileMenuOpen : isMobileToolsOpen}
@@ -857,14 +892,13 @@ export function UserProfilePage({
         </div>}
       </header>
       <MobileProfileHeaderDetails scope={profile.id} active={screenActive && !isReorderingProjects && !isRequestsOpen && !isMobileProject && !nestedMobileContent}>
-      {isMobile && summaryCounts && <div className="mobile-profile-summary"><ProfileStats {...summaryCounts} compact={!summaryCounts.expanded} /></div>}
+      {isMobile && summaryCounts && <div className="mobile-profile-summary"><ProfileStats {...summaryCounts} compact={!summaryCounts.expanded} />{visitorActions}</div>}
       {showsOwnerTools && !isReorderingProjects && <SavedChangeNotice history={projectOrder.history} />}
       {showsFollow && isMobile && !isMobileToolsOpen && follow?.mutationError && <p role="alert" className="px-2 py-2 text-sm text-[var(--status-danger)]">{follow.mutationError}{follow.onRetry && <button type="button" onClick={follow.onRetry} className="ml-2 underline">Try again</button>}</p>}
       {density.saveError && <p role="status" className="px-2 py-2 text-[13px] text-[var(--text-secondary)]">{density.saveError} <button type="button" onClick={() => { void density.retry(); }} className="text-[var(--accent-text)] underline">Retry layout save</button></p>}
       {isMobile && isReorderingProjects && <div data-profile-reorder-controls="" className="px-2 pb-2 text-[12px] text-[var(--text-secondary)]">
         <p role="status">{projectOrder.saveError ? 'The order wasn’t saved. Tap Done to try again.' : 'Swipe to scroll. Hold a project to move it. Tap outside the cards to save.'}</p>
       </div>}
-      {/* Keep the existing creator-save lifecycle available to the mobile sheet when tools are collapsed. */}
       {(!isJourney || showsOwnerTools) && ((isMobile && !showsOwnerTools && !isSharedView) || isMobileToolsOpen) && <header style={{ display: isMobileToolsOpen ? undefined : 'none' }} id="profile-navigation-tools" className="user-profile-canvas ps-panel-toolbar global-control-header profile-navigation-header side-panel-content-inset relative z-20 w-full">
         <div className="side-panel-control-row w-full min-w-0 flex-wrap">
           {showsOwnerTools && visibility.isPrivate && followRequests.count > 0 && <div className="relative">
@@ -906,41 +940,7 @@ export function UserProfilePage({
               profileAudio={{ profileId: profile.id, accountId: auth.user?.id ?? null, profileAvatar: profile.avatar, editable: showsOwnerTools, active: screenActive && !mobileProjectSelected && !nestedMobileContent }} />
           </div>}
           {/* Owner actions use the same popup on desktop and mobile. */}
-          {!isSharedView && !showsOwnerTools && <div data-profile-visitor-actions="" className="side-panel-control-row ml-auto min-w-0 max-w-full flex-wrap justify-end">
-            {/* A signed-in visitor can follow. A guest is told plainly that this
-               needs an account rather than being shown a control that silently
-               fails, and reading the work stays open either way. */}
-            {/* The control appears once the service has answered, and is withheld
-               if that read failed — a button that cannot state the truth about
-               whether the viewer follows this creator is worse than none. While a
-               change is in flight it is disabled, so one press cannot become two
-               requests, and the label keeps showing the last confirmed state
-               rather than a state the service has not agreed to. */}
-            {showsFollow && follow && !follow.resolveError && <span className="side-panel-control-row">
-                {/* Following is the SELECTED state, so it is the one that carries
-                 the accent — the accent belongs to selected controls. It read
-                 the other way round before, which meant the button was loudest
-                 when nothing had been chosen. The label and `aria-pressed`
-                 change with it, so the state never rests on colour alone. */}
-                {/* A private profile is followed by REQUEST, so the control has
-                 three confirmed states, not two. Requested is a waiting state
-                 rather than a granted one, so it stays neutral with a clock —
-                 only a confirmed follow earns the accent — and pressing it
-                 withdraws the request instead of asking a second time. */}
-                <button data-profile-follow={follow.isFollowing ? 'following' : ''} type="button" onClick={follow.onToggle} disabled={follow.isResolving || follow.isPending} aria-pressed={follow.isFollowing || follow.isRequested} aria-busy={follow.isPending || undefined} aria-label={follow.isFollowing ? `Unfollow ${displayName}` : follow.isRequested ? `Withdraw your follow request to ${displayName}` : visibility.isPrivate ? `Request to follow ${displayName}` : `Follow ${displayName}`} className={`side-panel-primary-control side-panel-control-row px-3.5 text-[11px] font-semibold transition-colors duration-[var(--m-fast)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] disabled:opacity-60 ${follow.isFollowing ? 'border border-transparent bg-[var(--accent-primary)] text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)]' : 'border border-[var(--hairline-strong)] text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'}`}>
-                  {follow.isRequested && !follow.isPending && <ClockIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
-                  {follow.isPending ? 'Working…' : follow.isFollowing ? 'Following' : follow.isRequested ? 'Requested' : visibility.isPrivate ? 'Request' : 'Follow'}
-                </button>
-                {follow.mutationError && <span role="alert" className="flex items-center gap-1.5 text-[11px] leading-none text-[var(--text-secondary)]">
-                    {follow.mutationError}
-                    {follow.onRetry && <button type="button" onClick={follow.onRetry} className="font-semibold text-[var(--text-primary)] underline focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">Try again</button>}
-                  </span>}
-              </span>}
-            {showsSignInToFollow && onSignInRequest && <button type="button" onClick={onSignInRequest} className="side-panel-primary-control flex items-center border border-[var(--hairline-strong)] px-3.5 text-[11px] font-semibold text-[var(--text-primary)] transition-colors duration-[var(--m-fast)] hover:bg-[var(--surface-hover)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">
-                Sign in to follow
-              </button>}
-            {!isJourney && !showsOwnerTools && !isSharedView && <CreatorSaveButton profileId={profile.id} name={profile.name} registerScreenActions={!isMobile && !webVisitorHeader} />}
-          </div>}
+          {!isMobile && visitorActions}
         </div>
       </header>}
 

@@ -202,7 +202,7 @@ test('MOBILE restores the creator drawer and preserves WEB collapse preference',
   h.setPresentation('web'); const web = h.render();
   assert.equal(web.type, 'aside'); assert.equal(web.props['data-collapsed'], 'true');
 });
-test('MOBILE public portals switch list/cards without owner tools and retain visitor controls',()=>{
+test('MOBILE public portals switch list/cards without owner tools or Settings/theme shortcuts',()=>{
  const h=harness('mobile');const close=()=>h.calls.push('close');
  let view=h.render().props.children(close);
  assert.equal(view.props['data-portals-layout'],'list');
@@ -211,24 +211,32 @@ test('MOBILE public portals switch list/cards without owner tools and retain vis
  view=h.render().props.children(close);
  assert.equal(view.props['data-portals-layout'],'grid');
  assert.equal(portals(view).length,2);
- assert.ok(nodes(view).some(n=>n.props?.['aria-label']==='Open settings'));
+ assert.equal(nodes(view).some(n=>n.props?.['aria-label']==='Open settings'||n.props?.['data-system-color']!==undefined),false);
  nodes(view).find(n=>n.props?.['aria-label']==='Show portals as list').props.onClick();
  assert.equal(h.render().props.children(close).props['data-portals-layout'],'list');
 });
 
-test('MOBILE shared Portals puts Settings and Appearance beside the layout control as icon buttons', () => {
-  const h = harness('mobile');
-  const drawer = h.render().props.children(() => h.calls.push('close'));
-  const header = nodes(drawer).find(node => node.type === 'header');
-  const actions = nodes(header).filter(node => node.type === 'button');
-  assert.deepEqual(actions.map(node => node.props['aria-label']), [
-    'Go back', 'Open settings', 'Switch shared Portalink to dark mode', 'Show portals as cards',
-  ]);
-  assert.ok(actions.every(node => node.props.children.type === 'InterfaceIcon'));
-  assert.ok(!nodes(drawer).some(node => node.type === 'footer'));
-  actions[2].props.onClick();
-  actions[1].props.onClick();
-  assert.deepEqual(h.calls, ['dark', 'close', 'settings']);
+test('MOBILE shared Portals keeps its full heading and layout control with existing dismissal/navigation in both themes', () => {
+  for (const theme of ['light', 'dark']) {
+    const h = harness('mobile');
+    const tree = h.render({ theme });
+    assert.equal(tree.type, 'PublicProfileDrawer', 'The existing drawer continues to own the pinned Close control.');
+    const close = () => h.calls.push('close');
+    const drawer = tree.props.children(close);
+    const header = nodes(drawer).find(node => node.type === 'header');
+    assert.equal(nodes(header).find(node => node.type === 'h1').props.children, 'Portals');
+    const actions = nodes(header).filter(node => node.type === 'button');
+    assert.deepEqual(actions.map(node => node.props['aria-label']), ['Go back', 'Show portals as cards']);
+    assert.ok(actions.every(node => node.props.children.type === 'InterfaceIcon'));
+    assert.equal(nodes(drawer).some(node => node.props?.['data-system-color'] !== undefined || node.props?.['aria-label'] === 'Open settings'), false);
+    assert.ok(!nodes(drawer).some(node => node.type === 'footer'));
+    actions[1].props.onClick();
+    assert.equal(h.render({ theme }).props.children(close).props['data-portals-layout'], 'grid');
+    assert.deepEqual(h.calls, [], 'The layout control neither opens Settings nor changes the active theme.');
+    actions[0].props.onClick();
+    portals(drawer)[1].props.onClick();
+    assert.deepEqual(h.calls, ['close', 'close', 'type']);
+  }
 });
 
 test('MOBILE forwards portal Back requests to the existing drawer while retaining its grid preference', () => {

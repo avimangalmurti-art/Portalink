@@ -28,6 +28,72 @@
   flex-wrap: nowrap;
   overflow-x: auto;
 }
+/* Relationship actions align with the counts rather than the links below. */
+#root .codex-shell[data-presentation='mobile'] .mobile-profile-summary:has(> [data-profile-visitor-actions]) {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+#root .codex-shell[data-presentation='mobile'] .mobile-profile-summary:has(> [data-profile-visitor-actions]) .profile-summary-counts {
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+}
+#root .codex-shell[data-presentation='mobile'] .mobile-profile-summary:has(> [data-profile-visitor-actions]) .profile-summary-counts > .profile-count-separator {
+  padding-inline: 3px;
+}
+#root .codex-shell[data-presentation='mobile'] .mobile-profile-summary > [data-profile-visitor-actions] {
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  align-items: center;
+  min-height: 44px;
+  margin: 0;
+}
+#root .codex-shell[data-presentation='mobile'] .mobile-profile-summary > [data-profile-visitor-actions] [data-profile-bookmark] > button {
+  width: 44px;
+  min-width: 44px;
+}
+#root .codex-shell[data-presentation='mobile'] .mobile-profile-summary > [data-profile-visitor-actions] > button.side-panel-primary-control {
+  position: relative;
+  height: 38px;
+  min-height: 38px;
+  padding-inline: 10px;
+  font-size: 12px;
+}
+#root .codex-shell[data-presentation='mobile'] .mobile-profile-summary > [data-profile-visitor-actions] > button.side-panel-primary-control::after {
+  content: '';
+  position: absolute;
+  inset: -3px 0;
+}
+/* Failed actions keep their message and retry reachable without squeezing counts. */
+#root .codex-shell[data-presentation='mobile'] .mobile-profile-summary:has([data-profile-visitor-actions] [role='alert']) {
+  flex-wrap: wrap;
+}
+#root .codex-shell[data-presentation='mobile'] .mobile-profile-summary:has([data-profile-visitor-actions] [role='alert']) > .profile-summary-counts {
+  flex-basis: 100%;
+}
+#root .codex-shell[data-presentation='mobile'] .mobile-profile-summary > [data-profile-visitor-actions]:has([role='alert']) {
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
+#root .codex-shell[data-presentation='mobile'] .mobile-profile-summary > [data-profile-visitor-actions]:has([role='alert']) :is(.side-panel-control-row, [data-profile-bookmark], [role='alert']) {
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@layer portalink-interface-shapes {
+  #root .codex-shell[data-presentation='mobile'] .mobile-profile-summary [data-profile-follow],
+  #root .codex-shell[data-presentation='mobile'] .mobile-profile-summary > [data-profile-visitor-actions] > button.side-panel-primary-control {
+    border-radius: 8px !important;
+  }
+}
+@media (max-width: 400px) {
+  #root .codex-shell[data-presentation='mobile'] .mobile-profile-summary:has(> [data-profile-visitor-actions]) .profile-summary-counts { font-size: 11px; }
+  #root .codex-shell[data-presentation='mobile'] .mobile-profile-summary > [data-profile-visitor-actions] [data-profile-follow] { width: 90px; }
+}
 #root .codex-shell[data-presentation='mobile'] .profile-header-region:has(.mobile-profile-summary) .profile-identity-main {
   display: grid;
   grid-template-columns: 76px minmax(0, 1fr);
