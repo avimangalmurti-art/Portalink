@@ -120,6 +120,67 @@
 }
 .project-form-actions { flex: 0 0 auto; margin-top: auto; }
 
+/* WEB editing follows New project's centered column and continuous canvas. */
+#root .codex-shell[data-presentation='web'] .project-form-overlay:has(> .project-form-dialog > #project-editor-form) {
+  padding: 0;
+  align-items: stretch;
+}
+#root .codex-shell[data-presentation='web'] .project-form-dialog:has(> #project-editor-form) {
+  --fixed-header-canvas: var(--surface-raised);
+  width: 100%;
+  max-width: none;
+  height: var(--dialog-viewport-height, 100dvh);
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  gap: 0;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  overflow: hidden;
+}
+#root .codex-shell[data-presentation='web'] .project-form-dialog:has(> #project-editor-form) > .project-form-heading {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  max-width: 620px;
+  margin: auto auto 0;
+  padding: 12px 32px 4px;
+  background: var(--surface-raised);
+}
+#root .codex-shell[data-presentation='web'] .project-form-dialog:has(> #project-editor-form) > .project-form-heading > div {
+  grid-column: 2;
+  grid-row: 1;
+  text-align: center;
+}
+#root .codex-shell[data-presentation='web'] .project-form-dialog:has(> #project-editor-form) > .project-form-heading h2 {
+  font-size: 20px;
+  line-height: 1.35;
+  font-weight: 650;
+  letter-spacing: -.02em;
+}
+#root .codex-shell[data-presentation='web'] .project-form-dialog:has(> #project-editor-form) > .project-form-heading > button {
+  grid-column: 1;
+  grid-row: 1;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+}
+#root .codex-shell[data-presentation='web'] #project-editor-form {
+  flex: 0 1 auto;
+  width: 100%;
+  max-width: 620px;
+  margin: 0 auto auto;
+  padding: 8px 32px 12px;
+  overflow-x: hidden;
+  scroll-padding-block: 12px;
+}
+
 /* Keep recovery feedback inside the existing WEB form and its scroll owner. */
 [data-upload-draft-status][data-presentation='web'] { display:flex; align-items:center; flex-wrap:wrap; gap:8px 12px; min-height:36px; color:var(--text-secondary); font-size:12px; }
 [data-upload-draft-status][data-presentation='web'] > span { flex:1; }
