@@ -86,34 +86,55 @@ function setup(options = {}) {
   return { records, writes, mount, get invalidations() { return invalidations; } };
 }
 
-test('a saved owner profile density is restored and initializes a public visitor', async () => {
-  const s = setup(), home = s.mount();
-  assert.equal(home.value.columns, 2);
-  home.value.setColumns(1); await home.flush();
-  assert.equal(home.value.columns, 1); assert.equal(home.value.saving, false);
-  assert.deepEqual(s.writes, [{ id: 'owner', input: { projectGridColumns: 1 } }]);
-  assert.equal(s.invalidations, 1); assert.equal(s.records.owner.name, 'Owner');
-  home.dispose();
-  const profile = s.mount({ ...s.records.owner }); await profile.flush();
-  const visitor = s.mount({ ...s.records.owner }, false); await visitor.flush();
-  assert.equal(profile.value.columns, 1); assert.equal(visitor.value.columns, 1);
-  // A new JS session reads the persisted record, rather than the owner cache.
-  const fresh = setup({ records: s.records }).mount({ ...s.records.owner });
-  assert.equal(fresh.value.columns, 1);
+test('saved WEB one/two-column profiles display three without changing the stored layout', async () => {
+  for (const columns of [1, 2]) {
+    const s = setup({ records: { owner: { id: 'owner', projectGridColumns: columns, name: 'Owner' } } });
+    const owner = s.mount(), visitor = s.mount({ ...s.records.owner }, false);
+    await owner.flush(); await visitor.flush();
+    assert.equal(owner.value.columns, 3); assert.equal(visitor.value.columns, 3);
+    assert.deepEqual(s.writes, []); assert.equal(s.invalidations, 0);
+    assert.equal(s.records.owner.projectGridColumns, columns);
+    owner.value.previewColumns(1); owner.value.setColumns(1); await owner.flush();
+    assert.deepEqual(s.writes, [{ id: 'owner', input: { projectGridColumns: 3 } }]);
+    assert.equal(s.records.owner.name, 'Owner');
+    const fresh = setup({ records: s.records }).mount({ ...s.records.owner });
+    assert.equal(fresh.value.columns, 3);
+  }
 });
 
-test('1 and 13 work; out-of-range choices clamp and visitors never save owner preferences', async () => {
+test('WEB three and thirteen bound committed choices and visitors never save owner preferences', async () => {
   const s = setup(), owner = s.mount();
-  owner.value.setColumns(0); await owner.flush(); assert.equal(owner.value.columns, 1);
+  owner.value.setColumns(0); await owner.flush(); assert.equal(owner.value.columns, 3);
+  assert.deepEqual(s.writes, [], 'An unchanged displayed minimum does not rewrite a saved two-column profile.');
   owner.value.setColumns(30); await owner.flush(); assert.equal(owner.value.columns, 13);
-  owner.value.setColumns(2); await owner.flush(); assert.equal(owner.value.columns, 2);
+  owner.value.setColumns(2); await owner.flush(); assert.equal(owner.value.columns, 3);
   const visitor = s.mount({ ...s.records.owner }, false);
   visitor.value.setColumns(1); await visitor.flush();
-  assert.equal(visitor.value.columns, 1); assert.equal(visitor.value.saveError, null);
+  assert.equal(visitor.value.columns, 3); assert.equal(visitor.value.saveError, null);
   visitor.update({ ...s.records.owner, name: 'Refreshed' }); await visitor.flush();
-  assert.equal(visitor.value.columns, 1);
-  assert.deepEqual(s.writes.map(write => write.input.projectGridColumns), [1, 13, 2]);
-  assert.equal(s.records.owner.projectGridColumns, 2);
+  assert.equal(visitor.value.columns, 3);
+  assert.deepEqual(s.writes.map(write => write.input.projectGridColumns), [13, 3]);
+  assert.equal(s.records.owner.projectGridColumns, 3);
+});
+
+test('legacy WEB Home/shared choices clamp locally while MOBILE one/two-column preferences remain exact',async()=>{
+ for(const columns of [1,2]){
+  const initial=[['portalink.home-grid-columns:owner',String(columns)],['portalink.public-catalogue-grid-columns:web:owner',String(columns)],
+   ['portalink.home-grid-columns:mobile:owner',String(columns)],['portalink.public-catalogue-grid-columns:mobile:owner',String(columns)],
+   ['portalink.profile-grid-columns:mobile:owner',String(columns)]];
+  const saved=new Map(initial),storage={getItem:key=>saved.get(key)??null,setItem:(key,value)=>saved.set(key,value)};
+  const s=setup({storage});
+  for(const scope of ['home','public-catalogue','profile']){
+   const canSave=scope!=='public-catalogue';
+   const web=s.mount({...s.records.owner},canSave,scope,'web'),mobile=s.mount({...s.records.owner},canSave,scope,'mobile');
+   await web.flush();await mobile.flush();
+   assert.equal(web.value.columns,3);assert.equal(mobile.value.columns,columns);
+   mobile.value.setColumns(13);await mobile.flush();assert.equal(mobile.value.columns,13);
+   mobile.value.setColumns(columns);await mobile.flush();assert.equal(mobile.value.columns,columns);
+  }
+  assert.deepEqual([...saved],initial,'Opening clamped WEB values never rewrites preferences.');
+  assert.deepEqual(s.writes,[]);assert.equal(s.records.owner.projectGridColumns,2);
+ }
 });
 
 test('serial latest-wins writes do not let old reads or intermediate saves reset the chosen density', async () => {
@@ -172,10 +193,10 @@ test('a newer choice supersedes an older failure and pending writes cannot bleed
 
 test('canonical density refreshes when no local choice is outstanding, without saving on mount', async () => {
   const s = setup(), h = s.mount({ id: 'owner' }); await h.flush();
-  assert.equal(h.value.columns, 2); assert.equal(s.writes.length, 0);
+  assert.equal(h.value.columns, 3); assert.equal(s.writes.length, 0);
   h.update({ id: 'owner', projectGridColumns: 6 }); await h.flush();
   assert.equal(h.value.columns, 6); assert.equal(s.writes.length, 0);
-  h.update(null, false); await h.flush(); assert.equal(h.value.columns, 2);
+  h.update(null, false); await h.flush(); assert.equal(h.value.columns, 3);
   h.value.setColumns(4); await h.flush(); assert.equal(s.writes.length, 0);
 });
 
@@ -185,24 +206,24 @@ test('the lightweight Home writer shares the same serialized density state and p
   const home = s.mount(); home.value.setColumns(5); home.value.setColumns(1); await home.flush();
   home.dispose();
   const profile = s.mount({ id: 'owner', projectGridColumns: 2 }); await profile.flush();
-  assert.equal(profile.value.columns, 1); assert.equal(s.writes.length, 1);
+  assert.equal(profile.value.columns, 3); assert.equal(s.writes.length, 1);
   first.resolve(); await profile.flush();
-  assert.deepEqual(s.writes.map(write => write.input), [{ projectGridColumns: 5 }, { projectGridColumns: 1 }]);
-  assert.equal(s.records.owner.projectGridColumns, 1); assert.equal(s.invalidations, 2);
+  assert.deepEqual(s.writes.map(write => write.input), [{ projectGridColumns: 5 }, { projectGridColumns: 3 }]);
+  assert.equal(s.records.owner.projectGridColumns, 3); assert.equal(s.invalidations, 2);
 });
 
 test('Home and Profile density stay independent across writes, remounts and sessions', async () => {
  const saved=new Map(); const storage={getItem:key=>saved.get(key)??null,setItem:(key,value)=>saved.set(key,value)};
  const s=setup({storage}),home=s.mount({...s.records.owner},true,'home'),profile=s.mount();
  home.value.setColumns(5);await home.flush();await profile.flush();
- assert.equal(home.value.columns,5);assert.equal(profile.value.columns,2);assert.equal(s.writes.length,0);
- profile.value.setColumns(3);await profile.flush();home.update({...s.records.owner});await home.flush();
- assert.equal(profile.value.columns,3);assert.equal(home.value.columns,5);assert.equal(s.writes.length,1);
+ assert.equal(home.value.columns,5);assert.equal(profile.value.columns,3);assert.equal(s.writes.length,0);
+ profile.value.setColumns(4);await profile.flush();home.update({...s.records.owner});await home.flush();
+ assert.equal(profile.value.columns,4);assert.equal(home.value.columns,5);assert.equal(s.writes.length,1);
  home.dispose();assert.equal(s.mount({...s.records.owner},true,'home').value.columns,5);
  const fresh=setup({storage,records:s.records});
  assert.equal(fresh.mount({...s.records.owner},true,'home').value.columns,5);
- assert.equal(fresh.mount({...s.records.owner}).value.columns,3);
- assert.equal(fresh.mount({...s.records.other},true,'home').value.columns,2);
+ assert.equal(fresh.mount({...s.records.owner}).value.columns,4);
+ assert.equal(fresh.mount({...s.records.other},true,'home').value.columns,3);
 });
 
 test('drag previews update immediately without profile writes and final release saves once',async()=>{
@@ -266,7 +287,7 @@ test('Home choices are independent by presentation and profile while legacy WEB 
   assert.equal(fresh.mount({ ...fresh.records.owner }, true, 'home').value.columns, 9);
   assert.equal(fresh.mount({ ...fresh.records.owner }, true, 'home', 'mobile').value.columns, 2);
   assert.equal(fresh.mount({ ...fresh.records.other }, true, 'home', 'mobile').value.columns, 4);
-  assert.equal(fresh.mount({ ...fresh.records.other }, true, 'home').value.columns, 2);
+  assert.equal(fresh.mount({ ...fresh.records.other }, true, 'home').value.columns, 3);
   assert.equal(s.writes.length, 0); assert.equal(s.invalidations, 0);
 });
 
@@ -309,7 +330,7 @@ test('shared WEB catalogue restores committed density across remounts and browse
   assert.equal(fresh.mount(creator, false, 'public-catalogue').value.columns, 5, 'An abandoned preview does not replace the committed value.');
   assert.equal(fresh.mount({ ...s.records.other }, false, 'public-catalogue').value.columns, 10);
   assert.equal(fresh.mount(creator, false, 'public-catalogue', 'mobile').value.columns, 2);
-  assert.equal(fresh.mount(creator, false).value.columns, 2, 'The in-app profile does not read the shared preference.');
+  assert.equal(fresh.mount(creator, false).value.columns, 3, 'The in-app profile does not read the shared preference.');
   assert.deepEqual([...saved], [['portalink.public-catalogue-grid-columns:web:owner', '5']]);
   assert.deepEqual(s.writes, []);
   assert.equal(s.invalidations, 0);

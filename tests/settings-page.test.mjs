@@ -196,16 +196,37 @@ test('WEB shared legacy private links expand public About without exposing accou
  }
 });
 
-function appearanceTree(inline,selectedSection=null,opened=[]){
+function appearanceTree(inline,selectedSection=null,opened=[],overrides={}){
  const react={...React,useState:initial=>[initial,()=>{}],useId:()=> 'appearance-switch'};
  const {NavigationButtonsPanel}=sourceModule('src/components/settings/NavigationButtonsPanel.tsx',{react,
   'framer-motion':{useReducedMotion:()=>false},'lucide-react':{CheckIcon:'check',ChevronRightIcon:'right',RotateCcwIcon:'reset'},
-  '../../utils/radioGroupKeyboard':{handleRadioGroupKeyDown(){}},'../../data/navButtonTokens':{findNavAccent:()=>({id:'pink',label:'Pink',light:'#ff375f',dark:'#ff375f'}),findSystemGray:()=>({label:'System Gray 6'}),isLightSurface:()=>false,navAccents:[],systemGrays:[]},
+  '../../utils/radioGroupKeyboard':{handleRadioGroupKeyDown(){}},'../../data/navButtonTokens':sourceModule('src/data/navButtonTokens.ts'),
+  '../../utils/appearancePreferences':{DEFAULT_WEB_DARK_ACCENT_COLOR:'#3a83f7'},
+  '../../presentation/usePresentation':{usePresentation:()=>overrides.presentation??(inline?'web':'mobile')},
   '../ui/InterfaceIcon':{InterfaceIcon:()=>null},'../ui/AppearanceSwitch':{AppearanceSwitch:'appearance-switch'},'../ui/ResizablePanelHandle':{resetResizablePanelLayout(){}}
  });
  function expandAppearance(node){if(!React.isValidElement(node))return node;if(node.type.name==='AppearanceNavigationSection')return expandAppearance(node.type(node.props));return React.cloneElement(node,{},...React.Children.toArray(node.props.children).map(expandAppearance));}
- return expandAppearance(NavigationButtonsPanel({...props,inline,selectedSection,onSectionOpen:id=>opened.push(id)}));
+ return expandAppearance(NavigationButtonsPanel({...props,...overrides,inline,selectedSection,onSectionOpen:id=>opened.push(id)}));
 }
+
+test('WEB dark Blue selects and commits the exact new accent while other swatches and presentations stay intact',()=>{
+ for(const presentation of ['web','mobile'])for(const theme of ['light','dark']){
+  const changes=[],webDark=presentation==='web'&&theme==='dark';
+  const accentColor=webDark?'#3A83F7':theme==='dark'?'#0A84FF':'#007AFF';
+  const tree=appearanceTree(true,'appearance',[],{presentation,theme,accentColor,onAccentColorChange:value=>changes.push(value)});
+  const group=all(tree).find(node=>node.props.role==='radiogroup'&&node.props['aria-label']==='Accent color');
+  const radios=all(group).filter(node=>node.props.role==='radio');
+  assert.deepEqual(radios.filter(node=>node.props['aria-checked']).map(node=>node.props['aria-label']),['Blue']);
+  const blue=radios.find(node=>node.props['aria-label']==='Blue'),expected=webDark?'#3a83f7':theme==='dark'?'#0A84FF':'#007AFF';
+  assert.equal(blue.props.tabIndex,0);assert.equal(all(blue).find(node=>node.type==='span').props.style.backgroundColor,expected);
+  assert.deepEqual(changes,[],'Rendering a saved/default accent never commits a choice.');
+  blue.props.onClick();assert.deepEqual(changes,[expected]);
+  for(const [name,color]of [['Red',theme==='dark'?'#FF453A':'#FF3B30'],['Purple',theme==='dark'?'#BF5AF2':'#A550D8']]){
+   const radio=radios.find(node=>node.props['aria-label']===name);radio.props.onClick();assert.equal(changes.at(-1),color);
+  }
+  if(webDark)assert.equal(tree.props.style['--nav-focus'],'#3A83F7','The focus color uses the exact effective accent.');
+ }
+});
 
 test('Appearance dropdowns retain both WEB headers and Reset layout while MOBILE keeps routed replacement',()=>{
  for(const selected of [null,'system-grey','appearance']){

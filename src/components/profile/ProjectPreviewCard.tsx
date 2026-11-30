@@ -55,7 +55,7 @@ type Props = {
   disabled?: boolean;
   showEngagementMetrics?: boolean;
   showCreator?: boolean;
-  /** Profile catalogues show metadata through three columns without enabling page browsing. */
+  /** Low-density metadata: MOBILE one–three columns and WEB three columns. */
   showMobileMetadata?: boolean;
   showMobileCreator?: boolean;
   metrics?: React.ReactNode;
@@ -77,7 +77,7 @@ export function ProjectPreviewCard({ active = true, contextHandlers, onEditDescr
   // Explicit saved-page/custom artwork keeps its own navigation contract.
   const inlinePages = useInlineProjectPages() && !cover && !disabled;
   const columns = useProjectPreviewColumns();
-  const showMobileInfo = isMobile && (inlinePages || (showMobileMetadata && columns <= 3)) && !cover && !disabled;
+  const showMobileInfo = (isMobile ? inlinePages || (showMobileMetadata && columns <= 3) : showMobileMetadata && columns === 3) && !cover && !disabled;
   const publishedDate = showMobileInfo && project.publishedAt ? new Date(project.publishedAt) : null;
   const publishedLabel = publishedDate && Number.isFinite(publishedDate.getTime()) ? publishedDateFormat.format(publishedDate) : null;
   // On phones artwork opens the work on its first tap. Details have a separate
@@ -99,7 +99,8 @@ export function ProjectPreviewCard({ active = true, contextHandlers, onEditDescr
     setSelection({ projectId: project.id, position });
   }, [project.id, position, remembered]);
   const targetHref = href && !cover ? withCataloguePageTarget(href, project.id, position, isMobile ? 'scroll' : 'focused') : href;
-  const hasExtension = Boolean(showCreator || metrics || showEngagementMetrics || footerEnd);
+  const showExtensionCreator = showCreator && !showMobileInfo;
+  const hasExtension = Boolean(showExtensionCreator || metrics || showEngagementMetrics || footerEnd);
   useEffect(() => { if (!preview.expanded) onCollapse?.(); }, [preview.expanded, onCollapse]);
   const openProps = {
     'data-preview-open': '', 'data-project-continuity-surface': '', 'data-project-continuity-id': project.id,
@@ -147,7 +148,7 @@ export function ProjectPreviewCard({ active = true, contextHandlers, onEditDescr
       {isMobile && !showMobileInfo && contentTypeLabel && <span className="mobile-feed-content-type">{contentTypeLabel}</span>}
       {editor}
     </div>
-    {showMobileInfo && <div data-mobile-project-info="" data-mobile-project-info-creator={showMobileCreator} data-compact={!inlinePages || undefined} className="mobile-project-info">
+    {showMobileInfo && <div data-mobile-project-info="" data-mobile-project-info-creator={showMobileCreator} data-compact={isMobile && !inlinePages || undefined} className="mobile-project-info">
       {showMobileCreator && (onOpenCreator ? <button type="button" {...creatorProps}>{creatorAvatar}</button>
         : <Link to={creatorHref ?? `/p/${creator.id}`} {...creatorProps}>{creatorAvatar}</Link>)}
       <div className="mobile-project-info-copy min-w-0">
@@ -162,7 +163,7 @@ export function ProjectPreviewCard({ active = true, contextHandlers, onEditDescr
     {active && popupOpen && <MobileProjectPopup project={project} creator={creator} onEditDescription={onEditDescription} contextHandlers={contextHandlers} onClose={() => setPopupOpen(false)} onOpenComments={onOpenComments} />}
     {!isMobile && !inlinePages && hasExtension && <Suspense fallback={null}><ProjectPreviewExtension expanded={preview.expanded} creator={creator}
       projectId={project.id} creatorHref={creatorHref} onOpenCreator={onOpenCreator} onWarmCreator={onWarmCreator}
-      onOpenComments={onOpenComments} showCreator={showCreator} showEngagementMetrics={showEngagementMetrics}
+      onOpenComments={onOpenComments} showCreator={showExtensionCreator} showEngagementMetrics={showEngagementMetrics}
       metrics={metrics} footerEnd={footerEnd} deferUntilExpanded={deferDesktopDetails} /></Suspense>}
   </article>;
 }

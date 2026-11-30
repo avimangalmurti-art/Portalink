@@ -17,7 +17,11 @@ function harness(initialPresentation = 'web') {
   const slots = [], listeners = new Map(), timers = new Map(), commits = [];
   let cursor = 0, effects = [], timerId = 0, presentation = initialPresentation;
   const react = {
-    useCallback: fn => fn,
+    useCallback(fn, deps) {
+      const i = cursor++, prior = slots[i];
+      if (!prior || deps.some((dep, j) => dep !== prior.deps[j])) slots[i] = { deps, value: fn };
+      return slots[i].value;
+    },
     useRef(value) { const i = cursor++; return slots[i] ??= { current: value }; },
     useState(value) {
       const i = cursor++;
@@ -56,13 +60,14 @@ function harness(initialPresentation = 'web') {
 }
 
 test('every starting density can reach both endpoints, including multiple events before rendering', () => {
-  for (let base = 1; base <= 13; base++) {
-    const h = harness(); h.render(base);
+  for (const presentation of ['web', 'mobile']) for (let base = 1; base <= 13; base++) {
+    const minimum = presentation === 'web' ? 3 : 1;
+    const h = harness(presentation); h.render(base);
     for (let step = 0; step < 20; step++) h.wheel(1);
     assert.equal(h.render(base).columns, 13);
     for (let step = 0; step < 20; step++) h.wheel(-1);
-    assert.equal(h.render(base).columns, 1);
-    h.wheel(0); assert.equal(h.render(base).columns, 1);
+    assert.equal(h.render(base).columns, minimum);
+    h.wheel(0); assert.equal(h.render(base).columns, minimum);
     h.cleanup(); assert.equal(h.listeners.size, 0); assert.equal(h.timers.size, 0);
   }
 });
@@ -71,10 +76,10 @@ test('explicit gallery controls share density commits and supersede a pending ge
   const h = harness(); h.render(4, true, 4);
   h.wheel(1);
   h.render(4, true, 4).chooseColumns(1);
-  assert.equal(h.render(4, true, 4).columns, 1);
-  assert.deepEqual(h.commits, [1]);
+  assert.equal(h.render(4, true, 4).columns, 3);
+  assert.deepEqual(h.commits, [3]);
   h.flush(220);
-  assert.deepEqual(h.commits, [1], 'old wheel timer cannot overwrite the visible choice');
+  assert.deepEqual(h.commits, [3], 'old wheel timer cannot overwrite the visible choice');
   h.render(4, true, 4).chooseColumns(99);
   assert.equal(h.render(4, true, 4).columns, 13);
   h.render(4, false, 4).chooseColumns(2);
@@ -87,7 +92,7 @@ test('responsive resize retains viewer density; creator density change resets it
   h.wheel(1); assert.equal(h.render(4, true, 4).columns, 5);
   assert.equal(h.render(2, true, 4).columns, 5);
   assert.equal(h.render(2, true, 4).isAdjusting, true);
-  assert.equal(h.render(2, true, 7).columns, 2);
+  assert.equal(h.render(2, true, 7).columns, 3);
   assert.equal(h.render(2, true, 7).isAdjusting, false);
   assert.equal(h.timers.size, 0);
   assert.equal(h.render(4, true, 4).columns, 4, 'Old saved setting cannot revive a stale selection');
@@ -113,9 +118,9 @@ test('reorder entry, dropping, saving and cancelling preserve the active five-co
 });
 
 test('saved densities are clamped and remain exact when gestures are disabled', () => {
-  for (const [value, expected] of [[-4, 1], [0, 1], [1, 1], [2, 2], [5, 5], [13, 13], [30, 13], [NaN, 2]]) {
-    const h = harness();
-    assert.equal(h.render(value, false).columns, expected);
+  for (const presentation of ['web', 'mobile']) for (const [value, expected] of [[-4, 1], [0, 1], [1, 1], [2, 2], [5, 5], [13, 13], [30, 13], [NaN, 2]]) {
+    const h = harness(presentation);
+    assert.equal(h.render(value, false).columns, presentation === 'web' ? Math.max(3, expected) : expected);
     assert.equal(h.commits.length, 0, 'Rendering an owner setting does not write it back');
     h.cleanup();
   }
@@ -135,7 +140,7 @@ test('a pinch commits only its final density, with spread enlarging and pinch sh
 });
 
 test('a phone spread from two columns reaches one and commits the bounded final choice once', () => {
-  const h = harness();h.render(2, true, 2);
+  const h = harness('mobile');h.render(2, true, 2);
   const touches = distance => [{ clientX: 0, clientY: 0 }, { clientX: distance, clientY: 0 }];
   const move = distance => h.listeners.get('touchmove')({ touches: touches(distance), cancelable: true, preventDefault() {} });
   h.listeners.get('touchstart')({ touches: touches(100) });
@@ -163,18 +168,18 @@ test('a presentation switch cancels pending wheel density without leaking select
     h.render(2, true, 2, save(previous));
     h.wheel(1);
     const pending = h.render(2, true, 2, save(previous));
-    assert.equal(pending.columns, 3);
+    assert.equal(pending.columns, previous === 'web' ? 4 : 3);
     assert.equal(pending.isAdjusting, true);
     assert.deepEqual(writes, { web: [], mobile: [] });
     h.setPresentation(next);
     const switched = h.render(2, true, 2, save(next));
-    assert.equal(switched.columns, 2, 'The same numeric reset key cannot carry a different presentation\'s local selection.');
+    assert.equal(switched.columns, next === 'web' ? 3 : 2, 'The same numeric reset key cannot carry a different presentation\'s local selection.');
     assert.equal(switched.isZoomed, false);
     assert.equal(switched.isAdjusting, false);
     h.flush(220);
     assert.deepEqual(writes, { web: [], mobile: [] }, 'Neither cleanup nor the old timer may invoke the new callback.');
     h.wheel(1); h.render(2, true, 2, save(next)); h.flush(220);
-    assert.deepEqual(writes[next], [3]);
+    assert.deepEqual(writes[next], [next === 'web' ? 4 : 3]);
     assert.deepEqual(writes[previous], []);
     h.cleanup();
     assert.equal(h.listeners.size, 0); assert.equal(h.timers.size, 0);
@@ -211,15 +216,15 @@ test('a pending pinch cannot cross presentations while same-presentation reorder
   const oldRelease = h.listeners.get('touchend');
   assert.equal(h.render(2, true, 2).columns, 4);
   h.setPresentation('web');
-  assert.equal(h.render(2, true, 2, value => writes.push(['web', value])).columns, 2);
+  assert.equal(h.render(2, true, 2, value => writes.push(['web', value])).columns, 3);
   oldRelease();
   assert.deepEqual(writes, []);
   h.wheel(1);
   h.render(2, false, 2, value => writes.push(['web', value]));
-  assert.deepEqual(writes, [['web', 3]], 'Entering reorder in the same presentation keeps the final gesture commit.');
+  assert.deepEqual(writes, [['web', 4]], 'Entering reorder in the same presentation keeps the final gesture commit.');
   h.render(2, true, 2, value => writes.push(['web', value]));
   h.wheel(1); h.cleanup();
-  assert.deepEqual(writes, [['web', 3], ['web', 4]], 'Route unmount in the same presentation keeps the final gesture commit.');
+  assert.deepEqual(writes, [['web', 4], ['web', 5]], 'Route unmount in the same presentation keeps the final gesture commit.');
   assert.equal(h.listeners.size, 0); assert.equal(h.timers.size, 0);
 });
 
@@ -261,7 +266,7 @@ test('Home uses one project per track at every density on both presentations, pr
 });
 
 test('An optional fit bounds gestures without saving its fallback; ordinary galleries retain thirteen',()=>{
- const h=harness(),fit=value=>value<=2?value:2;const view=h.render(13,true,13,undefined,fit);
+ const h=harness('mobile'),fit=value=>value<=2?value:2;const view=h.render(13,true,13,undefined,fit);
  assert.equal(view.columns,2);for(let n=0;n<5;n++)h.wheel(1);
  assert.equal(h.render(13,true,13,undefined,fit).columns,2);h.flush(220);h.cleanup();assert.deepEqual(h.commits,[]);
  const plain=harness();assert.equal(plain.render(13).columns,13);

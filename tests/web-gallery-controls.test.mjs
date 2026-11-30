@@ -30,11 +30,12 @@ test('desktop layout exposes the existing density slider and reset through one c
   assert.equal(slider.props.columns, 5);
   assert.equal(slider.props.label, 'Projects per row');
   assert.equal(slider.props.onPreview, undefined, 'Drag previews must not call the persistence callback');
-  slider.props.onChange(1);
+  slider.props.onChange(3);
   slider.props.onChange(13);
   nodes(tree).find(node => node.type === 'button').props.onClick();
-  assert.deepEqual(changes, [1, 13, 2]);
-  assert.equal(nodes(WebGalleryControls({ columns: 2, onChange() {} })).find(node => node.type === 'button').props.disabled, true);
+  assert.deepEqual(changes, [3, 13, 3]);
+  assert.equal(nodes(tree).find(node => node.type === 'button').props.title, 'Restore 3 projects per row');
+  assert.equal(nodes(WebGalleryControls({ columns: 3, onChange() {} })).find(node => node.type === 'button').props.disabled, true);
   assert.equal(nodes(WebGalleryControls({ columns: 1, onChange() {} })).find(node => node.type === 'button').props.disabled, false);
 });
 
@@ -48,7 +49,7 @@ test('actual desktop thumb movement stays continuous between magnetic stops and 
   const tree = WebGalleryControls({ columns: 5, onChange: value => changes.push(value) });
   const slider = nodes(DensitySeparator(nodes(tree).find(node => node.type === DensitySeparator).props)).find(node => node.type === 'input');
   const input = { value: '5', style: { setProperty() {} } }; slider.ref.current = input;
-  assert.equal(slider.props.min, 1); assert.equal(slider.props.max, 13); assert.equal(slider.props.step, 'any');
+  assert.equal(slider.props.min, 3); assert.equal(slider.props.max, 13); assert.equal(slider.props.step, 'any');
   slider.props.onPointerDown({ pointerType: 'mouse', stopPropagation() {} });
   for (const [value, shown] of [['5.2', '5.2'], ['7.6', '7.6'], ['8.1', '8'], ['8.18', '8'], ['8.24', '8.24']]) {
     input.value = value; slider.props.onChange({ currentTarget: input });

@@ -13,6 +13,7 @@ import './professional-entry.css';
 const teamMembers = [
   { name: 'aviwashere', image: '/team/aviwashere-299d5a86e64f.jpg', width: 905, height: 1280 },
   { name: 'VennCo', image: '/team/vennco-b0888d06a92c.jpg', width: 1024, height: 1280 },
+  { name: 'Barely Passed', image: '/team/barely-passed-42d7f0109859.png', width: 724, height: 1024 },
 ];
 
 const companySections = [
@@ -89,7 +90,7 @@ export function ProfessionalEntry({ ready = true, embedded = false, onCreate, on
   const previewHost = useRef<HTMLElement>(null);
   const appearance = useDeviceAppearance(presentation);
   const { theme, highContrast, reduceTranslucency, systemGray } = appearance;
-  const selectedAccent = findNavAccent(appearance.accentColor)[theme];
+  const selectedAccent = presentation === 'web' && theme === 'dark' ? appearance.accentColor : findNavAccent(appearance.accentColor)[theme];
   const companyCard = <div className="professional-entry-company-card">
     <div className="professional-entry-wordmark">
       <div className="professional-entry-avatar">
@@ -161,7 +162,7 @@ export function ProfessionalEntry({ ready = true, embedded = false, onCreate, on
     </details>
   </li>);
   return <Container ref={previewHost} data-profile-avatar-host="" data-entry-embedded={embedded || undefined} className={`professional-entry professional-entry-company theme-${theme}${highContrast ? ' high-contrast' : ''}${reduceTranslucency ? ' reduce-translucency' : ''}`}
-    data-entry-theme={theme} data-entry-contrast={highContrast} data-entry-solid={reduceTranslucency}
+    data-presentation={presentation} data-entry-theme={theme} data-entry-contrast={highContrast} data-entry-solid={reduceTranslucency}
     style={{ ...resolveAccentTokens(selectedAccent, theme), ...resolveNavButtonTokens(theme, selectedAccent, highContrast, reduceTranslucency, systemGray) }}
     aria-labelledby="professional-entry-title">
     <div className="professional-entry-frame">

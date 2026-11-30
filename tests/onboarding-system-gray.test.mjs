@@ -5,14 +5,18 @@ import React from 'react';
 import { sourceModule } from './helpers/source-module.mjs';
 
 const tokens = sourceModule('src/data/navButtonTokens.ts');
+let appearancePresentation = 'mobile';
 const appearanceModule = sourceModule('src/components/auth/MobileOnboarding.tsx', {
   react: React, 'lucide-react': { ArrowRightIcon:'arrow', CheckIcon:'check' },
   '../../data/navButtonTokens': tokens,
   '../../utils/radioGroupKeyboard': { handleRadioGroupKeyDown() {} },
+  '../../presentation/usePresentation': { usePresentation: () => appearancePresentation },
+  '../../utils/appearancePreferences': { DEFAULT_WEB_DARK_ACCENT_COLOR:'#3a83f7' },
   '../ui/AppearanceSwitch': { AppearanceSwitch:'switch' }, '../ui/Button': { Button:'button' },
 });
 const nodes = tree => !tree || typeof tree !== 'object' ? [] : Array.isArray(tree) ? tree.flatMap(nodes) : [tree, ...nodes(tree.props?.children)];
 function component(presentation, appearanceOpen = true) {
+  appearancePresentation = presentation;
   return sourceModule('src/components/auth/OptionalAccountSetup.tsx', {
     react: { ...React, useRef: () => ({current:null}), useState: () => [appearanceOpen, () => {}] },
     'lucide-react': { ArrowRightIcon:'arrow', ChevronDownIcon:'chevron', PaletteIcon:'palette', XIcon:'close' },
@@ -95,9 +99,25 @@ test('a real gray radio selection updates the actual card while accent, accessib
     if (presentation === 'web') publish.props.onClick();
     else assert.equal(publish, undefined);
     nodes(after).find(node=>node.props.className==='optional-setup-skip').props.onClick();
-    assert.deepEqual(calls,[['gray','gray3'],['accent','#0A84FF'],['contrast',true],['solid',true],...(presentation === 'web' ? [['idea']] : []),['done']]);
+    assert.deepEqual(calls,[['gray','gray3'],['accent',presentation==='web'?'#3a83f7':'#0A84FF'],['contrast',true],['solid',true],...(presentation === 'web' ? [['idea']] : []),['done']]);
     assert.equal(nodes(after).find(node=>node.props.className==='optional-setup-appearance-toggle').props['data-ui-shape'],'action');
   }
+});
+
+test('the entry palette recognizes exact WEB dark Blue and leaves MOBILE/light swatches unchanged',()=>{
+ for(const presentation of ['web','mobile'])for(const theme of ['dark','light']){
+  appearancePresentation=presentation;
+  const webDark=presentation==='web'&&theme==='dark',changes=[];
+  const accentColor=webDark?'#3A83F7':theme==='dark'?'#0A84FF':'#007AFF';
+  const tree=appearanceModule.MobileOnboardingAppearance({...base,theme,accentColor,onAccentColorChange:value=>changes.push(value)});
+  const group=nodes(tree).find(node=>node.props['aria-label']==='Accent colour');
+  const radios=nodes(group).filter(node=>node.props.role==='radio');
+  assert.deepEqual(radios.filter(node=>node.props['aria-checked']).map(node=>node.props['aria-label']),['Blue']);
+  const blue=radios.find(node=>node.props['aria-label']==='Blue'),expected=webDark?'#3a83f7':theme==='dark'?'#0A84FF':'#007AFF';
+  assert.equal(blue.props.tabIndex,0);assert.equal(nodes(blue).find(node=>node.type==='span').props.style.backgroundColor,expected);
+  assert.deepEqual(changes,[]);blue.props.onClick();assert.deepEqual(changes,[expected]);
+ }
+ assert.equal(tokens.navAccents.find(option=>option.id==='blue').dark,'#0A84FF','The shared palette is never mutated.');
 });
 
 test('collapsed mobile setup offers only appearance and Skip for now', () => {

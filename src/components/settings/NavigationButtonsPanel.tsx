@@ -4,7 +4,8 @@ import React, { useState } from 'react';
 import { useReducedMotion } from 'framer-motion';
 import { CheckIcon, ChevronRightIcon, RotateCcwIcon } from 'lucide-react';
 import { findNavAccent, findSystemGray, isLightSurface, navAccents, systemGrays } from '../../data/navButtonTokens';
-import type { AppearanceTheme, StoredAppearanceMode } from '../../utils/appearancePreferences';
+import { DEFAULT_WEB_DARK_ACCENT_COLOR, type AppearanceTheme, type StoredAppearanceMode } from '../../utils/appearancePreferences';
+import { usePresentation } from '../../presentation/usePresentation';
 import { InterfaceIcon } from '../ui/InterfaceIcon';
 import { AppearanceSwitch } from '../ui/AppearanceSwitch';
 import { resetResizablePanelLayout } from '../ui/ResizablePanelHandle';
@@ -64,10 +65,13 @@ export function NavigationButtonsPanel({
 }: NavigationButtonsPanelProps) {
   const [layoutWasReset, setLayoutWasReset] = useState(false);
   const shouldReduceMotion = useReducedMotion();
-  const activeAccent = findNavAccent(accentColor);
+  const isWebDark = usePresentation() === 'web' && theme === 'dark';
+  const accents = isWebDark ? navAccents.map(option => option.id === 'blue' ? { ...option, dark: DEFAULT_WEB_DARK_ACCENT_COLOR } : option) : navAccents;
+  const activeAccent = isWebDark && accentColor.toLowerCase() === DEFAULT_WEB_DARK_ACCENT_COLOR
+    ? accents.find(option => option.id === 'blue') ?? findNavAccent(accentColor) : findNavAccent(accentColor);
   const activeAppearance = appearanceOptions.find((option) => option.mode === appearanceMode)?.label ?? 'System';
   const activeSystemGray = findSystemGray(systemGray);
-  const accent = theme === 'dark' ? activeAccent.dark : activeAccent.light;
+  const accent = isWebDark ? accentColor : theme === 'dark' ? activeAccent.dark : activeAccent.light;
   const ease = 'var(--m-enter)';
   const transition = shouldReduceMotion
     ? 'none'
@@ -203,7 +207,7 @@ export function NavigationButtonsPanel({
 
             <SettingsGroup title="Accent color">
               <div role="radiogroup" onKeyDown={handleRadioGroupKeyDown} aria-label="Accent color" className="grid grid-cols-6 justify-items-center gap-1">
-                {navAccents.map((option) => {
+                {accents.map((option) => {
                   const swatch = theme === 'dark' ? option.dark : option.light;
                   const isSelected = option.id === activeAccent.id;
                   return (

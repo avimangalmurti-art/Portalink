@@ -180,8 +180,8 @@ function AppContent({ homeStartupPending = false, homeStartupAttempt = 0, onHome
   const isCollaborationOpen = route.kind === 'collaboration' || route.kind === 'sharedCollaboration';
   const auth = useAuth();
   const { mode: appearanceMode, chooseMode: setAppearanceMode, chooseAppearance, theme,
-    accentColor, systemGray: navSystemGray, highContrast, reduceTranslucency } = useDeviceAppearance(presentation);
-  const creatorAppearance = useCreatorAppearance(auth.viewerProfileId, !isSharedRoute, { accentColor, systemGray: navSystemGray });
+    accentColor, brandingAccentColor, systemGray: navSystemGray, highContrast, reduceTranslucency } = useDeviceAppearance(presentation);
+  const creatorAppearance = useCreatorAppearance(auth.viewerProfileId, !isSharedRoute, { accentColor: brandingAccentColor, systemGray: navSystemGray });
   // Personal interface choices are separate on WEB and MOBILE. Explicit colour
   // choices still update the creator's shared public branding, as before, but
   // branding changes never overwrite either saved personal interface palette.
