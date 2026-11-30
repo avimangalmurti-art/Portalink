@@ -38,6 +38,21 @@ test('Home supplies management only to authenticated owner cards', () => {
   }
 });
 
+test('Explore opts into shared low-density metadata while retaining creator, project and comments navigation', () => {
+  const calls = [];
+  const publishedAt = '2026-10-14T12:00:00.000Z';
+  const view = { project: { id: 'project', categoryId: 'portal', title: 'Work', publishedAt }, creator: { id: 'creator', name: 'Creator', avatar: '/avatar.webp' } };
+  const card = ProjectFeedCard({ view, onOpenProject: (id, location) => calls.push(['project', id, { ...location }]),
+    onOpenCreator: id => calls.push(['creator', id]), onWarmCreator: id => calls.push(['warm', id]) });
+  assert.equal(card.props.showMobileMetadata, true, 'Both Explore presentations receive the same metadata opt-in');
+  assert.equal(card.props.project, view.project); assert.equal(card.props.creator, view.creator);
+  assert.equal(card.props.project.publishedAt, publishedAt);
+  card.props.onWarmCreator(); card.props.onOpenCreator(); card.props.onOpen(); card.props.onOpenComments();
+  assert.deepEqual(calls, [['warm', 'creator'], ['creator', 'creator'],
+    ['project', 'project', { profileId: 'creator', categoryId: 'portal' }],
+    ['project', 'project', { profileId: 'creator', categoryId: 'portal' }]]);
+});
+
 test('only desktop Home defers attached preview details, and the feed card forwards that choice', () => {
   const source = readFileSync(new URL('../src/components/home/HomeFeed.tsx', import.meta.url), 'utf8');
   const file = ts.createSourceFile('HomeFeed.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);

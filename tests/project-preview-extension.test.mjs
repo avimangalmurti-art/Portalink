@@ -192,6 +192,75 @@ test('own-profile mobile metadata omits creator identity while keeping project t
   }
 });
 
+test('three-column WEB metadata keeps one creator and details control while preserving lazy metrics and owner actions', () => {
+  const publishedAt = '2026-10-14T12:00:00.000Z';
+  for (const ownProfile of [false, true]) {
+    const h = cardHarness('web'); h.setColumns(3);
+    const calls = [];
+    const metrics = React.createElement('span', {}, 'Canonical metrics');
+    const footerEnd = React.createElement('button', { 'aria-label': 'Owner actions' });
+    const onOpenCreator = () => calls.push('creator');
+    const onOpenComments = () => calls.push('comments');
+    const onWarmCreator = () => calls.push('warm');
+    const props = { showMobileMetadata: true, showMobileCreator: !ownProfile, project: { ...project, publishedAt },
+      onOpenCreator, onOpenComments, onWarmCreator, metrics, footerEnd, deferDesktopDetails: true };
+    const tree = h.render(props), elements = nodes(tree), row = elements.find(mobileInfo), frame = elements.find(artworkFrame);
+    assert.ok(row); assert.equal(row.props['data-compact'], undefined, 'Desktop uses its comfortable full-width information row');
+    assert.ok(textContent(row).includes(project.title));
+    assert.equal(nodes(row).find(node => node.type === 'time')?.props.dateTime, publishedAt);
+    assert.equal(nodes(row).some(node => node.type === 'creator-avatar'), !ownProfile);
+    assert.equal(nodes(row).some(node => node.props['aria-label'] === `Open ${creator.name}'s profile`), !ownProfile);
+    assert.equal(nodes(frame).some(detailsButton), false, 'Artwork does not duplicate the metadata menu');
+    assert.equal(elements.filter(detailsButton).length, 1);
+    assert.equal(tree.props['data-inline-project-pages'], undefined);
+    assert.equal(h.contentRequests.at(-1).enabled, false, 'Reading metadata never fetches attachment pages');
+    assert.deepEqual({ ...frame.props.style }, { aspectRatio: .75, height: 'var(--project-cover-height, auto)' });
+    const extension = elements.find(node => node.type === h.LazyExtension);
+    assert.ok(extension); assert.equal(extension.props.showCreator, false, 'The hover extension does not repeat identity or reveal it on an own profile');
+    assert.equal(extension.props.metrics, metrics); assert.equal(extension.props.footerEnd, footerEnd);
+    assert.equal(extension.props.showEngagementMetrics, true); assert.equal(extension.props.onOpenComments, onOpenComments);
+    assert.equal(extension.props.deferUntilExpanded, true);
+    if (!ownProfile) {
+      const avatar = nodes(row).find(node => node.props['aria-label'] === `Open ${creator.name}'s profile`);
+      assert.equal(nodes(avatar).find(node => node.type === 'creator-avatar').props.shape, 'squircle');
+      avatar.props.onPointerEnter(); avatar.props.onFocus(); avatar.props.onClick({});
+      assert.deepEqual(calls, ['warm', 'warm', 'creator']);
+    }
+    assert.equal(h.openCount(), 0);
+    nodes(row).find(detailsButton).props.onClick({ preventDefault() {}, stopPropagation() {} });
+    assert.equal(h.detailsCount(), 1); assert.equal(h.openCount(), 0);
+    nodes(frame).find(node => node.props['data-preview-open'] !== undefined).props.onClick({});
+    assert.equal(h.openCount(), 1);
+    for (const publishedAt of [undefined, 'invalid']) {
+      const undated = nodes(h.render({ ...props, project: { ...project, publishedAt } })).find(mobileInfo);
+      assert.equal(nodes(undated).some(node => node.type === 'time'), false);
+      assert.equal(textContent(undated).includes('·'), false);
+    }
+  }
+});
+
+test('WEB dense/custom/disabled cards retain their original artwork and metadata loading contracts', () => {
+  const h = cardHarness('web');
+  for (const columns of [1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]) {
+    h.setColumns(columns);
+    const tree = h.render({ showMobileMetadata: true });
+    assert.equal(nodes(tree).some(mobileInfo), false, `${columns}-column WEB cards keep their compact presentation`);
+    assert.ok(nodes(nodes(tree).find(artworkFrame)).find(detailsButton));
+    assert.equal(nodes(tree).find(node => node.type === h.LazyExtension).props.showCreator, true);
+    assert.equal(h.contentRequests.at(-1).enabled, false);
+  }
+  h.setColumns(3);
+  for (const props of [{ cover: React.createElement('span', {}, 'Saved page') }, { disabled: true }]) {
+    const tree = h.render({ showMobileMetadata: true, ...props });
+    assert.equal(nodes(tree).some(mobileInfo), false);
+    assert.equal(h.contentRequests.at(-1).enabled, false);
+    assert.equal(nodes(nodes(tree).find(artworkFrame)).some(detailsButton), !props.disabled);
+  }
+  const identityOnly = h.render({ showMobileMetadata: true, showEngagementMetrics: false });
+  assert.ok(nodes(identityOnly).some(mobileInfo));
+  assert.equal(nodes(identityOnly).some(node => node.type === h.LazyExtension), false, 'Metadata-only cards do not import an empty hover extension');
+});
+
 test('mobile metadata options preserve WEB extensions and custom or disabled artwork contracts', () => {
   const desktop = cardHarness('web');
   const webTree = desktop.render({ showMobileMetadata: true, showMobileCreator: false }, true);

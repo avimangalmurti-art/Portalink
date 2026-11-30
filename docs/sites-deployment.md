@@ -1,3 +1,9 @@
+## Sites 656 — Automatic splash and Explore default on WEB and MOBILE
+
+Published https://portalinknetworks.com from exact GitHub commit `a5bc04beefc01fcc53025a63ecf4de1a73867c2e` in open draft PR191. Both intros finish automatically without Skip or Escape dismissal. Normal signed-in launches open Explore; the user's chosen signed-out account gate and explicit URL/auth/recovery destinations remain.
+
+Version `appgprj_6a9273ef43f8819198e0878a0020ad91~appgver_bd9e161ff3e48191b8640b61b06f0860`, deployment `appgdep_6b0cb47f139c8191a2f873cb52de3981` succeeded `2026-11-29T23:25:57.806160+00:00`. Public audience/runtime 2 retained. The 680-file archive retains all 448 public files, worker, hosting/bindings and four D1 SQL payloads from Sites 655. All 250 focused tests, typecheck/lint/build/configuration guards and archive checks passed. Both live domains matched four routes and all 263 assets with zero failures. Browser preview service was unavailable; no current visual or physical-phone check is claimed. Receipts: `logs/mobile-splash-release-20261129/explore-startup-publication.json` and `live656-*`. No migration/backend/native operation or GitHub main merge.
+
 ## Sites655 — MOBILE Earth splash and matching Explore icon
 
 Published https://portalinknetworks.com from GitHub source `0d4016373b0e246201189e02a6d1f9e35cd71bbd` in open draft PR191. Mobile startup now uses the approved2.2s Portalink Networks character/Earth sequence, with Explore retaining the same20px colored Earth as desktop. Current654 mobile changes, desktop, account media, public assets, services and data are preserved.

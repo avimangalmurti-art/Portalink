@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { pinchDistance, pinchSteps } from '../utils/pinchGesture';
-import { normalizeProjectGridColumns as clampColumns } from '../utils/projectGridDensity';
+import { MIN_PROJECT_GRID_COLUMNS, MIN_WEB_PROJECT_GRID_COLUMNS, normalizeProjectGridColumns } from '../utils/projectGridDensity';
 import { usePresentation, type Presentation } from '../presentation/usePresentation';
 
 /** Ordinary wheels and one-finger swipes scroll; deliberate zoom chooses density.
  * An optional Home projection bounds gestures; rendering a fallback never commits it. */
 export function useContentZoom<T extends HTMLElement>(baseColumns: number, enabled = true, resetKey?: number, onColumnsChange?: (columns: number) => void, projectColumns?: (columns:number)=>number) {
   const presentation = usePresentation();
+  const minimum = presentation === 'web' ? MIN_WEB_PROJECT_GRID_COLUMNS : MIN_PROJECT_GRID_COLUMNS;
+  const clampColumns = useCallback((value: unknown) => normalizeProjectGridColumns(value, minimum), [minimum]);
   const presentationRef = useRef(presentation);
   presentationRef.current = presentation;
   const ref = useRef<T | null>(null);
@@ -93,7 +95,7 @@ export function useContentZoom<T extends HTMLElement>(baseColumns: number, enabl
       // A route change or entry into reorder must not lose the last choice.
       commit();
     };
-  }, [enabled, resetKey, presentation]);
+  }, [enabled, resetKey, presentation, clampColumns]);
 
   const reset = useCallback(() => setSelection(null), []);
   const chooseColumns = useCallback((value: number) => {
@@ -104,6 +106,6 @@ export function useContentZoom<T extends HTMLElement>(baseColumns: number, enabl
     setSelection({ columns: next, key: resetKeyRef.current, presentation });
     setIsAdjusting(false);
     onColumnsChangeRef.current?.(next);
-  }, [enabled, presentation]);
+  }, [enabled, presentation, clampColumns]);
   return { ref, columns, isZoomed: selected !== undefined, isAdjusting: selected !== undefined && isAdjusting, reset, chooseColumns, label: columns + ' per row' };
 }

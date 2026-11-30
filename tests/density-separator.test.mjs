@@ -25,15 +25,15 @@ test('row slider coalesces previews and commits only the final value on release'
  slider.props.onBlur();assert.deepEqual(commits,[10],'Blur must not save twice');
 });
 
-function touchSlider(presentation='mobile',columns=2,direction='ltr',maxColumns) {
+function touchSlider(presentation='mobile',columns=presentation==='web'?3:2,direction='ltr',maxColumns,minColumns) {
  const frames=new Map(),previews=[],commits=[];let next=0;
  const {DensitySeparator}=sourceModule('src/components/ui/DensitySeparator.tsx',{
   react:{...React,useRef:current=>({current}),useEffect(){},useLayoutEffect(){},startTransition:fn=>fn()},
   '../../utils/projectGridDensity':gridDensity,
   '../../presentation/usePresentation':{usePresentation:()=>presentation},'./density-separator.css':{},
  },{getComputedStyle:()=>({direction}),requestAnimationFrame:fn=>{frames.set(++next,fn);return next;},cancelAnimationFrame:id=>frames.delete(id)});
- const tree=DensitySeparator({columns,maxColumns,label:'Profile content per row',onPreview:value=>previews.push(value),onChange:value=>commits.push(value)}),slider=rangeOf(tree);
- const styles=new Map(),input={value:String(columns),style:{setProperty(key,value){styles.set(key,value);}}};slider.ref.current=input;
+ const tree=DensitySeparator({columns,minColumns,maxColumns,label:'Profile content per row',onPreview:value=>previews.push(value),onChange:value=>commits.push(value)}),slider=rangeOf(tree);
+ const styles=new Map(),input={value:String(slider.props.defaultValue),style:{setProperty(key,value){styles.set(key,value);}}};slider.ref.current=input;
  const event=(x=100,y=100)=>({pointerId:1,pointerType:presentation==='mobile'?'touch':'mouse',clientX:x,clientY:y,currentTarget:input,stopPropagation(){},preventDefault(){assert.fail('Native scrolling must not be prevented');},setPointerCapture(){assert.fail('Native scrolling must not be captured');}});
  return {tree,slider,input,styles,frames,previews,commits,start:()=>slider.props.onPointerDown(event()),move:(x,y)=>slider.props.onPointerMove(event(x,y)),
   change(value){input.value=String(value);slider.props.onChange({currentTarget:input});},end:()=>slider.props.onPointerUp(event()),
@@ -98,9 +98,10 @@ test('both native thumbs stay fractional while integer previews coalesce and ded
 
 test('release cancels an unpainted preview and commits the latest rounded bounded density once on both presentations',()=>{
  for(const presentation of ['web','mobile']){
- for(const [raw,expected] of [[5.7,6],[0.2,gridDensity.MIN_PROJECT_GRID_COLUMNS],[99.8,gridDensity.MAX_PROJECT_GRID_COLUMNS]]){
+ const minimum=presentation==='web'?3:1;
+ for(const [raw,expected] of [[5.7,6],[0.2,minimum],[99.8,gridDensity.MAX_PROJECT_GRID_COLUMNS]]){
   const h=touchSlider(presentation);h.start();h.move(120,101);h.change(raw);
-  assert.equal(Number(h.input.value),Math.max(gridDensity.MIN_PROJECT_GRID_COLUMNS,Math.min(gridDensity.MAX_PROJECT_GRID_COLUMNS,raw)));assert.equal(h.frames.size,1);
+  assert.equal(Number(h.input.value),Math.max(minimum,Math.min(gridDensity.MAX_PROJECT_GRID_COLUMNS,raw)));assert.equal(h.frames.size,1);
   assert.deepEqual(h.previews,[]);assert.deepEqual(h.commits,[]);
   h.end();h.flush();h.slider.props.onBlur();
   assert.equal(h.input.value,String(expected));assert.deepEqual(h.previews,[]);assert.deepEqual(h.commits,[expected]);
@@ -109,18 +110,19 @@ test('release cancels an unpainted preview and commits the latest rounded bounde
 });
 
 test('WEB fractional motion that stays in the starting column still snaps and commits only on release',()=>{
- const h=touchSlider('web',2);h.start();
- for(const value of [2.1,2.25,2.49]){h.change(value);h.flush();}
- assert.deepEqual(h.previews,[2],'The established native preview contract accepts the whole starting column once');
- assert.equal(h.input.value,'2.49');assert.deepEqual(h.commits,[]);
+ const h=touchSlider('web',3);h.start();
+ for(const value of [3.1,3.25,3.49]){h.change(value);h.flush();}
+ assert.deepEqual(h.previews,[3],'The established native preview contract accepts the whole starting column once');
+ assert.equal(h.input.value,'3.49');assert.deepEqual(h.commits,[]);
  h.end();h.slider.props.onBlur();
- assert.equal(h.input.value,'2');assert.deepEqual(h.commits,[2]);
+ assert.equal(h.input.value,'3');assert.deepEqual(h.commits,[3]);
 });
 
 test('arrows use whole columns and bounds on both presentations while Home and End retain native input handling',()=>{
  for(const presentation of ['web','mobile']){
- for(const [key,expected] of [['ArrowRight',3],['ArrowUp',3],['ArrowLeft',1],['ArrowDown',1]]){
-  const h=touchSlider(presentation);assert.equal(h.keyDown(key),true);
+ const minimum=presentation==='web'?3:1;
+ for(const [key,expected] of [['ArrowRight',6],['ArrowUp',6],['ArrowLeft',4],['ArrowDown',4]]){
+  const h=touchSlider(presentation,5);assert.equal(h.keyDown(key),true);
   assert.equal(h.input.value,String(expected));assert.deepEqual(h.commits,[]);
   h.flush();assert.deepEqual(h.previews,[expected]);h.keyUp();h.keyUp();
   assert.deepEqual(h.commits,[expected]);
@@ -128,14 +130,14 @@ test('arrows use whole columns and bounds on both presentations while Home and E
  const fractional=touchSlider(presentation);fractional.change(4.4);fractional.flush();
  fractional.keyDown('ArrowRight');assert.equal(fractional.input.value,'5','Arrows advance from the nearest whole column, not a fractional step');
  fractional.keyUp();assert.deepEqual(fractional.commits,[5]);
- const repeated=touchSlider(presentation);repeated.keyDown('ArrowRight');repeated.keyDown('ArrowRight');
- assert.equal(repeated.input.value,'4');assert.equal(repeated.frames.size,1);
- repeated.flush();repeated.keyUp();assert.deepEqual(repeated.previews,[4]);assert.deepEqual(repeated.commits,[4]);
- for(const [columns,key] of [[gridDensity.MIN_PROJECT_GRID_COLUMNS,'ArrowLeft'],[gridDensity.MAX_PROJECT_GRID_COLUMNS,'ArrowRight']]){
+ const repeated=touchSlider(presentation,5);repeated.keyDown('ArrowRight');repeated.keyDown('ArrowRight');
+ assert.equal(repeated.input.value,'7');assert.equal(repeated.frames.size,1);
+ repeated.flush();repeated.keyUp();assert.deepEqual(repeated.previews,[7]);assert.deepEqual(repeated.commits,[7]);
+ for(const [columns,key] of [[minimum,'ArrowLeft'],[gridDensity.MAX_PROJECT_GRID_COLUMNS,'ArrowRight']]){
   const h=touchSlider(presentation,columns);assert.equal(h.keyDown(key),true);h.flush();h.keyUp();
   assert.equal(h.input.value,String(columns));assert.deepEqual(h.previews,[]);assert.deepEqual(h.commits,[]);
  }
- for(const [key,expected] of [['Home',gridDensity.MIN_PROJECT_GRID_COLUMNS],['End',gridDensity.MAX_PROJECT_GRID_COLUMNS]]){
+ for(const [key,expected] of [['Home',minimum],['End',gridDensity.MAX_PROJECT_GRID_COLUMNS]]){
   const h=touchSlider(presentation,4);assert.equal(h.keyDown(key),false,'Native endpoint handling is not prevented');
   h.change(expected);h.keyUp();assert.deepEqual(h.commits,[expected]);assert.equal(h.input.value,String(expected));
  }
@@ -146,17 +148,18 @@ test('arrows use whole columns and bounds on both presentations while Home and E
 
 test('RTL horizontal arrows follow native direction on both presentations while vertical arrows and endpoints stay unchanged',()=>{
  for(const presentation of ['web','mobile']){
+ const minimum=presentation==='web'?3:1;
  for(const [key,expected] of [['ArrowRight',4],['ArrowLeft',6],['ArrowUp',6],['ArrowDown',4]]){
   const h=touchSlider(presentation,5,'rtl');assert.equal(h.keyDown(key),true);
   assert.equal(h.input.value,String(expected));assert.deepEqual(h.commits,[]);
   h.flush();assert.deepEqual(h.previews,[expected]);h.keyUp();
   assert.deepEqual(h.commits,[expected]);
  }
- for(const [columns,key] of [[gridDensity.MIN_PROJECT_GRID_COLUMNS,'ArrowRight'],[gridDensity.MAX_PROJECT_GRID_COLUMNS,'ArrowLeft']]){
+ for(const [columns,key] of [[minimum,'ArrowRight'],[gridDensity.MAX_PROJECT_GRID_COLUMNS,'ArrowLeft']]){
   const h=touchSlider(presentation,columns,'rtl');assert.equal(h.keyDown(key),true);h.flush();h.keyUp();
   assert.equal(h.input.value,String(columns));assert.deepEqual(h.previews,[]);assert.deepEqual(h.commits,[]);
  }
- for(const [key,expected] of [['Home',gridDensity.MIN_PROJECT_GRID_COLUMNS],['End',gridDensity.MAX_PROJECT_GRID_COLUMNS]]){
+ for(const [key,expected] of [['Home',minimum],['End',gridDensity.MAX_PROJECT_GRID_COLUMNS]]){
   const h=touchSlider(presentation,5,'rtl');assert.equal(h.keyDown(key),false);
   h.change(expected);h.keyUp();assert.deepEqual(h.commits,[expected]);
  }
@@ -164,7 +167,7 @@ test('RTL horizontal arrows follow native direction on both presentations while 
 });
 
 function switchingSlider(initialPresentation) {
- const slots=[],frames=new Map(),previews={web:[],mobile:[]},commits={web:[],mobile:[]},columns={web:2,mobile:2};
+ const slots=[],frames=new Map(),previews={web:[],mobile:[]},commits={web:[],mobile:[]},columns={web:3,mobile:3};
  let presentation=initialPresentation,cursor=0,frameId=0,tree,layouts=[],effects=[];
  const equal=(left,right)=>left&&right&&left.length===right.length&&left.every((value,index)=>Object.is(value,right[index]));
  const effect=(callback,deps,queue)=>{
@@ -214,16 +217,16 @@ test('mobile raw clip position follows fractional movement outside the magnetic 
 test('both sliders capture nearby stops, hold through small jitter and release into continuous movement',()=>{
  for(const presentation of ['web','mobile']){
   const h=touchSlider(presentation);h.start();h.move(120,101);
-  h.change(2.6);h.flush();assert.equal(h.input.value,'2.6');assert.deepEqual(h.previews,[3]);
-  h.change(2.91);h.flush();assert.equal(h.input.value,'3');
-  if(presentation==='mobile')assert.equal(Number(h.styles.get('--density-position')),2/12,'Hit area follows the snapped thumb before integer preview deduplication');
-  for(const value of [2.85,3.12,3.2]){h.change(value);h.flush();assert.equal(h.input.value,'3');}
-  assert.deepEqual(h.previews,[3]);assert.deepEqual(h.commits,[]);
-  h.change(3.21);h.flush();assert.equal(h.input.value,'3.21','Moving beyond the wider release distance unlocks the thumb');
-  h.change(3.19);h.flush();assert.equal(h.input.value,'3.19','Returning only to the release zone does not immediately relock');
-  h.change(3.12);h.flush();assert.equal(h.input.value,'3','Capture works from the other side at the boundary');
+  h.change(3.6);h.flush();assert.equal(h.input.value,'3.6');assert.deepEqual(h.previews,[4]);
+  h.change(3.91);h.flush();assert.equal(h.input.value,'4');
+  if(presentation==='mobile')assert.equal(Number(h.styles.get('--density-position')),3/12,'Hit area follows the snapped thumb before integer preview deduplication');
+  for(const value of [3.85,4.12,4.2]){h.change(value);h.flush();assert.equal(h.input.value,'4');}
+  assert.deepEqual(h.previews,[4]);assert.deepEqual(h.commits,[]);
+  h.change(4.21);h.flush();assert.equal(h.input.value,'4.21','Moving beyond the wider release distance unlocks the thumb');
+  h.change(4.19);h.flush();assert.equal(h.input.value,'4.19','Returning only to the release zone does not immediately relock');
+  h.change(4.12);h.flush();assert.equal(h.input.value,'4','Capture works from the other side at the boundary');
   h.change(5.06);h.flush();assert.equal(h.input.value,'5','Fast movement can skip stops and acquire the new nearest stop');
-  assert.deepEqual(h.previews,[3,5]);assert.deepEqual(h.commits,[]);
+  assert.deepEqual(h.previews,[4,5]);assert.deepEqual(h.commits,[]);
   h.end();h.slider.props.onBlur();assert.deepEqual(h.commits,[5]);
  }
 });
@@ -254,9 +257,11 @@ test('tick marks are a separate noninteractive decoration and retain the direct 
   const h=touchSlider(presentation),children=React.Children.toArray(h.tree.props.children);
   assert.equal(h.tree.type,React.Fragment);assert.equal(children.length,2);assert.equal(children[0].type,'input');
   const rail=children[1];assert.equal(rail.type,'span');assert.equal(rail.props.className,'density-separator-ticks');assert.equal(rail.props['aria-hidden'],'true');
-  const ticks=React.Children.toArray(rail.props.children);assert.equal(ticks.length,13);
-  assert.deepEqual(ticks.map(tick=>tick.props['data-density-tick']),Array.from({length:13},(_,index)=>index+1));
-  assert.deepEqual(ticks.map(tick=>tick.props.style['--density-tick-position']),Array.from({length:13},(_,index)=>index/12));
+  const minimum=presentation==='web'?3:1,count=14-minimum;
+  const ticks=React.Children.toArray(rail.props.children);assert.equal(ticks.length,count);
+  assert.equal(h.slider.props.min,minimum);assert.equal(h.slider.props.max,13);
+  assert.deepEqual(ticks.map(tick=>tick.props['data-density-tick']),Array.from({length:count},(_,index)=>index+minimum));
+  assert.deepEqual(ticks.map(tick=>tick.props.style['--density-tick-position']),Array.from({length:count},(_,index)=>index/(count-1)));
   for(const tick of [rail,...ticks]){assert.equal(tick.type,'span');assert.equal(tick.props.tabIndex,undefined);assert.equal(tick.props.onClick,undefined);assert.equal(tick.props.onPointerDown,undefined);}
  }
 });
@@ -285,15 +290,26 @@ test('a custom five-column range keeps the tick, hit area, preview and keyboard 
  assert.deepEqual(h.commits,[5,4]);
 });
 
+test('the explicit portal-directory minimum retains one column on WEB without changing project sliders',()=>{
+ const portal=touchSlider('web',1,'ltr',13,1);
+ assert.equal(portal.slider.props.min,1);assert.equal(portal.slider.props.max,13);
+ assert.equal(portal.slider.props.defaultValue,1);
+ portal.keyDown('ArrowRight');portal.keyUp();assert.deepEqual(portal.commits,[2]);
+ const projects=touchSlider('web',1);
+ assert.equal(projects.slider.props.min,3);assert.equal(projects.slider.props.defaultValue,3);
+ assert.equal(projects.slider.props['aria-valuetext'],'3 per row');
+ assert.equal(touchSlider('mobile',1).slider.props.defaultValue,1);
+});
+
 test('presentation changes cancel an unpainted range preview before RAF and ignore its later release at equal densities',()=>{
  for(const origin of ['web','mobile'])for(const raw of [7.35,7.05]){
   const h=switchingSlider(origin),other=origin==='web'?'mobile':'web';
   h.start();h.change(raw);h.move();
   assert.equal(h.frames.size,1);
   const staleFrame=[...h.frames.values()][0],oldTree=h.tree;
-  h.switch();assert.equal(h.input.value,'2');assert.equal(h.frames.size,0);
+  h.switch();assert.equal(h.input.value,'3');assert.equal(h.frames.size,0);
   staleFrame();oldTree.props.onPointerUp({stopPropagation(){}});
-  h.change(9);assert.equal(h.input.value,'2','Late native changes from the interrupted drag keep the new thumb at its own density.');
+  h.change(9);assert.equal(h.input.value,'3','Late native changes from the interrupted drag keep the new thumb at its own density.');
   h.end();h.tree.props.onBlur();h.flush();
   assert.deepEqual(h.previews[origin],[]);assert.deepEqual(h.previews[other],[]);
   assert.deepEqual(h.commits[origin],[]);assert.deepEqual(h.commits[other],[]);
@@ -307,12 +323,12 @@ test('presentation changes restore an already painted preview through its origin
  for(const origin of ['web','mobile']){
   const h=switchingSlider(origin),other=origin==='web'?'mobile':'web';
   h.start();h.change(7.35);h.move();h.flush();h.render();
-  assert.deepEqual(h.previews[origin],[7]);assert.equal(h.columns[other],2);
+  assert.deepEqual(h.previews[origin],[7]);assert.equal(h.columns[other],3);
   h.switch();
-  assert.deepEqual(h.previews[origin],[7,2]);assert.deepEqual(h.previews[other],[]);
-  assert.equal(h.input.value,'2');assert.equal(h.columns[origin],2);assert.equal(h.columns[other],2);
+  assert.deepEqual(h.previews[origin],[7,3]);assert.deepEqual(h.previews[other],[]);
+  assert.equal(h.input.value,'3');assert.equal(h.columns[origin],3);assert.equal(h.columns[other],3);
   h.end();h.tree.props.onBlur();h.flush();
   assert.deepEqual(h.commits[origin],[]);assert.deepEqual(h.commits[other],[]);
-  h.switch();assert.equal(h.input.value,'2');h.dispose();
+  h.switch();assert.equal(h.input.value,'3');h.dispose();
  }
 });

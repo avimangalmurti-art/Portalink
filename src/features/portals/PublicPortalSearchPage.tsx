@@ -129,7 +129,7 @@ export function PublicPortalSearchPage({ onBack }: { onBack: () => void }) {
         <input type="search" value={query} maxLength={80} onChange={event => changeQuery(event.currentTarget.value)} placeholder="Search public portals" disabled={!directory.enabled} />
       </label>
       {directory.enabled && <div className="public-portal-search-density">
-        <DensitySeparator columns={displayedColumns} maxColumns={isMobile ? 5 : 13} onPreview={setDisplayedColumns} onChange={setDisplayedColumns} label="Portals per row" />
+        <DensitySeparator columns={displayedColumns} minColumns={1} maxColumns={isMobile ? 5 : 13} onPreview={setDisplayedColumns} onChange={setDisplayedColumns} label="Portals per row" />
       </div>}
     </header>
     <div className="public-portal-search-scroll scrollbar-overlay">

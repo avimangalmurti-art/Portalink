@@ -20,15 +20,29 @@
 }
 
 /* Keep the compact information row in the card's flow below its artwork. */
-[data-presentation='mobile'] .mobile-project-info {
+.project-preview-card .mobile-project-info {
+  position: relative;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) 44px;
   align-items: start;
   gap: 10px;
-  padding: 10px 2px 12px 4px;
+  padding: 10px 10px 12px;
   color: var(--text-primary);
 }
-[data-presentation='mobile'] .mobile-project-info-title {
+.project-preview-card .mobile-project-info::before,
+.project-preview-card .mobile-project-info::after {
+  content: '';
+  position: absolute;
+  top: 8px;
+  bottom: 10px;
+  width: 1px;
+  border-radius: 999px;
+  background: var(--hairline);
+  pointer-events: none;
+}
+.project-preview-card .mobile-project-info::before { left: 2px; }
+.project-preview-card .mobile-project-info::after { right: 2px; }
+.project-preview-card .mobile-project-info-title {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -38,33 +52,46 @@
   font-weight: 650;
   line-height: 1.25;
 }
-[data-presentation='mobile'] .mobile-project-info[data-mobile-project-info-creator='false'] {
+.project-preview-card .mobile-project-info[data-mobile-project-info-creator='false'] {
   grid-template-columns: minmax(0, 1fr) 44px;
 }
 /* Narrow catalogue cards keep the text across the full artwork width. */
-[data-presentation='mobile'] .mobile-project-info[data-compact] {
+.project-preview-card .mobile-project-info[data-compact] {
   grid-template-columns: minmax(0, 1fr) 44px;
   gap: 4px;
-  padding: 6px 2px 10px;
+  padding: 6px 10px 10px;
 }
-[data-presentation='mobile'] .mobile-project-info[data-compact] .mobile-project-info-copy {
+.project-preview-card .mobile-project-info[data-compact] .mobile-project-info-copy {
   grid-column: 1 / -1;
   grid-row: 2;
 }
-[data-presentation='mobile'] .mobile-project-info[data-compact] .mobile-project-info-menu {
+.project-preview-card .mobile-project-info[data-compact] .mobile-project-info-menu {
   grid-column: 2;
   grid-row: 1;
 }
-[data-presentation='mobile'] .mobile-project-info[data-compact][data-mobile-project-info-creator='false'] .mobile-project-info-copy { display: contents; }
-[data-presentation='mobile'] .mobile-project-info[data-compact][data-mobile-project-info-creator='false'] .mobile-project-info-title { grid-column: 1 / -1; grid-row: 1; }
-[data-presentation='mobile'] .mobile-project-info[data-compact][data-mobile-project-info-creator='false'] .mobile-project-info-meta { grid-column: 1; grid-row: 2; align-self: center; margin-top: 0; }
-[data-presentation='mobile'] .mobile-project-info[data-compact][data-mobile-project-info-creator='false'] .mobile-project-info-menu { grid-row: 2; }
-[data-presentation='mobile'] .mobile-project-info[data-compact] .mobile-project-info-title { font-size: 14px; }
-@container mobile-project-card (max-width: 100px) {
-  [data-presentation='mobile'] .mobile-project-info[data-compact] .mobile-project-info-menu { grid-row: 3; }
-  [data-presentation='mobile'] .mobile-project-info[data-compact][data-mobile-project-info-creator='false'] .mobile-project-info-menu { grid-row: 2; }
+.project-preview-card .mobile-project-info[data-compact][data-mobile-project-info-creator='false'] .mobile-project-info-copy { display: contents; }
+.project-preview-card .mobile-project-info[data-compact][data-mobile-project-info-creator='false'] .mobile-project-info-title { grid-column: 1 / -1; grid-row: 1; }
+.project-preview-card .mobile-project-info[data-compact][data-mobile-project-info-creator='false'] .mobile-project-info-meta { grid-column: 1; grid-row: 2; align-self: center; margin-top: 0; }
+.project-preview-card .mobile-project-info[data-compact][data-mobile-project-info-creator='false'] .mobile-project-info-menu { grid-row: 2; }
+.project-preview-card .mobile-project-info[data-compact] .mobile-project-info-title { font-size: 14px; }
+/* Three desktop columns still need readable copy beside an expanded sidebar. */
+@container (max-width: 240px) {
+  [data-presentation='web'] .mobile-project-info {
+    grid-template-columns: minmax(0, 1fr) 44px;
+    gap: 4px;
+  }
+  [data-presentation='web'] .mobile-project-info-copy { grid-column: 1 / -1; grid-row: 2; }
+  [data-presentation='web'] .mobile-project-info-menu { grid-column: 2; grid-row: 1; }
+  [data-presentation='web'] .mobile-project-info[data-mobile-project-info-creator='false'] .mobile-project-info-copy { display: contents; }
+  [data-presentation='web'] .mobile-project-info[data-mobile-project-info-creator='false'] .mobile-project-info-title { grid-column: 1 / -1; grid-row: 1; }
+  [data-presentation='web'] .mobile-project-info[data-mobile-project-info-creator='false'] .mobile-project-info-meta { grid-column: 1; grid-row: 2; margin-top: 0; }
+  [data-presentation='web'] .mobile-project-info[data-mobile-project-info-creator='false'] .mobile-project-info-menu { grid-row: 2; }
 }
-[data-presentation='mobile'] .mobile-project-info-meta {
+@container mobile-project-card (max-width: 100px) {
+  .project-preview-card .mobile-project-info[data-compact] .mobile-project-info-menu { grid-row: 3; }
+  .project-preview-card .mobile-project-info[data-compact][data-mobile-project-info-creator='false'] .mobile-project-info-menu { grid-row: 2; }
+}
+.project-preview-card .mobile-project-info-meta {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -74,7 +101,7 @@
   font-size: 13px;
   line-height: 1.35;
 }
-[data-presentation='mobile'] :is(.mobile-project-info-creator, .mobile-project-info-menu) {
+.project-preview-card :is(.mobile-project-info-creator, .mobile-project-info-menu) {
   display: grid;
   place-items: center;
   width: 44px;
@@ -85,14 +112,14 @@
   color: var(--text-primary);
   padding: 0;
 }
-[data-presentation='mobile'] .mobile-project-info-creator {
+.project-preview-card .mobile-project-info-creator {
   /* Enlarge the touch target around the squircle without shifting the title. */
   margin: -4px;
 }
-[data-presentation='mobile'] .mobile-project-info-menu:active {
+.project-preview-card .mobile-project-info-menu:active {
   background: var(--control-pressed-surface);
 }
-[data-presentation='mobile'] :is(.mobile-project-info-creator, .mobile-project-info-menu):focus-visible {
+.project-preview-card :is(.mobile-project-info-creator, .mobile-project-info-menu):focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
