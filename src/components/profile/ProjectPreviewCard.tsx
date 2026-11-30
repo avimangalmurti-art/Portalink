@@ -55,7 +55,7 @@ type Props = {
   disabled?: boolean;
   showEngagementMetrics?: boolean;
   showCreator?: boolean;
-  /** Low-density metadata: MOBILE one–three columns and WEB three columns. */
+  /** Low-density metadata: MOBILE one–three columns and WEB two–three columns. */
   showMobileMetadata?: boolean;
   showMobileCreator?: boolean;
   metrics?: React.ReactNode;
@@ -77,7 +77,9 @@ export function ProjectPreviewCard({ active = true, contextHandlers, onEditDescr
   // Explicit saved-page/custom artwork keeps its own navigation contract.
   const inlinePages = useInlineProjectPages() && !cover && !disabled;
   const columns = useProjectPreviewColumns();
-  const showMobileInfo = (isMobile ? inlinePages || (showMobileMetadata && columns <= 3) : showMobileMetadata && columns === 3) && !cover && !disabled;
+  const showMobileInfo = (isMobile ? inlinePages || (showMobileMetadata && columns <= 3) : showMobileMetadata && (columns === 2 || columns === 3)) && !cover && !disabled;
+  const compactInfo = showMobileInfo && (columns === 2 || columns === 3);
+  const showInfoCreator = showMobileCreator && !compactInfo;
   const publishedDate = showMobileInfo && project.publishedAt ? new Date(project.publishedAt) : null;
   const publishedLabel = publishedDate && Number.isFinite(publishedDate.getTime()) ? publishedDateFormat.format(publishedDate) : null;
   // On phones artwork opens the work on its first tap. Details have a separate
@@ -123,7 +125,7 @@ export function ProjectPreviewCard({ active = true, contextHandlers, onEditDescr
   const artwork = <span className="project-preview-image absolute inset-0 block">
     {cover ?? <ProjectCover source={project.cover} thumbnail={project.coverThumbnail} previewSource={getProjectCoverPreview(project)} alt={project.coverAlt} kind={project.coverKind} frame={coverVideo?.metadata?.coverFrame ?? project.coverFrame} pageNumber={project.coverPageNumber} aspectRatio={getProjectAspectRatio(project)} sizes={sizes} priority={priority} showLoadingIndicator={showCoverLoading} preferCatalogueThumbnail={preferCatalogueThumbnail && !isMobile} allowPdfFallback={allowPdfFallback} allowVideoFallback={allowVideoFallback} autoplaySources={autoplaySources} fallbackAttachments={sharedCoverFallback ? project.attachments : undefined} />}
   </span>;
-  const creatorAvatar = showMobileInfo && <CreatorAvatar name={creator.name} avatar={creator.avatar} shape="squircle" />;
+  const creatorAvatar = showMobileInfo && showInfoCreator && <CreatorAvatar name={creator.name} avatar={creator.avatar} shape="squircle" />;
   const creatorProps = {
     className: 'mobile-project-info-creator',
     'aria-label': `Open ${creator.name}'s profile`,
@@ -132,7 +134,7 @@ export function ProjectPreviewCard({ active = true, contextHandlers, onEditDescr
     onClick: (event: React.MouseEvent<HTMLElement>) => preview.open(event, () => onOpenCreator?.()),
   };
   const detailsButton = !disabled && <button type="button" data-ui-shape={showMobileInfo ? 'icon' : inlinePages ? 'capsule' : undefined} data-keep-color=""
-    className={showMobileInfo ? 'mobile-project-info-menu' : 'mobile-preview-details focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]'}
+    className={showMobileInfo && !compactInfo ? 'mobile-project-info-menu' : 'mobile-preview-details focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]'}
     aria-label={`Show details for ${project.title}`} aria-haspopup="dialog" aria-expanded={popupOpen}
     onClick={event => { event.preventDefault(); event.stopPropagation(); setPopupOpen(true); }}><InterfaceIcon icon={MoreHorizontalIcon} size="sm" weight="medium" keepColor /></button>;
   return <article ref={preview.ref} {...preview.events} data-project-preview="" data-inline-project-pages={inlinePages || undefined} data-mobile-project-card={isMobile ? '' : undefined} data-expanded={inlinePages ? false : preview.expanded} data-has-extension={hasExtension} className={`project-preview-card relative min-w-0 ${className}`}>
@@ -144,21 +146,22 @@ export function ProjectPreviewCard({ active = true, contextHandlers, onEditDescr
       </Suspense> : targetHref ? <Link to={targetHref} {...openProps}>{artwork}</Link> : <button type="button" {...openProps}>{artwork}</button>}
       {!isMobile && inlinePages && content.error && <button type="button" data-ui-shape="capsule" className="inline-project-retry" onClick={event => { event.preventDefault(); event.stopPropagation(); content.retry(); }}>Retry loading pages</button>}
       {!inlinePages && <ProjectHoverDetails summary={project.summary} href={targetHref} onOpen={(event) => { if(isMobile) { event.preventDefault(); event.stopPropagation(); setPopupOpen(true); } else preview.open(event, href ? () => undefined : onOpen); }} className="project-preview-description" />}
-      {!showMobileInfo && detailsButton}
+      {(!showMobileInfo || compactInfo) && detailsButton}
       {isMobile && !showMobileInfo && contentTypeLabel && <span className="mobile-feed-content-type">{contentTypeLabel}</span>}
       {editor}
     </div>
-    {showMobileInfo && <div data-mobile-project-info="" data-mobile-project-info-creator={showMobileCreator} data-compact={isMobile && !inlinePages || undefined} className="mobile-project-info">
-      {showMobileCreator && (onOpenCreator ? <button type="button" {...creatorProps}>{creatorAvatar}</button>
+    {showMobileInfo && <div data-mobile-project-info="" data-mobile-project-info-creator={showInfoCreator} data-compact={compactInfo || undefined}
+      data-single-preview={isMobile && columns === 1 && !inlinePages || undefined} className="mobile-project-info">
+      {showInfoCreator && (onOpenCreator ? <button type="button" {...creatorProps}>{creatorAvatar}</button>
         : <Link to={creatorHref ?? `/p/${creator.id}`} {...creatorProps}>{creatorAvatar}</Link>)}
       <div className="mobile-project-info-copy min-w-0">
         <h3 className="mobile-project-info-title">{project.title}</h3>
-        <p className="mobile-project-info-meta">
-          {showMobileCreator && <span className="truncate">{creator.name}</span>}
-          {publishedLabel && <span>{showMobileCreator && <span aria-hidden="true">· </span>}<time dateTime={project.publishedAt}>{publishedLabel}</time></span>}
-        </p>
+        {(showInfoCreator || publishedLabel) && <p className="mobile-project-info-meta">
+          {showInfoCreator && <span className="truncate">{creator.name}</span>}
+          {publishedLabel && <span>{showInfoCreator && <span aria-hidden="true">· </span>}<time dateTime={project.publishedAt}>{publishedLabel}</time></span>}
+        </p>}
       </div>
-      {detailsButton}
+      {!compactInfo && detailsButton}
     </div>}
     {active && popupOpen && <MobileProjectPopup project={project} creator={creator} onEditDescription={onEditDescription} contextHandlers={contextHandlers} onClose={() => setPopupOpen(false)} onOpenComments={onOpenComments} />}
     {!isMobile && !inlinePages && hasExtension && <Suspense fallback={null}><ProjectPreviewExtension expanded={preview.expanded} creator={creator}

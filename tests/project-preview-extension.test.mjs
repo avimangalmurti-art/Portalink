@@ -104,6 +104,7 @@ test('one-column cards select the inline surface and information popup while den
     assert.equal(nodes(info).find(node => node.type === 'interface-icon').props.icon, 'horizontal-dots');
     assert.equal(nodes(frame).some(detailsButton), presentation === 'web');
     assert.equal(nodes(tree).some(mobileInfo), presentation === 'mobile');
+    if (presentation === 'mobile') assert.equal(nodes(tree).find(mobileInfo).props['data-compact'], undefined);
     assert.ok(info.props.className.includes(presentation === 'mobile' ? 'mobile-project-info-menu' : 'mobile-preview-details'));
     let stopped = false; info.props.onClick({ preventDefault() {}, stopPropagation() { stopped = true; } });
     assert.equal(stopped, true); assert.equal(h.detailsCount(), 1); assert.equal(h.openCount(), 0);
@@ -130,39 +131,76 @@ test('one-column cards select the inline surface and information popup while den
   }
 });
 
-test('compact mobile catalogue metadata does not enable inline browsing or attachment loading', () => {
-  const h = cardHarness(); h.setColumns(2);
+test('a MOBILE one-column static preview retains its creator policy, stacked footer and single footer details action', () => {
   const publishedAt = '2026-10-14T12:00:00.000Z';
-  const tree = h.render({ showMobileMetadata: true, project: { ...project, publishedAt } });
-  const elements = nodes(tree), frame = elements.find(artworkFrame), row = elements.find(mobileInfo);
-  assert.ok(row, 'An opted-in compact catalogue card shows metadata beneath its cover');
-  assert.equal(row.props['data-compact'], true);
-  assert.ok(textContent(row).includes(project.title));
-  assert.ok(textContent(row).includes(creator.name));
-  assert.equal(nodes(row).find(node => node.type === 'time')?.props.dateTime, publishedAt);
-  assert.equal(elements.some(node => node.type === h.LazyExtension && node.props.onSelect), false, 'Two/three-column info does not create a carousel');
-  assert.equal(tree.props['data-inline-project-pages'], undefined);
-  assert.equal(h.contentRequests.at(-1).enabled, false, 'Project metadata does not fetch attachment content');
-  assert.equal(nodes(frame).some(detailsButton), false);
-  assert.equal(nodes(row).filter(detailsButton).length, 1);
-  nodes(frame).find(node => node.props['data-preview-open'] !== undefined).props.onClick({});
-  assert.equal(h.openCount(), 1, 'The static cover still opens the project on its first tap');
-  nodes(row).find(detailsButton).props.onClick({ preventDefault() {}, stopPropagation() {} });
-  assert.equal(h.detailsCount(), 1);
-  assert.equal(h.openCount(), 1, 'Its metadata menu opens details without opening the project');
-
-  h.setColumns(3);
-  const three = h.render({ showMobileMetadata: true });
-  assert.ok(nodes(three).some(mobileInfo), 'The third density also shows project metadata');
-  assert.equal(nodes(three).some(node => node.type === h.LazyExtension && node.props.onSelect), false);
-  assert.equal(h.contentRequests.at(-1).enabled, false);
-  assert.equal(nodes(h.render({ showMobileMetadata: false })).some(mobileInfo), false, 'Other compact grids must opt in');
-  for (const columns of [4, 5, 6, 7, 8, 9, 10, 11, 12, 13]) {
-    h.setColumns(columns);
-    const dense = h.render({ showMobileMetadata: true });
-    assert.equal(nodes(dense).some(mobileInfo), false, `${columns}-column cards keep their existing cover-only presentation`);
-    assert.ok(nodes(nodes(dense).find(artworkFrame)).find(detailsButton));
+  for (const showMobileCreator of [true, false]) {
+    const h = cardHarness('mobile'); h.setColumns(1);
+    const tree = h.render({ showMobileMetadata: true, showCreator: false, showMobileCreator, project: { ...project, publishedAt } });
+    const elements = nodes(tree), frame = elements.find(artworkFrame), row = elements.find(mobileInfo);
+    assert.ok(row); assert.equal(row.props['data-single-preview'], true);
+    assert.equal(row.props['data-compact'], undefined, 'The preserved static-one-column layout stays separate from the new two/three-column treatment.');
+    assert.equal(row.props['data-mobile-project-info-creator'], showMobileCreator);
+    assert.equal(nodes(row).some(node => node.type === 'creator-avatar'), showMobileCreator);
+    assert.equal(textContent(row).includes(creator.name), showMobileCreator);
+    assert.equal(textContent(row).includes('·'), showMobileCreator);
+    assert.ok(textContent(row).includes(project.title));
+    assert.equal(nodes(row).find(node => node.type === 'time')?.props.dateTime, publishedAt);
+    assert.equal(elements.some(node => node.type === h.LazyExtension && node.props.onSelect), false);
     assert.equal(h.contentRequests.at(-1).enabled, false);
+    assert.equal(nodes(frame).filter(detailsButton).length, 0);
+    const [details, duplicate] = nodes(row).filter(detailsButton);
+    assert.ok(details?.props.className.includes('mobile-project-info-menu')); assert.equal(duplicate, undefined);
+    assert.equal(elements.filter(detailsButton).length, 1);
+    details.props.onClick({ preventDefault() {}, stopPropagation() {} });
+    assert.equal(h.detailsCount(), 1); assert.equal(h.openCount(), 0);
+    nodes(frame).find(node => node.props['data-preview-open'] !== undefined).props.onClick({});
+    assert.equal(h.openCount(), 1);
+  }
+});
+
+test('two/three-column profile and Explore metadata omits creator identity on BOTH without loading inline pages', () => {
+  const publishedAt = '2026-10-14T12:00:00.000Z';
+  const contexts = [
+    { showCreator: false, showMobileCreator: false },
+    { showCreator: false, showMobileCreator: true, creatorHref: '/share/creator' },
+    { className: 'explore-feed-card', showCreator: true, showMobileCreator: true },
+  ];
+  for (const presentation of ['mobile', 'web']) for (const columns of [2, 3]) for (const context of contexts) {
+    const h = cardHarness(presentation); h.setColumns(columns);
+    const tree = h.render({ ...context, showMobileMetadata: true, project: { ...project, publishedAt } });
+    const elements = nodes(tree), frame = elements.find(artworkFrame), row = elements.find(mobileInfo);
+    assert.ok(row, 'Opted-in owner, visitor and Explore cards keep project metadata beneath the artwork.');
+    assert.equal(row.props['data-compact'], true);
+    assert.equal(row.props['data-single-preview'], undefined);
+    assert.equal(row.props['data-mobile-project-info-creator'], false);
+    assert.ok(textContent(row).includes(project.title));
+    assert.equal(textContent(row).includes(creator.name), false);
+    assert.equal(textContent(row).includes('·'), false);
+    assert.equal(nodes(row).some(node => node.type === 'creator-avatar' || node.props['aria-label'] === `Open ${creator.name}'s profile`), false);
+    assert.equal(nodes(row).find(node => node.type === 'time')?.props.dateTime, publishedAt);
+    assert.equal(elements.some(node => node.type === h.LazyExtension && node.props.onSelect), false, 'Two/three columns never create a carousel.');
+    assert.equal(tree.props['data-inline-project-pages'], undefined);
+    assert.equal(h.contentRequests.at(-1).enabled, false, 'Displaying metadata does not fetch attachment pages.');
+    assert.equal(nodes(row).filter(detailsButton).length, 0);
+    const [details, duplicate] = nodes(frame).filter(detailsButton);
+    assert.ok(details?.props.className.includes('mobile-preview-details')); assert.equal(duplicate, undefined);
+    assert.equal(elements.filter(detailsButton).length, 1);
+    assert.equal(details.props['aria-haspopup'], 'dialog');
+    nodes(frame).find(node => node.props['data-preview-open'] !== undefined).props.onClick({});
+    assert.equal(h.openCount(), 1, 'The static artwork opens its project on the first activation.');
+    let prevented = false, stopped = false;
+    details.props.onClick({ preventDefault() { prevented = true; }, stopPropagation() { stopped = true; } });
+    assert.equal(prevented, true); assert.equal(stopped, true);
+    assert.equal(h.detailsCount(), 1); assert.equal(h.openCount(), 1, 'Details opens its popup without opening the project again.');
+    for (const date of [undefined, 'invalid']) {
+      const undated = h.render({ ...context, showMobileMetadata: true, project: { ...project, publishedAt: date } });
+      const undatedRow = nodes(undated).find(mobileInfo);
+      assert.ok(textContent(undatedRow).includes(project.title));
+      assert.equal(textContent(undatedRow).includes(creator.name), false);
+      assert.equal(textContent(undatedRow).includes('·'), false);
+      assert.equal(nodes(undatedRow).some(node => node.type === 'time' || node.props.className === 'mobile-project-info-meta'), false);
+      assert.equal(nodes(nodes(undated).find(artworkFrame)).filter(detailsButton).length, 1);
+    }
   }
 });
 
@@ -181,21 +219,25 @@ test('own-profile mobile metadata omits creator identity while keeping project t
     const metadata = elements.find(node => node.props.className === 'mobile-project-info-meta');
     assert.equal(nodes(metadata).find(node => node.type === 'time')?.props.dateTime, publishedAt);
     assert.equal(textContent(metadata).includes('·'), false, 'A date without a creator has no leading separator');
-    assert.equal(elements.filter(detailsButton).length, 1);
+    const frame = nodes(tree).find(artworkFrame);
+    assert.equal(elements.filter(detailsButton).length, inline ? 1 : 0);
+    assert.equal(nodes(frame).filter(detailsButton).length, inline ? 0 : 1);
+    assert.equal(nodes(tree).filter(detailsButton).length, 1);
     assert.equal(nodes(tree).some(node => node.type === h.LazyExtension && node.props.onSelect), inline, 'Only one-column owner cards retain inline pages');
     for (const date of [undefined, 'not a date']) {
       const undated = nodes(h.render({ ...props, project: { ...project, publishedAt: date } })).find(mobileInfo);
       assert.ok(textContent(undated).includes(project.title));
       assert.equal(nodes(undated).some(node => node.type === 'time'), false);
       assert.equal(textContent(undated).includes('·'), false);
+      assert.equal(nodes(undated).some(node => node.props.className === 'mobile-project-info-meta'), false, 'No empty date row increases the footer height.');
     }
   }
 });
 
-test('three-column WEB metadata keeps one creator and details control while preserving lazy metrics and owner actions', () => {
+test('two/three-column WEB metadata keeps title/date and one artwork details control with lazy metrics and owner actions', () => {
   const publishedAt = '2026-10-14T12:00:00.000Z';
-  for (const ownProfile of [false, true]) {
-    const h = cardHarness('web'); h.setColumns(3);
+  for (const columns of [2, 3]) for (const ownProfile of [false, true]) {
+    const h = cardHarness('web'); h.setColumns(columns);
     const calls = [];
     const metrics = React.createElement('span', {}, 'Canonical metrics');
     const footerEnd = React.createElement('button', { 'aria-label': 'Owner actions' });
@@ -205,12 +247,14 @@ test('three-column WEB metadata keeps one creator and details control while pres
     const props = { showMobileMetadata: true, showMobileCreator: !ownProfile, project: { ...project, publishedAt },
       onOpenCreator, onOpenComments, onWarmCreator, metrics, footerEnd, deferDesktopDetails: true };
     const tree = h.render(props), elements = nodes(tree), row = elements.find(mobileInfo), frame = elements.find(artworkFrame);
-    assert.ok(row); assert.equal(row.props['data-compact'], undefined, 'Desktop uses its comfortable full-width information row');
+    assert.ok(row); assert.equal(row.props['data-compact'], true);
     assert.ok(textContent(row).includes(project.title));
     assert.equal(nodes(row).find(node => node.type === 'time')?.props.dateTime, publishedAt);
-    assert.equal(nodes(row).some(node => node.type === 'creator-avatar'), !ownProfile);
-    assert.equal(nodes(row).some(node => node.props['aria-label'] === `Open ${creator.name}'s profile`), !ownProfile);
-    assert.equal(nodes(frame).some(detailsButton), false, 'Artwork does not duplicate the metadata menu');
+    assert.equal(nodes(row).some(node => node.type === 'creator-avatar'), false);
+    assert.equal(nodes(row).some(node => node.props['aria-label'] === `Open ${creator.name}'s profile`), false);
+    assert.equal(textContent(row).includes(creator.name), false);
+    assert.equal(nodes(row).some(detailsButton), false);
+    assert.equal(nodes(frame).filter(detailsButton).length, 1);
     assert.equal(elements.filter(detailsButton).length, 1);
     assert.equal(tree.props['data-inline-project-pages'], undefined);
     assert.equal(h.contentRequests.at(-1).enabled, false, 'Reading metadata never fetches attachment pages');
@@ -220,14 +264,8 @@ test('three-column WEB metadata keeps one creator and details control while pres
     assert.equal(extension.props.metrics, metrics); assert.equal(extension.props.footerEnd, footerEnd);
     assert.equal(extension.props.showEngagementMetrics, true); assert.equal(extension.props.onOpenComments, onOpenComments);
     assert.equal(extension.props.deferUntilExpanded, true);
-    if (!ownProfile) {
-      const avatar = nodes(row).find(node => node.props['aria-label'] === `Open ${creator.name}'s profile`);
-      assert.equal(nodes(avatar).find(node => node.type === 'creator-avatar').props.shape, 'squircle');
-      avatar.props.onPointerEnter(); avatar.props.onFocus(); avatar.props.onClick({});
-      assert.deepEqual(calls, ['warm', 'warm', 'creator']);
-    }
     assert.equal(h.openCount(), 0);
-    nodes(row).find(detailsButton).props.onClick({ preventDefault() {}, stopPropagation() {} });
+    nodes(frame).find(detailsButton).props.onClick({ preventDefault() {}, stopPropagation() {} });
     assert.equal(h.detailsCount(), 1); assert.equal(h.openCount(), 0);
     nodes(frame).find(node => node.props['data-preview-open'] !== undefined).props.onClick({});
     assert.equal(h.openCount(), 1);
@@ -235,19 +273,28 @@ test('three-column WEB metadata keeps one creator and details control while pres
       const undated = nodes(h.render({ ...props, project: { ...project, publishedAt } })).find(mobileInfo);
       assert.equal(nodes(undated).some(node => node.type === 'time'), false);
       assert.equal(textContent(undated).includes('·'), false);
+      assert.equal(nodes(undated).some(node => node.props.className === 'mobile-project-info-meta'), false);
     }
   }
 });
 
 test('WEB dense/custom/disabled cards retain their original artwork and metadata loading contracts', () => {
   const h = cardHarness('web');
-  for (const columns of [1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]) {
+  for (const columns of [1, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]) {
     h.setColumns(columns);
     const tree = h.render({ showMobileMetadata: true });
     assert.equal(nodes(tree).some(mobileInfo), false, `${columns}-column WEB cards keep their compact presentation`);
     assert.ok(nodes(nodes(tree).find(artworkFrame)).find(detailsButton));
     assert.equal(nodes(tree).find(node => node.type === h.LazyExtension).props.showCreator, true);
     assert.equal(h.contentRequests.at(-1).enabled, false);
+  }
+  const phone = cardHarness('mobile');
+  for (const columns of [4, 5, 6, 7, 8, 9, 10, 11, 12, 13]) {
+    phone.setColumns(columns);
+    const tree = phone.render({ showMobileMetadata: true });
+    assert.equal(nodes(tree).some(mobileInfo), false, `${columns}-column MOBILE cards retain their artwork-only presentation.`);
+    assert.equal(nodes(nodes(tree).find(artworkFrame)).filter(detailsButton).length, 1);
+    assert.equal(phone.contentRequests.at(-1).enabled, false);
   }
   h.setColumns(3);
   for (const props of [{ cover: React.createElement('span', {}, 'Saved page') }, { disabled: true }]) {
@@ -270,12 +317,13 @@ test('mobile metadata options preserve WEB extensions and custom or disabled art
   assert.equal(extension.props.showCreator, true, 'Mobile creator hiding leaves desktop attribution intact');
   assert.ok(nodes(nodes(webTree).find(artworkFrame)).find(detailsButton));
 
-  const mobile = cardHarness(); mobile.setColumns(2);
-  for (const props of [{ cover: React.createElement('span', {}, 'Saved page') }, { disabled: true }]) {
-    const tree = mobile.render({ showMobileMetadata: true, ...props });
+  for (const presentation of ['mobile', 'web']) for (const columns of [2, 3]) for (const props of [{ showMobileMetadata: false }, { cover: React.createElement('span', {}, 'Saved page') }, { disabled: true }]) {
+    const h = cardHarness(presentation); h.setColumns(columns);
+    const tree = h.render({ showMobileMetadata: true, ...props });
     assert.equal(nodes(tree).some(mobileInfo), false);
-    assert.equal(nodes(tree).some(node => node.type === mobile.LazyExtension && node.props.onSelect), false);
-    assert.equal(mobile.contentRequests.at(-1).enabled, false);
+    assert.equal(nodes(tree).some(node => node.type === h.LazyExtension && node.props.onSelect), false);
+    assert.equal(h.contentRequests.at(-1).enabled, false);
+    assert.equal(nodes(nodes(tree).find(artworkFrame)).filter(detailsButton).length, props.disabled ? 0 : 1);
   }
 });
 

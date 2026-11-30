@@ -55,42 +55,32 @@
 .project-preview-card .mobile-project-info[data-mobile-project-info-creator='false'] {
   grid-template-columns: minmax(0, 1fr) 44px;
 }
-/* Narrow catalogue cards keep the text across the full artwork width. */
+/* Two/three-column cards keep project copy across the full artwork width.
+   The existing details target sits on the artwork rather than reserving a row. */
 .project-preview-card .mobile-project-info[data-compact] {
+  display: block;
+  padding: 6px 6px 8px;
+}
+.project-preview-card .mobile-project-info[data-compact] .mobile-project-info-title {
+  font-size: clamp(11px, 8cqi, 14px);
+}
+.project-preview-card .mobile-project-info[data-compact] .mobile-project-info-meta {
+  margin-top: 3px;
+  font-size: clamp(10px, 6.5cqi, 12px);
+}
+/* Keep the existing one-column layout while page browsing is suspended. */
+.project-preview-card .mobile-project-info[data-single-preview] {
   grid-template-columns: minmax(0, 1fr) 44px;
   gap: 4px;
   padding: 6px 10px 10px;
 }
-.project-preview-card .mobile-project-info[data-compact] .mobile-project-info-copy {
-  grid-column: 1 / -1;
-  grid-row: 2;
-}
-.project-preview-card .mobile-project-info[data-compact] .mobile-project-info-menu {
-  grid-column: 2;
-  grid-row: 1;
-}
-.project-preview-card .mobile-project-info[data-compact][data-mobile-project-info-creator='false'] .mobile-project-info-copy { display: contents; }
-.project-preview-card .mobile-project-info[data-compact][data-mobile-project-info-creator='false'] .mobile-project-info-title { grid-column: 1 / -1; grid-row: 1; }
-.project-preview-card .mobile-project-info[data-compact][data-mobile-project-info-creator='false'] .mobile-project-info-meta { grid-column: 1; grid-row: 2; align-self: center; margin-top: 0; }
-.project-preview-card .mobile-project-info[data-compact][data-mobile-project-info-creator='false'] .mobile-project-info-menu { grid-row: 2; }
-.project-preview-card .mobile-project-info[data-compact] .mobile-project-info-title { font-size: 14px; }
-/* Three desktop columns still need readable copy beside an expanded sidebar. */
-@container (max-width: 240px) {
-  [data-presentation='web'] .mobile-project-info {
-    grid-template-columns: minmax(0, 1fr) 44px;
-    gap: 4px;
-  }
-  [data-presentation='web'] .mobile-project-info-copy { grid-column: 1 / -1; grid-row: 2; }
-  [data-presentation='web'] .mobile-project-info-menu { grid-column: 2; grid-row: 1; }
-  [data-presentation='web'] .mobile-project-info[data-mobile-project-info-creator='false'] .mobile-project-info-copy { display: contents; }
-  [data-presentation='web'] .mobile-project-info[data-mobile-project-info-creator='false'] .mobile-project-info-title { grid-column: 1 / -1; grid-row: 1; }
-  [data-presentation='web'] .mobile-project-info[data-mobile-project-info-creator='false'] .mobile-project-info-meta { grid-column: 1; grid-row: 2; margin-top: 0; }
-  [data-presentation='web'] .mobile-project-info[data-mobile-project-info-creator='false'] .mobile-project-info-menu { grid-row: 2; }
-}
-@container mobile-project-card (max-width: 100px) {
-  .project-preview-card .mobile-project-info[data-compact] .mobile-project-info-menu { grid-row: 3; }
-  .project-preview-card .mobile-project-info[data-compact][data-mobile-project-info-creator='false'] .mobile-project-info-menu { grid-row: 2; }
-}
+.project-preview-card .mobile-project-info[data-single-preview] .mobile-project-info-copy { grid-column: 1 / -1; grid-row: 2; }
+.project-preview-card .mobile-project-info[data-single-preview] .mobile-project-info-menu { grid-column: 2; grid-row: 1; }
+.project-preview-card .mobile-project-info[data-single-preview][data-mobile-project-info-creator='false'] .mobile-project-info-copy { display: contents; }
+.project-preview-card .mobile-project-info[data-single-preview][data-mobile-project-info-creator='false'] .mobile-project-info-title { grid-column: 1 / -1; grid-row: 1; }
+.project-preview-card .mobile-project-info[data-single-preview][data-mobile-project-info-creator='false'] .mobile-project-info-meta { grid-column: 1; grid-row: 2; align-self: center; margin-top: 0; }
+.project-preview-card .mobile-project-info[data-single-preview][data-mobile-project-info-creator='false'] .mobile-project-info-menu { grid-row: 2; }
+.project-preview-card .mobile-project-info[data-single-preview] .mobile-project-info-title { font-size: 14px; }
 .project-preview-card .mobile-project-info-meta {
   display: flex;
   flex-wrap: wrap;
