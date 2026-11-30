@@ -259,7 +259,7 @@
     width: 100%;
     min-height: 0;
     max-width: 560px;
-    margin-block: auto;
+    margin-block: 0;
     padding: max(24px, env(safe-area-inset-top, 0px)) max(24px, env(safe-area-inset-right, 0px)) max(24px, env(safe-area-inset-bottom, 0px)) max(24px, env(safe-area-inset-left, 0px));
   }
   .professional-entry-company-name { font-size: 1.5rem; white-space: normal; }
@@ -267,18 +267,73 @@
 /* Wide WEB keeps identity/accounts beside the stacked company groups. */
 @media (min-width: 1180px) {
   .professional-entry-frame {
+    --entry-wide-gap: 20px;
     display: grid;
     max-width: 1320px;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-template-rows: min-content 1fr;
     align-items: start;
-    gap: 8px 20px;
+    gap: 8px var(--entry-wide-gap);
   }
   .professional-entry-main { display: contents; }
   .professional-entry-mobile-header { grid-column: 1; grid-row: 1; }
   .professional-entry-mobile-header::before { right: 0; }
   .professional-entry-copy { grid-column: 1; grid-row: 2; }
-  .professional-entry-company-groups { grid-column: 2; grid-row: 1 / span 2; }
+  .professional-entry-company-groups { display: contents; }
+  .professional-entry-company-group:first-child { grid-column: 2; grid-row: 1 / span 2; }
+  /* Team can grow left across the frame, below either expanded top column. */
+  .professional-entry[data-entry-theme] .professional-entry-company-group:has([data-company-section='team']) {
+    grid-column: 1 / -1;
+    grid-row: 3;
+    margin-block-start: 8px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--entry-wide-gap);
+    background: transparent;
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .professional-entry-company-group:has([data-company-section='team']) > li {
+    grid-column: 2;
+    background: var(--entry-surface);
+  }
+  .professional-entry-company-group > li:has(> [data-company-section='team']) {
+    grid-column: 1 / -1;
+    background: transparent;
+  }
+  [data-company-section='team'] > summary {
+    width: calc((100% - var(--entry-wide-gap)) / 2);
+    margin-inline-start: calc((100% + var(--entry-wide-gap)) / 2);
+    background: var(--entry-surface);
+  }
+  [data-company-section='team'] > .professional-entry-company-panel {
+    background: var(--entry-surface);
+    border-start-start-radius: 28px;
+    border-end-start-radius: 28px;
+  }
+  .professional-entry .professional-entry-company-group > li:has(> [data-company-section='team'])::after {
+    left: calc((100% + var(--entry-wide-gap)) / 2 + 62px);
+  }
+  .professional-entry[data-entry-theme] .professional-entry-company-group:has([data-company-section='team']) > li:not(:has(> [data-company-section='team'])),
+  .professional-entry[data-entry-theme] [data-company-section='team'] > :is(summary, .professional-entry-company-panel) {
+    -webkit-backdrop-filter: var(--navigation-blur);
+    backdrop-filter: var(--navigation-blur);
+  }
+  .professional-entry[data-entry-contrast='true'] .professional-entry-company-group:has([data-company-section='team']) > li:not(:has(> [data-company-section='team'])),
+  .professional-entry[data-entry-contrast='true'] [data-company-section='team'] > :is(summary, .professional-entry-company-panel) {
+    box-shadow: inset 0 0 0 2px var(--entry-rule);
+  }
+  @media (forced-colors: active) {
+    .professional-entry-company-group > li:has(> [data-company-section='team']) { border: 0; }
+    [data-company-section='team'] > :is(summary, .professional-entry-company-panel) { border: 1px solid CanvasText; }
+  }
+}
+.professional-entry[data-presentation='web'] .professional-entry-team {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.professional-entry[data-presentation='web'] {
+  overflow-anchor: none;
 }
 /* The retained account-entry host sets a legacy mobile font; this scene owns its typography. */
 .portalink-splash[data-share-landing] .mobile-share-landing-actions .professional-entry .professional-entry-frame button { font-family: inherit !important; }

@@ -95,6 +95,16 @@ test('both presentations expose nine native company disclosures with distinct ic
     assert.equal(nodes(features).some(n => ['figure', 'img', 'picture', 'video'].includes(n.type)), false, 'Features stays text-only until images are explicitly requested');
     assert.match(words(features), /Bring images, documents and video into your projects\./);
     assert.ok(sections.every(n => n.props.open === undefined), 'Company sections start collapsed without hiding their native keyboard controls');
+    for (const section of sections) {
+      const children = React.Children.toArray(section.props.children);
+      const summary = children[0];
+      assert.equal(summary.type, 'summary', 'Each disclosure retains its native keyboard/focus trigger as its first child.');
+      assert.equal(children.filter(child => child.type === 'summary').length, 1);
+      assert.equal(summary.props.role, undefined);
+      assert.equal(summary.props.tabIndex, undefined);
+      assert.equal(section.props.name, undefined, 'Opening one company section does not automatically close another.');
+      assert.ok(children.some(child => child.props.role === 'region' && child.props['aria-label'] === words(summary)));
+    }
     assert.deepEqual(sections.flatMap(nodes).filter(n => n.type === 'summary').map(words), ['About Portalink', 'Mission', 'Features', 'How it works', 'Portals', 'For creators', 'Team', 'Careers', 'Privacy & control']);
     const icons = sections.flatMap(nodes).filter(n => n.props.className === 'professional-entry-company-icon');
     assert.equal(icons.length, 9);
@@ -170,10 +180,11 @@ test('entry controls follow readiness without enabling account actions before re
   }
 });
 
-test('Team shows aviwashere and VennCo with their photographs on both presentations', () => {
+test('Team shows aviwashere, VennCo and Barely Passed with their photographs on both presentations', () => {
   const expected = [
     ['aviwashere', '/team/aviwashere-299d5a86e64f.jpg', 905, 1280],
     ['VennCo', '/team/vennco-b0888d06a92c.jpg', 1024, 1280],
+    ['Barely Passed', '/team/barely-passed-42d7f0109859.png', 724, 1024],
   ];
   for (const presentation of ['mobile', 'web']) {
     const team = nodes(fixture(true, presentation).render()).find(n => n.props['data-company-section'] === 'team');
