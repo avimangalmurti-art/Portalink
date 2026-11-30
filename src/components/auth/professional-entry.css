@@ -307,10 +307,17 @@
     margin-inline-start: calc((100% + var(--entry-wide-gap)) / 2);
     background: var(--entry-surface);
   }
+  .professional-entry[data-presentation='web'] [data-company-section='team'][open] > summary {
+    width: 100%;
+    margin-inline-start: 0;
+  }
   [data-company-section='team'] > .professional-entry-company-panel {
     background: var(--entry-surface);
     border-start-start-radius: 28px;
     border-end-start-radius: 28px;
+  }
+  .professional-entry[data-presentation='web'] [data-company-section='team'][open] > .professional-entry-company-panel {
+    border-start-start-radius: 0;
   }
   .professional-entry .professional-entry-company-group > li:has(> [data-company-section='team'])::after {
     left: calc((100% + var(--entry-wide-gap)) / 2 + 62px);
