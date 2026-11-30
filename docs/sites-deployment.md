@@ -1,3 +1,9 @@
+## Sites657 — Project metadata and desktop interface refinements
+
+Published https://portalinknetworks.com from `9f7d02018257141c39340fd389ccfa690aad08fb` in open draft PR192. Includes Explore/profile metadata and faint rounded side rules, WEB3–13 density, profile identity/options alignment, editable black/#ededed/#3a83f7 WEB-dark defaults, downward welcome disclosures and four-column desktop Team with the supplied Barely Passed portrait. Mobile retains its intended layout and shared metadata/roster content.
+
+Version `appgprj_6a9273ef43f8819198e0878a0020ad91~appgver_dc6d0cb316988191ba89d6f41ccb2c27`; deployment `appgdep_6b0cd336aa6881919d0671d38e533a3f` succeeded `2026-11-30T01:37:02.984686+00:00`. Public audience/runtime2 retained. The681-file package preserves live656's worker, hosting/bindings, fourD1SQL files and all448 public assets, plus one approved portrait. All checks/build/configuration guards and archive audits passed. Both live hosts matched four routes/all264 assets with zero failures; anonymous worker probes passed. Browser confirmed WEB1440 stable Team expansion and MOBILE420 two-column layout/no overflow. Physical phone and live authentication remain unverified. Receipt `logs/project-metadata-20261129/interface-publication.json`. No SQL/backend/native operation or GitHub main merge.
+
 ## Sites 656 — Automatic splash and Explore default on WEB and MOBILE
 
 Published https://portalinknetworks.com from exact GitHub commit `a5bc04beefc01fcc53025a63ecf4de1a73867c2e` in open draft PR191. Both intros finish automatically without Skip or Escape dismissal. Normal signed-in launches open Explore; the user's chosen signed-out account gate and explicit URL/auth/recovery destinations remain.
