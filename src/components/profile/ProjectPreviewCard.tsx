@@ -55,7 +55,7 @@ type Props = {
   disabled?: boolean;
   showEngagementMetrics?: boolean;
   showCreator?: boolean;
-  /** Low-density metadata: MOBILE one–three columns and WEB two–three columns. */
+  /** Metadata beneath artwork: MOBILE one–three columns and every WEB density. */
   showMobileMetadata?: boolean;
   showMobileCreator?: boolean;
   metrics?: React.ReactNode;
@@ -77,8 +77,8 @@ export function ProjectPreviewCard({ active = true, contextHandlers, onEditDescr
   // Explicit saved-page/custom artwork keeps its own navigation contract.
   const inlinePages = useInlineProjectPages() && !cover && !disabled;
   const columns = useProjectPreviewColumns();
-  const showMobileInfo = (isMobile ? inlinePages || (showMobileMetadata && columns <= 3) : showMobileMetadata && (columns === 2 || columns === 3)) && !cover && !disabled;
-  const compactInfo = showMobileInfo && (columns === 2 || columns === 3);
+  const showMobileInfo = (isMobile ? inlinePages || (showMobileMetadata && columns <= 3) : showMobileMetadata) && !cover && !disabled;
+  const compactInfo = showMobileInfo && (!isMobile || columns === 2 || columns === 3);
   const showInfoCreator = showMobileCreator && !compactInfo;
   const publishedDate = showMobileInfo && project.publishedAt ? new Date(project.publishedAt) : null;
   const publishedLabel = publishedDate && Number.isFinite(publishedDate.getTime()) ? publishedDateFormat.format(publishedDate) : null;
@@ -101,7 +101,8 @@ export function ProjectPreviewCard({ active = true, contextHandlers, onEditDescr
     setSelection({ projectId: project.id, position });
   }, [project.id, position, remembered]);
   const targetHref = href && !cover ? withCataloguePageTarget(href, project.id, position, isMobile ? 'scroll' : 'focused') : href;
-  const showExtensionCreator = showCreator && !showMobileInfo;
+  // New desktop footers retain the existing hover attribution at other densities.
+  const showExtensionCreator = showCreator && (!showMobileInfo || (!isMobile && columns !== 2 && columns !== 3));
   const hasExtension = Boolean(showExtensionCreator || metrics || showEngagementMetrics || footerEnd);
   useEffect(() => { if (!preview.expanded) onCollapse?.(); }, [preview.expanded, onCollapse]);
   const openProps = {
@@ -133,7 +134,7 @@ export function ProjectPreviewCard({ active = true, contextHandlers, onEditDescr
     onFocus: onWarmCreator,
     onClick: (event: React.MouseEvent<HTMLElement>) => preview.open(event, () => onOpenCreator?.()),
   };
-  const detailsButton = !disabled && <button type="button" data-ui-shape={showMobileInfo ? 'icon' : inlinePages ? 'capsule' : undefined} data-keep-color=""
+  const detailsButton = !disabled && <button type="button" data-ui-shape={!isMobile && inlinePages ? 'capsule' : showMobileInfo ? 'icon' : inlinePages ? 'capsule' : undefined} data-keep-color=""
     className={showMobileInfo && !compactInfo ? 'mobile-project-info-menu' : 'mobile-preview-details focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]'}
     aria-label={`Show details for ${project.title}`} aria-haspopup="dialog" aria-expanded={popupOpen}
     onClick={event => { event.preventDefault(); event.stopPropagation(); setPopupOpen(true); }}><InterfaceIcon icon={MoreHorizontalIcon} size="sm" weight="medium" keepColor /></button>;
@@ -158,7 +159,7 @@ export function ProjectPreviewCard({ active = true, contextHandlers, onEditDescr
         <h3 className="mobile-project-info-title">{project.title}</h3>
         {(showInfoCreator || publishedLabel) && <p className="mobile-project-info-meta">
           {showInfoCreator && <span className="truncate">{creator.name}</span>}
-          {publishedLabel && <span>{showInfoCreator && <span aria-hidden="true">· </span>}<time dateTime={project.publishedAt}>{publishedLabel}</time></span>}
+          {publishedLabel && <span>{showInfoCreator && <span aria-hidden="true">· </span>}<time dateTime={project.publishedAt} title={!isMobile ? publishedLabel : undefined}>{publishedLabel}</time></span>}
         </p>}
       </div>
       {!compactInfo && detailsButton}

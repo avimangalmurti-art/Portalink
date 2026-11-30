@@ -28,13 +28,14 @@
   gap: 10px;
   padding: 10px 10px 12px;
   color: var(--text-primary);
+  background: linear-gradient(var(--hairline), var(--hairline)) center bottom 2px / calc(100% - 4px) 1px no-repeat;
 }
 .project-preview-card .mobile-project-info::before,
 .project-preview-card .mobile-project-info::after {
   content: '';
   position: absolute;
   top: 8px;
-  bottom: 10px;
+  bottom: 2px;
   width: 1px;
   border-radius: 999px;
   background: var(--hairline);
@@ -55,7 +56,7 @@
 .project-preview-card .mobile-project-info[data-mobile-project-info-creator='false'] {
   grid-template-columns: minmax(0, 1fr) 44px;
 }
-/* Two/three-column cards keep project copy across the full artwork width.
+/* Compact phone cards and every desktop density use the full artwork width.
    The existing details target sits on the artwork rather than reserving a row. */
 .project-preview-card .mobile-project-info[data-compact] {
   display: block;
@@ -67,6 +68,13 @@
 .project-preview-card .mobile-project-info[data-compact] .mobile-project-info-meta {
   margin-top: 3px;
   font-size: clamp(10px, 6.5cqi, 12px);
+}
+/* Desktop density can leave less room than even a four-digit year needs. */
+.codex-shell[data-presentation='web'] .mobile-project-info[data-compact] .mobile-project-info-meta {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 /* Keep the existing one-column layout while page browsing is suspended. */
 .project-preview-card .mobile-project-info[data-single-preview] {

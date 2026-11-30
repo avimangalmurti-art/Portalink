@@ -25,6 +25,7 @@ const project = { id: 'project', title: 'Report', summary: 'Published research',
 const detailsButton = node => node.type === 'button' && node.props['aria-label'] === `Show details for ${project.title}`;
 const artworkFrame = node => node.props['data-packing-base'] !== undefined;
 const mobileInfo = node => node.props['data-mobile-project-info'] !== undefined;
+const allColumns = Array.from({ length: 13 }, (_, index) => index + 1);
 
 function cardHarness(presentation = 'mobile', inlineContent = {}) {
   const imports = [];
@@ -101,6 +102,7 @@ test('one-column cards select the inline surface and information popup while den
     const [info, duplicate] = nodes(tree).filter(detailsButton);
     assert.ok(info); assert.equal(duplicate, undefined);
     assert.equal(info.props['aria-haspopup'], 'dialog');
+    assert.equal(info.props['data-ui-shape'], presentation === 'web' ? 'capsule' : 'icon');
     assert.equal(nodes(info).find(node => node.type === 'interface-icon').props.icon, 'horizontal-dots');
     assert.equal(nodes(frame).some(detailsButton), presentation === 'web');
     assert.equal(nodes(tree).some(mobileInfo), presentation === 'mobile');
@@ -128,6 +130,22 @@ test('one-column cards select the inline surface and information popup while den
       if (props.disabled) assert.equal(button, undefined);
       else assert.ok(button?.props.className.includes('mobile-preview-details'));
     }
+    if (presentation === 'web') {
+      const publishedAt = '2026-10-14T12:00:00.000Z';
+      const optedIn = h.render({ showMobileMetadata: true, project: { ...project, publishedAt } });
+      const elements = nodes(optedIn), row = elements.find(mobileInfo), artwork = elements.find(artworkFrame);
+      assert.ok(row); assert.equal(row.props['data-compact'], true);
+      assert.equal(row.props['data-mobile-project-info-creator'], false);
+      assert.equal(textContent(row).includes(creator.name), false);
+      assert.equal(nodes(row).find(node => node.type === 'time')?.props.dateTime, publishedAt);
+      assert.equal(elements.find(node => node.type === h.LazyExtension && node.props.onSelect).props.position, selected,
+        'WEB one-column metadata preserves the selected inline page');
+      assert.equal(h.contentRequests.at(-1).enabled, true);
+      assert.equal(elements.filter(detailsButton).length, 1);
+      assert.equal(nodes(artwork).filter(detailsButton).length, 1);
+      assert.equal(nodes(artwork).find(detailsButton).props['data-ui-shape'], 'capsule', 'WEB inline details retains its capsule shape with metadata enabled');
+      assert.equal(nodes(row).filter(detailsButton).length, 0);
+    }
   }
 });
 
@@ -150,6 +168,7 @@ test('a MOBILE one-column static preview retains its creator policy, stacked foo
     assert.equal(nodes(frame).filter(detailsButton).length, 0);
     const [details, duplicate] = nodes(row).filter(detailsButton);
     assert.ok(details?.props.className.includes('mobile-project-info-menu')); assert.equal(duplicate, undefined);
+    assert.equal(details.props['data-ui-shape'], 'icon');
     assert.equal(elements.filter(detailsButton).length, 1);
     details.props.onClick({ preventDefault() {}, stopPropagation() {} });
     assert.equal(h.detailsCount(), 1); assert.equal(h.openCount(), 0);
@@ -158,14 +177,14 @@ test('a MOBILE one-column static preview retains its creator policy, stacked foo
   }
 });
 
-test('two/three-column profile and Explore metadata omits creator identity on BOTH without loading inline pages', () => {
+test('profile and Explore metadata omits identity at every WEB density and MOBILE two/three columns without loading inline pages', () => {
   const publishedAt = '2026-10-14T12:00:00.000Z';
   const contexts = [
     { showCreator: false, showMobileCreator: false },
     { showCreator: false, showMobileCreator: true, creatorHref: '/share/creator' },
     { className: 'explore-feed-card', showCreator: true, showMobileCreator: true },
   ];
-  for (const presentation of ['mobile', 'web']) for (const columns of [2, 3]) for (const context of contexts) {
+  for (const presentation of ['mobile', 'web']) for (const columns of presentation === 'web' ? allColumns : [2, 3]) for (const context of contexts) {
     const h = cardHarness(presentation); h.setColumns(columns);
     const tree = h.render({ ...context, showMobileMetadata: true, project: { ...project, publishedAt } });
     const elements = nodes(tree), frame = elements.find(artworkFrame), row = elements.find(mobileInfo);
@@ -178,12 +197,13 @@ test('two/three-column profile and Explore metadata omits creator identity on BO
     assert.equal(textContent(row).includes('·'), false);
     assert.equal(nodes(row).some(node => node.type === 'creator-avatar' || node.props['aria-label'] === `Open ${creator.name}'s profile`), false);
     assert.equal(nodes(row).find(node => node.type === 'time')?.props.dateTime, publishedAt);
-    assert.equal(elements.some(node => node.type === h.LazyExtension && node.props.onSelect), false, 'Two/three columns never create a carousel.');
+    assert.equal(elements.some(node => node.type === h.LazyExtension && node.props.onSelect), false, 'Metadata alone never creates a carousel.');
     assert.equal(tree.props['data-inline-project-pages'], undefined);
     assert.equal(h.contentRequests.at(-1).enabled, false, 'Displaying metadata does not fetch attachment pages.');
     assert.equal(nodes(row).filter(detailsButton).length, 0);
     const [details, duplicate] = nodes(frame).filter(detailsButton);
     assert.ok(details?.props.className.includes('mobile-preview-details')); assert.equal(duplicate, undefined);
+    assert.equal(details.props['data-ui-shape'], 'icon');
     assert.equal(elements.filter(detailsButton).length, 1);
     assert.equal(details.props['aria-haspopup'], 'dialog');
     nodes(frame).find(node => node.props['data-preview-open'] !== undefined).props.onClick({});
@@ -234,9 +254,9 @@ test('own-profile mobile metadata omits creator identity while keeping project t
   }
 });
 
-test('two/three-column WEB metadata keeps title/date and one artwork details control with lazy metrics and owner actions', () => {
+test('every WEB density keeps opted-in title/date and one artwork details control with lazy metrics and owner actions', () => {
   const publishedAt = '2026-10-14T12:00:00.000Z';
-  for (const columns of [2, 3]) for (const ownProfile of [false, true]) {
+  for (const columns of allColumns) for (const ownProfile of [false, true]) {
     const h = cardHarness('web'); h.setColumns(columns);
     const calls = [];
     const metrics = React.createElement('span', {}, 'Canonical metrics');
@@ -244,7 +264,7 @@ test('two/three-column WEB metadata keeps title/date and one artwork details con
     const onOpenCreator = () => calls.push('creator');
     const onOpenComments = () => calls.push('comments');
     const onWarmCreator = () => calls.push('warm');
-    const props = { showMobileMetadata: true, showMobileCreator: !ownProfile, project: { ...project, publishedAt },
+    const props = { showMobileMetadata: true, showMobileCreator: !ownProfile, showCreator: !ownProfile, project: { ...project, publishedAt },
       onOpenCreator, onOpenComments, onWarmCreator, metrics, footerEnd, deferDesktopDetails: true };
     const tree = h.render(props), elements = nodes(tree), row = elements.find(mobileInfo), frame = elements.find(artworkFrame);
     assert.ok(row); assert.equal(row.props['data-compact'], true);
@@ -255,15 +275,21 @@ test('two/three-column WEB metadata keeps title/date and one artwork details con
     assert.equal(textContent(row).includes(creator.name), false);
     assert.equal(nodes(row).some(detailsButton), false);
     assert.equal(nodes(frame).filter(detailsButton).length, 1);
+    assert.equal(nodes(frame).find(detailsButton).props['data-ui-shape'], 'icon');
     assert.equal(elements.filter(detailsButton).length, 1);
     assert.equal(tree.props['data-inline-project-pages'], undefined);
     assert.equal(h.contentRequests.at(-1).enabled, false, 'Reading metadata never fetches attachment pages');
     assert.deepEqual({ ...frame.props.style }, { aspectRatio: .75, height: 'var(--project-cover-height, auto)' });
     const extension = elements.find(node => node.type === h.LazyExtension);
-    assert.ok(extension); assert.equal(extension.props.showCreator, false, 'The hover extension does not repeat identity or reveal it on an own profile');
+    const keepsHoverCreator = !ownProfile && columns !== 2 && columns !== 3;
+    assert.ok(extension); assert.equal(extension.props.showCreator, keepsHoverCreator,
+      'New title/date footers preserve existing WEB hover attribution at one/four–thirteen columns while respecting creator opt-out');
     assert.equal(extension.props.metrics, metrics); assert.equal(extension.props.footerEnd, footerEnd);
     assert.equal(extension.props.showEngagementMetrics, true); assert.equal(extension.props.onOpenComments, onOpenComments);
     assert.equal(extension.props.deferUntilExpanded, true);
+    const expandedExtension = nodes(h.render(props, true)).find(node => node.type === h.LazyExtension);
+    assert.equal(expandedExtension.props.expanded, true);
+    assert.equal(expandedExtension.props.showCreator, keepsHoverCreator, 'Expanding details retains the same density and owner identity policy');
     assert.equal(h.openCount(), 0);
     nodes(frame).find(detailsButton).props.onClick({ preventDefault() {}, stopPropagation() {} });
     assert.equal(h.detailsCount(), 1); assert.equal(h.openCount(), 0);
@@ -278,12 +304,12 @@ test('two/three-column WEB metadata keeps title/date and one artwork details con
   }
 });
 
-test('WEB dense/custom/disabled cards retain their original artwork and metadata loading contracts', () => {
+test('Home opt-out and MOBILE dense cards retain their original artwork and metadata loading contracts', () => {
   const h = cardHarness('web');
-  for (const columns of [1, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]) {
+  for (const columns of allColumns) {
     h.setColumns(columns);
-    const tree = h.render({ showMobileMetadata: true });
-    assert.equal(nodes(tree).some(mobileInfo), false, `${columns}-column WEB cards keep their compact presentation`);
+    const tree = h.render({ showMobileMetadata: false, showMobileCreator: false });
+    assert.equal(nodes(tree).some(mobileInfo), false, `${columns}-column WEB Home cards retain their metadata opt-out`);
     assert.ok(nodes(nodes(tree).find(artworkFrame)).find(detailsButton));
     assert.equal(nodes(tree).find(node => node.type === h.LazyExtension).props.showCreator, true);
     assert.equal(h.contentRequests.at(-1).enabled, false);
@@ -308,16 +334,16 @@ test('WEB dense/custom/disabled cards retain their original artwork and metadata
   assert.equal(nodes(identityOnly).some(node => node.type === h.LazyExtension), false, 'Metadata-only cards do not import an empty hover extension');
 });
 
-test('mobile metadata options preserve WEB extensions and custom or disabled artwork contracts', () => {
+test('metadata opt-out preserves WEB identity while custom and disabled artwork keep their contracts at every density', () => {
   const desktop = cardHarness('web');
-  const webTree = desktop.render({ showMobileMetadata: true, showMobileCreator: false }, true);
+  const webTree = desktop.render({ showMobileMetadata: false, showMobileCreator: false }, true);
   assert.equal(nodes(webTree).some(mobileInfo), false);
   const extension = nodes(webTree).find(node => node.type === desktop.LazyExtension);
   assert.ok(extension);
-  assert.equal(extension.props.showCreator, true, 'Mobile creator hiding leaves desktop attribution intact');
+  assert.equal(extension.props.showCreator, true, 'Metadata opt-out retains desktop attribution regardless of the MOBILE creator option');
   assert.ok(nodes(nodes(webTree).find(artworkFrame)).find(detailsButton));
 
-  for (const presentation of ['mobile', 'web']) for (const columns of [2, 3]) for (const props of [{ showMobileMetadata: false }, { cover: React.createElement('span', {}, 'Saved page') }, { disabled: true }]) {
+  for (const presentation of ['mobile', 'web']) for (const columns of presentation === 'web' ? allColumns : [1, 2, 3]) for (const props of [{ showMobileMetadata: false }, { cover: React.createElement('span', {}, 'Saved page') }, { disabled: true }]) {
     const h = cardHarness(presentation); h.setColumns(columns);
     const tree = h.render({ showMobileMetadata: true, ...props });
     assert.equal(nodes(tree).some(mobileInfo), false);
