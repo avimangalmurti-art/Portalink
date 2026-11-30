@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const poster = readFileSync(new URL('../src/components/ui/splashPoster.ts', import.meta.url), 'utf8').match(/SPLASH_POSTER_DATA_URL = '([^']+)'/)[1];
 
-test('the legacy auth artwork stays intact while main startup exposes new platform-specific first frames', () => {
+test('main startup retains its artwork behind a neutral canvas until the account opening is selected', () => {
   const preboot = html.slice(html.indexOf('id="portalink-preboot"'), html.indexOf('<script type="module" src="/src/index.tsx"'));
   assert.ok(preboot.includes(`src="${poster}"`));
   assert.doesNotMatch(preboot, /<video[^>]*\ssrc=/, 'No old video request is issued while parsing startup');
@@ -17,7 +17,13 @@ test('the legacy auth artwork stays intact while main startup exposes new platfo
   const bytes = Buffer.from(poster.split(',')[1], 'base64');
   assert.deepEqual(bytes, readFileSync(new URL('../public/portalink-splash-first-frame.webp', import.meta.url)));
   assert.equal(createHash('sha256').update(bytes).digest('hex').slice(0, 8), 'e2c3390a', 'Original WEB/account fallback artwork stays unchanged');
-  assert.match(readFileSync(new URL('../src/components/ui/PortalinkSplashLoader.tsx', import.meta.url), 'utf8'), /SPLASH_POSTER_DATA_URL/);
+  assert.match(preboot, /^id="portalink-preboot" data-startup-selecting\b/);
+  const neutralRule = html.match(/html:root #portalink-preboot\[data-startup-selecting\][\s\S]*?\{[^}]*\}/)[0];
+  for (const kind of ['portalink-preboot-media', 'portalink-mobile-preboot', 'portalink-desktop-preboot']) assert.ok(neutralRule.includes(kind));
+  assert.match(neutralRule, /display:\s*none/);
+  const loader = readFileSync(new URL('../src/components/ui/PortalinkSplashLoader.tsx', import.meta.url), 'utf8');
+  assert.match(loader, /MOBILE_SPLASH_MEDIA/);
+  assert.doesNotMatch(loader, /\/portalink-splash-mobile\.mp4|\/portalink-welcome-loop\.webp/, 'Both account layouts use the HQ media rather than the retained legacy files.');
 });
 
 test('retained HQ account-entry poster data still matches both supplied mobile assets', () => {
@@ -34,7 +40,9 @@ test('retained HQ account-entry poster data still matches both supplied mobile a
 
 function firstPaint({ shared = false, mobile = true, appearance = 'light', installed = false, mediaQueryAvailable = true } = {}) {
   let plays = 0, pauses = 0, loads = 0, listeners = 0;
-  const video = { parentElement: { dataset: {}, style: { setProperty() {} } }, dataset: { mobileSrc: '/portalink-splash-mobile.mp4?v=9c1a9457' },
+  const properties = new Map();
+  const picture = { dataset: {}, style: { setProperty: (name, value) => properties.set(name, value) } };
+  const video = { parentElement: picture, dataset: { mobileSrc: '/portalink-splash-mobile.mp4?v=9c1a9457' },
     removeAttribute(name) { this.removedAttribute = name; },
     play() { plays++; }, pause() { pauses++; }, load() { loads++; }, addEventListener() { listeners++; } };
   const art = () => ({ dataset: { lightSrc: '/desktop-splash/poster-light.webp', darkSrc: '/desktop-splash/poster-dark.webp' } });
@@ -43,14 +51,17 @@ function firstPaint({ shared = false, mobile = true, appearance = 'light', insta
     getElementById: id => id === 'portalink-preboot-video' ? video : id === 'portalink-desktop-preboot-poster' ? desktopPoster : id === 'portalink-mobile-preboot-poster' ? mobilePoster : null };
   const window = mediaQueryAvailable ? { matchMedia: query => ({ matches: query === '(max-width: 639px)' && mobile }) } : {};
   vm.runInNewContext(html.match(/<script data-portalink-early-video>([\s\S]*?)<\/script>/)[1], { document, window });
-  return { video, desktopPoster, mobilePoster, plays, pauses, loads, listeners };
+  return { video, picture, properties, desktopPoster, mobilePoster, plays, pauses, loads, listeners };
 }
 
-test('MOBILE and WEB first paint request only their selected theme poster and never the old startup clip', () => {
+test('MOBILE and WEB first paint establish geometry without requesting either audience artwork or playing media', () => {
   for (const mobile of [true, false]) for (const appearance of ['light', 'dark']) {
     const f = firstPaint({ mobile, appearance });
-    assert.equal((mobile ? f.mobilePoster : f.desktopPoster).src, `/desktop-splash/poster-${appearance}.webp`);
-    assert.equal((mobile ? f.desktopPoster : f.mobilePoster).src, undefined, 'The opposite presentation does not request artwork');
+    assert.equal(f.mobilePoster.src, undefined); assert.equal(f.desktopPoster.src, undefined);
+    assert.equal(f.video.dataset.portalinkPresentation, mobile ? 'mobile' : 'web');
+    assert.equal(f.picture.dataset.portalinkPresentation, mobile ? 'mobile' : 'web');
+    assert.equal(f.video.width, mobile ? 1152 : 512); assert.equal(f.video.height, mobile ? 1704 : 720);
+    assert.equal(f.properties.get('--portalink-media-ratio'), String(f.video.width / f.video.height));
     assert.equal(f.video.src, undefined); assert.equal(f.video.removedAttribute, 'autoplay');
     assert.equal(f.plays, 0); assert.equal(f.pauses, 1); assert.equal(f.loads, 0); assert.equal(f.listeners, 0);
   }
@@ -63,14 +74,16 @@ test('public entries retain their own loading owner and an obsolete installed ma
     assert.equal(shared.video.src, undefined); assert.equal(shared.plays, 0);
   }
   const installed = firstPaint({ installed: true, appearance: 'dark' });
-  assert.equal(installed.mobilePoster.src, '/desktop-splash/poster-dark.webp');
+  assert.equal(installed.mobilePoster.src, undefined); assert.equal(installed.desktopPoster.src, undefined);
   assert.equal(installed.video.src, undefined); assert.equal(installed.loads, 0);
+  assert.equal(installed.plays, 0); assert.equal(installed.video.dataset.portalinkPresentation, 'mobile');
   assert.doesNotMatch(html, /<script[^>]+src="\/portalink-mobile-launch\.js/);
 });
 
 test('first paint remains safe without matchMedia and its phone geometry matches the responsive runtime stage', () => {
   const f = firstPaint({ mediaQueryAvailable: false });
-  assert.equal(f.desktopPoster.src, '/desktop-splash/poster-light.webp'); assert.equal(f.video.src, undefined);
+  assert.equal(f.desktopPoster.src, undefined); assert.equal(f.mobilePoster.src, undefined); assert.equal(f.video.src, undefined);
+  assert.equal(f.video.width, 512); assert.equal(f.video.height, 720); assert.equal(f.plays, 0);
   const compact = text => text.replace(/\s+/g, '');
   const width = 'width:min(calc(100vw-76px),344px,calc(86svh*.676))';
   assert.ok(compact(html).includes(width));
