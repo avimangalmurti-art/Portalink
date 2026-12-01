@@ -1,6 +1,7 @@
 import { sourceModule } from './helpers/source-module.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { setImmediate } from 'node:timers/promises';
 import test from 'node:test';
 import vm from 'node:vm';
 import React from 'react';
@@ -37,7 +38,7 @@ function assertNoAiVerification(tree) {
   assert.equal(nodes(tree).some(node => node.type === MediaCommentsPopover && node.props.label === 'AI verification'), false);
 }
 
-function harness({ signedIn = true, mobile = true, readOnlyShare = false, empty = false, engagement = {}, mediaKind = 'video', search = '', hash = '', lifecycle = false, openingStage = null, sourceTransform = source => source } = {}) {
+function harness({ signedIn = true, mobile = true, readOnlyShare = false, empty = false, engagement = {}, mediaKind = 'video', search = '', hash = '', lifecycle = false, openingStage = null, sourceTransform = source => source, audioPlayback } = {}) {
   engagement = { isPending: () => false, isEngaged: () => false, canEngage: true, isResolving: false, ...engagement };
   const slots = []; let cursor = 0, panel = null, dirty = false, lastOverrides = {}, childEffect = null;
   const pending = { layout: [], passive: [] };
@@ -104,10 +105,16 @@ function harness({ signedIn = true, mobile = true, readOnlyShare = false, empty 
     if (name.endsWith('/MobilePageContext')) return { MobilePageContext: { Provider: 'mobile-page-context' } };
     if (name.endsWith('/MobileContextActions')) return { MobileContextButton: 'context-button', useMobileActions: () => ({ open(model) { optionCalls.push(model); } }), useMobileScreenActions(model, priority, onOpen) { screenActions.push({model,priority,onOpen}); } };
     if (name.endsWith('/MobileBackNavigation')) return { useMobileScreenActive: () => screenActive };
-    if (name.endsWith('/profileAudioPlayback')) return { suspendProfileAudioForVideo: () => {
-      audioInterruptions.push('video opened');
-      return () => { audioInterruptions.push('video left'); };
-    } };
+    if (name.endsWith('/profileAudioPlayback')) return audioPlayback ?? {
+      suspendProfileAudioForVideo: () => {
+        audioInterruptions.push('video opened');
+        return () => { audioInterruptions.push('video left'); };
+      },
+      suspendProfileAudioForMedia: () => {
+        audioInterruptions.push('audio selected');
+        return () => { audioInterruptions.push('audio left'); };
+      },
+    };
     if (name.endsWith('/MediaInteractionBar')) return { MediaInteractionBar: 'media-interaction-bar' };
     if (name.endsWith('/AttachmentRenderer')) return { AttachmentRenderer };
     if (name.endsWith('/audioVisual')) return audioVisual;
@@ -143,7 +150,14 @@ function harness({ signedIn = true, mobile = true, readOnlyShare = false, empty 
   } });
   const attachments = empty ? [] : ['first', 'second'].map(id => ({ id, kind: mediaKind, displayName: id, typeLabel: 'Video' }));
   const index = React.createElement('aside', { 'data-project-index-panel': '' }, React.createElement('button', { onClick: () => { panel = null; }, 'aria-label': 'Collapse document list' }));
+  let unmounted = false;
   return { gates, attachments, optionCalls, screenActions, sharedTargets, copies, serviceIds, viewerMemory, memoryWrites, swipeCalls, swipeHandlers, navigationCalls, outsideCalls, readingScroll, onBack, audioInterruptions, openIndex() { panel = 'index'; }, setScreenActive(active) { screenActive = active; },
+    unmount() {
+      if (unmounted) return;
+      unmounted = true;
+      pending.layout.length = 0; pending.passive.length = 0;
+      slots.forEach(slot => slot?.cleanup?.());
+    },
     inspectOpeningFrame() {
       reportMutation?.();
       const callbacks = [...frames.values()];
@@ -233,6 +247,136 @@ test('project audio interruption belongs to the active video, including on share
     button(tree, 'first, Video').props.onClick();
     h.commitFocusedPage(null);
     assert.deepEqual(h.audioInterruptions, ['video opened', 'video left', 'video opened', 'video left']);
+  }
+});
+
+test('only shared audio selection interrupts before the deferred player opens, across MOBILE and WEB', () => {
+  for (const mobile of [true, false]) for (const readOnlyShare of [true, false]) {
+    const h = harness({ mobile, readOnlyShare, lifecycle: true, mediaKind: 'image' });
+    const audio = { id: 'audio', kind: 'audio', displayName: 'Track', typeLabel: 'Audio', sourceUrl: '/track.m4a' };
+    const unavailable = { id: 'pending', kind: 'audio', displayName: 'Pending track', typeLabel: 'Audio', status: 'processing' };
+    const video = { id: 'video', kind: 'video', displayName: 'Clip', typeLabel: 'Video' };
+    const attachments = [{ ...h.attachments[0], typeLabel: 'Image' }, audio, unavailable, video];
+    let tree = h.commitFocusedPage(null, { attachments });
+    const select = label => {
+      button(tree, label).props.onClick();
+      tree = h.commitFocusedPage(null);
+    };
+    select('Track, Audio');
+    assert.equal(nodes(tree).find(node => node.type === AttachmentRenderer).props.attachment, audio);
+    assert.deepEqual(h.audioInterruptions, readOnlyShare ? ['audio selected'] : [], 'The viewer must own selection before its unmounted lazy child can play');
+    select('Pending track, Audio');
+    assert.deepEqual(h.audioInterruptions, readOnlyShare ? ['audio selected'] : [], 'Audio-to-audio changes retain one hold even without a playable source');
+    tree = h.commitFocusedPage(null, { attachments: attachments.map(item => item === unavailable ? { ...item, status: 'processing-failed' } : item) });
+    assert.deepEqual(h.audioInterruptions, readOnlyShare ? ['audio selected'] : [], 'An unavailable selection still owns the shared listening context');
+    select('first, Image');
+    assert.deepEqual(h.audioInterruptions, readOnlyShare ? ['audio selected', 'audio left'] : []);
+    select('Clip, Video');
+    assert.equal(h.audioInterruptions.at(-1), 'video opened', 'Existing platform and shared video selection behavior remains');
+    select('Track, Audio');
+    assert.deepEqual(h.audioInterruptions.slice(-2), readOnlyShare ? ['video left', 'audio selected'] : ['video opened', 'video left']);
+    h.setScreenActive(false); tree = h.commitFocusedPage(null);
+    assert.equal(nodes(tree).find(node => node.type === AttachmentRenderer).props.videoActive, false);
+    if (readOnlyShare) assert.equal(h.audioInterruptions.at(-1), 'audio left');
+    h.setScreenActive(true); h.commitFocusedPage(null);
+    if (readOnlyShare) assert.equal(h.audioInterruptions.at(-1), 'audio selected');
+    const beforeUnmount = h.audioInterruptions.length;
+    h.unmount(); h.unmount();
+    assert.equal(h.audioInterruptions.length, beforeUnmount + (readOnlyShare ? 1 : 0), 'Unmount releases the selection exactly once');
+    assert.equal(h.audioInterruptions.filter(value => value === 'audio selected').length, readOnlyShare ? 3 : 0, 'Platform audio keeps its existing actual-play-only lifecycle');
+  }
+});
+
+function soundtrackPlayback() {
+  const players = [], attempts = [];
+  class NativeAudio extends EventTarget {
+    paused = true; ended = false; error = null; currentTime = 0; duration = 180; volume = 1;
+    constructor() { super(); players.push(this); }
+    play() {
+      attempts.push({ source: this.src, position: this.currentTime });
+      this.paused = false;
+      queueMicrotask(() => { if (!this.paused) this.dispatchEvent(new Event('playing')); });
+      return Promise.resolve();
+    }
+    pause() {
+      if (this.paused) return;
+      this.paused = true;
+      queueMicrotask(() => this.dispatchEvent(new Event('pause')));
+    }
+    removeAttribute(name) { if (name === 'src') this.src = ''; }
+    load() { this.currentTime = 0; }
+  }
+  const playback = sourceModule('src/features/profile/profileAudioPlayback.ts', {}, { Audio: NativeAudio, DOMException, queueMicrotask, navigator: {} });
+  const track = { key: 'creator/soundtrack', url: 'https://audio.example.invalid/profile.m4a' };
+  playback.setProfileAudioAccount('account');
+  playback.setProfileAudioQueue('creator', [track], true);
+  const player = players.find(item => item.preload === 'metadata');
+  player.currentTime = 37; player.dispatchEvent(new Event('timeupdate'));
+  playback.setProfileAudioVolume(.35);
+  return { playback, track, player, attempts };
+}
+
+test('shared selection and native-play holds use the real coordinator and resume only after both release', async () => {
+  for (const mobile of [true, false]) {
+    const { playback, player, attempts, track } = soundtrackPlayback();
+    await setImmediate();
+    assert.equal(player.paused, false);
+    const h = harness({ mobile, readOnlyShare: true, lifecycle: true, mediaKind: 'audio', audioPlayback: playback });
+    h.commitFocusedPage(null);
+    assert.equal(player.paused, true, 'Opening shared audio pauses before a native project Play event');
+    assert.equal(playback.getProfileAudioSnapshot().wantsPlayback, true);
+    assert.equal(playback.getProfileAudioSnapshot().videoOpen, true);
+    const releaseNativePlay = playback.suspendProfileAudioForMedia();
+    releaseNativePlay(); releaseNativePlay(); await setImmediate();
+    assert.equal(player.paused, true, 'Native Pause/end cannot release the still-selected shared audio');
+    assert.equal(attempts.length, 1);
+    const releaseReplayedNative = playback.suspendProfileAudioForMedia();
+    h.unmount(); await setImmediate();
+    assert.equal(player.paused, true, 'Reader cleanup cannot release a remaining native-play hold');
+    assert.equal(attempts.length, 1);
+    releaseReplayedNative(); await setImmediate();
+    assert.equal(player.paused, false);
+    assert.equal(playback.getProfileAudioSnapshot().videoOpen, false);
+    assert.equal(playback.getProfileAudioSnapshot().key, track.key);
+    assert.equal(playback.getProfileAudioSnapshot().position, 37);
+    assert.equal(playback.getProfileAudioSnapshot().volume, .35);
+    assert.deepEqual(attempts, [{ source: track.url, position: 0 }, { source: track.url, position: 37 }]);
+    playback.clearProfileAudio();
+  }
+});
+
+test('shared audio release cannot override a manual soundtrack Pause before or after cleanup schedules resume', async () => {
+  for (const mobile of [true, false]) for (const pauseAfterCleanup of [true, false]) {
+    const { playback, player, attempts, track } = soundtrackPlayback();
+    await setImmediate();
+    const h = harness({ mobile, readOnlyShare: true, lifecycle: true, mediaKind: 'audio', audioPlayback: playback });
+    h.commitFocusedPage(null);
+    if (pauseAfterCleanup) h.unmount();
+    playback.toggleProfileAudio(track);
+    if (!pauseAfterCleanup) h.unmount();
+    await setImmediate();
+    assert.equal(player.paused, true);
+    assert.equal(playback.getProfileAudioSnapshot().wantsPlayback, false);
+    assert.equal(playback.getProfileAudioSnapshot().videoOpen, false);
+    assert.equal(attempts.length, 1);
+    playback.clearProfileAudio();
+  }
+});
+
+test('creator or account exit while shared audio is selected prevents old soundtrack revival on cleanup', async () => {
+  for (const mobile of [true, false]) for (const exit of ['creator', 'account']) {
+    const { playback, player, attempts } = soundtrackPlayback();
+    await setImmediate();
+    const h = harness({ mobile, readOnlyShare: true, lifecycle: true, mediaKind: 'audio', audioPlayback: playback });
+    h.commitFocusedPage(null);
+    if (exit === 'creator') playback.clearProfileAudioForProfile('creator');
+    else playback.setProfileAudioAccount('next-account');
+    h.unmount(); await setImmediate();
+    assert.equal(player.paused, true);
+    assert.equal(playback.getProfileAudioSnapshot().key, null);
+    assert.equal(playback.getProfileAudioSnapshot().videoOpen, false);
+    assert.equal(playback.getProfileAudioSnapshot().wantsPlayback, false);
+    assert.equal(attempts.length, 1);
   }
 });
 
