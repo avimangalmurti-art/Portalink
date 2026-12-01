@@ -45,6 +45,7 @@ function cardHarness(presentation = 'mobile', inlineContent = {}) {
     if (name.endsWith('/cataloguePagePosition')) return { getCataloguePagePosition: id => positions.get(id), rememberCataloguePagePosition: (id, value) => positions.set(id, value) };
     if (name.endsWith('/cataloguePageNavigation')) return { withCataloguePageTarget: href => href };
     if (name.endsWith('/useInlineProjectContent')) return { useInlineProjectContent: request => { contentRequests.push(request); return { project: request.project, metadataComplete: true, ...inlineContent }; } };
+    if (name.endsWith('/videoPlayback')) return { videoSources: attachment => [...new Set([attachment.metadata?.playbackVideo?.sourceUrl, attachment.sourceUrl].filter(Boolean))] };
     if (name === './inlineProjectPageModel') return { normalizeInlineProjectPosition: (_, position) => position, inlinePositionMatches: (left, right) => left === right };
     if (name.endsWith('/MobileContextActions')) return { useMobileActions: () => ({ open() {} }) };
     if (name.endsWith('/InterfaceIcon')) return { InterfaceIcon: 'interface-icon' };
@@ -87,6 +88,71 @@ test('shared bitmap cards do not load the animated extension on WEB or MOBILE, e
     assert.equal(h.openCount(), 2);
     assert.equal(h.detailsCount(), presentation === 'mobile' ? 2 : 0);
     assert.ok(!h.imports.includes('./ProjectPreviewExtension'));
+  }
+});
+
+test('WEB and MOBILE video covers lazily resolve the selected attachment and cap only opted-in previews', () => {
+  const videoProject = { ...project, coverKind: 'video', cover: '/poster.webp', attachments: [], coverThumbnail: { sourceAttachmentId: 'selected-video' } };
+  const selected = { id: 'selected-video', kind: 'video', sourceUrl: '/original.mov', metadata: { playbackVideo: { sourceUrl: '/compatible.mp4' }, coverFrame: { x: .2, y: .6, zoom: 1.5 } } };
+  for (const presentation of ['web', 'mobile']) {
+    const h = cardHarness(presentation, { project: { ...videoProject, attachments: [{ id: 'other', kind: 'video', sourceUrl: '/wrong.mp4' }, selected] } });
+    for (const inline of [false, true]) {
+      h.setInline(inline);
+      const tree = h.render({ project: videoProject, videoCoverAutoplay: 'active' });
+      const inlineSurface = nodes(tree).find(node => node.type === h.LazyExtension && node.props.onSelect);
+      const cover = nodes(inlineSurface ? inlineSurface.props.cover : tree).find(node => node.type === 'cover');
+      assert.deepEqual(Array.from(cover.props.autoplaySources), ['/compatible.mp4', '/original.mov']);
+      assert.equal(cover.props.previewSeconds, 5);
+      assert.equal(cover.props.frame, selected.metadata.coverFrame);
+      assert.equal(h.contentRequests.at(-1).enabled, true);
+      assert.equal(h.contentRequests.at(-1).creatorId, creator.id);
+    }
+    h.setInline(false);
+    for (const props of [{ active: false }, { videoCoverAutoplay: 'paused' }]) {
+      const cover = nodes(h.render({ project: videoProject, videoCoverAutoplay: 'active', ...props })).find(node => node.type === 'cover');
+      assert.deepEqual(Array.from(cover.props.autoplaySources), []);
+      assert.equal(h.contentRequests.at(-1).enabled, false);
+    }
+    for (const props of [{ videoCoverAutoplay: undefined }, { disabled: true }, { project }]) {
+      const cover = nodes(h.render({ project: videoProject, videoCoverAutoplay: 'active', ...props })).find(node => node.type === 'cover');
+      assert.equal(cover.props.autoplaySources, undefined);
+      assert.equal(cover.props.previewSeconds, undefined);
+      assert.equal(h.contentRequests.at(-1).enabled, false);
+    }
+    const custom = h.render({ project: videoProject, videoCoverAutoplay: 'active', cover: React.createElement('span', {}, 'Saved page') });
+    assert.equal(nodes(custom).some(node => node.type === 'cover'), false);
+    assert.equal(h.contentRequests.at(-1).enabled, false);
+  }
+});
+
+test('explicit public video previews keep original/PDF fallback restrictions and silent default cards stay static', () => {
+  const selected = { id: 'public-video', kind: 'video', sourceUrl: '/authorized.mp4' };
+  const publicProject = { ...project, coverKind: 'video', coverThumbnail: { sourceAttachmentId: selected.id }, attachments: [] };
+  for (const presentation of ['web', 'mobile']) {
+    const h = cardHarness(presentation, { project: { ...publicProject, attachments: [selected] } });
+    const props = { project: publicProject, allowPdfFallback: false, allowVideoFallback: false, videoCoverAutoplay: 'active' };
+    let cover = nodes(h.render(props)).find(node => node.type === 'cover');
+    assert.deepEqual(Array.from(cover.props.autoplaySources), ['/authorized.mp4']);
+    assert.equal(cover.props.previewSeconds, 5); assert.equal(cover.props.allowPdfFallback, false); assert.equal(cover.props.allowVideoFallback, false);
+    assert.equal(h.contentRequests.at(-1).enabled, true);
+    cover = nodes(h.render({ ...props, videoCoverAutoplay: undefined })).find(node => node.type === 'cover');
+    assert.equal(cover.props.autoplaySources, undefined); assert.equal(cover.props.allowVideoFallback, false); assert.equal(h.contentRequests.at(-1).enabled, false);
+    cover = nodes(h.render({ ...props, active: false })).find(node => node.type === 'cover');
+    assert.deepEqual(Array.from(cover.props.autoplaySources), []); assert.equal(h.contentRequests.at(-1).active, false); assert.equal(h.contentRequests.at(-1).enabled, false);
+  }
+});
+
+test('missing signed cover data retains a poster while legacy video sources need no full project read', () => {
+  for (const presentation of ['web', 'mobile']) {
+    const h = cardHarness(presentation, { metadataComplete: false });
+    const videoProject = { ...project, coverKind: 'video', coverThumbnail: { sourceAttachmentId: 'missing' }, attachments: [] };
+    const poster = nodes(h.render({ project: videoProject, videoCoverAutoplay: 'active' })).find(node => node.type === 'cover');
+    assert.equal(poster.props.thumbnail, videoProject.coverThumbnail);
+    assert.deepEqual(Array.from(poster.props.autoplaySources), []);
+    const legacy = nodes(h.render({ project: { ...videoProject, coverThumbnail: undefined, cover: '/legacy.mp4' }, videoCoverAutoplay: 'active' })).find(node => node.type === 'cover');
+    assert.deepEqual(Array.from(legacy.props.autoplaySources), ['/legacy.mp4']);
+    assert.equal(legacy.props.previewSeconds, 5);
+    assert.equal(h.contentRequests.at(-1).enabled, false);
   }
 });
 

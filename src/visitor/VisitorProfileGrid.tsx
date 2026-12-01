@@ -75,7 +75,8 @@ export function VisitorProfileGrid({ profile, categoryId, onOpen, onMessage, onB
     <ProjectPreviewCard active={active} project={project} creator={profile} onOpen={() => onOpen(categoryId ?? project.categoryId, project.id)}
       creatorHref={buildPath('sharedProfile', { profileId: profile.id })} showCreator={false} showEngagementMetrics={false}
       showMobileMetadata showMobileCreator={auth.viewerProfileId !== profile.id}
-      priority="viewport" preferCatalogueThumbnail allowPdfFallback={false} allowVideoFallback={true} sharedCoverFallback /> }));
+      priority="viewport" preferCatalogueThumbnail allowPdfFallback={false} allowVideoFallback={true}
+      videoCoverAutoplay={active ? 'active' : 'paused'} sharedCoverFallback /> }));
   return <div ref={profilePageRef} hidden={!active} aria-hidden={!active || undefined}
     style={!active ? { display: 'none' } : undefined} onClickCapture={isMobile && active ? onCaptureOpener : undefined}
     data-web-profile-header={!isMobile ? '' : undefined} data-web-launch-ready={!isMobile && active && !isJourney && !portalsView ? 'catalogue' : undefined} data-profile-journey={isJourney ? '' : undefined} data-public-image-catalogue={mobileImageCatalogue ? '' : undefined} data-profile-page="" data-public-portfolio-grid="" className="user-profile-canvas flex min-h-full w-full flex-col text-[var(--text-primary)]">

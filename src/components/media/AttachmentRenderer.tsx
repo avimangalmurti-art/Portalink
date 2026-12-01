@@ -28,6 +28,8 @@ type AttachmentRendererProps = {
   projectTitle: string;
   /** Separately uploaded artwork for an audio project. */
   artwork?: { url: string; alt: string };
+  /** The project's explicitly selected video cover, played silently with audio. */
+  audioVisual?: ProjectAttachment;
   processing?: {
     state: ProjectAttachment['status']; message: string | null;
     canRetry: boolean; isRetrying: boolean; onRetry: () => void;
@@ -53,7 +55,7 @@ type AttachmentRendererProps = {
 
 /** The shared media-kind boundary; categories never choose a file's renderer. */
 export function AttachmentRenderer({
-  projectId, attachment, imagePages, imageColumns, projectTitle, artwork, processing,
+  projectId, attachment, imagePages, imageColumns, projectTitle, artwork, audioVisual, processing,
   onDocumentPageCountResolved, onPreviewDocument, onFocusModeChange, controlsVisible,
   videoActive, inlinePreview = false, showMediaInteractions = true, isOwner = false, memoryScope = 'workspace', usePdfRanges = false, mobileProjectReader = false,
   readingMode = false, verticalReading = false, manageReadingScroll = true, readerPageRequest = null, onReaderRequestHandled, pageViewToggleRequest = 0, onClose,
@@ -81,7 +83,7 @@ export function AttachmentRenderer({
     case 'audio':
       // Real files use native audio; existing seeded work keeps its synthetic player.
       return attachment.sourceUrl ? <MediaFrame><Suspense fallback={loading}>
-        <AudioAttachment attachment={attachment} active={videoActive} />
+        <AudioAttachment attachment={attachment} active={videoActive} audioVisual={audioVisual} />
       </Suspense></MediaFrame> : <Suspense fallback={<MediaFrame>{loading}</MediaFrame>}>
         <AudioPlayer fileName={title} duration={attachment.metadata?.durationSeconds ?? 0}
           artworkUrl={artwork?.url} artworkAlt={artwork?.alt} onClose={onClose} />

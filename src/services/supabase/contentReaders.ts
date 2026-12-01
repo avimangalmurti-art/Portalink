@@ -409,16 +409,34 @@ async function loadProfiles(profileId?: string, publicOnly = false, mediaMode: '
   const categoryRows = ((categoryResult.data ?? []) as unknown as CategoryRow[]).filter(row => !publicOnly || !row.is_hidden);
   const publicCategoryIds = new Set(categoryRows.map(row => row.id));
   const projectRows = ((projectResult.data ?? []) as unknown as ProjectRow[]).filter(row => !publicOnly || (!row.is_hidden && publicCategoryIds.has(row.category_id)));
-  // Overview bitmaps already contain the selected page and crop. Their source
-  // attachments are only needed by an opened reader or editor, never this grid.
+  // Overview bitmaps already contain the selected page and crop. Only a small
+  // identity/type hint is needed to discover video covers; originals stay lazy.
+  const thumbnailSources = new Map(mediaMode === 'overview' ? projectRows.flatMap(row => {
+    const thumbnail = readCoverThumbnail(row.cover_thumbnail, row.profile_id, row.id);
+    return thumbnail ? [[row.id, thumbnail.sourceAttachmentId] as const] : [];
+  }) : []);
   const projectIds = projectRows
     .filter(row => mediaMode !== 'overview' || !readCoverThumbnail(row.cover_thumbnail, row.profile_id, row.id))
     .map((row) => row.id);
-  const [attachmentResult, featured] = await Promise.all([
+  const [attachmentResult, featured, coverKinds] = await Promise.all([
     projectIds.length > 0
       ? client.from('project_attachments').select('*').in('project_id', projectIds).order('position')
       : { data: [], error: null },
     profileId ? readFeaturedPortals(projectRows.map(row => row.id)) : undefined,
+    (async () => {
+      const kinds = new Map<string, Project['coverKind']>();
+      if (!thumbnailSources.size) return kinds;
+      try {
+        const { data, error } = await client.from('project_attachments').select('id,project_id,kind')
+          .in('id', [...new Set(thumbnailSources.values())]).in('project_id', [...thumbnailSources.keys()]);
+        if (!error) for (const row of data ?? []) {
+          if (thumbnailSources.get(row.project_id) === row.id && (row.kind === 'video' || row.kind === 'document')) {
+            kinds.set(row.project_id, row.kind);
+          }
+        }
+      } catch { /* A missing optional hint keeps the existing bitmap cover. */ }
+      return kinds;
+    })(),
   ]);
   if (attachmentResult.error) throw new Error(attachmentResult.error.message);
   let attachmentRows = (attachmentResult.data ?? []) as unknown as AttachmentRow[];
@@ -443,6 +461,7 @@ async function loadProfiles(profileId?: string, publicOnly = false, mediaMode: '
   const projectsById = await hydrateProjects(projectRows, categoryRows, attachmentRows, mediaMode === 'overview' || publicOnly ? 'cover' : 'full', featured);
   if (mediaMode === 'overview') {
     projectsById.forEach(project => {
+      project.coverKind ??= coverKinds.get(project.id);
       // The authenticated wall also uses `cover` to decide whether a published
       // project has artwork. A stored bitmap is that artwork, not an empty tile.
       project.cover ||= project.coverThumbnail?.variants.find(variant => variant.size === 800)?.sourceUrl
