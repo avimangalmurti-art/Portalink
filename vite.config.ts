@@ -22,7 +22,7 @@ export default defineConfig(({ command, mode }) => {
   if (command === 'build') requireBuildEnvironment(env)
   return {
   define: { __APP_VERSION__: JSON.stringify(appVersionHash()) },
-  plugins: [react(), sites(), publicMediaPreviewPlugin({ supabaseUrl: env.VITE_SUPABASE_URL }), sharedProfilePreloadPlugin({ supabaseUrl: env.VITE_SUPABASE_URL, publishableKey: env.VITE_SUPABASE_PUBLISHABLE_KEY }), {
+  plugins: [react(), sites(), publicMediaPreviewPlugin({ supabaseUrl: env.VITE_SUPABASE_URL, publishableKey: env.VITE_SUPABASE_PUBLISHABLE_KEY }), sharedProfilePreloadPlugin({ supabaseUrl: env.VITE_SUPABASE_URL, publishableKey: env.VITE_SUPABASE_PUBLISHABLE_KEY }), {
     name: 'portalink-visitor-entry',
     configureServer(server) {
       // Development mirrors the worker's public HTML selection without a redirect.

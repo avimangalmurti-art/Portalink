@@ -223,6 +223,51 @@ test('project audio interruption belongs to the active video, including on share
   }
 });
 
+test('MOBILE audio files retain separate paused-resume checkpoints and readable choices in workspace and public viewers', () => {
+  for (const readOnlyShare of [false, true]) {
+    const h = harness({ mediaKind: 'audio', readOnlyShare });
+    const renderer = tree => nodes(tree).find(node => node.type === AttachmentRenderer);
+    let tree = h.render();
+    assert.equal(withProp(tree, 'data-mobile-audio-project').props['data-mobile-audio-project'], true);
+    assert.equal(renderer(tree).props.audioInitialPosition, undefined);
+    renderer(tree).props.onAudioPositionChange(37.5);
+    renderer(tree).props.onAudioPositionChange(NaN);
+    renderer(tree).props.onAudioPositionChange(-1);
+    tree = h.render();
+    assert.equal(renderer(tree).props.audioInitialPosition, 37.5);
+    button(tree, 'Audio 2, second').props.onClick();
+    tree = h.render();
+    assert.equal(renderer(tree).props.attachment.id, 'second');
+    assert.equal(renderer(tree).props.audioInitialPosition, undefined);
+    renderer(tree).props.onAudioPositionChange(12);
+    button(tree, 'Audio 1, first').props.onClick();
+    tree = h.render();
+    assert.equal(renderer(tree).props.audioInitialPosition, 37.5);
+    assert.equal(h.viewerMemory.get(`${readOnlyShare ? 'shared' : 'workspace'}:project:project:audio:second`).playbackTimeSeconds, 12);
+    tree = h.render({ projectId: 'different-project' });
+    assert.equal(renderer(tree).props.audioInitialPosition, undefined, 'Another project never inherits this position');
+  }
+  const web = harness({ mediaKind: 'audio', mobile: false }).render();
+  const native = nodes(web).find(node => node.type === AttachmentRenderer);
+  assert.equal(native.props.audioInitialPosition, undefined);
+  assert.equal(native.props.onAudioPositionChange, undefined);
+  assert.equal(withProp(web, 'data-mobile-audio-project').props['data-mobile-audio-project'], undefined);
+  assert.ok(button(web, 'second, Video'), 'WEB keeps its named attachment choices');
+});
+
+test('MOBILE audio uses the creator-selected image cover and exposes original file details without substituting identity artwork', () => {
+  const h = harness({ mediaKind: 'audio' });
+  const attachments = [...h.attachments, { id: 'image-first', kind: 'image', sourceUrl: '/first.jpg', displayName: 'First image' },
+    { id: 'image-cover', kind: 'image', sourceUrl: '/cover.jpg', displayName: 'Selected cover', isCover: true }];
+  let tree = h.render({ attachments });
+  assert.equal(nodes(tree).find(node => node.type === AttachmentRenderer).props.artwork.url, '/cover.jpg');
+  button(tree, 'Show project engagement').props.onClick();
+  tree = h.render({ attachments });
+  const info = nodes(tree).find(node => node.type === FollowContentInfoPopup);
+  assert.ok(info.props.fileDetails);
+  assert.ok(nodes(info.props.fileDetails).some(node => node.type === 'dd' && node.props.children === 'first'));
+});
+
 test('only shared audio selection interrupts before the deferred player opens, across MOBILE and WEB', () => {
   for (const mobile of [true, false]) for (const readOnlyShare of [true, false]) {
     const h = harness({ mobile, readOnlyShare, lifecycle: true, mediaKind: 'image' });
@@ -232,7 +277,8 @@ test('only shared audio selection interrupts before the deferred player opens, a
     const attachments = [{ ...h.attachments[0], typeLabel: 'Image' }, audio, unavailable, video];
     let tree = h.commitFocusedPage(null, { attachments });
     const select = label => {
-      button(tree, label).props.onClick();
+      const mobileLabels = { 'Track, Audio': 'Audio 1, Track', 'Pending track, Audio': 'Audio 2, Pending track', 'first, Image': 'Image, first', 'Clip, Video': 'Video, Clip' };
+      button(tree, mobile ? mobileLabels[label] : label).props.onClick();
       tree = h.commitFocusedPage(null);
     };
     select('Track, Audio');
@@ -1182,7 +1228,7 @@ test('mobile density is scoped to the open project and attachment and member cha
   counter(tree).props.density.onCommit(3); // Member has no persistence callback.
   tree = h.render(props);
   assert.equal(media(tree).props.imageColumns, 3);
-  button(tree, 'second, Video').props.onClick();
+  button(tree, 'Document 2, second').props.onClick();
   tree = h.render(props);
   assert.equal(media(tree).props.attachment.id, 'second');
   assert.equal(media(tree).props.imageColumns, 1);
@@ -1759,9 +1805,9 @@ test('mobile content bar retains portal, information and creator navigation for 
     assert.equal(controls[0].props['aria-label'], 'Open portal');
     assert.equal(controls.length, 3);
     assert.equal(controls[1].props['aria-label'], readOnlyShare ? 'Show project information' : 'Show project engagement');
-    assert.equal(controls[1].props.children.props.className, 'reader-info-glyph');
-    assert.equal(controls[1].props.children.props.children, 'i');
-    assert.equal(controls[1].props.children.props['aria-hidden'], 'true');
+    const glyph = React.Children.toArray(controls[1].props.children).find(child => child.props?.className === 'reader-info-glyph');
+    assert.equal(glyph.props.children, 'i');
+    assert.equal(glyph.props['aria-hidden'], 'true');
     assert.equal(controls[2].props['aria-label'], 'View Creator profile');
     controls[0].props.onClick();
     assert.equal(withProp(h.render(), 'data-mobile-combined-rail').props['data-mobile-combined-rail'], '');

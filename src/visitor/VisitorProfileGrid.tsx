@@ -71,6 +71,17 @@ export function VisitorProfileGrid({ profile, categoryId, onOpen, onMessage, onB
   const projects = useMemo(() => categoryId ? profile.projects.filter(project => projectBelongsToPortal(project, categoryId)) : profile.projects, [profile.projects, categoryId]);
   const contentGutter = !isMobile && imageCatalogue && projects.length > 0 ? 'px-[12px]' : 'px-[var(--content-gutter)]';
   const links = resolveProfileLinks(profile.links, profile.socialLinks);
+  const appearance = appearanceControls && <div className={`public-profile-appearance-controls flex shrink-0 ${isMobile ? 'items-center gap-1' : 'flex-col'}`} role="group" aria-label="Catalogue appearance">
+    {isMobile && <button type="button" data-ui-control="icon" data-control-size="md" data-control-variant="ghost" data-system-color=""
+      aria-label={appearanceControls.theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+      onClick={() => appearanceControls.onThemeChange(appearanceControls.theme === 'dark' ? 'light' : 'dark')}>
+      <InterfaceIcon icon={appearanceControls.theme === 'dark' ? SunIcon : MoonIcon} size="md" />
+    </button>}
+    <AppearanceSwitch label="High Contrast" showLabel={!isMobile} isOn={appearanceControls.highContrast}
+      onToggle={() => appearanceControls.onHighContrastChange(!appearanceControls.highContrast)} />
+    {!isMobile && <AppearanceSwitch label="Translucency" showLabel isOn={!appearanceControls.reduceTranslucency}
+      onToggle={() => appearanceControls.onReduceTranslucencyChange(!appearanceControls.reduceTranslucency)} />}
+  </div>;
   const items = projects.map(project => ({ key: project.id, ratio: getProjectAspectRatio(project), content:
     <ProjectPreviewCard active={active} project={project} creator={profile} onOpen={() => onOpen(categoryId ?? project.categoryId, project.id)}
       creatorHref={buildPath('sharedProfile', { profileId: profile.id })} showCreator={false} showEngagementMetrics={false}
@@ -98,25 +109,17 @@ export function VisitorProfileGrid({ profile, categoryId, onOpen, onMessage, onB
             </div>
           </div>
         </div>
-        {appearanceControls && <div className={`public-profile-appearance-controls flex shrink-0 ${isMobile ? 'items-center gap-1' : 'flex-col'}`} role="group" aria-label="Catalogue appearance">
-          {isMobile && <button type="button" data-ui-control="icon" data-control-size="md" data-control-variant="ghost" data-system-color=""
-            aria-label={appearanceControls.theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-            onClick={() => appearanceControls.onThemeChange(appearanceControls.theme === 'dark' ? 'light' : 'dark')}>
-            <InterfaceIcon icon={appearanceControls.theme === 'dark' ? SunIcon : MoonIcon} size="md" />
-          </button>}
-          <AppearanceSwitch label="High Contrast" showLabel={!isMobile} isOn={appearanceControls.highContrast}
-            onToggle={() => appearanceControls.onHighContrastChange(!appearanceControls.highContrast)} />
-          {!isMobile && <AppearanceSwitch label="Translucency" showLabel isOn={!appearanceControls.reduceTranslucency}
-            onToggle={() => appearanceControls.onReduceTranslucencyChange(!appearanceControls.reduceTranslucency)} />}
-        </div>}
+        {!isMobile && appearance}
       </header>
       <MobileProfileHeaderDetails scope={profile.id} active={active}>
       {!isJourney && <header id="profile-navigation-tools" className="user-profile-canvas ps-panel-toolbar global-control-header profile-navigation-header side-panel-content-inset relative z-20 w-full">
         <div className="side-panel-control-row w-full min-w-0 flex-wrap">
           <div data-mobile-profile-links="" className="w-full min-w-0 basis-full"><PlatformGrid links={links} profileName={profile.name} isSharedView onOpenBio={() => setBioOpen(true)}
             onMessage={onMessage} profileAudio={{ profileId: profile.id, accountId: auth.user?.id ?? null, profileAvatar: profile.avatar, editable: false, active: active && !auth.isInitializing && !categoryId && !portalsView }} /></div>
+          {isMobile && appearance}
         </div>
       </header>}
+      {isMobile && isJourney && appearance && <div className="public-profile-appearance-row">{appearance}</div>}
       {isMobile && isJourney && <div className="timeline-header-controls" ref={setTimelineToolbarHost} />}
       {isMobile && imageCatalogue && <DensitySeparator columns={density.columns} onChange={density.setColumns} onPreview={density.previewColumns} label="Projects per row" />}
       </MobileProfileHeaderDetails>

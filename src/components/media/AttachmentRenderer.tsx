@@ -28,6 +28,8 @@ type AttachmentRendererProps = {
   projectTitle: string;
   /** Separately uploaded artwork for an audio project. */
   artwork?: { url: string; alt: string };
+  audioInitialPosition?: number;
+  onAudioPositionChange?: (seconds: number) => void;
   processing?: {
     state: ProjectAttachment['status']; message: string | null;
     canRetry: boolean; isRetrying: boolean; onRetry: () => void;
@@ -53,7 +55,7 @@ type AttachmentRendererProps = {
 
 /** The shared media-kind boundary; categories never choose a file's renderer. */
 export function AttachmentRenderer({
-  projectId, attachment, imagePages, imageColumns, projectTitle, artwork, processing,
+  projectId, attachment, imagePages, imageColumns, projectTitle, artwork, audioInitialPosition, onAudioPositionChange, processing,
   onDocumentPageCountResolved, onPreviewDocument, onFocusModeChange, controlsVisible,
   videoActive, inlinePreview = false, showMediaInteractions = true, isOwner = false, memoryScope = 'workspace', usePdfRanges = false, mobileProjectReader = false,
   readingMode = false, verticalReading = false, manageReadingScroll = true, readerPageRequest = null, onReaderRequestHandled, pageViewToggleRequest = 0, onClose,
@@ -79,9 +81,11 @@ export function AttachmentRenderer({
   const documentLoading = <div data-page-loading="" data-initial-page-loading="">{loading}</div>;
   switch (attachment.kind) {
     case 'audio':
-      // Real files use native audio; existing seeded work keeps its synthetic player.
-      return attachment.sourceUrl ? <MediaFrame><Suspense fallback={loading}>
-        <AudioAttachment attachment={attachment} active={videoActive} />
+      // A temporarily unavailable upload must never become a simulated player.
+      // Only legacy seeded work without a stored file keeps that presentation.
+      return attachment.sourceUrl || attachment.storagePath ? <MediaFrame><Suspense fallback={loading}>
+        <AudioAttachment attachment={attachment} active={videoActive} artwork={artwork}
+          initialPosition={audioInitialPosition} onPositionChange={onAudioPositionChange} />
       </Suspense></MediaFrame> : <Suspense fallback={<MediaFrame>{loading}</MediaFrame>}>
         <AudioPlayer fileName={title} duration={attachment.metadata?.durationSeconds ?? 0}
           artworkUrl={artwork?.url} artworkAlt={artwork?.alt} onClose={onClose} />

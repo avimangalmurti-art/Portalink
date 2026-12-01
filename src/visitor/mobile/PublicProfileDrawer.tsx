@@ -56,10 +56,12 @@ export function PublicProfileDrawer({ name, children, enabled = true, openReques
     });
   }, [progress, reducedMotion]);
   const close = useCallback(() => {
+    drag.current = null;
+    suppressClick.current = false;
     if (panelRef.current?.contains(document.activeElement)) openerRef.current?.focus({ preventScroll: true });
     settle(false);
   }, [settle]);
-  useModalFocus(visible, layerRef, close, true);
+  useModalFocus(visible, panelRef, close, true);
 
   useEffect(() => {
     drag.current = null;
@@ -85,7 +87,7 @@ export function PublicProfileDrawer({ name, children, enabled = true, openReques
       suppressClick.current = false;
       if (event.button !== 0) return;
       const target = event.target as Element;
-      if (!event.currentTarget.contains(target) || target.closest('input, textarea, select, [contenteditable="true"], [role="menu"], [data-shared-drawer-opener]')) return;
+      if (!event.currentTarget.contains(target) || target.closest('button, a, input, textarea, select, [contenteditable="true"], [role="button"], [role="switch"], [role="menu"], [data-shared-drawer-opener], .mobile-portals-scroll')) return;
       animation.current?.stop();
       // The narrow edge can be crossed between pointer samples (especially a
       // mouse/pen). Own this non-action target from the first contact.
@@ -121,6 +123,10 @@ export function PublicProfileDrawer({ name, children, enabled = true, openReques
     onPointerCancel: cancel,
     onLostPointerCapture: cancel,
     onClickCapture(event: React.MouseEvent<HTMLElement>) {
+      if ((event.target as Element).closest('[data-shared-drawer-close]')) {
+        suppressClick.current = false;
+        return;
+      }
       if (!suppressClick.current || event.detail === 0) return;
       suppressClick.current = false;
       event.preventDefault(); event.stopPropagation();
@@ -140,7 +146,7 @@ export function PublicProfileDrawer({ name, children, enabled = true, openReques
     <motion.div ref={panelRef} id="mobile-shared-profile-navigation" role="dialog" aria-modal={visible || undefined} aria-label={`${name} navigation`}
       aria-hidden={!visible} tabIndex={-1} data-mobile-profile-popup=""
       className="mobile-shared-drawer-panel" style={{ opacity: progress }}>
-      {visible && <button type="button" data-ui-control="icon" data-control-size="md" data-control-variant="secondary" className="mobile-profile-popup-close" aria-label="Close portals" onClick={close}><InterfaceIcon icon={XIcon} size="lg" weight="semibold" /></button>}
+      {visible && <button type="button" data-shared-drawer-close="" data-ui-control="icon" data-control-size="md" data-control-variant="secondary" className="mobile-profile-popup-close" aria-label="Close portals" onClick={close}><InterfaceIcon icon={XIcon} size="lg" weight="semibold" /></button>}
       {visible ? children(close) : null}
     </motion.div>
   </div>;

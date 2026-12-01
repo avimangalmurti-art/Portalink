@@ -7,7 +7,7 @@ import type { ProfileRow, CategoryRow, ProjectRow, AttachmentRow } from './conte
 import { readFeaturedPortals } from './projectPortalFeatures';
 import { projectBelongsToPortal } from '../../features/projects/projectPortals';
 
-async function loadRequestedProjectViews(projectIds: string[]): Promise<ProjectView[]> {
+async function loadRequestedProjectViews(projectIds: string[], publicAudio = false): Promise<ProjectView[]> {
   const requestedIds = [...new Set(projectIds)];
   if (requestedIds.length === 0) return [];
   const client = requireSupabase();
@@ -40,7 +40,7 @@ async function loadRequestedProjectViews(projectIds: string[]): Promise<ProjectV
   const readableProjects = projectRows.filter((row) => readableCategories.has(row.category_id) && readableCreators.has(row.profile_id));
   const readableIds = new Set(readableProjects.map((row) => row.id));
   const attachmentRows = ((attachmentResult.data ?? []) as unknown as AttachmentRow[]).filter((row) => readableIds.has(row.project_id));
-  const projectsById = await hydrateProjects(readableProjects, categoryRows, attachmentRows);
+  const projectsById = await hydrateProjects(readableProjects, categoryRows, attachmentRows, 'full', undefined, publicAudio);
   const creatorsById = new Map(creatorRows.map((row) => [row.id, {
     id: row.id,
     name: row.name,
@@ -58,19 +58,23 @@ async function loadRequestedProjectViews(projectIds: string[]): Promise<ProjectV
   return projectIds.map((id) => viewsById.get(id)).filter((view): view is ProjectView => Boolean(view));
 }
 
+async function loadProjectView(projectId: string, publicAudio = false): Promise<ProjectView> {
+  const [views, featured] = await Promise.all([
+    loadRequestedProjectViews([projectId], publicAudio), readFeaturedPortals([projectId]),
+  ]);
+  const view = views[0];
+  if (!view) throw new ProjectMutationError('not_found', 'That project could not be found.');
+  view.project.additionalPortalIds = featured.get(projectId)?.filter(id => id !== view.project.categoryId);
+  return view;
+}
+
 export const supabaseProjectReadService: Pick<ProjectService, 'getProject' | 'getProjectView' | 'listProjectViews' | 'listProjects' | 'getProjectDesign' | 'listProjectDesigns'> = {
 async getProject(projectId) {
     return (await this.getProjectView(projectId)).project;
   },
 
 async getProjectView(projectId) {
-    const [views, featured] = await Promise.all([
-      loadRequestedProjectViews([projectId]), readFeaturedPortals([projectId]),
-    ]);
-    const view = views[0];
-    if (!view) throw new ProjectMutationError('not_found', 'That project could not be found.');
-    view.project.additionalPortalIds = featured.get(projectId)?.filter(id => id !== view.project.categoryId);
-    return view;
+    return loadProjectView(projectId);
   },
 
 async listProjectViews(projectIds) {
@@ -100,6 +104,17 @@ async listProjectDesigns(projectIds) {
     const readableIds = new Set((categories.data ?? []).map((row) => row.id));
     return Object.fromEntries(rows.filter((row) => readableIds.has(row.category_id)).map((row) => [row.id, asDesign(row.design) ?? { typefaceId: 'default' }]));
   }
+};
+
+/** Same project reads; public multipart audio does not depend on browser workers. */
+export const supabasePublicProjectReadService: typeof supabaseProjectReadService = {
+  ...supabaseProjectReadService,
+  getProjectView: projectId => loadProjectView(projectId, true),
+  listProjectViews: projectIds => loadRequestedProjectViews(projectIds, true),
+  async listProjects(profileId, categoryId) {
+    const projects = (await supabaseProfileReadService.getSharedProfile(profileId)).projects;
+    return categoryId ? projects.filter(project => projectBelongsToPortal(project, categoryId)) : projects;
+  },
 };
 
 export { loadRequestedProjectViews };

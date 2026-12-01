@@ -4,7 +4,7 @@ import { supabaseAuthService } from './supabase/authService';
 import { supabaseProfileReadService } from './supabase/contentReaders';
 import { deferredService, unavailableVisitorService } from './deferredService';
 
-const projectReads = deferredService(() => import('./supabase/projectReaders').then(module => module.supabaseProjectReadService));
+const projectReads = deferredService(() => import('./supabase/projectReaders').then(module => module.supabasePublicProjectReadService));
 const processingReads = deferredService(() => import('./supabase/mediaProcessingReads').then(module => module.supabaseMediaProcessingReadService));
 
 /** Public entry: canonical reads now, account actions only when requested.

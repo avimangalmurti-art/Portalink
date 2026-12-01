@@ -244,6 +244,7 @@ async function hydrateProjects(
   attachmentRows: AttachmentRow[],
   mode: 'full' | 'cover' = 'full',
   featuredPortals?: ReadonlyMap<string, string[]>,
+  publicAudio = false,
 ): Promise<Map<string, Project>> {
   const thumbnails = new Map(projectRows.map(row => [row.id, readCoverThumbnail(row.cover_thumbnail, row.profile_id, row.id)]));
   const rawAttachments = new Map(attachmentRows.map(row => [row.id, row]));
@@ -276,8 +277,13 @@ async function hydrateProjects(
       }
       metadata = { ...metadata, playbackVideo: { ...playback, sourceUrl: playbackUrl } };
     }
+    const kind = playback ? 'video' : resolveStoredMediaKind(row.kind as ProjectAttachment['kind'], row.file_name, row.mime_type);
     let sourceUrl = urls.get(row.storage_path) ?? null;
-    if (metadata?.multipart && !(mode === 'cover' && metadata.renderedPages?.some((page) => page.sourceUrl))) {
+    if (publicAudio && kind === 'audio' && metadata?.multipart) {
+      // Embedded browsers may not support the service worker used by private
+      // large files. The public endpoint rechecks anonymous access per request.
+      sourceUrl = `/api/public-project-audio?${new URLSearchParams({ project: row.project_id, attachment: row.id })}`;
+    } else if (metadata?.multipart && !(mode === 'cover' && metadata.renderedPages?.some((page) => page.sourceUrl))) {
       try {
         sourceUrl = await multipartSource(row.storage_path, metadata.multipart, row.file_name, row.mime_type);
       } catch {
@@ -286,7 +292,6 @@ async function hydrateProjects(
         sourceUrl = null;
       }
     }
-    const kind = playback ? 'video' : resolveStoredMediaKind(row.kind as ProjectAttachment['kind'], row.file_name, row.mime_type);
     const multipart = metadata?.multipart;
     const attachment: ProjectAttachment = {
       id: row.id,
@@ -440,7 +445,7 @@ async function loadProfiles(profileId?: string, publicOnly = false, mediaMode: '
       return cover ? [cover] : [];
     });
   }
-  const projectsById = await hydrateProjects(projectRows, categoryRows, attachmentRows, mediaMode === 'overview' || publicOnly ? 'cover' : 'full', featured);
+  const projectsById = await hydrateProjects(projectRows, categoryRows, attachmentRows, mediaMode === 'overview' || publicOnly ? 'cover' : 'full', featured, publicOnly);
   if (mediaMode === 'overview') {
     projectsById.forEach(project => {
       // The authenticated wall also uses `cover` to decide whether a published
@@ -553,7 +558,7 @@ async getSharedProfile(profileId) {
       readFeaturedPortals(projects.map(project => project.id)),
       readPortalParents([row.id]),
     ]);
-    const hydrated = await hydrateProjects(projects, categories, attachments, 'cover', featured);
+    const hydrated = await hydrateProjects(projects, categories, attachments, 'cover', featured, true);
     const ordered = projects.some(project => project.position < 0)
       ? [...projects].sort((a, b) => a.position - b.position || b.published_at.localeCompare(a.published_at)) : projects;
     return {

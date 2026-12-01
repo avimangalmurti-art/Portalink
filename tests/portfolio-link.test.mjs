@@ -109,8 +109,9 @@ test('worker handle and UUID routes use canonical internal assets without leakin
   .replaceAll('import.meta.env.VITE_SUPABASE_URL',"'https://test.supabase.co'")
   .replaceAll('import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY',"'public'");
  const exports={},assetPaths=[];
+ const publicAudio = { handlePublicProjectAudio: () => { throw new Error('Unexpected public audio route in unrelated worker fixture'); } };
  const imports={'./features/citations/publicOrigin':publicOriginFixture,'./server/publicOriginRedirect':publicRedirectFixture,'./features/sharing/shareModel':model,'./server/shareAddress':server,'./server/sharedPreview':{prefersHtml:()=>true},'./server/publicMedia':{isPublicMediaRoute:()=>false},'./server/rum':{},'./server/rumOwner':{},'./server/referenceResolver':{},'./server/portfolioExport':{},'./server/privacyPolicy': { privacyPolicyResponse: () => null }, './server/citation': { citationLicenseResponse: () => null, handleCitation: () => { throw new Error('Unexpected citation route in non-citation fixture'); } }, './server/projectReach':{}};
- vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,URL,Headers,Request,Response,require:name=>{assert.ok(name in imports);return imports[name];}});
+ vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,URL,Headers,Request,Response,require:name=>{if(name==='./server/publicProjectAudio')return publicAudio;assert.ok(name in imports);return imports[name];}});
  const request=(path,method='GET')=>exports.default.fetch(new Request('https://site.test'+path,{method,headers:{accept:'text/html','user-agent':'Browser'}}),{ASSETS:{fetch:async req=>{
   const path=new URL(req.url).pathname;assetPaths.push(path);
   if(path==='/share.html')return new Response(null,{status:307,headers:{location:'/share'}});

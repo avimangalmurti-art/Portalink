@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ChevronLeftIcon, SearchIcon } from 'lucide-react';
 import { buildPath } from '../../app/routes';
@@ -8,10 +8,12 @@ import { DensitySeparator } from '../../components/ui/DensitySeparator';
 import { InterfaceIcon } from '../../components/ui/InterfaceIcon';
 import { ResponsiveImage } from '../../components/ui/ResponsiveImage';
 import { EmptyState, ErrorState, LoadingState } from '../../components/ui/StateViews';
-import { ScreenBack } from '../../presentation/mobile/MobileBackNavigation';
+import { ScreenBack, useMobileScreenActive } from '../../presentation/mobile/MobileBackNavigation';
+import { MobileContextButton } from '../../presentation/mobile/MobileContextActions';
 import { usePresentation } from '../../presentation/usePresentation';
 import type { PublicPortalSummary } from '../../types/portals';
 import { WebPortalSearchPopup } from './WebPortalSearchPopup';
+import { observePortalSearchHeader } from './observePortalSearchHeader';
 import './public-portal-search.css';
 
 function uniquePortals(items: PublicPortalSummary[]) {
@@ -91,6 +93,11 @@ function usePublicPortalDirectory(query: string) {
 /** Public portal identities only; opening a result uses its creator's existing catalogue route. */
 export function PublicPortalSearchPage({ onBack }: { onBack: () => void }) {
   const isMobile = usePresentation() === 'mobile';
+  const active = useMobileScreenActive();
+  const headingRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (isMobile && active && headingRef.current) return observePortalSearchHeader(headingRef.current);
+  }, [isMobile, active]);
   const [columns, setColumns] = useState(3);
   const [webColumns, setWebColumns] = useState(6);
   const auth = useAuth();
@@ -117,9 +124,12 @@ export function PublicPortalSearchPage({ onBack }: { onBack: () => void }) {
   const hasResults = directory.items.length > 0;
   return <section data-public-portal-search="" data-compact-portals={isMobile && columns > 3 ? '' : undefined} style={{ '--portal-search-columns': displayedColumns } as React.CSSProperties} aria-labelledby="public-portal-search-title">
     <header className="global-control-header public-portal-search-header">
+      <div ref={headingRef} data-portal-heading-viewport="">
       <div className="public-portal-search-heading">
         <ScreenBack action={onBack} visibleOnMobile><button data-ui-shape={isMobile ? 'icon' : undefined} type="button" onClick={onBack} aria-label="Go back" className="public-portal-back"><InterfaceIcon icon={ChevronLeftIcon} /></button></ScreenBack>
         <h1 id="public-portal-search-title" className={!isMobile ? 'sr-only' : undefined}>Portal search</h1>
+        {isMobile && <MobileContextButton />}
+      </div>
       </div>
       <label className="public-portal-search-field">
         <InterfaceIcon icon={SearchIcon} size="sm" />

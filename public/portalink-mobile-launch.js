@@ -81,7 +81,7 @@
   frame.width = 1152;
   frame.height = 1704;
   Object.assign(frame.style, {
-    display: 'block', width: webCatalogueLaunch ? 'min(100vw, 407px)' : '100vw', maxWidth: '67.6056dvh', height: 'auto',
+    display: 'block', width: webCatalogueLaunch ? 'min(100vw, 407px)' : mobileCatalogueLaunch ? 'min(76vw, 320px)' : '100vw', maxWidth: '67.6056dvh', height: 'auto',
     aspectRatio: '1152 / 1704',
     background: `${webCatalogueLaunch ? '#ffffff' : mobileCanvas} url("${still}") center / contain no-repeat`,
   });

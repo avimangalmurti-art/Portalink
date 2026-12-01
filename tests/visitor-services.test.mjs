@@ -16,7 +16,7 @@ const deferred = execute(read('deferredService'));
 
 function registry() {
   const imports = [], calls = [];
-  const auth = { getSession: async () => null, onAuthStateChange: () => () => {} };
+  const auth = { getSession: async () => null, onAuthStateChange: () => () => undefined };
   const projectReads = {
     async getProjectView(id) { calls.push(['viewer', id]); return { project: { id }, creator: { id: 'creator' } }; },
     async getProject(id) { return (await this.getProjectView(id)).project; },
@@ -44,7 +44,10 @@ function registry() {
         async getSharedProfile(id) { calls.push(['shared', id]); return { id, isPrivate: false, projects: [] }; },
         async getProjectGridLayout(id) { return { id, projectGridColumns: 2 }; },
       } };
-      case './supabase/projectReaders': return { supabaseProjectReadService: projectReads };
+      case './supabase/projectReaders': return {
+        supabasePublicProjectReadService: projectReads,
+        supabaseProjectReadService: new Proxy({}, { get() { throw new Error('The visitor must select public audio delivery.'); } }),
+      };
       case './supabase/contentServices': return { supabaseProfileService: profiles, supabaseProjectService: {
         async updateProject(input) { calls.push(['update-project', input.projectId]); return input; },
       } };
@@ -71,7 +74,7 @@ test('public landing reads use the canonical public reader without loading accou
   assert.deepEqual(h.imports, ['./supabase/profileSharing', './supabase/authService', './supabase/contentReaders', './deferredService']);
 });
 
-test('opening a full project loads only canonical project reads and preserves method this binding', async () => {
+test('opening a full public project selects public audio delivery, loads only canonical reads and preserves method this binding', async () => {
   const h = registry();
   assert.equal((await h.services.projects.getProject('document')).id, 'document');
   assert.equal((await h.services.projects.getProjectView('image')).project.id, 'image');
@@ -113,7 +116,7 @@ test('platform-only actions fail clearly and do not import a full registry or pr
   const h = registry();
   const before = [...h.imports];
   assert.throws(() => h.services.messaging.getOrCreateConversation('creator'), /Open Messages/);
-  assert.throws(() => h.services.notifications.subscribeToNotifications(() => {}), /Open Notifications/);
+  assert.throws(() => h.services.notifications.subscribeToNotifications(() => undefined), /Open Notifications/);
   assert.throws(() => h.services.geography.readLocalGeography(), /Open Discover/);
   assert.deepEqual(h.imports, before);
   assert.equal(h.services.messaging.then, undefined);

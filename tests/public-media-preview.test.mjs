@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { Buffer } from 'node:buffer';
 import { PassThrough } from 'node:stream';
+import { EventEmitter } from 'node:events';
+import { setImmediate } from 'node:timers/promises';
 import test from 'node:test';
 import vm from 'node:vm';
 import ts from 'typescript';
@@ -16,21 +19,32 @@ function execute(path, require = () => ({})) {
 const urls = execute('src/features/media/publicMediaUrl.ts');
 const handler = execute('src/server/publicMedia.ts', () => urls);
 
-function harness(module = handler) {
+function harness(module = handler, audioModule) {
   let middleware, loaded = 0, passed = 0;
-  const plugin = publicMediaPreviewPlugin({ supabaseUrl: 'https://fixture.supabase.co' });
+  const loadedPaths = [];
+  const plugin = publicMediaPreviewPlugin({ supabaseUrl: 'https://fixture.supabase.co', publishableKey: 'sb_publishable_fixture' });
   plugin.configureServer({
     middlewares: { use(value) { middleware = value; } },
-    async ssrLoadModule(path) { assert.equal(path, '/src/server/publicMedia.ts'); loaded++; return module; },
+    async ssrLoadModule(path) {
+      loaded++; loadedPaths.push(path);
+      if (path === '/src/server/publicProjectAudio.ts') { assert.ok(audioModule); return audioModule; }
+      assert.equal(path, '/src/server/publicMedia.ts'); return module;
+    },
   });
-  return { plugin, get loaded() { return loaded; }, get passed() { return passed; },
-    async request(url, method = 'GET', headers = {}) {
+  const start = (url, method = 'GET', headers = {}) => {
+      const incoming = Object.assign(new EventEmitter(), { url, method, headers });
       const response = new PassThrough();
       const parts = [];
       response.headers = {};
       response.setHeader = (name, value) => { response.headers[name] = value; };
       response.on('data', chunk => parts.push(chunk));
-      await middleware({ url, method, headers }, response, () => { passed++; response.end(); });
+      const completed = middleware(incoming, response, () => { passed++; response.end(); });
+      return { incoming, response, parts, completed };
+  };
+  return { plugin, loadedPaths, start, get loaded() { return loaded; }, get passed() { return passed; },
+    async request(url, method = 'GET', headers = {}) {
+      const {response, parts, completed} = start(url, method, headers);
+      await completed;
       return { status: response.statusCode, headers: response.headers, body: Buffer.concat(parts).toString() };
     },
   };
@@ -78,4 +92,88 @@ test('the response bridge streams bytes and passes only public image request hea
   assert.equal(result.headers['x-portalink-media-cache'], 'BYPASS');
   assert.deepEqual([...input.headers], [['accept', 'image/webp'], ['if-none-match', '"old"']]);
   assert.equal(options.supabaseUrl, 'https://fixture.supabase.co');
+  assert.equal(options.publishableKey, undefined, 'The public image module keeps its existing options contract');
+});
+
+test('public audio loads only its real handler module and streams native ranges without private request headers', async () => {
+  let input, options, body;
+  const started = Promise.withResolvers();
+  const h = harness(handler, { async handlePublicProjectAudio(request, config) {
+    input = request; options = config;
+    started.resolve();
+    return new Response(new ReadableStream({ start(controller) { body = controller; controller.enqueue(new TextEncoder().encode('RIFF')); } }), {
+      status: 206, headers: {'content-type': 'audio/wav', 'content-range': 'bytes 0-7/100', 'content-length': '8', 'accept-ranges': 'bytes', 'cache-control': 'private, no-store'},
+    });
+  } });
+  const transfer = h.start('/api/public-project-audio?project=public&attachment=track', 'GET', {
+    range: 'bytes=0-7', accept: 'text/html', 'if-none-match': 'private-cache', authorization: 'Bearer secret', cookie: 'secret=value', 'x-forwarded-for': 'private-ip',
+  });
+  await started.promise; await setImmediate();
+  assert.equal(Buffer.concat(transfer.parts).toString(), 'RIFF', 'The first audio bytes arrive without buffering the whole response');
+  transfer.incoming.emit('close');
+  assert.equal(input.signal.aborted, false, 'A finished GET request must not cancel its still-streaming response');
+  body.enqueue(new TextEncoder().encode('WAVE')); body.close();
+  await transfer.completed;
+  assert.equal(transfer.response.statusCode, 206);
+  assert.equal(Buffer.concat(transfer.parts).toString(), 'RIFFWAVE');
+  assert.equal(transfer.response.headers['content-range'], 'bytes 0-7/100');
+  assert.equal(transfer.response.headers['content-type'], 'audio/wav');
+  assert.equal(transfer.response.headers['accept-ranges'], 'bytes');
+  assert.deepEqual([...input.headers], [['range', 'bytes=0-7']]);
+  assert.deepEqual(options, {supabaseUrl: 'https://fixture.supabase.co', publishableKey: 'sb_publishable_fixture'});
+  assert.deepEqual(h.loadedPaths, ['/src/server/publicProjectAudio.ts']);
+  assert.equal(h.passed, 0);
+  assert.equal(input.signal.aborted, false, 'Successful response completion must not mark the request aborted');
+  assert.equal(transfer.incoming.listenerCount('aborted'), 0);
+});
+
+test('audio HEAD preserves native metadata without a body and lookalike routes remain outside this middleware', async () => {
+  let input;
+  const h = harness(handler, { async handlePublicProjectAudio(request) {
+    input = request;
+    return new Response(null, {status: 206, headers: {'content-type': 'audio/wav', 'content-range': 'bytes 0-1/100', 'content-length': '2'}});
+  } });
+  const result = await h.request('/api/public-project-audio?project=public&attachment=track', 'HEAD', {range: 'bytes=0-1', authorization: 'Bearer secret'});
+  assert.equal(input.method, 'HEAD'); assert.equal(input.signal.aborted, false);
+  assert.deepEqual([...input.headers], [['range', 'bytes=0-1']]);
+  assert.equal(result.status, 206); assert.equal(result.body, '');
+  assert.equal(result.headers['content-length'], '2');
+  await h.request('/api/public-project-audio/other');
+  assert.equal(h.passed, 1); assert.equal(h.loaded, 1);
+});
+
+test('disconnecting a native audio response aborts the handler request and cancels the streamed body', async () => {
+  let input, canceled = 0;
+  const started = Promise.withResolvers();
+  const h = harness(handler, { async handlePublicProjectAudio(request) {
+    input = request; started.resolve();
+    return new Response(new ReadableStream({
+      start(controller) { controller.enqueue(new Uint8Array([1, 2, 3, 4])); },
+      cancel() { canceled++; },
+    }), {status: 206, headers: {'content-type': 'audio/wav'}});
+  } });
+  const transfer = h.start('/api/public-project-audio?project=public&attachment=track');
+  await started.promise; await setImmediate();
+  assert.equal(input.signal.aborted, false);
+  transfer.response.destroy();
+  await transfer.completed;
+  assert.equal(input.signal.aborted, true);
+  assert.equal(canceled, 1);
+  assert.equal(transfer.incoming.listenerCount('aborted'), 0);
+});
+
+test('canceling an incoming audio request aborts pending handler work before response streaming', async () => {
+  let input;
+  const started = Promise.withResolvers();
+  const h = harness(handler, { async handlePublicProjectAudio(request) {
+    input = request; started.resolve();
+    await new Promise((resolve, reject) => request.signal.addEventListener('abort', () => reject(new Error('Canceled')), {once: true}));
+    assert.fail('Aborted metadata must not produce a response body');
+  } });
+  const transfer = h.start('/api/public-project-audio?project=public&attachment=track');
+  await started.promise; transfer.incoming.emit('aborted');
+  await transfer.completed;
+  assert.equal(input.signal.aborted, true);
+  assert.equal(transfer.response.statusCode, 502);
+  assert.equal(transfer.incoming.listenerCount('aborted'), 0);
 });

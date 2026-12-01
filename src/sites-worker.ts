@@ -9,6 +9,7 @@ import { handleFromPath, isPublicSharePath } from './features/sharing/shareModel
 import { resolveShareRequest, injectShareResolution, publicSitemap } from './server/shareAddress';
 import { prefersHtml, withSharedPreview } from './server/sharedPreview';
 import { handlePublicMedia, isPublicMediaRoute } from './server/publicMedia';
+import { handlePublicProjectAudio } from './server/publicProjectAudio';
 import { handleRumIngest, readRumSummary } from './server/rum';
 import { authorizeRumOwner } from './server/rumOwner';
 import { ingestReach, handleReachRead, handleStudioAttention, preparePageAction, type PageActionProject } from './server/projectReach';
@@ -407,6 +408,7 @@ const worker = {
     const url = new URL(request.url)
     const officialRedirect = publicOriginRedirect(request);
     if (officialRedirect) return officialRedirect;
+    if (url.pathname === '/api/public-project-audio') return handlePublicProjectAudio(request, { supabaseUrl: SUPABASE_URL, publishableKey: SUPABASE_KEY });
     if (url.pathname === '/sitemap.xml') return publicSitemap(request,{supabaseUrl:SUPABASE_URL,publishableKey:SUPABASE_KEY});
     if(url.pathname==='/api/references/resolve')return handleReferenceResolve(request,authenticatedUser);
     const exportProfile=/^\/api\/exports\/portfolio\/([^/]+)$/.exec(url.pathname);

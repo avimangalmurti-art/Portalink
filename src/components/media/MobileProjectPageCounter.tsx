@@ -76,11 +76,11 @@ export function MobileProjectPageCounter({ surfaceRef, scope, previewSources = [
       <span data-pages-per-row-label="" aria-hidden="true">{`${densityValue} per row`}</span>
     </label>}
     {readingMode && <button type="button" aria-label="Previous page" disabled={position.current <= 1} onClick={() => onSelectPage?.(position.current-1)}><InterfaceIcon icon={ChevronLeftIcon} size="lg" /></button>}
-    <button hidden={!showControl} ref={triggerRef} type="button" data-mobile-project-page-count="" data-ui-shape={readingMode || showProgress ? undefined : 'capsule'} className="mobile-project-page-counter"
+    <button hidden={!showControl} ref={triggerRef} type="button" data-mobile-project-page-count="" data-ui-shape="capsule" className="mobile-project-page-counter"
     aria-label={`Page ${position.current} of ${position.total}. ${open ? 'Hide' : 'Show'} page previews`}
     aria-expanded={open} aria-controls={open ? panelId : undefined} onClick={() => setOpenScope(open ? null : scope)}>
     <InterfaceIcon icon={Grid2X2Icon} size="sm" weight="medium" />
-    <span>{showDensity ? `${position.current} / ${position.total}` : readingMode ? `Page ${position.current} of ${position.total}` : `${position.current} of ${position.total}`}</span>
+    <span>{`${position.current} / ${position.total}`}</span>
     </button>
     {readingMode && <button type="button" aria-label="Next page" disabled={position.current >= position.total} onClick={() => onSelectPage?.(position.current+1)}><InterfaceIcon icon={ChevronRightIcon} size="lg" /></button>}
     {showProgress && (segmentedProgress ? <div className="mobile-reader-progress" role="progressbar" aria-label="Reading progress"
