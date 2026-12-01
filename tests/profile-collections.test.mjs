@@ -830,6 +830,7 @@ test('retained MOBILE profile cards release their popup owner while the project 
       assert.equal(tile.props.active, active);
       const preview = tile.type(tile.props);
       assert.equal(preview.type, 'ProjectPreviewCard'); assert.equal(preview.props.active, active, 'The retained tile forwards active ownership to its popup-capable card.');
+      assert.equal(preview.props.videoCoverAutoplay, active ? 'active' : 'paused', 'Only an active Profile card can resolve and play its selected video cover.');
     }
   };
   assertCards(h.render(), true);
@@ -837,6 +838,23 @@ test('retained MOBILE profile cards release their popup owner while the project 
   options.screenActive = false; assertCards(h.render(), false);
   options.screenActive = true; assertCards(h.render(), true);
   options.presentation = 'web'; options.screenActive = false; assertCards(h.render(), true);
+});
+
+test('main-app shared profile cards opt into previews without enabling original or PDF fallbacks', () => {
+  for (const presentation of ['mobile', 'web']) {
+    const h = profileHarness('', { presentation, viewerRole: 'guest', projects: reorderProjects, isSharedView: true });
+    const sharedWall = nodes(h.render(), true).find(node => node.type === 'JustifiedImageWall');
+    assert.ok(sharedWall);
+    const tiles = sharedWall.props.items.flatMap(item => nodes(item.content, true)).filter(node => node.type?.name === 'ProfileProjectTile');
+    assert.equal(tiles.length, reorderProjects.length);
+    for (const tile of tiles) {
+      const preview = tile.type(tile.props);
+      assert.equal(preview.props.videoCoverAutoplay, 'active');
+      assert.equal(preview.props.allowVideoFallback, false); assert.equal(preview.props.allowPdfFallback, false);
+      assert.equal(preview.props.sharedCoverFallback, true);
+    }
+    assert.ok(h.densityCalls.every(([, canSave]) => canSave === false));
+  }
 });
 
 test('Profile card secondary metadata follows authenticated creator identity in private and shared catalogues', () => {

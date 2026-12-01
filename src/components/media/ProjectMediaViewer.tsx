@@ -23,6 +23,7 @@ import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState
 import { UserRoundIcon, AlertCircleIcon, AudioLinesIcon, BoxIcon, ChevronLeftIcon, FileIcon, FileTextIcon, ImageIcon, InfoIcon, MessageCircleIcon, PanelRightCloseIcon, PanelRightOpenIcon, PlayIcon, XIcon } from 'lucide-react';
 import { PortalRingIcon } from '../PortalRingIcon';
 import { AttachmentRenderer } from './AttachmentRenderer';
+import { getAudioVisual } from '../../features/media/audioVisual';
 import { MobileVideoSequence, type VideoSequenceEntry } from './MobileVideoSequence';
 import { MobileVideoFrame, type VideoCreator } from './MobileVideoFrame';
 import { useNavigationOutsideTap } from '../../presentation/mobile/useNavigationOutsideTap';
@@ -625,7 +626,7 @@ export function ProjectMediaViewer({
             {sharedProjectMetadata}
           </div>;
   const rendererProps = (attachment: ProjectAttachment): React.ComponentProps<typeof AttachmentRenderer> => ({
-    projectId, projectTitle, attachment, artwork, onClose, onDocumentPageCountResolved,
+    projectId, projectTitle, attachment, artwork, audioVisual: getAudioVisual(attachments), onClose, onDocumentPageCountResolved,
     audioInitialPosition: isMobileViewer && attachment.kind === 'audio'
       ? readViewerMemory(`${viewerMemoryKey}:audio:${attachment.id}`).playbackTimeSeconds : undefined,
     onAudioPositionChange: isMobileViewer && attachment.kind === 'audio'

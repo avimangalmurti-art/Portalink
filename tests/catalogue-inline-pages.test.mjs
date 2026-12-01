@@ -215,6 +215,7 @@ function inlineRendererFixture({ active = true, width = 388, attachments, select
     '../../hooks/useElementSize': { useElementSize: () => ({ ref: { current: null }, width, height: 388 }) },
     '../../presentation/usePresentation': { usePresentation: () => presentation },
     '../media/ImageAttachment': { ImagePage: noop }, '../media/AttachmentRenderer': { AttachmentRenderer: noop },
+    '../../features/media/audioVisual': { getAudioVisual: () => undefined },
     '../ui/StateViews': { ErrorState: noop },
     '../../utils/projectContinuity': { getProjectContinuityArtwork: () => undefined, projectContinuityStyle: () => ({}) },
     './inlineProjectPageModel': model,

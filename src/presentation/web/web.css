@@ -234,6 +234,10 @@
   position: static;
   flex-shrink: 0;
 }
+/* Let the expanded shared Timeline scroll away beneath its compact navigation. */
+#root .codex-shell[data-presentation='web'] [data-public-portfolio-grid][data-profile-journey] > .profile-header-region {
+  position: relative;
+}
 /* The city gallery's layout slider scrolls with the artwork in its own row. */
 #root .codex-shell[data-presentation='web'] :is(
   .settings-page > .settings-page-header,

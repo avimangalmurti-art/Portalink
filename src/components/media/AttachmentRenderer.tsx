@@ -30,6 +30,8 @@ type AttachmentRendererProps = {
   artwork?: { url: string; alt: string };
   audioInitialPosition?: number;
   onAudioPositionChange?: (seconds: number) => void;
+  /** The project's explicitly selected video cover, played silently with audio. */
+  audioVisual?: ProjectAttachment;
   processing?: {
     state: ProjectAttachment['status']; message: string | null;
     canRetry: boolean; isRetrying: boolean; onRetry: () => void;
@@ -55,7 +57,7 @@ type AttachmentRendererProps = {
 
 /** The shared media-kind boundary; categories never choose a file's renderer. */
 export function AttachmentRenderer({
-  projectId, attachment, imagePages, imageColumns, projectTitle, artwork, audioInitialPosition, onAudioPositionChange, processing,
+  projectId, attachment, imagePages, imageColumns, projectTitle, artwork, audioVisual, audioInitialPosition, onAudioPositionChange, processing,
   onDocumentPageCountResolved, onPreviewDocument, onFocusModeChange, controlsVisible,
   videoActive, inlinePreview = false, showMediaInteractions = true, isOwner = false, memoryScope = 'workspace', usePdfRanges = false, mobileProjectReader = false,
   readingMode = false, verticalReading = false, manageReadingScroll = true, readerPageRequest = null, onReaderRequestHandled, pageViewToggleRequest = 0, onClose,
@@ -84,7 +86,7 @@ export function AttachmentRenderer({
       // A temporarily unavailable upload must never become a simulated player.
       // Only legacy seeded work without a stored file keeps that presentation.
       return attachment.sourceUrl || attachment.storagePath ? <MediaFrame><Suspense fallback={loading}>
-        <AudioAttachment attachment={attachment} active={videoActive} artwork={artwork}
+        <AudioAttachment attachment={attachment} active={videoActive} artwork={artwork} audioVisual={audioVisual}
           initialPosition={audioInitialPosition} onPositionChange={onAudioPositionChange} />
       </Suspense></MediaFrame> : <Suspense fallback={<MediaFrame>{loading}</MediaFrame>}>
         <AudioPlayer fileName={title} duration={attachment.metadata?.durationSeconds ?? 0}
