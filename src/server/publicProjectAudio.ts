@@ -76,7 +76,7 @@ export async function handlePublicProjectAudio(request: Request, options: Public
   try {
     request.signal.throwIfAborted();
     const data = await boundedJson(await fetcher(`${origin}/rest/v1/project_attachments?${query}`, {
-      headers: { apikey: options.publishableKey, accept: 'application/json' }, credentials: 'omit', cache: 'no-store', redirect: 'error', signal: metadataSignal,
+      headers: { apikey: options.publishableKey, accept: 'application/json', 'Cache-Control': 'no-store' }, credentials: 'omit', redirect: 'manual', signal: metadataSignal,
     }));
     if (!Array.isArray(data) || data.length !== 1) return fail(404);
     const row = record(data[0]), project = record(row?.project), profile = record(project?.profile), category = record(project?.category);
@@ -107,8 +107,8 @@ export async function handlePublicProjectAudio(request: Request, options: Public
       for (let start = first; start <= last; start += 100) {
         const paths = Array.from({ length: Math.min(100, last - start + 1) }, (_, index) => partPath(path, start + index));
         const signed = await boundedJson(await fetcher(`${origin}/storage/v1/object/sign/project-media`, {
-          method: 'POST', headers: { apikey: options.publishableKey, 'content-type': 'application/json' },
-          body: JSON.stringify({ expiresIn: 6 * 60 * 60, paths }), credentials: 'omit', cache: 'no-store', redirect: 'error', signal: metadataSignal,
+          method: 'POST', headers: { apikey: options.publishableKey, 'content-type': 'application/json', 'Cache-Control': 'no-store' },
+          body: JSON.stringify({ expiresIn: 6 * 60 * 60, paths }), credentials: 'omit', redirect: 'manual', signal: metadataSignal,
         }));
         if (!Array.isArray(signed) || signed.length !== paths.length) return fail(502);
         const returned = new Map<string, string>();
@@ -128,8 +128,8 @@ export async function handlePublicProjectAudio(request: Request, options: Public
     }
     request.signal.throwIfAborted();
     const response = await mediaResponse(request, { ...spec, urls, fileName: row.file_name, mimeType }, (address, init) => fetcher(address, {
-      method: 'GET', headers: { Range: new Headers(init?.headers).get('range') ?? '' }, signal: init?.signal,
-      credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', redirect: 'error',
+      method: 'GET', headers: { Range: new Headers(init?.headers).get('range') ?? '', 'Cache-Control': 'no-store' }, signal: init?.signal,
+      credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'manual',
     }));
     if (response.status >= 500) return fail(502);
     response.headers.set('x-robots-tag', 'noindex, nofollow');
