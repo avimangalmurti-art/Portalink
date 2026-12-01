@@ -5668,12 +5668,15 @@ html:has(.codex-shell[data-presentation='mobile'] :is([role='dialog'], [role='al
   min-width: 0;
 }
 
-/* Cancel only the artwork's inherited half-rem inset, then use fixed pixel gutters.
-   This week's existing scroller spacing remains unchanged, including larger text. */
+/* Cancel the artwork's inherited half-rem inset, then use fixed pixel gutters. */
 #root .codex-shell[data-presentation='mobile'] [data-mobile-home-search] [data-home-grid] {
   margin-inline: -0.5rem;
   width: calc(100% + 1rem);
   padding-inline: 16px;
+}
+/* Cancel the scroller's rem inset so the notification shares the grid's 16px edges. */
+#root .codex-shell[data-presentation='mobile'] [data-mobile-home-search] .reads-weekly {
+  margin-inline: calc(16px - .5rem);
 }
 
 /* Content navigation stays in its established bottom pill, including owner readers. */
@@ -5817,16 +5820,22 @@ html:has(.codex-shell[data-presentation='mobile'] :is([role='dialog'], [role='al
 #root .codex-shell[data-presentation='mobile'] .mobile-portals-page[data-portals-layout='grid'] .mobile-portal-rename { flex-wrap: wrap; padding: 12px; }
 #root .codex-shell[data-presentation='mobile'] .mobile-portals-page[data-portals-layout='grid'] .mobile-portal-rename input { flex: 1 1 100%; }
 
-/* Search occupies the top header; the globe centers in the remaining canvas. */
+/* Search stays above the planet, which centers on the visible screen. */
 #root .codex-shell[data-presentation='mobile'] .portalink-world { display:flex; height:100dvh; min-height:0; }
 #root .codex-shell[data-presentation='mobile'] .portalink-world-header { padding-top:max(12px,env(safe-area-inset-top,0px)); }
 #root .codex-shell[data-presentation='mobile'] .portalink-world-header .portalink-world-search { align-self:auto; margin:0 auto; pointer-events:auto; }
-#root .codex-shell[data-presentation='mobile'] .portalink-world-stage { flex:1; min-height:0; padding-bottom:var(--mobile-dock-clearance,88px); container-type:size; }
+#root .codex-shell[data-presentation='mobile'] .portalink-world-stage {
+  position: absolute;
+  inset: 0;
+  min-height: 0;
+  /* Equal clearances keep the planet at the screen center while fitting it
+     between the safe-area header and the floating navigation, including a keyboard. */
+  padding-block: max(var(--mobile-dock-clearance, 88px), calc(var(--mobile-content-safe-top, 0px) + 68px));
+  container-type: size;
+}
 #root .codex-shell[data-presentation='mobile'] .portalink-world-stage > [role='group'] {
   transform: none;
-  /* The keyboard changes the visible viewport, not the planet's scale. Keep
-     the height limit tied to the stable screen while retaining width fitting. */
-  width: min(100cqw, calc(100svh - max(12px, env(safe-area-inset-top, 0px)) - 56px - var(--mobile-dock-clearance, 88px)), 720px);
+  width: min(100cqw, 100cqh, 720px);
   max-width: 100%;
 }
 #root .codex-shell[data-presentation='mobile'] .portalink-world-search:focus-within { justify-content:flex-start; }

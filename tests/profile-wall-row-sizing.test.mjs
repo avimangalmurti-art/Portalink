@@ -8,23 +8,62 @@ import ts from 'typescript';
 import { TouchSensor } from '@dnd-kit/core';
 import { sourceModule } from './helpers/source-module.mjs';
 
-const source = readFileSync(new URL('../src/components/profile/JustifiedImageWall.tsx', import.meta.url), 'utf8');
 const density = sourceModule('src/utils/projectGridDensity.ts');
+const rowModel = sourceModule('src/components/profile/projectCardRows.ts');
 
 test('the incomplete profile row inherits the preceding row height when it fits', () => {
-  assert.match(source, /const precedingRowHeight = rows\[rows\.length - 1\]\?\.height \?\? trailingRowHeight;/);
-  assert.match(source, /const height = Math\.min\(precedingRowHeight, maximumFittingHeight\);/);
+  const items = Array.from({ length: 5 }, (_, i) => ({ key: String(i), ratio: 1, content: i }));
+  const rows = rowModel.packProjectCardRows(items, 388, 3, 150);
+  assert.equal(rows[1].height, rows[0].height);
+  assert.equal(rows[1].justified, false);
 });
 
 test('an inherited final-row height is capped before it can overflow', () => {
-  assert.match(source, /const available = width - GAP \* \(current\.length - 1\);/);
-  assert.match(source, /const maximumFittingHeight = available \/ ratioSum;/);
-  assert.match(source, /width: height \* entry\.ratio/);
+  const items = [{ key: 'a', ratio: .5 }, { key: 'b', ratio: .5 }, { key: 'c', ratio: 8 }].map(item => ({ ...item, content: item.key }));
+  const rows = rowModel.packProjectCardRows(items, 388, 2, 150);
+  assert.equal(rows[1].items[0].width, 388);
+  assert.ok(rows[1].height < rows[0].height);
+  assert.equal(rows[1].items[0].width / rows[1].items[0].height, 8);
+});
+
+test('one oscillating footer only compacts its own row and preserves normal metadata in another row', () => {
+  const items = ['a', 'b', 'c', 'd', 'e', 'f'].map(key => ({ key, ratio: 1, content: key }));
+  const metadata = { heights: Object.fromEntries(items.map(item => [item.key, 56])), compactKeys: new Set(['d']) };
+  const h = wallHarness('mobile', undefined, { width: 390, columns: 3, items, metadata });
+  const rows = h.nodes(h.list).filter(node => node.props.className === 'flex w-full');
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].props['data-project-row-compact'], undefined, 'Stable two-line title rows must not inherit another row’s fallback');
+  assert.equal(rows[1].props['data-project-row-compact'], true);
+  assert.ok(rows.every(row => row.props['data-project-row-condensed'] === undefined), 'A wrap cycle alone must not condense secondary metadata');
+});
+
+test('only mathematically infeasible rows retain condensed metadata after their natural heights settle', () => {
+  const items = [...Array(13).fill(1), .5, ...Array(12).fill(8)].map((ratio, index) => ({ key: String(index), ratio, content: index }));
+  const heights = Object.fromEntries(items.map((item, index) => [item.key, index === 13 ? 49.2 : 30]));
+  const metadata = { heights, compactKeys: new Set() }, hookState = [];
+  const first = wallHarness('web', undefined, { width: 1232, columns: 13, items, metadata, hookState });
+  const firstRows = first.nodes(first.list).filter(node => node.props.className === 'flex w-full');
+  assert.equal(firstRows[0].props['data-project-row-condensed'], undefined);
+  assert.equal(firstRows[1].props['data-project-row-condensed'], true);
+  assert.ok(firstRows.every(row => row.props['data-project-row-compact'] === undefined), 'Infeasibility has a separate presentation contract');
+  items.slice(13).forEach(item => { heights[item.key] = 31.2; });
+  const settled = wallHarness('web', undefined, { width: 1232, columns: 13, items, metadata, hookState });
+  const settledRows = settled.nodes(settled.list).filter(node => node.props.className === 'flex w-full');
+  assert.equal(settledRows[0].props['data-project-row-condensed'], undefined);
+  assert.equal(settledRows[1].props['data-project-row-condensed'], true, 'Keep the resolving presentation after its measurement makes the equation feasible');
+  for (const row of settledRows) {
+    const cards = React.Children.toArray(row.props.children);
+    const bases = cards.map(card => card.props.item.height + heights[card.props.item.key]);
+    assert.ok(Math.max(...bases) - Math.min(...bases) < .0001);
+  }
+  const changedScope = wallHarness('web', undefined, { width: 1232, columns: 3, items, metadata, hookState });
+  assert.ok(changedScope.nodes(changedScope.list).filter(node => node.props.className === 'flex w-full').every(row => !row.props['data-project-row-condensed']), 'A new selected density releases prior condensed choices');
 });
 
 const compiled = new Map();
-function wallHarness(presentation, reorderMode, { width = 390, columns = 3, selectedColumns, items = [{ key: 'a', ratio: 1, content: 'A' }, { key: 'b', ratio: 1, content: 'B' }], onColumnsChange, allowZoom } = {}) {
+function wallHarness(presentation, reorderMode, { width = 390, columns = 3, selectedColumns, items = [{ key: 'a', ratio: 1, content: 'A' }, { key: 'b', ratio: 1, content: 'B' }], onColumnsChange, allowZoom, metadata = { heights: {}, compactKeys: new Set() }, hookState = [] } = {}) {
   let starts = 0, zoomEnabled;
+  let refIndex = 0;
   const imports = [], modules = new Map();
   const placeholder = new Proxy({}, { get: (_, key) => key });
   function load(file) {
@@ -34,7 +73,7 @@ function wallHarness(presentation, reorderMode, { width = 390, columns = 3, sele
     vm.runInNewContext(compiled.get(file), { exports, require(name) {
       if(name.endsWith('/motion/motion')) return motionFixture;
       imports.push(name);
-      if (name === 'react') return { ...React, useMemo: fn => fn(), useRef: value => ({ current: value }), lazy: () => function LazyReorder(props) { return load('ReorderableImageWall').ReorderableImageWall(props); } };
+      if (name === 'react') return { ...React, useMemo: fn => fn(), useRef: value => hookState[refIndex++] ??= { current: value }, lazy: () => function LazyReorder(props) { return load('ReorderableImageWall').ReorderableImageWall(props); } };
       if (name === '@dnd-kit/core') return { DndContext: 'DndContext', PointerSensor: 'Pointer', TouchSensor: 'Touch', MouseSensor: 'Mouse', KeyboardSensor: 'Keyboard', useSensor: (sensor, options) => ({ sensor, options }), useSensors: (...sensors) => sensors };
       if (name === '@dnd-kit/sortable') return { SortableContext: 'SortableContext', useSortable: () => ({ listeners: { onTouchStart: () => starts++, onMouseDown: () => starts++ } }) };
       if (name === '@dnd-kit/utilities') return { CSS: { Transform: { toString() {} } } };
@@ -44,6 +83,8 @@ function wallHarness(presentation, reorderMode, { width = 390, columns = 3, sele
       if (name.endsWith('/useElementSize')) return { useElementSize: () => ({ width, ref: 'measured-list' }) };
       if (name.endsWith('/useContentZoom')) return { useContentZoom: (base, enabled, resetKey, callback) => { zoomEnabled = enabled; assert.equal(callback, onColumnsChange); return { columns: selectedColumns ?? density.normalizeProjectGridColumns(base), ref: 'pinch-root' }; } };
       if (name === './ImageWallLayout') return load('ImageWallLayout');
+      if (name === './projectCardRows') return rowModel;
+      if (name === './useProjectCardMetadata') return { useProjectCardMetadata: () => metadata };
       if (name === './ProjectPageBrowsingContext') return { ProjectPageBrowsingProvider: 'page-browsing' };
       return placeholder;
     } });

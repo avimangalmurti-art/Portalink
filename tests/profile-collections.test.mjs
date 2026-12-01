@@ -275,7 +275,7 @@ function profileHarness(search = '', options = {}) {
     if (name.endsWith('/viewer')) return { canAuthor: (role) => role === 'owner', needsAccount: (role) => role === 'guest' };
     if (name.endsWith('/ServicesContext')) return {useServices:()=>({profiles:{}})};
     if (name.endsWith('/firstProject')) return {readLivePortfolio:()=>null,livePortfolioDismissed:()=>false};
-    if (name.endsWith('/AuthContext')) return {useAuth:()=>({viewerProfileId:'viewer',isAuthenticated:options.isAuthenticated ?? options.viewerRole !== 'guest'})};
+    if (name.endsWith('/AuthContext')) return {useAuth:()=>({viewerProfileId:options.viewerProfileId === undefined ? 'viewer' : options.viewerProfileId,isAuthenticated:options.isAuthenticated ?? options.viewerRole !== 'guest'})};
     if (name.endsWith('/useJourneySelection')) return { useJourneySelection: () => journey };
     if (name.endsWith('/employer')) return employer;
     if (name.endsWith('/journey')) return journeyHelpers;
@@ -854,6 +854,22 @@ test('main-app shared profile cards opt into previews without enabling original 
       assert.equal(preview.props.sharedCoverFallback, true);
     }
     assert.ok(h.densityCalls.every(([, canSave]) => canSave === false));
+  }
+});
+
+test('Profile card secondary metadata follows authenticated creator identity in private and shared catalogues', () => {
+  for (const presentation of ['mobile', 'web']) for (const viewerProfileId of ['owner', 'viewer', null]) for (const isSharedView of [false, true]) {
+    const h = profileHarness('', { presentation, viewerProfileId, isSharedView, viewerRole: viewerProfileId === 'owner' ? 'owner' : 'visitor', projects: reorderProjects });
+    const current = wall(h.render());
+    assert.ok(current);
+    const tiles = current.props.items.flatMap(item => nodes(item.content)).filter(node => node.type?.name === 'ProfileProjectTile');
+    assert.equal(tiles.length, reorderProjects.length);
+    for (const tile of tiles) {
+      const card = tile.type(tile.props);
+      assert.equal(card.props.showMobileMetadata, true);
+      assert.equal(card.props.metadataSecondary, viewerProfileId === h.profile.id ? 'date' : 'none');
+      assert.equal(card.props.creator, h.profile);
+    }
   }
 });
 

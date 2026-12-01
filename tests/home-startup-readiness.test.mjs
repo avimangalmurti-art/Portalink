@@ -164,14 +164,22 @@ test('WeeklyReadNote reports settlement and dismisses smoothly once per login', 
   const slots = [], reports = [];
   const query = { loading: true, data: undefined, error: undefined, retry: () => retries++ };
   const react = { ...React, useState(initial) { const i = cursor++; slots[i] ??= { value: initial }; return [slots[i].value, value => { slots[i].value = value; }]; },
-    useRef(initial) { return slots[cursor++] ??= { current: initial }; }, useCallback: callback => callback, useEffect: callback => effects.push(callback) };
+    useRef(initial) { return slots[cursor++] ??= { current: initial }; }, useCallback: callback => callback, useEffect: callback => effects.push(callback), useLayoutEffect: callback => effects.push(callback) };
   const { WeeklyReadNote } = sourceModule('src/features/reads/WeeklyReadNote.tsx', {
     react, 'react-router-dom': { useNavigate: () => () => {} }, '../../contexts/ServicesContext': { useServices: () => ({ reads: {} }) },
     '../../contexts/AuthContext': { useAuth: () => ({ user: { id: 'account' }, loginSession }) }, '../library/useAccountQuery': { useAccountQuery: () => query },
     '../../presentation/motion/motion': { motionMs: () => 200, motionEase: () => 'ease-out' },
+    '../../app/splashLifecycle': { PORTALINK_SPLASH_EXIT_EVENT: 'portalink:splash-exited' },
+    './weekly-earth-hq.mp4': '/weekly-earth-hq.mp4', './weekly-earth-hq-poster.webp': '/weekly-earth-hq-poster.webp',
     '../../presentation/usePresentation': { usePresentation: () => presentation },
+    '../../presentation/mobile/MobileBackNavigation': { useMobileScreenActive: () => true },
     './readSignal': { currentWeek: () => 'week' }, '../../components/ui/Button': { Button: 'button' }, './reads.css': {},
-  }, { localStorage: { getItem: () => 'yes', setItem: () => assert.fail('Dismissal must not persist across logins') } });
+  }, {
+    localStorage: { getItem: () => 'yes', setItem: () => assert.fail('Dismissal must not persist across logins') },
+    document: { querySelector: () => ({}), documentElement: {}, visibilityState: 'visible', addEventListener() {}, removeEventListener() {} },
+    window: { addEventListener() {}, removeEventListener() {}, matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }), requestAnimationFrame: () => 1, cancelAnimationFrame() {} },
+    requestAnimationFrame: () => 1, cancelAnimationFrame() {},
+  });
   const render = attempt => { cursor = 0; effects = []; const tree = WeeklyReadNote({ startupPending: true, startupAttempt: attempt, onStartupSettled: value => reports.push(value) }); effects.forEach(effect => effect()); return tree; };
   render(0); assert.equal(reports.at(-1), false); assert.equal(retries, 0);
   query.loading = false; query.error = 'Reads unavailable'; render(0); assert.equal(reports.at(-1), true);
@@ -204,6 +212,7 @@ test('WeeklyReadNote reports settlement and dismisses smoothly once per login', 
   loginSession = {}; query.loading = false;
   assert.ok(render(1), 'A new login shows the same week again');
   query.data = []; assert.ok(render(1), 'A successfully loaded zero-activity week still greets the user');
+  presentation='mobile';query.data=[{projectId:'work',weekly:{opened:48,finished:6}}];
   let finish; const animations=[];
   const animation={finished:new Promise(resolve=>{finish=resolve;}),cancel(){}};
   const card=render(1);

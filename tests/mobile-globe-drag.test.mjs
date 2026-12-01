@@ -12,6 +12,17 @@ function hooks(updates = []) {
   const slots = [], effects = [];
   let cursor = 0;
   const same = (a, b) => a && b && a.length === b.length && a.every((value, index) => Object.is(value, b[index]));
+  const memo = (factory, deps) => {
+    const index = cursor++, previous = slots[index];
+    if (same(previous?.deps, deps)) return previous.value;
+    return (slots[index] = { deps, value: factory() }).value;
+  };
+  const effect = (callback, deps) => {
+    const index = cursor++, previous = slots[index];
+    if (same(previous?.deps, deps)) return;
+    const slot = slots[index] = { deps };
+    effects.push(() => { previous?.cleanup?.(); slot.cleanup = callback(); });
+  };
   return {
     react: { ...React,
       useState(initial) {
@@ -23,13 +34,10 @@ function hooks(updates = []) {
         }];
       },
       useRef(initial) { return slots[cursor++] ??= { current: initial }; },
-      useMemo: factory => factory(),
-      useEffect(effect, deps) {
-        const index = cursor++, previous = slots[index];
-        if (same(previous?.deps, deps)) return;
-        const slot = slots[index] = { deps };
-        effects.push(() => { previous?.cleanup?.(); slot.cleanup = effect(); });
-      },
+      useMemo: memo,
+      useCallback: (callback, deps) => memo(() => callback, deps),
+      useEffect: effect,
+      useLayoutEffect: effect,
     },
     render(component, props) { cursor = 0; const tree = component(props); effects.splice(0).forEach(effect => effect()); return tree; },
     dispose() { slots.forEach(slot => slot?.cleanup?.()); },
@@ -39,8 +47,16 @@ function hooks(updates = []) {
 /** Real page and marker layer; only geography projection, DOM capture and RAF are controlled. */
 function harness(mode, embedded, selections = []) {
   const frames = new Map(), updates = [], viewportModes = [], captures = new Set(), captureCalls = [], releaseCalls = [];
+  const listeners = { window: new Map(), document: new Map() };
+  const events = target => ({
+    addEventListener(name, callback) {
+      if (!listeners[target].has(name)) listeners[target].set(name, new Set());
+      listeners[target].get(name).add(callback);
+    },
+    removeEventListener(name, callback) { listeners[target].get(name)?.delete(callback); },
+  });
   const pageHooks = hooks(updates), layerHooks = hooks();
-  let frameId = 0, tree, globe, layer;
+  let frameId = 0, tree, globe, layer, active = true, visibility = 'visible';
   const { GeographicLayer } = sourceModule('src/components/portalink/GeographicLayer.tsx', {
     react: layerHooks.react,
     '../../utils/geoScene': { resolveScene: ({ cities: records }) => ({
@@ -50,7 +66,7 @@ function harness(mode, embedded, selections = []) {
   });
   const { PortalinkPage } = sourceModule('src/components/PortalinkPage.tsx', {
     react: pageHooks.react,
-    '../presentation/mobile/MobileBackNavigation': { ScreenBack: 'screen-back' },
+    '../presentation/mobile/MobileBackNavigation': { ScreenBack: 'screen-back', useMobileScreenActive: () => active },
     './CityGlobe': { buildLandPaths: () => [], buildPolarCaps: () => [], isNightAt: () => false, GLOBE_ATMOSPHERE: {}, GLOBE_COLORS: {}, LAND_TONES_DAY: [], LAND_TONES_NIGHT: [], GLOBE_CENTER: 52, GLOBE_RADIUS: 50 },
     './portalink/GeographicLayer': { GeographicLayer },
     './portalink/WorldViewToggle': { WorldViewToggle: 'world-toggle' },
@@ -62,8 +78,8 @@ function harness(mode, embedded, selections = []) {
     '../presentation/usePresentation': { usePresentation: () => mode },
     '../hooks/useDialogViewport': { useDialogViewport: enabled => { viewportModes.push(enabled); return { current: null }; } },
   }, {
-    document: { querySelector: () => null },
-    window: { requestAnimationFrame: callback => { frames.set(++frameId, callback); return frameId; }, cancelAnimationFrame: id => frames.delete(id) },
+    document: { ...events('document'), querySelector: () => null, get hidden() { return visibility !== 'visible'; }, get visibilityState() { return visibility; } },
+    window: { ...events('window'), requestAnimationFrame: callback => { frames.set(++frameId, callback); return frameId; }, cancelAnimationFrame: id => frames.delete(id) },
   });
   const target = {
     setPointerCapture(id) { captures.add(id); captureCalls.push(id); },
@@ -112,6 +128,10 @@ function harness(mode, embedded, selections = []) {
     },
     worldDown(id = 2) { tree.props.onPointerDownCapture?.(event(0, id, { currentTarget: { world: true }, target: { search: true } })); render(); },
     setMode(value) { mode = value; render(); },
+    setActive(value) { active = value; render(); },
+    emit(name, destination = 'window') { for (const callback of [...(listeners[destination].get(name) ?? [])]) callback(); render(); },
+    setVisibility(value) { visibility = value; this.emit('visibilitychange', 'document'); },
+    get listenerCount() { return Object.values(listeners).reduce((sum, entries) => sum + [...entries.values()].reduce((count, callbacks) => count + callbacks.size, 0), 0); },
     dispose() { pageHooks.dispose(); layerHooks.dispose(); },
   };
 }
@@ -226,11 +246,109 @@ test('actual city markers retain Enter/Space activation and ignore unrelated key
   }
 });
 
-test('WEB retains immediate ocean rotation and its existing marker pointer activation', () => {
+test('WEB retains immediate ocean rotation and validates marker taps through globe capture', () => {
   const h = harness('web'); h.pointer('Down'); h.updates.length = 0; h.pointer('Move', 20);
   assert.deepEqual(h.updates, [-27, 18]); assert.equal(h.frames.size, 0); h.pointer('Up', 20);
-  h.pointer('Down', 0, { city: 1 }); assert.equal(h.captures.size, 0);
+  h.pointer('Down', 0, { city: 1 }); assert.ok(h.captures.has(1));
   h.pointer('Up', 0, { city: 1 }); assert.deepEqual(h.selections, [cities[1]]);
+});
+
+test('WEB touch, pen and mouse rotations starting on city points never replay the pressed destination', () => {
+  for (const pointerType of ['touch', 'pen', 'mouse']) {
+    const h = harness('web');
+    h.pointer('Down', 0, { city: 0, pointerType });
+    h.pointer('Move', 60, { city: 1, pointerType });
+    h.pointer('Up', 60, { city: 1, pointerType });
+    assert.equal(h.camera.centerLongitude, -41, pointerType);
+    assert.deepEqual(h.selections, [], pointerType); assert.equal(h.captures.size, 0);
+    h.pointer('Down', 0, { city: 1, pointerType }); h.pointer('Up', 0, { city: 0, pointerType });
+    assert.deepEqual(h.selections, [cities[1]], 'A deliberate new tap selects its own city after rotation');
+  }
+});
+
+test('WEB rejects unmatched, right-button and nonprimary city releases', () => {
+  const h = harness('web'); h.pointer('Up', 0, { city: 1 });
+  for (const overrides of [{ button: 2 }, { isPrimary: false }]) {
+    h.pointer('Down', 0, { city: 0, ...overrides }); h.pointer('Up', 0, { city: 0, ...overrides });
+  }
+  h.pointer('Down', 0); h.pointer('Up', 0, { city: 1 });
+  assert.deepEqual(h.selections, []); assert.equal(h.captures.size, 0);
+});
+
+test('WEB final-up-only movement and moving back across tap slop remain rotations', () => {
+  const final = harness('web'); final.pointer('Down', 0, { city: 0 }); final.pointer('Up', 24, { city: 1 });
+  assert.deepEqual(final.selections, []); assert.equal(final.camera.centerLongitude, -28.4);
+  const returned = harness('web'); returned.pointer('Down', 0, { city: 0 });
+  returned.pointer('Move', 24); returned.pointer('Move', 0); returned.pointer('Up', 0, { city: 0 });
+  assert.deepEqual(returned.selections, []); assert.equal(returned.frames.size, 0);
+});
+
+for (const interruption of ['Cancel', 'LostPointerCapture']) test(`WEB ${interruption} cannot commit an armed city`, () => {
+  const h = harness('web'); h.pointer('Down', 0, { city: 0 });
+  if (interruption === 'Cancel') h.pointer('Cancel'); else h.lostCapture();
+  h.pointer('Up', 0, { city: 0 }); assert.deepEqual(h.selections, []); assert.equal(h.captures.size, 0);
+  h.pointer('Down', 0, { city: 1 }); h.pointer('Up'); assert.deepEqual(h.selections, [cities[1]]);
+});
+
+test('retained inactive World cancels gesture ownership and stale releases before a fresh city tap', () => {
+  for (const mode of ['mobile', 'web']) {
+    const h = harness(mode); h.pointer('Down', 0, { city: 0 }); h.pointer('Move', 24);
+    h.setActive(false);
+    assert.equal(h.captures.size, 0); assert.equal(h.frames.size, 0);
+    h.pointer('Up', 0, { city: 0 }); h.pointer('Down', 0, { city: 0 }); h.pointer('Up');
+    h.marker(0).props.onKeyDown({ key: 'Enter', preventDefault() {} });
+    nodes(h.tree).find(node => node.type === 'location-search').props.onSelect(cities[0]);
+    assert.deepEqual(h.selections, [], `${mode}: inactive input cannot navigate`);
+    h.setActive(true); h.pointer('Down', 0, { city: 1 }); h.pointer('Up', 0);
+    assert.deepEqual(h.selections, [cities[1]], `${mode}: re-entry has no stale city candidate`);
+  }
+});
+
+for (const interruption of ['blur', 'hidden', 'navigation']) test(`${interruption} cancels city tap/capture/queued rotation on both presentations`, () => {
+  for (const mode of ['mobile', 'web']) for (const distance of [0, 24]) {
+    const h = harness(mode); h.pointer('Down', 0, { city: 0 });
+    if (distance) h.pointer('Move', distance);
+    if (interruption === 'blur') h.emit('blur');
+    else if (interruption === 'hidden') h.setVisibility('hidden');
+    else h.emit('portalink-before-navigation', 'document');
+    assert.equal(h.captures.size, 0); assert.equal(h.frames.size, 0);
+    h.pointer('Up', 0, { city: 0 }); assert.deepEqual(h.selections, []);
+    if (interruption === 'hidden') h.setVisibility('visible');
+    h.pointer('Down', 0, { city: 1 }); h.pointer('Up');
+    assert.deepEqual(h.selections, [cities[1]], `${mode}/${distance}: fresh tap remains available`);
+    h.dispose(); assert.equal(h.listenerCount, 0);
+  }
+});
+
+test('unmount releases capture, discards pending rotation and removes interruption listeners', () => {
+  for (const mode of ['mobile', 'web']) {
+    const h = harness(mode); h.pointer('Down', 0, { city: 0 }); h.pointer('Move', 24);
+    const oldGlobe = h.globe; h.dispose();
+    assert.equal(h.captures.size, 0); assert.equal(h.frames.size, 0); assert.equal(h.listenerCount, 0);
+    oldGlobe.props.onPointerUp(h.event(0)); assert.deepEqual(h.selections, []);
+  }
+});
+
+test('held Enter/Space does not repeat a city navigation', () => {
+  for (const mode of ['mobile', 'web']) {
+    const h = harness(mode), marker = h.marker(1);
+    for (const key of ['Enter', ' ']) marker.props.onKeyDown({ key, repeat: true, preventDefault() {} });
+    assert.deepEqual(h.selections, []);
+    marker.props.onKeyDown({ key: 'Enter', repeat: false, preventDefault() {} });
+    assert.deepEqual(h.selections, [cities[1]]);
+  }
+});
+
+test('zoom and a second surrounding pointer invalidate pending city selection on both presentations', () => {
+  for (const mode of ['mobile', 'web']) {
+    const zoomed = harness(mode); zoomed.pointer('Down', 0, { city: 0 });
+    let prevented = false;
+    zoomed.globe.props.onWheel({ deltaY: -1, preventDefault() { prevented = true; } }); zoomed.render();
+    assert.ok(prevented); assert.equal(zoomed.camera.scale, 1.08); assert.equal(zoomed.captures.size, 0);
+    zoomed.pointer('Up', 0, { city: 0 }); assert.deepEqual(zoomed.selections, []);
+    const multiple = harness(mode); multiple.pointer('Down', 0, { city: 0 }); multiple.worldDown(2); multiple.pointer('Up');
+    assert.deepEqual(multiple.selections, []); assert.equal(multiple.captures.size, 0);
+  }
 });
 
 test('crossing the presentation boundary during a gesture cannot revive a MOBILE city candidate', () => {

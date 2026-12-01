@@ -10,8 +10,6 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { useFeed } from '../../features/discovery/useFeed';
 import { useMobileFeedRecovery } from '../../features/discovery/useMobileFeedRecovery';
 import { ProjectFeedCard } from './ProjectFeedCard';
-import { BentoFeedGrid } from './BentoFeedGrid';
-import type { BentoCellItem } from './BentoFeedGrid';
 import { JustifiedImageWall } from '../profile/JustifiedImageWall';
 import { usePresentation } from '../../presentation/usePresentation';
 import { useMobileScreenActive } from '../../presentation/mobile/MobileBackNavigation';
@@ -126,6 +124,7 @@ export function HomeFeed({
   const [hasReloaded, setHasReloaded] = useState(false);
   const [locationGridWidth, setLocationGridWidth] = useState(0);
   const [locationGridChoice, setLocationGridChoice] = useState<number | null>(null);
+  const [webLocationGridChoice, setWebLocationGridChoice] = useState<number | null>(null);
   const hasRestoredScrollRef = useRef(false);
   const [scrollRestored, setScrollRestored] = useState(false);
   const [noteReadiness, setNoteReadiness] = useState<{ account: string | null; attempt: number; settled: boolean } | null>(null);
@@ -142,7 +141,7 @@ export function HomeFeed({
 
   // City keeps its existing measured responsive baseline. Home fits in the wall itself.
   useLayoutEffect(() => {
-    if (!isMobile || !locationId) return;
+    if (!locationId) return;
     const content = autoScrollRef.current?.querySelector<HTMLElement>('[data-feed-scroll-content]');
     if (!content) return;
     const measure = () => setLocationGridWidth(content.clientWidth);
@@ -152,10 +151,14 @@ export function HomeFeed({
     measure();
     return () => { observer?.disconnect(); window.removeEventListener('resize', measure); };
   }, [isMobile, locationId]);
-  const locationColumns = locationGridChoice ?? (locationGridWidth > 0
-    ? Math.max(2, Math.min(3, Math.floor((locationGridWidth + 4) / 154)))
-    : 3);
-  const chooseLocationColumns = useCallback((value: number) => setLocationGridChoice(normalizeProjectGridColumns(value)), []);
+  const responsiveCityColumns = isMobile
+    ? locationGridWidth > 0 ? Math.max(2, Math.min(3, Math.floor((locationGridWidth + 4) / 154))) : 3
+    : locationGridWidth < 620 ? 3 : locationGridWidth < 780 ? 4 : locationGridWidth < 940 ? 5 : locationGridWidth < 1180 ? 6 : locationGridWidth < 1420 ? 7 : 8;
+  const locationColumns = (isMobile ? locationGridChoice : webLocationGridChoice) ?? responsiveCityColumns;
+  const chooseLocationColumns = useCallback((value: number) => {
+    const next = normalizeProjectGridColumns(value);
+    if (isMobile) setLocationGridChoice(next); else setWebLocationGridChoice(next);
+  }, [isMobile]);
 
   const projects = useMemo(() => {
     const ordered = feed.featured ? [feed.featured, ...feed.projects] : feed.projects;
@@ -192,7 +195,7 @@ export function HomeFeed({
     onReady: onStartupReady,
   });
 
-  const cells: BentoCellItem[] = projects.map((view, index) => ({
+  const cells = projects.map((view, index) => ({
     key: view.project.id,
     content: <ProjectFeedCard
       view={view}
@@ -358,10 +361,9 @@ export function HomeFeed({
                   secondaryAction={emptySecondaryAction}
                 />
               : null}
-            {layoutReady && projects.length > 0 ? isMobile
-              // Consecutive rows share Profile's sizing and preserve reading
-              // order without repacking measured cards when this screen mounts.
-              ? locationId ? <JustifiedImageWall
+            {layoutReady && projects.length > 0
+              // Profile and discovery align each complete artwork/metadata card.
+              ? isMobile && locationId ? <JustifiedImageWall
                   label="Home projects"
                   key={viewerProfileId ?? 'guest'}
                   columns={locationColumns}
@@ -372,18 +374,17 @@ export function HomeFeed({
                     ratio: getProjectAspectRatio(projects[index].project),
                     content: cell.content,
                   }))}
-                /> : <div data-home-grid="" className="min-w-0 px-2"><JustifiedImageWall
+                /> : <div data-home-grid={isMobile ? '' : undefined} className={`min-w-0 ${isMobile ? 'px-2' : ''}`}><JustifiedImageWall
                   label="Home projects"
                   key={viewerProfileId ?? 'guest'}
                   columns={locationId ? locationColumns : density.columns}
-                  onColumnsChange={locationId ? setLocationGridChoice : density.setColumns}
+                  onColumnsChange={locationId ? chooseLocationColumns : density.setColumns}
                   items={cells.map((cell, index) => ({
                     key: cell.key,
                     ratio: getProjectAspectRatio(projects[index].project),
                     content: cell.content,
                   }))}
                 /></div>
-              : <BentoFeedGrid key={viewerProfileId ?? 'guest'} items={cells} columns={locationId ? undefined : density.columns} onColumnsChange={locationId ? undefined : density.setColumns} />
               : null}
             {showMobileSearch ? <>
               {nextCursor && <div ref={nextPageRef} aria-hidden="true" className="h-px" />}

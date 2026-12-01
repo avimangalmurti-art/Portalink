@@ -238,7 +238,7 @@ function ProfileProjectTile({
   creator,
   isSharedView,
   showMobileMetadata,
-  showMobileCreator,
+  metadataSecondary,
   disabled,
   onOpen,
   onOpenComments,
@@ -258,7 +258,7 @@ function ProfileProjectTile({
   creator: Pick<Profile, 'id' | 'name' | 'avatar'>;
   isSharedView: boolean;
   showMobileMetadata: boolean;
-  showMobileCreator: boolean;
+  metadataSecondary: 'date' | 'none';
   disabled: boolean;
   onOpen: () => void;
   onOpenComments?: () => void;
@@ -296,7 +296,7 @@ function ProfileProjectTile({
       priority={isSharedView ? 'viewport' : undefined}
       showCreator={showCreator}
       showMobileMetadata={showMobileMetadata}
-      showMobileCreator={showMobileCreator}
+      metadataSecondary={metadataSecondary}
       onCollapse={() => setIsMenuOpen(false)}
       disabled={disabled || Boolean(descriptionEditor)} showEngagementMetrics={showEngagementMetrics}
       creatorHref={isSharedView ? buildPath('sharedProfile', { profileId: creator.id }) : buildPath('profile', { profileId: creator.id })}
@@ -671,7 +671,7 @@ export function UserProfilePage({
             creator={profile}
             isSharedView={isSharedView}
             showMobileMetadata
-            showMobileCreator={auth.viewerProfileId !== profile.id}
+            metadataSecondary={auth.viewerProfileId === profile.id ? 'date' : 'none'}
             disabled={isReorderingProjects}
             onOpen={() => onOpenProject(project.id, project.categoryId)}
             onOpenComments={!isSharedView ? () => onOpenProject(project.id, project.categoryId, { openComments: true }) : undefined}

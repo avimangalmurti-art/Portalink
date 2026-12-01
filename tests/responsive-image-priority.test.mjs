@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import ts from 'typescript';
+import { sourceModule } from './helpers/source-module.mjs';
 
 function harness({ bounds = { left: 16, top: 180, width: 180, height: 240, right: 196, bottom: 420 }, viewport = { width: 390, height: 844 } } = {}) {
   let cursor = 0, resize;
@@ -108,18 +109,14 @@ test('picture candidates wait for the same measurement as the fallback image', (
 });
 
 test('all supported grid densities size mixed-aspect thumbnails from the actual packing geometry', () => {
-  const source = readFileSync(new URL('../src/components/profile/JustifiedImageWall.tsx', import.meta.url), 'utf8');
-  const ast = ts.createSourceFile('wall.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  const pack = ast.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'packRows');
-  assert.ok(pack);
-  const exports = {};
-  vm.runInNewContext(ts.transpileModule(`const GAP = 4; export ${pack.getText(ast)}`, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText, { exports });
+  const { packProjectCardRows } = sourceModule('src/components/profile/projectCardRows.ts');
   for (const width of [350, 390, 976]) for (let columns = 2; columns <= 13; columns++) {
     const items = Array.from({ length: columns }, (_, i) => ({ key: String(i), ratio: [612 / 792, 1.6, 1][i % 3] }));
-    const [row] = exports.packRows(items, width, columns, width / columns / .82);
+    const metadata = Object.fromEntries(items.map((item, index) => [item.key, index % 2 ? 50 : 36]));
+    const [row] = packProjectCardRows(items, width, columns, width / columns / .82, metadata);
     assert.equal(row.items.length, columns);
     for (const item of row.items) {
-      const h = harness({ bounds: { left: 0, right: item.width, top: 100, bottom: 100 + row.height, width: item.width, height: row.height } });
+      const h = harness({ bounds: { left: 0, right: item.width, top: 100, bottom: 100 + item.height, width: item.width, height: item.height } });
       const props = { priority: 'viewport', measureWidth: true };
       h.render(props); h.layout(); const image = h.render(props);
       assert.equal(image.props.sizes, `${Math.ceil(item.width)}px`, `${width}px / ${columns} columns / ${item.ratio}`);

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import React from 'react';
 import { sourceModule } from './helpers/source-module.mjs';
 
 function harness(enabled = true) {
@@ -7,12 +8,20 @@ function harness(enabled = true) {
   let install, cleanup, action, selected = false, modal = false;
   const root = { isConnected: true };
   class Element {
-    constructor({ reserved = false, overflowX = 'visible', scrollWidth = 420, projectRow = null } = {}) {
-      Object.assign(this, { reserved, overflowX, scrollWidth, projectRow, clientWidth: 420, parentElement: root });
+    constructor({ reserved = false, overflowX = 'visible', scrollWidth = 420, projectRow = null, attributes = {}, parentElement = root } = {}) {
+      Object.assign(this, { reserved, overflowX, scrollWidth, projectRow, attributes, clientWidth: 420, parentElement });
     }
     closest(selector) {
       if (selector.startsWith('.codex-shell')) return root;
       if (selector === '[data-mobile-project-layout] [data-mobile-reorder-row]') return this.projectRow;
+      // Resolve real attribute boundaries through the ancestry, using the hook's
+      // actual selector. A boolean "reserved" mock alone missed the globe bug.
+      for (let node = this; node && node !== root; node = node.parentElement) {
+        if (selector.split(',').some(part => {
+          const match = /^\[([\w-]+)(?:="([^"]*)")?\]$/.exec(part.trim());
+          return match && Object.hasOwn(node.attributes, match[1]) && (match[2] === undefined || String(node.attributes[match[1]]) === match[2]);
+        })) return node;
+      }
       return this.reserved ? this : null;
     }
   }
@@ -39,6 +48,56 @@ function harness(enabled = true) {
   return { listeners, calls, root, Element, window, start, move, end, fire, point, action,
     selectText() { selected = true; }, showModal() { modal = true; }, cleanup() { cleanup?.(); } };
 }
+
+/** Read the gesture host from the real page; only unrelated boundaries are mocked. */
+function globeHostAttributes(presentation = 'mobile') {
+  const react = { ...React, useState: initial => [typeof initial === 'function' ? initial() : initial, () => {}], useRef: value => ({ current: value }), useMemo: factory => factory(), useCallback: callback => callback, useEffect() {}, useLayoutEffect() {} };
+  const { PortalinkPage } = sourceModule('src/components/PortalinkPage.tsx', {
+    react,
+    '../presentation/mobile/MobileBackNavigation': { ScreenBack: 'screen-back', useMobileScreenActive: () => true },
+    './CityGlobe': { buildLandPaths: () => [], buildPolarCaps: () => [], isNightAt: () => false, GLOBE_ATMOSPHERE: {}, GLOBE_COLORS: {}, LAND_TONES_DAY: [], LAND_TONES_NIGHT: [], GLOBE_CENTER: 52, GLOBE_RADIUS: 50 },
+    './portalink/GeographicLayer': { GeographicLayer: 'geographic-layer' },
+    './portalink/WorldViewToggle': { WorldViewToggle: 'world-toggle' },
+    '../data/geography': { toCityDestination: () => null },
+    '../contexts/ServicesContext': { useServices: () => ({ geography: { readLocalGeography: () => ({ cities: [] }) } }) },
+    '../app/splashLifecycle': { PORTALINK_SPLASH_EXIT_EVENT: 'splash-exit' },
+    './profile/LocationSearch': { LocationSearch: 'location-search' },
+    '../data/locationDirectory': { placeLabel: place => place.name },
+    '../presentation/usePresentation': { usePresentation: () => presentation },
+    '../hooks/useDialogViewport': { useDialogViewport: () => ({ current: null }) },
+  }, { document: { querySelector: () => null } });
+  const nodes = node => React.isValidElement(node) ? [node, ...React.Children.toArray(node.props.children).flatMap(nodes)] : [];
+  const globe = nodes(PortalinkPage({ onBack() {}, onSelectCity() {} })).find(node => node.props.role === 'group');
+  assert.ok(globe, 'The real page must expose its interactive globe group');
+  return Object.fromEntries(Object.entries(globe.props).filter(([name, value]) => name.startsWith('data-') && value !== undefined));
+}
+
+test('actual globe descendants retain rightward touch gestures instead of arming global Back', () => {
+  const h = harness(), attributes = globeHostAttributes();
+  for (const descendant of ['ocean', 'city']) {
+    const globe = new h.Element({ attributes }), svg = new h.Element({ parentElement: globe });
+    const target = new h.Element({ parentElement: svg });
+    h.fire('pointerdown', { pointerType: 'touch', target });
+    h.start({ target });
+    const move = h.move(320), release = h.fire('pointerup', { pointerType: 'touch', target });
+    h.end(320);
+    assert.deepEqual({ movementStolen: Boolean(move.prevented), releaseStopped: Boolean(release.stopped), navigation: h.calls },
+      { movementStolen: false, releaseStopped: false, navigation: [] }, `${descendant}: rotation and its release belong to the globe, without Back`);
+    assert.equal(h.fire('click', { detail: 1, target }).stopped, undefined);
+    // A following short tap must also remain available to its destination owner.
+    h.start({ target }); h.move(212); h.end(212);
+    assert.equal(h.fire('pointerup', { pointerType: 'touch', target }).stopped, undefined);
+  }
+  h.start(); assert.equal(h.move(320).prevented, true); h.end(320);
+  assert.deepEqual(h.calls, ['mark', 'back'], 'Ordinary surrounding content retains the established Back gesture');
+});
+
+test('WEB installs no Back gesture listeners around the actual globe boundary', () => {
+  const h = harness(false), globe = new h.Element({ attributes: globeHostAttributes('web') });
+  const target = new h.Element({ parentElement: globe });
+  h.start({ target }); h.move(320); h.end(320);
+  assert.equal(h.listeners.size, 0); assert.deepEqual(h.calls, []);
+});
 
 test('a short centre flick returns once and suppresses the dragged navigation control activation', () => {
   const h = harness(); h.start();
