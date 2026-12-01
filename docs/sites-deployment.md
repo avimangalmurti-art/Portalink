@@ -1,3 +1,11 @@
+## Sites 668 — Published card/Portal release, now integrated into main
+
+Published https://portalinknetworks.com/ from exact GitHub source `625c0137643caa4806a6491237612375088d9604` in [PR205](https://github.com/avimangalmurti-art/Portalink/pull/205). The subsequent December1 normal merge `4d877349f9cd6d5c01e5053c14c98c973cd0ba0c` has an identical tree and retains all Sites659–668 release history. This is a source reconciliation, not a new deployment.
+
+Saved version `appgprj_6a9273ef43f8819198e0878a0020ad91~appgver_01bf748925a48191947fb478c81afd75`, deployment `appgdep_6b0e3251fc088191abc9082f496167e5` succeeded `2026-12-01T02:35:07.231214UTC` (November30,18:35 Pacific). Public audience/runtime revision2 retained. The683-file archive SHA256 is `f379fe7514c938c3f405cfb4935938f02a573e72dbe74507e162e305fd441474`; its strict audit preserves449public files, worker, hosting/bindings, dependencies and fourD1SQL payloads from667. Both production hosts passed four entry routes in normal/document modes, privacy and all276selected runtime/protected assets with zero failures. The previously recorded255focused cases, typecheck/lint/configured build/both Supabase guards and exact-source five-job Quality46561022009 passed. Ignored publication/audit/live receipts remain under `logs/project-card-frames-20261130/logs/card-release-qa`.
+
+The December1 PR review changed no live application, SQL/backend/native service, worker deployment or credential configuration. Seven unfinished feature drafts remain separate as recorded in [the backlog review](pr-backlog-review-20261201.md). The newer local shared-catalogue audio-selection edit is still unpublished. No physical-phone or live-authentication interaction is claimed by this source reconciliation.
+
 ## Sites 656 — Automatic splash and Explore default on WEB and MOBILE
 
 Published https://portalinknetworks.com from exact GitHub commit `a5bc04beefc01fcc53025a63ecf4de1a73867c2e` in open draft PR191. Both intros finish automatically without Skip or Escape dismissal. Normal signed-in launches open Explore; the user's chosen signed-out account gate and explicit URL/auth/recovery destinations remain.
