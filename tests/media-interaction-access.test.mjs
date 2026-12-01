@@ -46,6 +46,7 @@ function setup() {
       if (id === './server/publicOriginRedirect') return publicRedirectFixture;
       if(id==='./server/referenceResolver'||id==='./server/portfolioExport')return{};
       if (id === './server/privacyPolicy') return { privacyPolicyResponse: () => null };
+      if (id === './server/publicProjectAudio') return { handlePublicProjectAudio: () => { throw new Error('Unexpected public audio route in unrelated worker fixture'); } };
       if (id === './server/citation') return { citationLicenseResponse: () => null, handleCitation: () => { throw new Error('Unexpected citation route in non-citation fixture'); } };
       if (id === './server/publicMedia') return { isPublicMediaRoute: () => false };
       if (id === './server/rum' || id === './server/rumOwner') return {};

@@ -8,6 +8,7 @@ export type ViewerMemory = {
   pagesPerRow?: number;
   scrollTop?: number;
   scrollLeft?: number;
+  playbackTimeSeconds?: number;
 };
 
 const STORAGE_PREFIX = 'portalink.viewer.';

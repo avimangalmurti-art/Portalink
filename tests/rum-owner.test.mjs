@@ -61,6 +61,7 @@ function setup() {
     './features/sharing/shareModel': load('src/features/sharing/shareModel.ts'),
     './server/shareAddress': {}, './server/referenceResolver':{},'./server/portfolioExport':{},'./server/privacyPolicy': { privacyPolicyResponse: () => null }, './server/citation': { citationLicenseResponse: () => null, handleCitation: () => { throw new Error('Unexpected citation route in non-citation fixture'); } }, './server/projectReach': {},
     './server/sharedPreview': {}, './server/publicMedia': { isPublicMediaRoute: () => false },
+    './server/publicProjectAudio': { handlePublicProjectAudio: () => { throw new Error('Unexpected public audio route in unrelated worker fixture'); } },
     './server/rumOwner': owner, './server/rum': rum,
   }, { fetch }).default;
   const db = { prepare(sql) { return {

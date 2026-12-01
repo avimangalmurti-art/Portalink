@@ -195,3 +195,31 @@ test('WEB category images expose the same local control without enabling owner a
   assert.ok(h.calls.every(([, canSave]) => canSave === false));
   assert.equal(h.profile.projectGridColumns, 3);
 });
+
+test('public Profile cards opt into bounded video playback on both presentations without changing read-only/PDF policy', () => {
+  for (const presentation of ['web', 'mobile']) for (const categoryId of [null, 'work']) for (const active of [true, false]) {
+    const h = fixture({ presentation, categoryId, active });
+    const card = wall(h.render()).props.items[0].content;
+    assert.equal(card.type, 'project-card'); assert.equal(card.props.active, active);
+    assert.equal(card.props.videoCoverAutoplay, active ? 'active' : 'paused');
+    assert.equal(card.props.allowPdfFallback, false); assert.equal(card.props.allowVideoFallback, true);
+    assert.equal(card.props.showCreator, false); assert.equal(card.props.showEngagementMetrics, false);
+    assert.ok(h.calls.every(([, canSave]) => canSave === false));
+  }
+});
+
+test('public profile and category cards explicitly opt into bounded video previews without adding write or PDF permissions', () => {
+  for (const presentation of ['mobile', 'web']) for (const viewerProfileId of [null, 'creator']) for (const categoryId of [null, 'work']) {
+    const h = fixture({ presentation, viewerProfileId, categoryId });
+    for (const active of [true, false]) {
+      h.state.active = active;
+      const card = wall(h.render()).props.items[0].content;
+      assert.equal(card.type, 'project-card'); assert.equal(card.props.active, active);
+      assert.equal(card.props.videoCoverAutoplay, active ? 'active' : 'paused');
+      assert.equal(card.props.allowPdfFallback, false);
+      assert.equal(card.props.allowVideoFallback, true, 'The pre-existing public fallback flag remains intact');
+      assert.equal(card.props.sharedCoverFallback, true); assert.equal(card.props.showEngagementMetrics, false);
+      assert.ok(h.calls.every(([, canSave]) => canSave === false));
+    }
+  }
+});

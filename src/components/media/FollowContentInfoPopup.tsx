@@ -14,10 +14,10 @@ import { InterfaceIcon } from '../ui/InterfaceIcon';
 import './follow-content-info.css';
 
 /** Reading-only presentation: the existing viewer retains page, zoom and scroll state. */
-export function FollowContentInfoPopup({ projectId, title, description, creatorHeader, engagement, onOptions, onComments, onRequireAccount, onClose, engagementContent, optionsContent, showEngagement = true }: {
+export function FollowContentInfoPopup({ projectId, title, description, creatorHeader, engagement, onOptions, onComments, onRequireAccount, onClose, engagementContent, optionsContent, fileDetails, showEngagement = true }: {
   projectId: string; title: string; description?: string; creatorHeader: React.ReactNode;
   engagement: ProjectEngagementLifecycle; onOptions?: () => void; onComments?: () => void;
-  onRequireAccount?: () => void; onClose: () => void; engagementContent?: React.ReactNode; optionsContent?: React.ReactNode; showEngagement?: boolean;
+  onRequireAccount?: () => void; onClose: () => void; engagementContent?: React.ReactNode; optionsContent?: React.ReactNode; fileDetails?: React.ReactNode; showEngagement?: boolean;
 }) {
   const isMobile = usePresentation() === 'mobile';
   const viewport = useDialogViewport();
@@ -75,7 +75,7 @@ export function FollowContentInfoPopup({ projectId, title, description, creatorH
         </header>
         {isMobile && minimizeButton}
         <h2 id="follow-info-title">{title}</h2>
-        <div className="follow-info-description scrollbar-overlay" tabIndex={0} aria-label="Content description"><FormattedText text={description || 'This project has no description.'} /></div>
+        <div className="follow-info-description scrollbar-overlay" tabIndex={0} aria-label="Content description"><FormattedText text={description || 'This project has no description.'} />{fileDetails}</div>
         {showEngagement && <footer className="follow-info-engagement">
           {engagementContent ?? <><div role="group" aria-label={`Engagement for ${title}`}>
             <button type="button" data-ui-shape="action" aria-label={`Comments: ${title}`} onClick={onComments}><InterfaceIcon icon={MessageCircleIcon} />{comments.phase === 'ready' && <span>{comments.totalCount}</span>}</button>

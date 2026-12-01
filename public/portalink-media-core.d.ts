@@ -4,6 +4,7 @@ export const MANIFEST_SUFFIX: string;
 export function partPath(manifestPath: string, index: number): string;
 export function multipartSpec(sizeBytes: number): MultipartSpec;
 export function readMultipartSpec(value: unknown): MultipartSpec | undefined;
+export function byteRange(header: string | null, size: number): { start: number; end: number; partial: boolean } | null;
 export function mediaResponse(request: Request, file: MultipartSpec & {
   urls: string[];
   fileName: string;

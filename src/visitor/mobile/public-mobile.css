@@ -1556,9 +1556,24 @@
   gap: 8px;
 }
 
-/* The switches occupy the header's trailing column, replacing its options reserve. */
-#root .codex-shell[data-public-portfolio][data-presentation='mobile'] .profile-compact-header:has(> .public-profile-appearance-controls) .profile-identity-copy {
+/* Public mobile appearance actions live with the links, leaving identity full width. */
+#root .codex-shell[data-public-portfolio][data-presentation='mobile'] .profile-compact-header .profile-identity-copy {
   padding-inline-end: 0;
+}
+
+#root .codex-shell[data-public-portfolio][data-presentation='mobile'] #profile-navigation-tools [data-mobile-profile-links] {
+  flex: 1 0 auto;
+  width: auto;
+  flex-basis: auto;
+}
+
+#root .codex-shell[data-public-portfolio][data-presentation='mobile'] .public-profile-appearance-controls {
+  margin-inline-start: auto;
+}
+
+#root .codex-shell[data-public-portfolio][data-presentation='mobile'] .public-profile-appearance-row {
+  display: flex;
+  padding: 0 12px 12px;
 }
 
 #root .codex-shell[data-presentation='mobile'] .profile-link-icons {
@@ -2335,6 +2350,12 @@ html:has([data-public-portfolio] .public-actions-overlay[data-presentation='mobi
   overflow: hidden;
   text-overflow: ellipsis;
 }
+#root .codex-shell[data-public-portfolio][data-presentation='mobile'] .profile-compact-header .profile-identity-copy > p {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
 #root .codex-shell[data-presentation='mobile'] .profile-identity-view .journey-toggle {
   width: fit-content;
   justify-content: flex-start;
@@ -2383,9 +2404,6 @@ html:has([data-public-portfolio] .public-actions-overlay[data-presentation='mobi
 }
 
 @media (max-width: 375px) {
-  #root .codex-shell[data-public-portfolio][data-presentation='mobile'] .profile-compact-header:has(> .public-profile-appearance-controls) [data-shared-portal-tabs] {
-    margin-inline-end: -64px;
-  }
   #root .codex-shell[data-public-portfolio][data-presentation='mobile'] [data-shared-portal-tabs] .journey-toggle {
     --journey-toggle-gap: 0px;
   }

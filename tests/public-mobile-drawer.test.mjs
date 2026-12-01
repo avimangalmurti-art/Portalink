@@ -220,7 +220,7 @@ test('drag consumes its following pointer click but preserves the next tap and k
 });
 
 test('editable/menu/opener/portal presses retain their own input and cannot complete an older drag', () => {
-  const excluded = ['input', 'textarea', 'select', '[contenteditable="true"]', '[role="menu"]', '[data-shared-drawer-opener]'];
+  const excluded = ['button', 'a', 'input', 'textarea', 'select', '[contenteditable="true"]', '[role="button"]', '[role="switch"]', '[role="menu"]', '[data-shared-drawer-opener]', '.mobile-portals-scroll'];
   for (const selector of [...excluded, 'outside']) {
     const h = harness();
     h.fire('onPointerDownCapture', h.event(10));
@@ -284,6 +284,33 @@ test('the pinned Portals close uses the existing drawer dismissal and restores i
   assert.equal(h.finish().props['data-visible'], false);
   assert.equal(h.focused.at(-1), 'opener');
   assert.equal(close(h.render()).length, 0);
+  h.unmount();
+});
+
+test('a Close press with touch slop remains an action instead of becoming a drawer drag', () => {
+  const h = harness(); h.open();
+  const target = { closest: selector => selector === '[data-shared-drawer-close]' || selector.split(',').map(part => part.trim()).includes('button') ? {} : null };
+  h.fire('onPointerDownCapture', h.event(240, 100, 0, { target }));
+  assert.equal(h.fire('onPointerMoveCapture', h.event(220, 102, 30, { target })).prevented, undefined);
+  h.fire('onPointerUpCapture', h.event(220, 102, 50, { target }));
+  assert.equal(h.fire('onClickCapture', h.event(220, 102, 60, { target })).prevented, undefined);
+  const close = nodes(h.render()).find(node => node.props['data-shared-drawer-close'] !== undefined);
+  close.props.onClick();
+  assert.equal(h.finish().props['data-visible'], false);
+  h.unmount();
+});
+
+test('Close bypasses stale drag click suppression and a late release cannot reopen the popup', () => {
+  const h = harness(); h.open();
+  h.fire('onPointerDownCapture', h.event(200, 100, 0));
+  h.fire('onPointerMoveCapture', h.event(150, 101, 30));
+  const target = { closest: selector => selector === '[data-shared-drawer-close]' ? {} : null };
+  const click = h.fire('onClickCapture', h.event(150, 101, 50, { target }));
+  assert.equal(click.prevented, undefined);
+  const close = nodes(h.render()).find(node => node.props['data-shared-drawer-close'] !== undefined);
+  close.props.onClick();
+  h.fire('onPointerUpCapture', h.event(300, 101, 70));
+  assert.equal(h.finish().props['data-visible'], false);
   h.unmount();
 });
 

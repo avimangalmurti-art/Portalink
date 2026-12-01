@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { AudioLinesIcon, HeadphonesIcon, MoreHorizontalIcon, PauseIcon, PlayIcon, PlusIcon, RotateCcwIcon, RotateCwIcon, SkipBackIcon, SkipForwardIcon, Volume1Icon, Volume2Icon, XIcon } from 'lucide-react';
 import {
-  PROFILE_AUDIO_ACCEPT, PROFILE_AUDIO_COVER_ACCEPT, PROFILE_AUDIO_COVER_MAX_BYTES, PROFILE_AUDIO_MAX_BYTES, profileAudioArtwork,
+  PROFILE_AUDIO_ACCEPT, PROFILE_AUDIO_COVER_ACCEPT, PROFILE_AUDIO_COVER_MAX_BYTES, PROFILE_AUDIO_MAX_BYTES,
   type ProfileAudioEdit, type ProfileAudioTrack,
 } from '../../features/profile/profileAudio';
 import { readProfileAudioTags } from '../../features/profile/profileAudioTags';
@@ -160,9 +160,8 @@ export function ProfileAudio({ tracks, profileId, profileName, profileAvatar, ed
   const visible = open && isActive;
   const viewport = useDialogViewport(visible);
   const canEdit = Boolean(editable && onSave);
-  const artwork = profileAudioArtwork(profileId, profileAvatar);
   const sources = useMemo<ProfileAudioSource[]>(() => tracks.filter(({ track }) => track.enabled && track.audioUrl)
-    .map(({ track, sourceKey }) => ({ key: sourceKey, url: track.audioUrl, artwork: { avatar: artwork, title: profileName, artist: 'Portalink soundtrack' } })), [tracks, artwork, profileName]);
+    .map(({ track, sourceKey }) => ({ key: sourceKey, url: track.audioUrl, artwork: { avatar: track.coverUrl ?? undefined, title: track.title, artist: track.artist } })), [tracks]);
   const getPlaybackKey = () => getProfileAudioSnapshot().key;
   const playbackKey = useSyncExternalStore(subscribeProfileAudio, getPlaybackKey, getPlaybackKey);
   const currentSource = sources.find(item => item.key === playbackKey) ?? sources[0];

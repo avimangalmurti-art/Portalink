@@ -137,3 +137,27 @@ test('public cache is separate from owner data and an explicit retry preserves t
   h.result.retry(); await h.flush(); assert.equal(state.calls.length, 3); state.requests[2].resolve(fullView({ attachments: [] })); await h.flush();
   assert.equal(h.result.metadataComplete, true, 'An explicitly resolved empty project is truthfully one slide.'); h.unmount();
 });
+
+test('anonymous video-cover reads keep overview posters on denied, hidden or mismatched full projects', async () => {
+  const denials = [
+    view => { view.creator.isPrivate = true; },
+    view => { view.project.isPubliclyVisible = false; },
+    view => { view.creator.id = 'another-creator'; },
+    view => { view.project.id = 'another-project'; },
+    view => { view.project.categoryId = 'another-portal'; },
+    view => { view.project.attachments = null; },
+  ];
+  for (const deny of denials) {
+    const { state, runner } = fixture(); state.path = '/share/creator'; state.account = null;
+    const poster = { ...summary, cover: '/stored-poster.webp', coverKind: 'video', coverThumbnail: { sourceAttachmentId: 'selected-video' } };
+    const h = runner({ project: poster });
+    await h.flush(); assert.equal(state.calls.length, 0, 'Even explicit video previews wait for a nearby card');
+    state.observations.at(-1).show(); await h.flush();
+    const full = fullView({ isPubliclyVisible: true, attachments: [{ id: 'selected-video', kind: 'video', sourceUrl: '/authorized-only.mp4' }] });
+    deny(full); state.requests[0].resolve(full); await h.flush();
+    assert.equal(h.result.project, poster); assert.equal(h.result.metadataComplete, false);
+    assert.equal(h.result.error, 'These project pages are unavailable.');
+    assert.equal(h.result.project.attachments.length, 0); assert.equal(state.calls.length, 1, 'Denied reads neither retry nor widen access');
+    h.unmount();
+  }
+});

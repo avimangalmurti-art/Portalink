@@ -15,7 +15,7 @@ function execute(source, require = () => ({}), globals = {}) {
   const exports = {};
   vm.runInNewContext(ts.transpileModule(source.replaceAll('import.meta.env.VITE_SUPABASE_URL', 'undefined'), { compilerOptions: {
     module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022,
-  } }).outputText, { exports, require, URL, ...globals });
+  } }).outputText, { exports, require, URL, URLSearchParams, ...globals });
   return exports;
 }
 const manifest = (bucket = 'project-covers', projectId = PROJECT) => ({ version: 1, bucket, sourceAttachmentId: 'attachment', sourceKey: SOURCE_HASH, frameBaked: true,
@@ -206,6 +206,7 @@ function hydrationHarness() {
     renderedPagePaths: metadata => metadata?.renderedPages?.map(page => page.storagePath) ?? [],
     asMetadata: value => value,
     multipartSource: async (...args) => { multipart.push(args); return 'multipart:original'; },
+    multipartPdfRangeReader: () => async () => ({ length: 1, read: async () => new Uint8Array(1) }),
     resolveStoredMediaKind: kind => kind,
     deriveProjectRelevance: () => ({}),
     asDesign: value => value,
@@ -238,6 +239,36 @@ test('opening the same document uses full hydration and retains its original vie
   assert.ok(h.resolved[0].paths.includes('original.pdf'));
   assert.equal(result.get(PROJECT).attachments[0].sourceUrl, 'signed:original.pdf');
   assert.equal(result.get(PROJECT).attachments[0].kind, 'document');
+});
+
+test('public multipart audio uses a real streaming URL without service-worker setup in full and cover reads', async () => {
+  for (const mode of ['full', 'cover']) {
+    const h = hydrationHarness();
+    const id = 'creator/draft/01 world + above.wav.portalink-multipart.json';
+    const projects = [{ published_at: '2026-09-01T00:00:00Z', id: PROJECT, profile_id: PROFILE, category_id: CATEGORY, title: 'Mix', summary: '' }];
+    const files = [{ id, project_id: PROJECT, storage_path: id, kind: 'audio', file_name: '01 world + above.wav',
+      is_cover: true, position: 0, metadata: { multipart: { version: 1 } } }];
+    const result = await h.hydrate(projects, [], files, mode, undefined, true);
+    const url = new URL(result.get(PROJECT).attachments[0].sourceUrl, 'https://portalink.test');
+    assert.equal(url.pathname, '/api/public-project-audio');
+    assert.equal(url.searchParams.get('project'), PROJECT);
+    assert.equal(url.searchParams.get('attachment'), id);
+    assert.equal(h.multipart.length, 0, 'public audio must not wait for or initialize a browser service worker');
+  }
+});
+
+test('platform multipart audio and public documents keep their existing delivery while ordinary public audio stays signed', async () => {
+  for (const [kind, publicAudio, metadata, expected] of [
+    ['audio', false, { multipart: { version: 1 } }, 'multipart:original'],
+    ['document', true, { multipart: { version: 1 } }, 'multipart:original'],
+    ['audio', true, undefined, 'signed:original'],
+  ]) {
+    const h = hydrationHarness();
+    const result = await h.hydrate([{ published_at: '2026-09-01T00:00:00Z', id: PROJECT, profile_id: PROFILE, category_id: CATEGORY, title: 'Work', summary: '' }], [],
+      [{ id: 'file', project_id: PROJECT, storage_path: 'original', kind, metadata, is_cover: true, position: 0 }], 'full', undefined, publicAudio);
+    assert.equal(result.get(PROJECT).attachments[0].sourceUrl, expected);
+    assert.equal(h.multipart.length, metadata ? 1 : 0);
+  }
 });
 
 

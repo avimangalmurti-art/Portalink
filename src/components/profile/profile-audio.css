@@ -477,3 +477,15 @@
   min-width: 0;
   min-height: 0;
 }
+
+/* In-app browser chrome can shorten a public catalogue's visible viewport. */
+.shared-portalink-shell .profile-audio-overlay[data-presentation='mobile'] .profile-audio-now-playing {
+  grid-template-rows: max-content max-content;
+  height: auto;
+  min-height: calc(var(--mobile-profile-popup-height) - 2px - 76px - 20px);
+}
+
+.shared-portalink-shell .profile-audio-overlay[data-presentation='mobile'] .profile-audio-dialog[data-player] .profile-audio-cover {
+  width: min(100%, 280px);
+  height: auto;
+}

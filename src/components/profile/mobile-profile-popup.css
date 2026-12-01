@@ -70,6 +70,16 @@
   #root .codex-shell[data-presentation='mobile'] .mobile-profile-popup-close svg { width: 32px !important; height: 32px !important; }
   #root .codex-shell[data-presentation='mobile'] .mobile-profile-popup-close:active { background: var(--surface-pressed) !important; }
   #root .codex-shell[data-presentation='mobile'] .mobile-profile-popup-close:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
+  /* Public Portals keeps dismissal above the fixed header material (z-index: 30). */
+  #root .codex-shell[data-public-portfolio][data-presentation='mobile'] .mobile-shared-drawer-panel > [data-shared-drawer-close] {
+    z-index: 31;
+    top: 10px;
+    inset-inline-end: 12px;
+    width: 44px !important;
+    height: 44px !important;
+    min-width: 44px !important;
+    min-height: 44px !important;
+  }
 }
 
 #root .codex-shell[data-presentation='mobile'] [data-mobile-profile-popup] .mobile-profile-popup-back { display: none !important; }
@@ -92,6 +102,13 @@
   display: flex;
   align-items: center;
   padding-inline-end: 0;
+}
+#root .codex-shell[data-public-portfolio][data-presentation='mobile'] .mobile-shared-drawer-panel > .shared-mobile-portals > .global-control-header {
+  min-height: 64px;
+  padding: 10px 64px 10px 16px !important;
+}
+#root .codex-shell[data-public-portfolio][data-presentation='mobile'] .mobile-shared-drawer-panel > .shared-mobile-portals > .global-control-header > h1 {
+  min-height: 44px;
 }
 #root .codex-shell[data-presentation='mobile'] [data-mobile-profile-popup] .mobile-portals-scroll { padding-bottom: 20px !important; scroll-padding-bottom: 20px; clip-path: none !important; }
 #root .codex-shell[data-presentation='mobile'] [data-mobile-profile-popup] > .mobile-portal-index-toolbar { padding: 20px 20px 4px !important; }

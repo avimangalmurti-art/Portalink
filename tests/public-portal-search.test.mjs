@@ -37,6 +37,7 @@ function harness(initialQuery = '', account = 'account-a', options = {}) {
       return slots[index].value;
     },
     useCallback(callback, dependencies) { return react.useMemo(() => callback, dependencies); },
+    useLayoutEffect(callback, dependencies) { return react.useEffect(callback, dependencies); },
     useEffect(effect, dependencies) {
       const index = cursor++;
       if (!same(slots[index]?.dependencies, dependencies)) {
@@ -57,7 +58,9 @@ function harness(initialQuery = '', account = 'account-a', options = {}) {
     '../../components/ui/ResponsiveImage': { ResponsiveImage: 'responsive-image' },
     '../../components/ui/StateViews': { EmptyState: 'empty', ErrorState: 'error', LoadingState: 'loading' },
     '../../presentation/usePresentation': { usePresentation: () => environment.presentation },
-    '../../presentation/mobile/MobileBackNavigation': { ScreenBack: 'screen-back' },
+    '../../presentation/mobile/MobileBackNavigation': { ScreenBack: 'screen-back', useMobileScreenActive: () => true },
+    '../../presentation/mobile/MobileContextActions': { MobileContextButton: 'context-button' },
+    './observePortalSearchHeader': { observePortalSearchHeader: () => undefined },
     './public-portal-search.css': {},
     './WebPortalSearchPopup': { WebPortalSearchPopup: 'web-portal-popup' },
   }, { window: { setTimeout(callback, delay) { timers.set(++timer, { callback, delay }); return timer; }, clearTimeout(id) { timers.delete(id); } } });

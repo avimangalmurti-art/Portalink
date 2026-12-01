@@ -139,6 +139,28 @@ test('seeded document and audio players are deferred without changing their exis
   }
 });
 
+test('a persisted audio file without a resolved URL cannot show demo playback controls', async () => {
+  const h = harness();
+  const tree = h.render({ attachment: { kind: 'audio', sourceUrl: null, storagePath: 'creator/project/upload.wav', metadata: { durationSeconds: 87 } } });
+  assert.equal(tree.type, h.components.MediaFrame);
+  const renderer = boundary(tree).props.children;
+  assert.equal((await renderer.type.load()).default, h.components.AudioAttachment);
+  assert.deepEqual(h.loaded, ['./AudioAttachment']);
+  assert.equal(renderer.props.attachment.sourceUrl, null);
+  assert.equal(renderer.props.attachment.storagePath, 'creator/project/upload.wav');
+});
+
+test('the real audio boundary retains uploaded artwork and the viewer playback checkpoint', () => {
+  const h = harness(), artwork = { url: '/uploaded-cover.jpg', alt: 'Uploaded track cover' };
+  const changes = [], onAudioPositionChange = seconds => changes.push(seconds);
+  const renderer = boundary(h.render({ attachment: { kind: 'audio' }, artwork,
+    audioInitialPosition: 27.5, onAudioPositionChange })).props.children;
+  assert.equal(renderer.props.artwork, artwork);
+  assert.equal(renderer.props.initialPosition, 27.5);
+  renderer.props.onPositionChange(41);
+  assert.deepEqual(changes, [41]);
+});
+
 test('document processing, page reporting and focused-reader controls survive the deferred boundary', async () => {
   const h = harness(), reports = [], preview = () => {}, focus = () => {}, retry = () => {};
   const renderer = boundary(h.render({ attachment: { kind: 'document', status: 'processing-failed' }, imageColumns: 1,

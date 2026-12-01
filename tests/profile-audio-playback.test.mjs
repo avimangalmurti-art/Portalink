@@ -1,12 +1,30 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { setImmediate } from 'node:timers/promises';
 import test from 'node:test';
+import vm from 'node:vm';
+import ts from 'typescript';
 import { sourceModule } from './helpers/source-module.mjs';
 
 const track = { key: 'creator/track', url: 'https://audio.test/track.m4a' };
 const secondTrack = { key: 'creator/second-track', url: 'https://audio.test/second-track.m4a' };
 const otherTrack = { key: 'another-creator/track', url: 'https://audio.test/another-track.m4a' };
-const artwork = { avatar: 'https://images.test/creator-avatar.png', title: 'Creator', artist: 'Portalink soundtrack' };
+const artwork = { avatar: 'https://images.test/swim-cover.png', title: 'Swim', artist: 'Tripolism' };
+
+/** Run the actual component's queue projection before passing it to the real
+ * playback manager. Profile identity is deliberately different from the song. */
+function componentSources(tracks) {
+  const source = ts.createSourceFile('ProfileAudio.tsx', readFileSync(new URL('../src/components/profile/ProfileAudio.tsx', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const component = source.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'ProfileAudio');
+  const sources = component.body.statements.flatMap(node => ts.isVariableStatement(node) ? [...node.declarationList.declarations] : [])
+    .find(node => node.name.getText(source) === 'sources');
+  assert.ok(sources?.initializer, 'ProfileAudio must prepare the enabled playback queue');
+  const exports = {};
+  vm.runInNewContext(ts.transpileModule(`const sources = ${sources.initializer.getText(source)}; exports.sources = sources;`, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022 },
+  }).outputText, { exports, tracks, useMemo: factory => factory(), profileName: 'Wrong profile name', artwork: 'https://images.test/wrong-profile-art.png' });
+  return exports.sources;
+}
 
 function createPlayback({ autoplayAllowed = true, adjustableVolume = true, mediaSessionSupported = false, audioOutput } = {}) {
   let canPlay = autoplayAllowed;
@@ -93,7 +111,7 @@ function createPlayback({ autoplayAllowed = true, adjustableVolume = true, media
   };
 }
 
-test('Now Playing uses the profile avatar and refreshes it without restarting playback', async () => {
+test('Now Playing uses the track cover and refreshes it without restarting playback', async () => {
   const playback = createPlayback({ mediaSessionSupported: true });
   playback.startProfileAudio(track);
   await setImmediate();
@@ -103,7 +121,7 @@ test('Now Playing uses the profile avatar and refreshes it without restarting pl
   assert.deepEqual(playback.mediaSession.metadata.artwork, [{ src: artwork.avatar }]);
   assert.equal(playback.mediaSession.metadata.title, artwork.title);
   assert.equal(playback.mediaSession.metadata.artist, artwork.artist);
-  const nextArtwork = { ...artwork, avatar: 'https://images.test/updated-avatar.png' };
+  const nextArtwork = { ...artwork, avatar: 'https://images.test/updated-cover.png' };
   playback.startProfileAudio({ ...track, artwork: nextArtwork });
   assert.deepEqual(playback.mediaSession.metadata.artwork, [{ src: nextArtwork.avatar }]);
   assert.equal(playback.attempts.length, 1);
@@ -114,7 +132,7 @@ test('Now Playing uses the profile avatar and refreshes it without restarting pl
   assert.equal(playback.mediaSession.metadata, null);
 });
 
-test('Portalite uses its dedicated Now Playing artwork and other profiles use their own avatars', () => {
+test('the legacy artwork helper remains profile-specific', () => {
   const customArtwork = 'https://portalink.test/assets/portalite-now-playing.png';
   const { profileAudioArtwork } = sourceModule('src/features/profile/profileAudio.ts', {
     './portalite-now-playing.png': customArtwork,
@@ -152,16 +170,66 @@ test('an eligible first tap publishes Now Playing artwork, which yields to video
   assert.equal(playback.mediaSession.metadata, null);
 });
 
-test('Now Playing keeps the soundtrack label when the creator has no avatar', async () => {
+test('Now Playing keeps the song title and artist when the track has no cover', async () => {
   const playback = createPlayback({ mediaSessionSupported: true });
   const { title, artist } = artwork;
   playback.startProfileAudio({ ...track, artwork: { title, artist } });
   await setImmediate();
 
-  assert.equal(playback.mediaSession.metadata.title, 'Creator');
-  assert.equal(playback.mediaSession.metadata.artist, 'Portalink soundtrack');
+  assert.equal(playback.mediaSession.metadata.title, 'Swim');
+  assert.equal(playback.mediaSession.metadata.artist, 'Tripolism');
   assert.equal(playback.mediaSession.metadata.artwork.length, 0);
   assert.equal(playback.getProfileAudioSnapshot().playing, true);
+});
+
+test('the component queue publishes each playing track title, artist and cover, and removes stale art without restarting', async () => {
+  const entries = [
+    { sourceKey: track.key, track: { enabled: true, audioUrl: track.url, title: 'Swim', artist: 'Tripolism', coverUrl: artwork.avatar } },
+    { sourceKey: secondTrack.key, track: { enabled: true, audioUrl: secondTrack.url, title: 'Second song', artist: 'Another artist', coverUrl: 'https://images.test/second-cover.png' } },
+    { sourceKey: 'creator/disabled', track: { enabled: false, audioUrl: 'https://audio.test/disabled.m4a', title: 'Disabled', artist: 'Excluded' } },
+    { sourceKey: 'creator/missing', track: { enabled: true, audioUrl: '', title: 'No audio file', artist: 'Excluded' } },
+  ];
+  const playback = createPlayback({ mediaSessionSupported: true });
+  const sources = componentSources(entries);
+  assert.equal(sources.length, 2);
+  playback.setProfileAudioQueue('creator', sources, true);
+  await setImmediate();
+  assert.equal(playback.mediaSession.metadata.title, 'Swim');
+  assert.equal(playback.mediaSession.metadata.artist, 'Tripolism');
+  assert.deepEqual(playback.mediaSession.metadata.artwork, [{ src: artwork.avatar }]);
+
+  playback.skipProfileAudioTrack('creator', 1);
+  await setImmediate();
+  assert.equal(playback.getProfileAudioSnapshot().key, secondTrack.key);
+  assert.equal(playback.mediaSession.metadata.title, 'Second song');
+  assert.equal(playback.mediaSession.metadata.artist, 'Another artist');
+  assert.deepEqual(playback.mediaSession.metadata.artwork, [{ src: entries[1].track.coverUrl }]);
+
+  const player = playback.player, attempts = playback.attempts.length;
+  playback.setProfileAudioQueue('creator', componentSources(entries.map((entry, index) => index === 1
+    ? { ...entry, track: { ...entry.track, title: 'Updated song', coverUrl: null } } : entry)), true);
+  assert.equal(playback.mediaSession.metadata.title, 'Updated song');
+  assert.equal(playback.mediaSession.metadata.artist, 'Another artist');
+  assert.deepEqual(playback.mediaSession.metadata.artwork, []);
+  assert.equal(playback.player, player);
+  assert.equal(playback.attempts.length, attempts);
+});
+
+test('track metadata edits during a project-media hold publish the latest song details only when playback resumes', async () => {
+  const entry = { sourceKey: track.key, track: { enabled: true, audioUrl: track.url, title: 'Swim', artist: 'Tripolism', coverUrl: artwork.avatar } };
+  const playback = createPlayback({ mediaSessionSupported: true });
+  playback.setProfileAudioQueue('creator', componentSources([entry]), true);
+  await setImmediate();
+  const release = playback.suspendProfileAudioForMedia();
+  assert.equal(playback.mediaSession.metadata, null);
+  const updated = { ...entry, track: { ...entry.track, title: 'Updated title', artist: 'Updated artist', coverUrl: 'https://images.test/revised-cover.png' } };
+  playback.setProfileAudioQueue('creator', componentSources([updated]), true);
+  assert.equal(playback.mediaSession.metadata, null);
+  release();
+  await setImmediate();
+  assert.equal(playback.mediaSession.metadata.title, updated.track.title);
+  assert.equal(playback.mediaSession.metadata.artist, updated.track.artist);
+  assert.deepEqual(playback.mediaSession.metadata.artwork, [{ src: updated.track.coverUrl }]);
 });
 
 test('unavailable Media Session and invalid artwork still allow playback', async () => {

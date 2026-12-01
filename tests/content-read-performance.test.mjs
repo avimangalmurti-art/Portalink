@@ -38,12 +38,14 @@ function contentFixture({ hiddenCategory = false, owner = false } = {}) {
     rpc: async (name, input) => { signals.push({ name, input }); return { error: null }; },
   };
   const exports = {};
-  const program = `${fn('loadRequestedProjectViews')}\nconst projects={${methods('supabaseProjectService', ['getProject', 'getProjectView', 'listProjectViews', 'getProjectDesign', 'listProjectDesigns'])}}; const discovery={${methods('supabaseDiscoveryService', ['recordProjectSignal'])}}; exports.projects=projects;exports.discovery=discovery;`;
+  const publicReaders = source.statements.flatMap(n => ts.isVariableStatement(n) ? [...n.declarationList.declarations] : [])
+    .find(n => n.name.getText(source) === 'supabasePublicProjectReadService').initializer.getText(source);
+  const program = `${fn('loadRequestedProjectViews')}\n${fn('loadProjectView')}\nconst projects={${methods('supabaseProjectService', ['getProject', 'getProjectView', 'listProjectViews', 'getProjectDesign', 'listProjectDesigns'])}}; const supabaseProjectReadService=projects; const publicProjects=${publicReaders}; const discovery={${methods('supabaseDiscoveryService', ['recordProjectSignal'])}}; exports.projects=projects;exports.publicProjects=publicProjects;exports.discovery=discovery;`;
   vm.runInNewContext(ts.transpileModule(program, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, {
     exports, requireSupabase: () => client, ProjectMutationError: class extends Error { constructor(code, message) { super(message); this.code = code; } },
     throwProfileError: error => { throw new Error(error.message); }, asDesign: value => value,
     readFeaturedPortals: async () => new Map(),
-    hydrateProjects: async (projects, categories, attachments) => { hydration.push(plain({ projects, attachments })); return new Map(projects.map(row => [row.id, { id: row.id, design: row.design }])); },
+    hydrateProjects: async (projects, categories, attachments, mode, featured, publicAudio) => { hydration.push(plain({ projects, attachments, publicAudio })); return new Map(projects.map(row => [row.id, { id: row.id, design: row.design }])); },
     deriveProjectRelevance: input => ({ topicKeys: [...input.stored.topicKeys, input.categoryLabel.toLowerCase()] }),
     isMissingDiscoveryTable: () => false,
   });
@@ -91,6 +93,16 @@ test('opening one project reads only that project and its attachments, not the c
   assert.deepEqual(h.hydration[0].attachments.map(row => row.id), ['attachment-a']);
   assert.equal(h.queries.filter(row => row.table === 'projects').length, 1);
   assert.equal(h.queries.find(row => row.table === 'profiles').columns, 'id,name,headline,avatar_url,location,is_private');
+});
+
+test('public project reads select worker-free audio delivery without changing platform reads', async () => {
+  const h = contentFixture();
+  await h.projects.getProjectView('a');
+  await h.publicProjects.getProjectView('a');
+  await h.publicProjects.getProject('a');
+  await h.publicProjects.listProjectViews(['a', 'b']);
+  assert.deepEqual(h.hydration.map(read => read.publicAudio), [false, true, true, true]);
+  assert.deepEqual(h.hydration.map(read => read.projects.map(project => project.id)), [['a'], ['a'], ['a'], ['a', 'b']]);
 });
 
 test('direct reads never sign hidden-category files for visitors, while owners retain access', async () => {

@@ -50,6 +50,9 @@
   object-fit: contain;
   transform: scale(1.4);
 }
+#root .codex-shell[data-presentation='mobile'] [data-account-signin] .portalink-splash-media {
+  transform: none;
+}
 #root .codex-shell [data-account-signin] form { gap: 14px; }
 #root .codex-shell [data-account-signin] .text-control {
   min-height: 48px;
