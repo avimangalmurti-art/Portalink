@@ -45,6 +45,7 @@ test('Explore opts into shared low-density metadata while retaining creator, pro
   const card = ProjectFeedCard({ view, onOpenProject: (id, location) => calls.push(['project', id, { ...location }]),
     onOpenCreator: id => calls.push(['creator', id]), onWarmCreator: id => calls.push(['warm', id]) });
   assert.equal(card.props.showMobileMetadata, true, 'Both Explore presentations receive the same metadata opt-in');
+  assert.equal(card.props.metadataSecondary, 'creator', 'Explore uses creator attribution instead of the profile date');
   assert.equal(card.props.project, view.project); assert.equal(card.props.creator, view.creator);
   assert.equal(card.props.project.publishedAt, publishedAt);
   card.props.onWarmCreator(); card.props.onOpenCreator(); card.props.onOpen(); card.props.onOpenComments();

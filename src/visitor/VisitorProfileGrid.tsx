@@ -74,7 +74,7 @@ export function VisitorProfileGrid({ profile, categoryId, onOpen, onMessage, onB
   const items = projects.map(project => ({ key: project.id, ratio: getProjectAspectRatio(project), content:
     <ProjectPreviewCard active={active} project={project} creator={profile} onOpen={() => onOpen(categoryId ?? project.categoryId, project.id)}
       creatorHref={buildPath('sharedProfile', { profileId: profile.id })} showCreator={false} showEngagementMetrics={false}
-      showMobileMetadata showMobileCreator={auth.viewerProfileId !== profile.id}
+      showMobileMetadata metadataSecondary={auth.viewerProfileId === profile.id ? 'date' : 'none'}
       priority="viewport" preferCatalogueThumbnail allowPdfFallback={false} allowVideoFallback={true} sharedCoverFallback /> }));
   return <div ref={profilePageRef} hidden={!active} aria-hidden={!active || undefined}
     style={!active ? { display: 'none' } : undefined} onClickCapture={isMobile && active ? onCaptureOpener : undefined}

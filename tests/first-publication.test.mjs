@@ -260,7 +260,7 @@ test('Home renders working publish and browse controls only in its empty state o
     assert.deepEqual(h.calls, [['auth', { kind: 'create-project' }], ['world']]);
     const populated = homeHarness(presentation, { status: 'success', featured: null, projects: [{ project: { id: 'existing' }, creator: { id: 'creator' } }], isEmpty: false }, props);
     assert.equal(nodes(populated.tree).some(node => node.type === populated.stateViews.EmptyState), false);
-    const grid = nodes(populated.tree).find(node => node.type === (presentation === 'mobile' ? 'JustifiedImageWall' : 'BentoFeedGrid'));
+    const grid = nodes(populated.tree).find(node => node.type === 'JustifiedImageWall');
     assert.equal(grid.props.items.length, 1); assert.equal(grid.props.items[0].key, 'existing');
   }
 });

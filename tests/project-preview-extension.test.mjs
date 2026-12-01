@@ -142,14 +142,14 @@ test('one-column cards select the inline surface and information popup while den
         'WEB one-column metadata preserves the selected inline page');
       assert.equal(h.contentRequests.at(-1).enabled, true);
       assert.equal(elements.filter(detailsButton).length, 1);
-      assert.equal(nodes(artwork).filter(detailsButton).length, 1);
-      assert.equal(nodes(artwork).find(detailsButton).props['data-ui-shape'], 'capsule', 'WEB inline details retains its capsule shape with metadata enabled');
-      assert.equal(nodes(row).filter(detailsButton).length, 0);
+      assert.equal(nodes(artwork).filter(detailsButton).length, 0);
+      assert.equal(nodes(row).find(detailsButton).props['data-ui-shape'], 'icon', 'Metadata places the same details popup action below the inline artwork');
+      assert.equal(nodes(row).filter(detailsButton).length, 1);
     }
   }
 });
 
-test('a MOBILE one-column static preview retains its creator policy, stacked footer and single footer details action', () => {
+test('a MOBILE one-column static preview keeps compact title/date and one footer details action without an avatar', () => {
   const publishedAt = '2026-10-14T12:00:00.000Z';
   for (const showMobileCreator of [true, false]) {
     const h = cardHarness('mobile'); h.setColumns(1);
@@ -157,10 +157,9 @@ test('a MOBILE one-column static preview retains its creator policy, stacked foo
     const elements = nodes(tree), frame = elements.find(artworkFrame), row = elements.find(mobileInfo);
     assert.ok(row); assert.equal(row.props['data-single-preview'], true);
     assert.equal(row.props['data-compact'], undefined, 'The preserved static-one-column layout stays separate from the new two/three-column treatment.');
-    assert.equal(row.props['data-mobile-project-info-creator'], showMobileCreator);
-    assert.equal(nodes(row).some(node => node.type === 'creator-avatar'), showMobileCreator);
-    assert.equal(textContent(row).includes(creator.name), showMobileCreator);
-    assert.equal(textContent(row).includes('·'), showMobileCreator);
+    assert.equal(nodes(row).some(node => node.type === 'creator-avatar'), false);
+    assert.equal(textContent(row).includes(creator.name), false, 'The legacy creator option cannot reintroduce profile attribution');
+    assert.equal(textContent(row).includes('·'), false);
     assert.ok(textContent(row).includes(project.title));
     assert.equal(nodes(row).find(node => node.type === 'time')?.props.dateTime, publishedAt);
     assert.equal(elements.some(node => node.type === h.LazyExtension && node.props.onSelect), false);
@@ -177,49 +176,42 @@ test('a MOBILE one-column static preview retains its creator policy, stacked foo
   }
 });
 
-test('profile and Explore metadata omits identity at every WEB density and MOBILE two/three columns without loading inline pages', () => {
+test('profile and Explore secondary metadata follows explicit context at every visible density without extra page loading', () => {
   const publishedAt = '2026-10-14T12:00:00.000Z';
-  const contexts = [
-    { showCreator: false, showMobileCreator: false },
-    { showCreator: false, showMobileCreator: true, creatorHref: '/share/creator' },
-    { className: 'explore-feed-card', showCreator: true, showMobileCreator: true },
-  ];
-  for (const presentation of ['mobile', 'web']) for (const columns of presentation === 'web' ? allColumns : [2, 3]) for (const context of contexts) {
+  for (const presentation of ['mobile', 'web']) for (const columns of presentation === 'web' ? allColumns : [1, 2, 3]) for (const metadataSecondary of ['date', 'creator', 'none']) {
     const h = cardHarness(presentation); h.setColumns(columns);
-    const tree = h.render({ ...context, showMobileMetadata: true, project: { ...project, publishedAt } });
-    const elements = nodes(tree), frame = elements.find(artworkFrame), row = elements.find(mobileInfo);
-    assert.ok(row, 'Opted-in owner, visitor and Explore cards keep project metadata beneath the artwork.');
-    assert.equal(row.props['data-compact'], true);
-    assert.equal(row.props['data-single-preview'], undefined);
-    assert.equal(row.props['data-mobile-project-info-creator'], false);
+    const props = { showMobileMetadata: true, showMobileCreator: true, metadataSecondary, project: { ...project, publishedAt } };
+    const tree = h.render(props), elements = nodes(tree), frame = elements.find(artworkFrame), row = elements.find(mobileInfo);
+    assert.ok(row, 'The opted-in card keeps its title and selected secondary metadata');
+    assert.ok(tree.props['data-project-card-frame'] !== undefined, 'Artwork and metadata share the card frame');
+    assert.ok(row.props['data-project-card-metadata'] !== undefined);
+    assert.equal(row.props['data-project-card-secondary'], metadataSecondary);
     assert.ok(textContent(row).includes(project.title));
-    assert.equal(textContent(row).includes(creator.name), false);
-    assert.equal(textContent(row).includes('·'), false);
-    assert.equal(nodes(row).some(node => node.type === 'creator-avatar' || node.props['aria-label'] === `Open ${creator.name}'s profile`), false);
-    assert.equal(nodes(row).find(node => node.type === 'time')?.props.dateTime, publishedAt);
-    assert.equal(elements.some(node => node.type === h.LazyExtension && node.props.onSelect), false, 'Metadata alone never creates a carousel.');
+    assert.equal(textContent(row).includes(creator.name), metadataSecondary === 'creator');
+    assert.equal(nodes(row).some(node => node.type === 'creator-avatar'), false, 'Secondary metadata never adds an avatar');
+    assert.equal(nodes(row).find(node => node.type === 'time')?.props.dateTime, metadataSecondary === 'date' ? publishedAt : undefined);
+    assert.equal(textContent(row).includes('·'), false, 'A single secondary value has no join separator');
+    assert.equal(elements.some(node => node.type === h.LazyExtension && node.props.onSelect), false, 'Metadata alone never creates a carousel');
     assert.equal(tree.props['data-inline-project-pages'], undefined);
-    assert.equal(h.contentRequests.at(-1).enabled, false, 'Displaying metadata does not fetch attachment pages.');
-    assert.equal(nodes(row).filter(detailsButton).length, 0);
-    const [details, duplicate] = nodes(frame).filter(detailsButton);
-    assert.ok(details?.props.className.includes('mobile-preview-details')); assert.equal(duplicate, undefined);
+    assert.equal(h.contentRequests.at(-1).enabled, false, 'Metadata does not fetch attachment pages');
+    const [details, duplicate] = nodes(row).filter(detailsButton);
+    assert.ok(details?.props.className.includes('mobile-project-info-menu')); assert.equal(duplicate, undefined);
     assert.equal(details.props['data-ui-shape'], 'icon');
-    assert.equal(elements.filter(detailsButton).length, 1);
     assert.equal(details.props['aria-haspopup'], 'dialog');
+    assert.equal(nodes(frame).filter(detailsButton).length, 0);
+    assert.equal(elements.filter(detailsButton).length, 1);
     nodes(frame).find(node => node.props['data-preview-open'] !== undefined).props.onClick({});
-    assert.equal(h.openCount(), 1, 'The static artwork opens its project on the first activation.');
     let prevented = false, stopped = false;
     details.props.onClick({ preventDefault() { prevented = true; }, stopPropagation() { stopped = true; } });
     assert.equal(prevented, true); assert.equal(stopped, true);
-    assert.equal(h.detailsCount(), 1); assert.equal(h.openCount(), 1, 'Details opens its popup without opening the project again.');
-    for (const date of [undefined, 'invalid']) {
-      const undated = h.render({ ...context, showMobileMetadata: true, project: { ...project, publishedAt: date } });
-      const undatedRow = nodes(undated).find(mobileInfo);
-      assert.ok(textContent(undatedRow).includes(project.title));
-      assert.equal(textContent(undatedRow).includes(creator.name), false);
-      assert.equal(textContent(undatedRow).includes('·'), false);
-      assert.equal(nodes(undatedRow).some(node => node.type === 'time' || node.props.className === 'mobile-project-info-meta'), false);
-      assert.equal(nodes(nodes(undated).find(artworkFrame)).filter(detailsButton).length, 1);
+    assert.equal(h.detailsCount(), 1); assert.equal(h.openCount(), 1, 'Opening details cannot open the project a second time');
+    for (const publishedAt of [undefined, 'invalid']) {
+      const undated = nodes(h.render({ ...props, project: { ...project, publishedAt } })).find(mobileInfo);
+      assert.ok(textContent(undated).includes(project.title));
+      assert.equal(nodes(undated).some(node => node.type === 'time'), false);
+      assert.equal(textContent(undated).includes(creator.name), metadataSecondary === 'creator');
+      assert.equal(nodes(undated).some(node => node.props.className === 'mobile-project-info-meta'), metadataSecondary === 'creator', 'No empty secondary row increases card height');
+      assert.equal(undated.props['data-project-card-secondary'], metadataSecondary === 'creator' ? 'creator' : 'none', 'Missing or invalid dates use the title-only layout that reserves room for its details icon');
     }
   }
 });
@@ -240,8 +232,8 @@ test('own-profile mobile metadata omits creator identity while keeping project t
     assert.equal(nodes(metadata).find(node => node.type === 'time')?.props.dateTime, publishedAt);
     assert.equal(textContent(metadata).includes('·'), false, 'A date without a creator has no leading separator');
     const frame = nodes(tree).find(artworkFrame);
-    assert.equal(elements.filter(detailsButton).length, inline ? 1 : 0);
-    assert.equal(nodes(frame).filter(detailsButton).length, inline ? 0 : 1);
+    assert.equal(elements.filter(detailsButton).length, 1);
+    assert.equal(nodes(frame).filter(detailsButton).length, 0);
     assert.equal(nodes(tree).filter(detailsButton).length, 1);
     assert.equal(nodes(tree).some(node => node.type === h.LazyExtension && node.props.onSelect), inline, 'Only one-column owner cards retain inline pages');
     for (const date of [undefined, 'not a date']) {
@@ -254,7 +246,7 @@ test('own-profile mobile metadata omits creator identity while keeping project t
   }
 });
 
-test('every WEB density keeps opted-in title/date and one artwork details control with lazy metrics and owner actions', () => {
+test('every WEB density keeps opted-in title/date and one footer details control with lazy metrics and owner actions', () => {
   const publishedAt = '2026-10-14T12:00:00.000Z';
   for (const columns of allColumns) for (const ownProfile of [false, true]) {
     const h = cardHarness('web'); h.setColumns(columns);
@@ -273,25 +265,24 @@ test('every WEB density keeps opted-in title/date and one artwork details contro
     assert.equal(nodes(row).some(node => node.type === 'creator-avatar'), false);
     assert.equal(nodes(row).some(node => node.props['aria-label'] === `Open ${creator.name}'s profile`), false);
     assert.equal(textContent(row).includes(creator.name), false);
-    assert.equal(nodes(row).some(detailsButton), false);
-    assert.equal(nodes(frame).filter(detailsButton).length, 1);
-    assert.equal(nodes(frame).find(detailsButton).props['data-ui-shape'], 'icon');
+    assert.equal(nodes(row).filter(detailsButton).length, 1);
+    assert.equal(nodes(frame).some(detailsButton), false);
+    assert.equal(nodes(row).find(detailsButton).props['data-ui-shape'], 'icon');
     assert.equal(elements.filter(detailsButton).length, 1);
     assert.equal(tree.props['data-inline-project-pages'], undefined);
     assert.equal(h.contentRequests.at(-1).enabled, false, 'Reading metadata never fetches attachment pages');
     assert.deepEqual({ ...frame.props.style }, { aspectRatio: .75, height: 'var(--project-cover-height, auto)' });
     const extension = elements.find(node => node.type === h.LazyExtension);
-    const keepsHoverCreator = !ownProfile && columns !== 2 && columns !== 3;
-    assert.ok(extension); assert.equal(extension.props.showCreator, keepsHoverCreator,
-      'New title/date footers preserve existing WEB hover attribution at one/four–thirteen columns while respecting creator opt-out');
+    assert.ok(extension); assert.equal(extension.props.showCreator, false,
+      'Visible metadata suppresses duplicate hover identity at every WEB density while retaining other extension actions');
     assert.equal(extension.props.metrics, metrics); assert.equal(extension.props.footerEnd, footerEnd);
     assert.equal(extension.props.showEngagementMetrics, true); assert.equal(extension.props.onOpenComments, onOpenComments);
     assert.equal(extension.props.deferUntilExpanded, true);
     const expandedExtension = nodes(h.render(props, true)).find(node => node.type === h.LazyExtension);
     assert.equal(expandedExtension.props.expanded, true);
-    assert.equal(expandedExtension.props.showCreator, keepsHoverCreator, 'Expanding details retains the same density and owner identity policy');
+    assert.equal(expandedExtension.props.showCreator, false, 'Expanding details cannot reintroduce duplicate creator identity');
     assert.equal(h.openCount(), 0);
-    nodes(frame).find(detailsButton).props.onClick({ preventDefault() {}, stopPropagation() {} });
+    nodes(row).find(detailsButton).props.onClick({ preventDefault() {}, stopPropagation() {} });
     assert.equal(h.detailsCount(), 1); assert.equal(h.openCount(), 0);
     nodes(frame).find(node => node.props['data-preview-open'] !== undefined).props.onClick({});
     assert.equal(h.openCount(), 1);
@@ -369,84 +360,55 @@ test('mobile keeps the loading cover tappable without an inline retry overlay', 
   assert.equal(retries, 1);
 });
 
-test('the mobile info row follows the artwork with squircle attribution and available project metadata', () => {
+test('metadata follows its artwork as the same card and uses title plus one secondary value without an avatar', () => {
   const h = cardHarness(); h.setInline(true);
   const publishedAt = '2026-10-14T12:00:00.000Z';
-  const shared = { showCreator: false, showEngagementMetrics: false, creatorHref: '/share/creator' };
-  const tree = h.render({ ...shared, project: { ...project, publishedAt } });
-  const children = React.Children.toArray(tree.props.children);
-  const frameIndex = children.findIndex(artworkFrame);
+  const tree = h.render({ showCreator: false, showEngagementMetrics: false, metadataSecondary: 'date', project: { ...project, publishedAt } });
+  const children = React.Children.toArray(tree.props.children), frameIndex = children.findIndex(artworkFrame);
   assert.ok(frameIndex >= 0);
   const row = children[frameIndex + 1];
-  assert.ok(row && mobileInfo(row), 'Info follows the artwork as an article child');
-  const elements = nodes(row);
-  const avatar = elements.find(node => node.type === 'creator-avatar');
-  assert.equal(avatar?.props.shape, 'squircle');
-  assert.equal(avatar?.props.name, creator.name);
-  assert.equal(avatar?.props.avatar, creator.avatar);
+  assert.ok(row && mobileInfo(row), 'Metadata remains in flow immediately after the artwork');
   assert.ok(textContent(row).includes(project.title));
-  assert.ok(textContent(row).includes(creator.name));
-  assert.equal(elements.find(node => node.type === 'time')?.props.dateTime, publishedAt);
-  assert.equal(elements.filter(detailsButton).length, 1);
-  for (const date of [undefined, 'not a date']) {
-    const undated = nodes(h.render({ ...shared, project: { ...project, publishedAt: date } })).find(mobileInfo);
-    assert.equal(nodes(undated).some(node => node.type === 'time'), false);
-  }
-
+  assert.equal(nodes(row).some(node => node.type === 'creator-avatar'), false);
+  assert.equal(textContent(row).includes(creator.name), false);
+  assert.equal(nodes(row).find(node => node.type === 'time')?.props.dateTime, publishedAt);
+  assert.equal(nodes(row).filter(detailsButton).length, 1);
   for (const contentTypeLabel of ['Image', 'PDF']) {
-    const explore = nodes(h.render({ className: 'explore-feed-card', contentTypeLabel, project: { ...project, publishedAt } }));
+    const explore = nodes(h.render({ className: 'explore-feed-card', contentTypeLabel, metadataSecondary: 'creator', project: { ...project, publishedAt } }));
     const metadata = explore.find(node => node.props.className === 'mobile-project-info-meta');
-    assert.equal(nodes(metadata).find(node => node.type === 'time')?.props.dateTime, publishedAt);
-    assert.equal(textContent(metadata).split('·').length, 2, 'The date has a single separator');
+    assert.ok(textContent(metadata).includes(creator.name));
+    assert.equal(nodes(metadata).some(node => node.type === 'time'), false, 'Explore replaces the date with the creator name');
     assert.equal(textContent(metadata).includes(contentTypeLabel), false);
     assert.equal(textContent(explore.find(artworkFrame)).includes(contentTypeLabel), false);
   }
 });
 
-test('the mobile squircle opens its creator without invoking artwork or project details', () => {
+test('Explore creator text retains profile navigation without invoking artwork or project details', () => {
   const h = cardHarness(); h.setInline(true);
   const calls = [];
-  const onOpenCreator = () => calls.push('open creator');
-  const onWarmCreator = () => calls.push('warm creator');
-  const infoElements = props => nodes(nodes(h.render(props)).find(mobileInfo));
-  const avatarAction = elements => {
+  const onOpenCreator = () => calls.push('open creator'), onWarmCreator = () => calls.push('warm creator');
+  const infoElements = props => nodes(nodes(h.render({ metadataSecondary: 'creator', ...props })).find(mobileInfo));
+  const creatorAction = elements => {
     const actions = elements.filter(node => node.props['aria-label'] === `Open ${creator.name}'s profile`);
     assert.equal(actions.length, 1);
     const [action] = actions;
-    assert.ok(action.props.className.includes('mobile-project-info-creator'));
-    const children = React.Children.toArray(action.props.children);
-    assert.equal(children.length, 1);
-    assert.equal(children[0].type, 'creator-avatar');
-    assert.equal(children[0].props.shape, 'squircle');
+    assert.ok(textContent(action).includes(creator.name));
+    assert.equal(nodes(action).some(node => node.type === 'creator-avatar'), false);
     assert.equal(action.props.onPointerEnter, onWarmCreator);
     assert.equal(action.props.onFocus, onWarmCreator);
     return action;
   };
-
   const elements = infoElements({ onOpenCreator, onWarmCreator, creatorHref: '/share/creator' });
-  const avatar = avatarAction(elements);
-  assert.equal(avatar.type, 'button');
-  assert.equal(avatar.props.type, 'button');
-  avatar.props.onPointerEnter();
-  avatar.props.onFocus();
-  avatar.props.onClick({ preventDefault() {}, stopPropagation() {} });
+  const action = creatorAction(elements);
+  assert.equal(action.type, 'button'); assert.equal(action.props.type, 'button');
+  action.props.onPointerEnter(); action.props.onFocus(); action.props.onClick({ preventDefault() {}, stopPropagation() {} });
   assert.deepEqual(calls, ['warm creator', 'warm creator', 'open creator']);
-  assert.equal(h.openCount(), 0);
-  assert.equal(h.detailsCount(), 0);
-
-  const menu = elements.find(detailsButton);
-  menu.props.onClick({ preventDefault() {}, stopPropagation() {} });
-  assert.equal(h.detailsCount(), 1);
-  assert.equal(h.openCount(), 0);
-  assert.deepEqual(calls, ['warm creator', 'warm creator', 'open creator']);
-
-  for (const [props, destination] of [
-    [{ showCreator: false, creatorHref: '/share/creator' }, '/share/creator'],
-    [{}, `/p/${creator.id}`],
-  ]) {
-    const link = avatarAction(infoElements({ ...props, onWarmCreator }));
-    assert.equal(link.type, 'link');
-    assert.equal(link.props.to, destination);
+  assert.equal(h.openCount(), 0); assert.equal(h.detailsCount(), 0);
+  elements.find(detailsButton).props.onClick({ preventDefault() {}, stopPropagation() {} });
+  assert.equal(h.detailsCount(), 1); assert.equal(h.openCount(), 0);
+  for (const [props, destination] of [[{ showCreator: false, creatorHref: '/share/creator' }, '/share/creator'], [{}, '/p/creator']]) {
+    const link = creatorAction(infoElements({ ...props, onWarmCreator }));
+    assert.equal(link.type, 'link'); assert.equal(link.props.to, destination);
   }
 });
 

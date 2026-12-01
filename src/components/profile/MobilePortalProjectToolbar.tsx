@@ -29,6 +29,10 @@ export function MobilePortalProjectToolbar({ category, onBack, onCreate, layout,
   const isMobile = usePresentation() === 'mobile';
   const active = useMobileScreenActive();
   const categoryIcon = <InterfaceIcon icon={getCategoryIcon(category.iconName)} size="lg" className="mobile-portal-index-icon" />;
+  const createControl = onCreate && <button type="button" onClick={onCreate} aria-label={createChoices ? `Add to ${category.label}` : `Add a new project to ${category.label}`}
+    aria-haspopup={createChoices ? 'dialog' : undefined} aria-expanded={createChoices ? createExpanded : undefined} className="mobile-portal-index-control">
+    <InterfaceIcon icon={PlusIcon} size="lg" />
+  </button>;
   return <header className="mobile-portal-index-toolbar">
     <div className={`mobile-portal-index-heading${isMobile ? ' !grid grid-cols-[44px_minmax(0,1fr)_44px]' : ''}`}>
       <button type="button" onClick={onBack} aria-label={backLabel ?? (sharedReadOnly ? 'Back to profile' : 'Back to portals')} className="mobile-portal-index-control">
@@ -40,10 +44,7 @@ export function MobilePortalProjectToolbar({ category, onBack, onCreate, layout,
           : animateTitleOnWeb ? <PreviewCreatorName name={category.label} active={active} centered animateOnWeb fadeInset={12} className="block [font:inherit]" />
           : category.label}
       </h2>
-      {onCreate && <button type="button" onClick={onCreate} aria-label={createChoices ? `Add to ${category.label}` : `Add a new project to ${category.label}`}
-        aria-haspopup={createChoices ? 'dialog' : undefined} aria-expanded={createChoices ? createExpanded : undefined} className="mobile-portal-index-control">
-        <InterfaceIcon icon={PlusIcon} size="lg" />
-      </button>}
+      {(!isMobile || !browsingControls) && createControl}
     </div>
     {browsingControls && <div className="mobile-portal-index-preferences">
       <label className="mobile-portal-index-control mobile-portal-index-layout mobile-portal-index-sort">
@@ -57,6 +58,7 @@ export function MobilePortalProjectToolbar({ category, onBack, onCreate, layout,
         <PortalLinkCopyButton key={`${publicProfileId}:${category.id}`} profileId={publicProfileId} categoryId={category.id} />
       </div>}
       <div className="mobile-portal-index-view-controls">
+        {isMobile && createControl}
         <button type="button" className="mobile-portal-index-control mobile-portal-index-layout" aria-label={layout === 'list' ? 'Show project grid' : 'Show project list'} aria-pressed={layout === 'grid'} onClick={() => onLayout(layout === 'list' ? 'grid' : 'list')}>
           <InterfaceIcon icon={layout === 'list' ? Grid2X2Icon : ListIcon} />
         </button>
