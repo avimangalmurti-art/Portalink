@@ -13,6 +13,7 @@ import { LocationSearch } from './profile/LocationSearch';
 import { placeLabel, type DirectoryPlace } from '../data/locationDirectory';
 import { usePresentation } from '../presentation/usePresentation';
 import { useDialogViewport } from '../hooks/useDialogViewport';
+import type { NavigableCity } from '../types/geography';
 type PortalinkPageProps = {
   onBack: () => void;
   onSelectCity: (city: City | DirectoryPlace) => void;
@@ -23,6 +24,7 @@ type PortalinkPageProps = {
 // hand out progressively more geographic detail.
 const MIN_SCALE = 1;
 const MAX_SCALE = 8;
+const CITY_TAP_SLOP = 8;
 
 // The interactive planet: drag to turn the world, then pick the city whose
 // content you want to see.
@@ -57,6 +59,7 @@ export function PortalinkPage({
     y: number;
     longitude: number;
     latitude: number;
+    city: NavigableCity | null;
   } | null>(null);
   useEffect(() => {
     const element = globeRef.current;
@@ -107,15 +110,23 @@ export function PortalinkPage({
   function zoomBy(delta: number) {
     setScale((current) => Math.min(MAX_SCALE, Math.max(MIN_SCALE, current * delta)));
   }
-  function handlePointerDown(event: React.PointerEvent<HTMLDivElement>) {
-    if (dragRef.current || !event.isPrimary || event.button !== 0) return;
-    event.currentTarget.setPointerCapture(event.pointerId);
+  function handlePointerDown(event: React.PointerEvent<Element>, city: NavigableCity | null = null) {
+    if (dragRef.current) {
+      // A second finger can never turn the first finger's release into a tap.
+      if (isMobile && dragRef.current.pointerId !== event.pointerId) dragRef.current.city = null;
+      return;
+    }
+    if (!event.isPrimary || event.button !== 0 || !globeRef.current) return;
+    // The globe owns the whole gesture, including one that starts on a city.
+    // Capturing on the marker would replay its original destination on release.
+    globeRef.current.setPointerCapture(event.pointerId);
     dragRef.current = {
       pointerId: event.pointerId,
       x: event.clientX,
       y: event.clientY,
       longitude: centerLongitude,
-      latitude: centerLatitude
+      latitude: centerLatitude,
+      city: isMobile ? city : null
     };
     setIsDragging(true);
   }
@@ -124,6 +135,7 @@ export function PortalinkPage({
     if (!start || start.pointerId !== event.pointerId) {
       return;
     }
+    if (isMobile && Math.hypot(event.clientX - start.x, event.clientY - start.y) > CITY_TAP_SLOP) start.city = null;
     // Turning slows as the camera closes in, so drag distance stays predictable.
     const sensitivity = 0.35 / Math.max(scale, 1);
     const longitude = start.longitude - (event.clientX - start.x) * sensitivity;
@@ -133,13 +145,23 @@ export function PortalinkPage({
       if (rotationFrame.current === null) rotationFrame.current = window.requestAnimationFrame(flushRotation);
     } else { setCenterLongitude(longitude); setCenterLatitude(latitude); }
   }
-  function endDrag(event: React.PointerEvent<HTMLDivElement>) {
-    if (dragRef.current?.pointerId !== event.pointerId) return;
+  function endDrag(event: React.PointerEvent<HTMLDivElement>, allowCityTap = false) {
+    const start = dragRef.current;
+    if (!start || start.pointerId !== event.pointerId) return;
+    // Some devices coalesce the last movement into pointerup. Inspect it before
+    // deciding whether this was a tap, and render that final rotation as well.
+    if (isMobile && allowCityTap) handlePointerMove(event);
+    const city = isMobile && allowCityTap && event.isPrimary && event.button === 0 ? start.city : null;
+    dragRef.current = null;
     if (rotationFrame.current !== null) window.cancelAnimationFrame(rotationFrame.current);
     flushRotation();
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
-    dragRef.current = null;
     setIsDragging(false);
+    if (city) selectCity(city);
+  }
+  function selectCity(city: NavigableCity) {
+    const destination = toCityDestination(city.destinationId);
+    if (destination) onSelectCity(destination);
   }
   function focusCity(city: City | DirectoryPlace) {
     if (city.latitude === undefined || city.longitude === undefined) return;
@@ -161,7 +183,12 @@ export function PortalinkPage({
     centerLatitude,
     scale
   }), [centerLongitude, centerLatitude, scale]);
-  return <div ref={searchViewportRef} className="portalink-world relative flex h-full min-h-full w-full flex-col overflow-hidden bg-[var(--portalink-bg-primary)]">
+  return <div ref={searchViewportRef} onPointerDownCapture={isMobile ? event => {
+    // A second touch on the surrounding stage/search must also cancel a city
+    // tap, even when it never reaches the globe itself.
+    const start = dragRef.current;
+    if (start && start.pointerId !== event.pointerId) start.city = null;
+  } : undefined} className="portalink-world relative flex h-full min-h-full w-full flex-col overflow-hidden bg-[var(--portalink-bg-primary)]">
       {/* The global header contract places this page control on the exact same
           centerline as the adjacent main-navigation header control. */}
       <header className="portalink-world-header relative z-20 shrink-0">
@@ -181,7 +208,11 @@ export function PortalinkPage({
       <div className="portalink-world-stage relative z-10 flex min-h-0 flex-1 items-center justify-center px-6" style={isMobile ? undefined : { containerType: 'size' }}>
         {/* Rotation keeps pointer priority; zoom is a separate gesture, so a
            drag can never resolve into opening a city. */}
-        <div ref={globeRef} onPointerDown={handlePointerDown} onPointerMove={handlePointerMove} onPointerUp={endDrag} onPointerCancel={endDrag} onLostPointerCapture={endDrag} onWheel={(event) => {
+        <div ref={globeRef} onPointerDown={handlePointerDown} onPointerMove={handlePointerMove} onPointerUp={event => endDrag(event, true)} onPointerCancel={endDrag} onLostPointerCapture={event => {
+          // Losing a descendant's implicit capture during transfer to the globe
+          // does not end the globe's own still-active gesture.
+          if (!isMobile || event.target === event.currentTarget) endDrag(event);
+        }} onWheel={(event) => {
         event.preventDefault();
         zoomBy(event.deltaY < 0 ? 1.08 : 1 / 1.08);
       }} onKeyDown={(event) => {
@@ -310,12 +341,8 @@ export function PortalinkPage({
             {/* One geographic layer: a tiny point per reachable destination,
                derived from the camera. Navigation stays here. */}
             {isGlobeDetailReady && <g clipPath="url(#portalink-clip)">
-              <GeographicLayer cities={geography.cities} camera={camera} pixelSize={pixelSize} onActivate={(city) => {
-              const destination = toCityDestination(city.destinationId);
-              if (destination) {
-                onSelectCity(destination);
-              }
-              }} />
+              <GeographicLayer cities={geography.cities} camera={camera} pixelSize={pixelSize}
+                onCityPointerDown={isMobile ? handlePointerDown : undefined} onActivate={selectCity} />
             </g>}
           </svg>
         </div>
