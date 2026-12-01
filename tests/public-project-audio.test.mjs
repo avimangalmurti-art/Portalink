@@ -31,9 +31,10 @@ function fixture({ size = core.PART_BYTES + 19, changeRow, sign, media } = {}) {
     calls.push({ url, init });
     assert.equal(url.origin, origin, 'All upstream traffic stays on the configured service');
     assert.equal(init.credentials, 'omit');
-    assert.equal(init.redirect, 'error');
-    assert.equal(init.cache, 'no-store');
+    assert.equal(init.redirect, 'manual');
+    assert.equal(Object.hasOwn(init, 'cache'), false);
     const headers = new Headers(init.headers);
+    assert.equal(headers.get('cache-control'), 'no-store');
     assert.equal(headers.get('authorization'), null);
     assert.equal(headers.get('cookie'), null);
     assert.equal(headers.get('x-forwarded-for'), null);
@@ -111,6 +112,51 @@ test('HEAD returns native metadata without signing or fetching bytes, and unsati
     assert.equal(response.status, 416);
     assert.equal(response.headers.get('content-range'), `bytes */${h.row.size_bytes}`);
     assert.equal(h.calls.length, 1);
+  }
+});
+
+test('hosted fetch compatibility preserves HEAD and native byte ranges without unsupported request options', async () => {
+  const h = fixture(), upstream = h.options.fetch, attempts = [];
+  h.options.fetch = async (input, init = {}) => {
+    attempts.push(init);
+    // Model older Workers rejecting unsupported options before contacting the origin.
+    if (init.redirect === 'error') throw new TypeError('Unsupported redirect mode');
+    if (Object.hasOwn(init, 'cache')) throw new TypeError('Unsupported cache option');
+    return upstream(input, init);
+  };
+  const head = await h.serve({}, { method: 'HEAD' });
+  assert.equal(head.status, 200);
+  assert.equal(head.headers.get('content-length'), String(h.row.size_bytes));
+  assert.equal(await head.text(), '');
+  assert.equal(attempts.length, 1, 'HEAD only revalidates anonymous metadata');
+  const start = core.PART_BYTES - 2, response = await h.serve({ range: `bytes=${start}-${start + 4}` });
+  assert.equal(response.status, 206);
+  assert.equal(response.headers.get('cache-control'), 'private, no-store');
+  assert.deepEqual([...new Uint8Array(await response.arrayBuffer())], Array.from({ length: 5 }, (_, index) => byteAt(start + index)));
+  assert.equal(attempts.length, 5, 'Range fetch validates metadata, signs and streams the two bounded parts');
+});
+
+test('manual redirects at metadata, signing and byte fetches fail closed without following their destination', async () => {
+  for (const stage of ['metadata', 'signing', 'media']) {
+    const h = fixture(), upstream = h.options.fetch, calls = [];
+    h.options.fetch = async (input, init = {}) => {
+      const url = new URL(String(input));
+      calls.push({ url, init });
+      assert.equal(url.origin, origin, 'Redirect destinations must never receive a request');
+      assert.equal(init.redirect, 'manual');
+      assert.equal(Object.hasOwn(init, 'cache'), false);
+      assert.equal(new Headers(init.headers).get('cache-control'), 'no-store');
+      const currentStage = url.pathname.startsWith('/rest/') ? 'metadata'
+        : init.method === 'POST' ? 'signing' : 'media';
+      return currentStage === stage ? new Response(null, { status: 302, headers: { location: 'https://evil.example/private?token=secret' } })
+        : upstream(input, init);
+    };
+    const response = await h.serve({ range: 'bytes=0-1' });
+    assert.equal(response.status, 502, stage);
+    assert.equal(await response.text(), 'Audio unavailable.');
+    assert.equal(response.headers.get('cache-control'), 'private, no-store');
+    assert.equal(response.headers.get('location'), null);
+    assert.equal(calls.length, ['metadata', 'signing', 'media'].indexOf(stage) + 1);
   }
 });
 
