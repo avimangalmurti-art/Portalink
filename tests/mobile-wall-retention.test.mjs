@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import React from 'react';
 import { sourceModule } from './helpers/source-module.mjs';
+const rowModel = sourceModule('src/components/profile/projectCardRows.ts');
+const emptyMetadata = {};
+const emptyCompactKeys = new Set();
 
 const items = () => [
   { key: 'first', ratio: 0.75, content: React.createElement('img', { src: '/first.webp' }) },
@@ -29,6 +32,8 @@ function harness(initial = {}) {
     '../../presentation/usePresentation': { usePresentation: () => state.presentation },
     '../../presentation/web/WebGalleryControls': { WebGalleryControls: () => null },
     './ImageWallLayout': { ImageWallRows, WALL_GAP: 4 },
+    './projectCardRows': rowModel,
+    './useProjectCardMetadata': { useProjectCardMetadata: () => ({ heights: emptyMetadata, compactKeys: emptyCompactKeys }) },
     './ProjectPageBrowsingContext': { ProjectPageBrowsingProvider: 'page-browsing' },
   });
   function rowsNode(tree) {

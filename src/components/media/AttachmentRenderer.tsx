@@ -81,7 +81,7 @@ export function AttachmentRenderer({
     case 'audio':
       // Real files use native audio; existing seeded work keeps its synthetic player.
       return attachment.sourceUrl ? <MediaFrame><Suspense fallback={loading}>
-        <AudioAttachment attachment={attachment} />
+        <AudioAttachment attachment={attachment} active={videoActive} />
       </Suspense></MediaFrame> : <Suspense fallback={<MediaFrame>{loading}</MediaFrame>}>
         <AudioPlayer fileName={title} duration={attachment.metadata?.durationSeconds ?? 0}
           artworkUrl={artwork?.url} artworkAlt={artwork?.alt} onClose={onClose} />

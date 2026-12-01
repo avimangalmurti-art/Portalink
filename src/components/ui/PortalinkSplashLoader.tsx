@@ -1,5 +1,4 @@
 import './portalink-welcome-mobile.css';
-import { SPLASH_POSTER_DATA_URL } from './splashPoster';
 import { MOBILE_SPLASH_MEDIA, MOBILE_SPLASH_WIDTH, MOBILE_SPLASH_HEIGHT } from './mobileSplashMedia';
 import { motionSeconds, motionCurve } from '../../presentation/motion/motion';
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -41,6 +40,7 @@ export function PortalinkSplashLoader({ onComplete, stillOnly = false, hidden = 
     const preboot = !welcomeMedia && typeof document.getElementById === 'function'
       ? document.getElementById('portalink-preboot-video') : null;
     const selected = preboot?.tagName === 'VIDEO' && preboot.dataset.portalinkAdopted !== 'true'
+      && preboot.getAttribute('src') === MOBILE_SPLASH_MEDIA.light.video
       ? preboot.dataset.portalinkPresentation : undefined;
     return selected === 'mobile' || selected === 'web' ? selected : viewportPresentation;
   });
@@ -51,20 +51,21 @@ export function PortalinkSplashLoader({ onComplete, stillOnly = false, hidden = 
   const playbackHidden = hidden || Boolean(landing?.hideMedia) || openingWorkspace;
   const playbackHiddenRef = useRef(playbackHidden);
   playbackHiddenRef.current = playbackHidden;
-  // WEB account-entry surfaces also use isMobile layout; keep their media intact.
-  const mobileMedia = presentation === 'mobile' ? MOBILE_SPLASH_MEDIA.light : undefined;
-  const videoSrc = mobileMedia?.video ?? '/portalink-splash-mobile.mp4?v=9c1a9457';
-  const animatedBackupSrc = mobileMedia?.backup ?? '/portalink-welcome-loop.webp?v=307bdea0';
-  const posterSrc = mobileMedia?.poster ?? SPLASH_POSTER_DATA_URL;
-  const mediaWidth = mobileMedia ? MOBILE_SPLASH_WIDTH : 512;
-  const mediaHeight = mobileMedia ? MOBILE_SPLASH_HEIGHT : 720;
+  // Hello World uses the supplied high-quality artwork on both presentations.
+  const media = MOBILE_SPLASH_MEDIA.light;
+  const videoSrc = media.video;
+  const animatedBackupSrc = media.backup;
+  const posterSrc = media.poster;
+  const mediaWidth = MOBILE_SPLASH_WIDTH;
+  const mediaHeight = MOBILE_SPLASH_HEIGHT;
   const shouldReduceMotion = useReducedMotion();
   // MOBILE always uses the requested animation; motion preferences still remove the exit fade.
   const showStill = (stillOnly && !loopLanding && !welcomeMedia) || (!isMobile && shouldReduceMotion);
   const [startupVideo] = useState<HTMLVideoElement | null>(() => {
     if (welcomeMedia || showStill || typeof document.getElementById !== 'function') return null;
     const candidate = document.getElementById('portalink-preboot-video');
-    return candidate?.tagName === 'VIDEO' && candidate.dataset.portalinkAdopted !== 'true' ? candidate as HTMLVideoElement : null;
+    return candidate?.tagName === 'VIDEO' && candidate.dataset.portalinkAdopted !== 'true'
+      && candidate.getAttribute('src') === videoSrc ? candidate as HTMLVideoElement : null;
   });
   const [introComplete, setIntroComplete] = useState(() => startupVideo
     ? startupVideo.ended && startupVideo.dataset.portalinkPainted === 'true'

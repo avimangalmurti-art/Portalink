@@ -19,110 +19,119 @@
   }
 }
 
-/* Keep the compact information row in the card's flow below its artwork. */
+/* Artwork, its small breathing gap and compact metadata share one outline. */
+.project-preview-card[data-project-card-frame] {
+  border-radius: var(--project-thumbnail-radius, 3px);
+}
+.project-preview-card[data-project-card-frame]::after {
+  border-color: var(--content-preview-edge-color, var(--hairline));
+}
 .project-preview-card .mobile-project-info {
   position: relative;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) 44px;
-  align-items: start;
-  gap: 10px;
-  padding: 10px 10px 12px;
+  display: block;
+  margin-top: 6px;
+  padding: 4px 6px 5px;
   color: var(--text-primary);
 }
-.project-preview-card .mobile-project-info::before,
-.project-preview-card .mobile-project-info::after {
-  content: '';
-  position: absolute;
-  top: 8px;
-  bottom: 10px;
-  width: 1px;
-  border-radius: 999px;
-  background: var(--hairline);
-  pointer-events: none;
-}
-.project-preview-card .mobile-project-info::before { left: 2px; }
-.project-preview-card .mobile-project-info::after { right: 2px; }
 .project-preview-card .mobile-project-info-title {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
   overflow-wrap: anywhere;
-  font-size: 16px;
+  font-size: clamp(.75rem, 8cqi, .875rem);
   font-weight: 650;
   line-height: 1.25;
 }
-.project-preview-card .mobile-project-info[data-mobile-project-info-creator='false'] {
-  grid-template-columns: minmax(0, 1fr) 44px;
-}
-/* Narrow catalogue cards keep the text across the full artwork width. */
-.project-preview-card .mobile-project-info[data-compact] {
-  grid-template-columns: minmax(0, 1fr) 44px;
-  gap: 4px;
-  padding: 6px 10px 10px;
-}
-.project-preview-card .mobile-project-info[data-compact] .mobile-project-info-copy {
-  grid-column: 1 / -1;
-  grid-row: 2;
-}
-.project-preview-card .mobile-project-info[data-compact] .mobile-project-info-menu {
-  grid-column: 2;
-  grid-row: 1;
-}
-.project-preview-card .mobile-project-info[data-compact][data-mobile-project-info-creator='false'] .mobile-project-info-copy { display: contents; }
-.project-preview-card .mobile-project-info[data-compact][data-mobile-project-info-creator='false'] .mobile-project-info-title { grid-column: 1 / -1; grid-row: 1; }
-.project-preview-card .mobile-project-info[data-compact][data-mobile-project-info-creator='false'] .mobile-project-info-meta { grid-column: 1; grid-row: 2; align-self: center; margin-top: 0; }
-.project-preview-card .mobile-project-info[data-compact][data-mobile-project-info-creator='false'] .mobile-project-info-menu { grid-row: 2; }
-.project-preview-card .mobile-project-info[data-compact] .mobile-project-info-title { font-size: 14px; }
-/* Three desktop columns still need readable copy beside an expanded sidebar. */
-@container (max-width: 240px) {
-  [data-presentation='web'] .mobile-project-info {
-    grid-template-columns: minmax(0, 1fr) 44px;
-    gap: 4px;
-  }
-  [data-presentation='web'] .mobile-project-info-copy { grid-column: 1 / -1; grid-row: 2; }
-  [data-presentation='web'] .mobile-project-info-menu { grid-column: 2; grid-row: 1; }
-  [data-presentation='web'] .mobile-project-info[data-mobile-project-info-creator='false'] .mobile-project-info-copy { display: contents; }
-  [data-presentation='web'] .mobile-project-info[data-mobile-project-info-creator='false'] .mobile-project-info-title { grid-column: 1 / -1; grid-row: 1; }
-  [data-presentation='web'] .mobile-project-info[data-mobile-project-info-creator='false'] .mobile-project-info-meta { grid-column: 1; grid-row: 2; margin-top: 0; }
-  [data-presentation='web'] .mobile-project-info[data-mobile-project-info-creator='false'] .mobile-project-info-menu { grid-row: 2; }
-}
-@container mobile-project-card (max-width: 100px) {
-  .project-preview-card .mobile-project-info[data-compact] .mobile-project-info-menu { grid-row: 3; }
-  .project-preview-card .mobile-project-info[data-compact][data-mobile-project-info-creator='false'] .mobile-project-info-menu { grid-row: 2; }
-}
 .project-preview-card .mobile-project-info-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 6px;
+  display: block;
   margin-top: 3px;
+  padding-inline-end: 24px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   color: var(--text-secondary);
-  font-size: 13px;
+  font-size: .75rem;
   line-height: 1.35;
 }
-.project-preview-card :is(.mobile-project-info-creator, .mobile-project-info-menu) {
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
+.project-preview-card .mobile-project-info:not([data-compact]) .mobile-project-info-title { font-size: 1rem; }
+.project-preview-card .mobile-project-info:not([data-compact]) .mobile-project-info-meta { font-size: .8125rem; }
+.project-preview-card .mobile-project-info-author {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  padding: 0;
   border: 0;
-  border-radius: var(--ui-icon-radius);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.project-preview-card .mobile-project-info-menu {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  width: min(44px, 100%);
+  height: 44px;
+  max-height: 100%;
+  padding: 0 5px 4px;
+  border: 0;
   background: transparent;
   color: var(--text-primary);
-  padding: 0;
+  touch-action: manipulation;
 }
-.project-preview-card .mobile-project-info-creator {
-  /* Enlarge the touch target around the squircle without shifting the title. */
-  margin: -4px;
+.project-preview-card .mobile-project-info-menu > [data-interface-icon-frame] {
+  --interface-icon-size: 16px;
+  flex-shrink: 1;
+  min-width: 0;
+  max-width: 100%;
 }
-.project-preview-card .mobile-project-info-menu:active {
-  background: var(--control-pressed-surface);
+.project-preview-card .mobile-project-info[data-project-card-secondary='none'] .mobile-project-info-title {
+  padding-inline-end: 24px;
 }
-.project-preview-card :is(.mobile-project-info-creator, .mobile-project-info-menu):focus-visible {
+.project-preview-card .mobile-project-info-menu:active { background: var(--control-pressed-surface); }
+.project-preview-card :is(.mobile-project-info-author, .mobile-project-info-menu):focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
+/* Very dense rows retain a compact readable line instead of growing a footer. */
+@container (max-width: 88px) {
+  .project-preview-card .mobile-project-info-title { -webkit-line-clamp: 1; }
+  .project-preview-card .mobile-project-info { padding-inline: min(3px, 15%); }
+  .project-preview-card .mobile-project-info-meta,
+  .project-preview-card .mobile-project-info[data-project-card-secondary='none'] .mobile-project-info-title { padding-inline-end: min(16px, 40%); }
+  .project-preview-card .mobile-project-info-menu { padding-inline: min(2px, 10%); }
+  .project-preview-card .mobile-project-info-menu > [data-interface-icon-frame] { --interface-icon-size: 12px; }
+}
+[data-project-row-compact] .mobile-project-info-title { -webkit-line-clamp: 1; }
+/* An extremely wide/dense row can need one natural text line to fit at all.
+   Equal line metrics keep undated cards aligned without an empty date row. */
+[data-project-row-condensed] .project-preview-card .mobile-project-info-copy {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  margin-inline-end: min(24px, 35%);
+  overflow: hidden;
+}
+[data-project-row-condensed] .project-preview-card .mobile-project-info :is(.mobile-project-info-title, .mobile-project-info-meta) {
+  display: block;
+  min-width: 0;
+  margin: 0;
+  padding-inline-end: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: .75rem;
+  line-height: 1.35;
+}
+[data-project-row-condensed] .project-preview-card .mobile-project-info-title { flex: 1 1 0; }
+[data-project-row-condensed] .project-preview-card .mobile-project-info-meta { flex: 0 1 auto; max-width: 45%; }
 
 /* Follow each packed card's width as density changes, without JS measurement.
    Readability and click-target limits keep the extremes usable. */

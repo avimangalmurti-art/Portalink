@@ -69,7 +69,7 @@ function harness(presentation = 'mobile', props = {}) {
     cursor = 0; layoutEffects = [];
     return exports.HomeFeed({ isSidebarCollapsed: true, showSearchPlaceholder: true, onExploreWorld() { worldVisits++; }, onSearchUsers() { userSearchVisits++; }, onOpenProject() {}, onOpenCreator() { throw new Error("Account search must not open the viewer profile"); }, ...props });
   };
-  return { navigation, feedArguments, feedOptions, feed, density, densityWrites, ownerProfile, scrollingElement, scrollMemory, setActive(value){screenActive=value;}, get readiness(){return readiness;}, get refreshMotion(){return refreshMotion;}, get actions(){return actions;}, pull(){refreshGesture?.();}, get reloads() { return reloads; }, get worldVisits() { return worldVisits; }, get userSearchVisits() { return userSearchVisits; }, render,
+  return { navigation, feedArguments, feedOptions, feed, density, densityWrites, ownerProfile, scrollingElement, scrollMemory, setActive(value){screenActive=value;}, setPresentation(value){presentation=value;}, get readiness(){return readiness;}, get refreshMotion(){return refreshMotion;}, get actions(){return actions;}, pull(){refreshGesture?.();}, get reloads() { return reloads; }, get worldVisits() { return worldVisits; }, get userSearchVisits() { return userSearchVisits; }, render,
     restoreScroll(){const tree=render();nodes(tree).find(node=>typeof node.props.onScroll==='function').ref.current={scrollTop:0};layoutEffects.slice(0,3).forEach(effect=>effect());},
     measureLocation(width) {
       const scroller = nodes(render()).find(node => typeof node.props.onScroll === 'function');
@@ -102,8 +102,8 @@ test('opening the active installed Home resets its saved scroll and refreshes a 
 });
 
 test('Explore feed allows the complete Profile density range without a mobile fit restriction',()=>{
- for(const presentation of ['mobile','web']){const h=harness(presentation);const grid=()=>nodes(h.render()).find(n=>n.type===(presentation==='mobile'?'JustifiedImageWall':'BentoFeedGrid'));assert.equal(grid().props.columns,5);
- for(const count of [1,2,13,5]){grid().props.onColumnsChange(count);assert.equal(grid().props.columns,count);assert.equal(grid().props.fitColumns,undefined);}
+ for(const presentation of ['mobile','web']){const h=harness(presentation);const grid=()=>nodes(h.render()).find(n=>n.type===('JustifiedImageWall'));assert.equal(grid().props.columns,5);
+ for(const count of [...Array.from({length:13},(_,index)=>index+1),5]){grid().props.onColumnsChange(count);assert.equal(grid().props.columns,count);assert.equal(grid().props.fitColumns,undefined);}
  h.ownerProfile.status='loading';assert.equal(grid().props.columns,5);const profile=h.ownerProfile.profile;h.ownerProfile.profile=null;assert.equal(grid(),undefined);h.ownerProfile.profile=profile;assert.equal(grid().props.columns,5);
  }
 });
@@ -114,9 +114,9 @@ test('only startup Home waits for readiness and prioritizes its visible artwork;
     let tree=h.render();assert.equal(h.readiness.enabled,true);assert.equal(h.readiness.attempt,3);assert.equal(h.readiness.settled,false);
     assert.equal(h.readiness.waitForArtwork,presentation==='mobile');
     assert.equal(h.feedOptions.at(-1).preserveSnapshotAcrossRevision,true);
-    let grid=nodes(tree).find(node=>node.type===(presentation==='mobile'?'JustifiedImageWall':'BentoFeedGrid'));
+    let grid=nodes(tree).find(node=>node.type===('JustifiedImageWall'));
     assert.equal(grid.props.items[0].content.props.priority,false,'Visibility priority waits for the saved scroll position.');
-    h.restoreScroll();tree=h.render();grid=nodes(tree).find(node=>node.type===(presentation==='mobile'?'JustifiedImageWall':'BentoFeedGrid'));
+    h.restoreScroll();tree=h.render();grid=nodes(tree).find(node=>node.type===('JustifiedImageWall'));
     assert.equal(grid.props.items[0].content.props.priority,'viewport');
     assert.equal(h.readiness.settled,false,'Startup still waits for the account’s Weekly Read note after scroll restores.');
     nodes(tree).find(node=>node.type==='WeeklyReadNote').props.onStartupSettled(true);h.render();
@@ -135,7 +135,7 @@ test('only startup Home waits for readiness and prioritizes its visible artwork;
 test('desktop Home keeps showing projects and lets the viewer retry a failed refresh', () => {
   const h=harness('web');h.feed.refreshError='Could not refresh Home.';
   const tree=nodes(h.render());
-  assert.deepEqual(Array.from(tree.find(node=>node.type==='BentoFeedGrid').props.items,item=>item.key),['first','second']);
+  assert.deepEqual(Array.from(tree.find(node=>node.type==='JustifiedImageWall').props.items,item=>item.key),['first','second']);
   tree.find(node=>node.type==='button' && node.props.children==='Retry Home refresh').props.onClick();
   assert.equal(h.reloads,1);
 });
@@ -149,7 +149,41 @@ test('the shell suppresses Home action fallback while preserving other screens a
  for(const overlay of [{isSearchOpen:true},{isMessagesOpen:true},{isMobileStudioOpen:true},{activeProjectId:'project'},{route:{kind:'profile'}},{route:{kind:'settings'}},{presentation:'web'}])assert.equal(suppressed(overlay),false);
  assert.equal(suppressed({route:{kind:'profile'},isOwnerMode:false}),true,'Another creator profile must not receive shell fallback actions');
 });
-test('city retains responsive measurement/local pinch and never receives the Home fit',()=>{const h=harness('mobile',{locationId:'city'});const grid=()=>nodes(h.render()).find(n=>n.type==='JustifiedImageWall');for(const [width,expected] of [[240,2],[390,2],[430,2],[458,3],[600,3]]){h.measureLocation(width);assert.equal(grid().props.columns,expected);assert.equal(grid().props.fitColumns,undefined);}grid().props.onColumnsChange(13);h.measureLocation(390);assert.equal(grid().props.columns,13);assert.equal(h.density.columns,5);const web=nodes(harness('web',{locationId:'city'}).render()).find(n=>n.type==='BentoFeedGrid');assert.equal(web.props.columns,undefined);});
+test('city keeps measured responsive density and deliberate local choices without receiving the Home fit', () => {
+  for (const [presentation, samples] of [
+    ['mobile', [[240, 2], [390, 2], [430, 2], [458, 3], [600, 3]]],
+    ['web', [[390, 3], [700, 4], [850, 5], [1000, 6], [1300, 7], [1600, 8]]],
+  ]) {
+    const h = harness(presentation, { locationId: 'city' });
+    const grid = () => nodes(h.render()).find(node => node.type === 'JustifiedImageWall');
+    for (const [width, expected] of samples) {
+      h.measureLocation(width);
+      assert.equal(grid().props.columns, expected, `${presentation}: city adapts to its measured content width`);
+      assert.equal(grid().props.fitColumns, undefined);
+    }
+    grid().props.onColumnsChange(13); h.measureLocation(390);
+    assert.equal(grid().props.columns, 13, 'Resize cannot replace a deliberate city density');
+    assert.deepEqual(h.densityWrites, []); assert.equal(h.density.columns, 5, 'A city choice cannot write the Home preference');
+    const fresh = harness(presentation, { locationId: 'different-city' });
+    fresh.measureLocation(390);
+    assert.equal(nodes(fresh.render()).find(node => node.type === 'JustifiedImageWall').props.columns, presentation === 'mobile' ? 2 : 3, 'Fresh city views keep their independent responsive baseline');
+  }
+});
+
+test('MOBILE and WEB city choices remain separate across presentation changes without persisting Home density', () => {
+  const h = harness('mobile', { locationId: 'city' });
+  const grid = () => nodes(h.render()).find(node => node.type === 'JustifiedImageWall');
+  h.measureLocation(390); grid().props.onColumnsChange(4.4);
+  assert.equal(grid().props.columns, 4);
+  h.setPresentation('web'); h.measureLocation(1600);
+  assert.equal(grid().props.columns, 8, 'WEB uses its adaptive baseline, not the MOBILE local selection');
+  grid().props.onColumnsChange(6.6); assert.equal(grid().props.columns, 7);
+  h.setPresentation('mobile'); h.measureLocation(390);
+  assert.equal(grid().props.columns, 4, 'Returning to MOBILE restores only its own local selection');
+  h.setPresentation('web'); h.measureLocation(390);
+  assert.equal(grid().props.columns, 7, 'WEB preserves its local choice through narrower widths');
+  assert.deepEqual(h.densityWrites, []); assert.equal(h.density.columns, 5);
+});
 
 test('MOBILE city slider precedes the projects and shares normalized local density with pinch without Home writes',()=>{
  const h=harness('mobile',{locationId:'city-a'}),all=()=>nodes(h.render());
@@ -181,7 +215,7 @@ test('city loading follows its MOBILE slider while WEB keeps its adaptive grid a
  assert.equal(all().find(node=>node.type==='JustifiedImageWall').props.columns,8);assert.deepEqual(h.densityWrites,[]);
  const web=harness('web',{locationId:'city'}),webNodes=nodes(web.render());
  assert.equal(webNodes.some(node=>'data-city-project-density' in node.props||node.props.label==='City projects per row'),false);
- const grid=webNodes.find(node=>node.type==='BentoFeedGrid');assert.equal(grid.props.columns,undefined);assert.equal(grid.props.onColumnsChange,undefined);
+ const grid=webNodes.find(node=>node.type==='JustifiedImageWall');assert.equal(grid.props.columns,3);assert.equal(typeof grid.props.onColumnsChange,'function');grid.props.onColumnsChange(6);assert.deepEqual(web.densityWrites,[]);assert.equal(web.density.columns,5);
  const home=nodes(harness('mobile').render());assert.equal(home.some(node=>'data-city-project-density' in node.props),false);
  assert.equal(home.find(node=>node.type==='JustifiedImageWall').props.showDensityControl,undefined,'Home wall behavior is unchanged.');
 });
@@ -225,7 +259,7 @@ test('obsolete guest view parameters cannot select a preview or bypass signed-in
  for(const mode of ['mobile','web'])for(const search of ['?guest=home','?guest=profile','?guest=world','?guest=search&q=Portal']){
   const h=harness(mode,{search,startupPending:true}),tree=h.render(),all=nodes(tree);
   assert.equal(tree.type,'div');assert.equal(all.some(node=>node.type==='GuestHomePreview'||'data-guest-home' in node.props),false);
-  const grid=all.find(node=>node.type===(mode==='mobile'?'JustifiedImageWall':'BentoFeedGrid'));
+  const grid=all.find(node=>node.type===('JustifiedImageWall'));
   assert.deepEqual(Array.from(grid.props.items,item=>item.key),['first','second']);
   assert.equal(h.readiness.projectCount,2);assert.equal(h.readiness.settled,false);
   assert.equal(tree.props.onViewChange,undefined);assert.equal(tree.props.onQueryChange,undefined);

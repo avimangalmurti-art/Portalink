@@ -86,7 +86,7 @@ function fixture({ presentation = 'mobile', installed = false, installedHomeIntr
     get catalogWelcome() { return rendered.props.children.find(child => child?.type === 'catalog-welcome') ?? false; },
     get waiting() { return rendered.props.children[2]; },
     get homeRedirect() { return rendered.props.children.at(-1); },
-    completeIntro() { const intro = rendered.props.children[1].props.children; assert.ok(['mobile-splash', 'desktop-splash'].includes(intro?.type)); intro.props.onComplete(); dirty = true; render(); return this.settle(); },
+    completeIntro() { const intro = rendered.props.children[1].props.children; assert.ok(['splash', 'mobile-splash', 'desktop-splash'].includes(intro?.type)); assert.equal(intro.props.landing, undefined, 'Complete the opening, not the later account screen'); intro.props.onComplete(); dirty = true; render(); return this.settle(); },
     dispose() { for (const slot of slots) slot?.cleanup?.(); },
   };
 }
@@ -107,18 +107,19 @@ test('installed MOBILE opens Home from a bare launch even with a saved reader', 
   h.dispose();
 });
 
-test('installed Home uses the approved mobile intro even when an obsolete document-launch marker remains', () => {
+test('installed Home resolves its session before the approved mobile intro even with an obsolete document marker', () => {
   const h = fixture({ installed: true, installedHomeIntro: true });
   h.render();
-  assert.equal(h.splash.type, 'mobile-splash');
-  assert.equal(h.waiting, false);
-  assert.equal(h.trace.some(([action]) => action === 'remove-preboot'), false, 'The mobile component owns first-paint removal');
-  h.completeIntro();
   assert.equal(h.splash, null);
   assert.equal(h.waiting.props.children.props['aria-label'], 'Opening Portalink…');
+  assert.equal(h.trace.some(([action]) => action === 'remove-preboot'), false, 'The mobile component owns first-paint removal');
   h.auth.isInitializing = false;
-  h.rerender();
-  h.settle();
+  h.rerender(); h.settle();
+  assert.equal(h.splash.type, 'mobile-splash');
+  assert.equal(h.waiting, false);
+  h.completeIntro();
+  assert.equal(h.splash, null);
+  assert.equal(h.waiting, false);
   assert.equal(h.app.type, 'app');
   assert.equal(h.app.props.installedHomeOpening.refresh, false);
   assert.equal(h.splash, null);
@@ -173,8 +174,10 @@ test('authenticated WEB and MOBILE plain launches prepare Explore instead of a s
   for (const presentation of ['mobile', 'web']) for (const savedPath of ['/p/creator/c/work/project?media=pdf&page=6&view=page', '/p/creator?view=projects']) {
     const h = fixture({ presentation, savedPath }); h.render();
     assert.equal(h.app, null);
-    assert.equal(h.splash.type, presentation === 'mobile' ? 'mobile-splash' : 'desktop-splash');
+    assert.equal(h.splash, null);
+    assert.ok(h.waiting, 'Unresolved authentication cannot select either opening artwork');
     h.auth.isInitializing = false; h.rerender(); h.settle();
+    assert.equal(h.splash.type, presentation === 'mobile' ? 'mobile-splash' : 'desktop-splash');
     assert.equal(h.destination.type, 'resume-provider');
     assert.equal(h.app.type, 'app', `${presentation} prepares the root screen beneath its intro`);
     assert.equal(h.destination.props.enabled, presentation === 'mobile');
@@ -201,7 +204,7 @@ test('authenticated MOBILE prepares Home beneath its intro and never adds the WE
 
 test('MOBILE account entry stays gated through cancellation and ignores another account’s saved route', () => {
   const h = fixture({ authenticated: false, initializing: false }); h.render(); h.settle();
-  assert.equal(h.splash.type, 'mobile-splash'); h.completeIntro();
+  assert.equal(h.splash.type, 'splash'); assert.equal(h.splash.props.landing, undefined); h.completeIntro();
   assert.equal(h.app.type, 'app'); assert.equal(h.splash.type, 'splash');
   assert.equal(h.splash.props.landing.onContinue, undefined); assert.equal(h.splash.props.landing.continueLabel, undefined); assert.equal(h.splash.props.landing.onDismiss, undefined);
   assert.equal(h.trace.some(item => item[0] === 'pause-video'), false);

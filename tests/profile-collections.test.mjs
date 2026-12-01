@@ -275,7 +275,7 @@ function profileHarness(search = '', options = {}) {
     if (name.endsWith('/viewer')) return { canAuthor: (role) => role === 'owner', needsAccount: (role) => role === 'guest' };
     if (name.endsWith('/ServicesContext')) return {useServices:()=>({profiles:{}})};
     if (name.endsWith('/firstProject')) return {readLivePortfolio:()=>null,livePortfolioDismissed:()=>false};
-    if (name.endsWith('/AuthContext')) return {useAuth:()=>({viewerProfileId:'viewer',isAuthenticated:options.isAuthenticated ?? options.viewerRole !== 'guest'})};
+    if (name.endsWith('/AuthContext')) return {useAuth:()=>({viewerProfileId:options.viewerProfileId === undefined ? 'viewer' : options.viewerProfileId,isAuthenticated:options.isAuthenticated ?? options.viewerRole !== 'guest'})};
     if (name.endsWith('/useJourneySelection')) return { useJourneySelection: () => journey };
     if (name.endsWith('/employer')) return employer;
     if (name.endsWith('/journey')) return journeyHelpers;
@@ -839,6 +839,22 @@ test('retained MOBILE profile cards release their popup owner while the project 
   options.presentation = 'web'; options.screenActive = false; assertCards(h.render(), true);
 });
 
+test('Profile card secondary metadata follows authenticated creator identity in private and shared catalogues', () => {
+  for (const presentation of ['mobile', 'web']) for (const viewerProfileId of ['owner', 'viewer', null]) for (const isSharedView of [false, true]) {
+    const h = profileHarness('', { presentation, viewerProfileId, isSharedView, viewerRole: viewerProfileId === 'owner' ? 'owner' : 'visitor', projects: reorderProjects });
+    const current = wall(h.render());
+    assert.ok(current);
+    const tiles = current.props.items.flatMap(item => nodes(item.content)).filter(node => node.type?.name === 'ProfileProjectTile');
+    assert.equal(tiles.length, reorderProjects.length);
+    for (const tile of tiles) {
+      const card = tile.type(tile.props);
+      assert.equal(card.props.showMobileMetadata, true);
+      assert.equal(card.props.metadataSecondary, viewerProfileId === h.profile.id ? 'date' : 'none');
+      assert.equal(card.props.creator, h.profile);
+    }
+  }
+});
+
 test('mobile profile keeps links and visitor controls visible without duplicate owner actions', () => {
   const links = [{ label: 'Website', href: 'https://example.com', iconName: 'globe' }];
   for (const viewerRole of ['owner', 'visitor', 'guest']) {
@@ -851,7 +867,17 @@ test('mobile profile keeps links and visitor controls visible without duplicate 
     assert.deepEqual(Array.from(grid.props.links.filter(link => link.action), link => link.action), viewerRole === 'owner' ? ['bio','collaboration'] : ['bio','collaboration','message']);
     assert.deepEqual(JSON.parse(JSON.stringify(grid.props.links.filter(link => !link.action))), links);
     assert.equal(nodes(tree).some(node => node.props?.['data-profile-owner-actions'] !== undefined), false);
-    assert.equal(nodes(tree).some(node => node.props?.['data-profile-visitor-actions'] !== undefined), viewerRole !== 'owner');
+    const visitorActions = nodes(tree).filter(node => node.props?.['data-profile-visitor-actions'] !== undefined);
+    assert.equal(visitorActions.length, viewerRole === 'owner' ? 0 : 1);
+    const summary = nodes(tree).find(node => node.props?.className === 'mobile-profile-summary');
+    assert.ok(summary);
+    if (viewerRole !== 'owner') {
+      assert.ok(React.Children.toArray(summary.props.children).some(node => node.props?.['data-profile-visitor-actions'] !== undefined), 'MOBILE relationship controls share the counts row.');
+      const details = nodes(tree).find(node => node.type === 'MobileProfileHeaderDetails');
+      assert.equal(nodes(details).filter(node => node.props?.['data-profile-visitor-actions'] !== undefined).length, 1, 'The row stays inside scroll-linked profile details.');
+    }
+    const tools = nodes(tree).find(node => node.props?.id === 'profile-navigation-tools');
+    assert.equal(nodes(tools).some(node => node.props?.['data-profile-visitor-actions'] !== undefined), false, 'The links row has no duplicate relationship controls.');
   }
 });
 
@@ -908,6 +934,54 @@ test('mobile other-creator profiles omit options and hold actions while preservi
   assert.equal(nodes(webTree).some(node => node.props?.['aria-label'] === 'Profile options'), false);
   assert.equal(web.mobileActions, null); assert.equal(web.mobilePressModel, null);
   assert.equal(nodes(webTree).find(node => node.type === 'CreatorSaveButton').props.registerScreenActions, false);
+  const webActions = nodes(webTree).filter(node => node.props?.['data-profile-visitor-actions'] !== undefined);
+  assert.equal(webActions.length, 1);
+  const webTools = nodes(webTree).find(node => node.props?.id === 'profile-navigation-tools');
+  assert.equal(nodes(webTools).filter(node => node.props?.['data-profile-visitor-actions'] !== undefined).length, 1, 'WEB keeps its relationship controls in the existing toolbar.');
+  assert.equal(nodes(webTree).some(node => node.props?.className === 'mobile-profile-summary'), false);
+});
+
+test('profile relationship controls retain confirmed, pending, unavailable and retry behavior in their platform row', () => {
+  const cases = [
+    { state: {}, label: 'Follow', ariaLabel: 'Follow Owner', pressed: false },
+    { state: { isFollowing: true }, label: 'Following', ariaLabel: 'Unfollow Owner', pressed: true },
+    { state: {}, isPrivate: true, label: 'Request', ariaLabel: 'Request to follow Owner', pressed: false },
+    { state: { isRequested: true }, isPrivate: true, label: 'Requested', ariaLabel: 'Withdraw your follow request to Owner', pressed: true },
+    { state: { isPending: true }, label: 'Working…', ariaLabel: 'Follow Owner', pressed: false, disabled: true, busy: true },
+    { state: { isResolving: true }, label: 'Follow', ariaLabel: 'Follow Owner', pressed: false, disabled: true },
+    { state: { resolveError: 'Follow unavailable' } },
+    { state: { mutationError: 'Could not save follow' }, label: 'Follow', ariaLabel: 'Follow Owner', pressed: false },
+  ];
+  for (const presentation of ['mobile', 'web']) for (const fixture of cases) {
+    const calls = [];
+    const follow = { isFollowing: false, isRequested: false, isResolving: false, isPending: false, resolveError: null, mutationError: null,
+      onToggle: () => calls.push('toggle'), onRetry: () => calls.push('retry'), ...fixture.state };
+    const h = profileHarness('', { presentation, viewerRole: 'visitor', isPrivate: fixture.isPrivate, props: { follow } });
+    const tree = h.render();
+    const row = nodes(tree).find(node => presentation === 'mobile' ? node.props?.className === 'mobile-profile-summary' : node.props?.id === 'profile-navigation-tools');
+    const actions = nodes(row).filter(node => node.props?.['data-profile-visitor-actions'] !== undefined);
+    assert.equal(actions.length, 1);
+    assert.equal(nodes(tree).filter(node => node.type === 'CreatorSaveButton').length, 1, 'Follow availability never duplicates or removes bookmark access.');
+    const controls = nodes(actions[0]).filter(node => node.props?.['data-profile-follow'] !== undefined);
+    assert.equal(controls.length, fixture.state.resolveError ? 0 : 1);
+    if (controls.length) {
+      const control = controls[0];
+      assert.equal(React.Children.toArray(control.props.children).filter(child => typeof child === 'string').join(''), fixture.label);
+      assert.equal(control.props['aria-label'], fixture.ariaLabel);
+      assert.equal(control.props['aria-pressed'], fixture.pressed);
+      assert.equal(control.props.disabled, fixture.disabled ?? false);
+      assert.equal(control.props['aria-busy'], fixture.busy || undefined);
+      assert.equal(control.props.onClick, follow.onToggle);
+      if (!control.props.disabled) control.props.onClick();
+    }
+    const alerts = nodes(tree).filter(node => node.props?.role === 'alert');
+    assert.equal(alerts.length, follow.mutationError ? 1 : 0);
+    if (follow.mutationError) {
+      const retry = nodes(alerts[0]).find(node => node.type === 'button');
+      assert.equal(retry.props.onClick, follow.onRetry); retry.props.onClick();
+      assert.deepEqual(calls, ['toggle', 'retry']);
+    }
+  }
 });
 
 test('platform visitors see links immediately while WEB shared fallback retains disclosure', () => {

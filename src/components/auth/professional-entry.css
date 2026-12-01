@@ -307,10 +307,17 @@
     margin-inline-start: calc((100% + var(--entry-wide-gap)) / 2);
     background: var(--entry-surface);
   }
+  .professional-entry[data-presentation='web'] [data-company-section='team'][open] > summary {
+    width: 100%;
+    margin-inline-start: 0;
+  }
   [data-company-section='team'] > .professional-entry-company-panel {
     background: var(--entry-surface);
     border-start-start-radius: 28px;
     border-end-start-radius: 28px;
+  }
+  .professional-entry[data-presentation='web'] [data-company-section='team'][open] > .professional-entry-company-panel {
+    border-start-start-radius: 0;
   }
   .professional-entry .professional-entry-company-group > li:has(> [data-company-section='team'])::after {
     left: calc((100% + var(--entry-wide-gap)) / 2 + 62px);
@@ -334,6 +341,9 @@
 }
 .professional-entry[data-presentation='web'] {
   overflow-anchor: none;
+}
+.professional-entry[data-presentation='web']:not([data-entry-embedded]) > .professional-entry-frame {
+  margin-block: var(--entry-resting-top, 0px) 0;
 }
 /* The retained account-entry host sets a legacy mobile font; this scene owns its typography. */
 .portalink-splash[data-share-landing] .mobile-share-landing-actions .professional-entry .professional-entry-frame button { font-family: inherit !important; }

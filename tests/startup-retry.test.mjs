@@ -3,14 +3,14 @@ import React from 'react';
 import test from 'node:test';
 import { sourceModule } from './helpers/source-module.mjs';
 
-function bootstrap(presentation, authenticated = true, search = authenticated ? '' : '?welcome=1') {
+function bootstrap(presentation, authenticated = true, search = authenticated ? '' : '?welcome=1', initializing = false) {
   const slots = [], timers = new Map();
-  let cursor = 0, effects = [], timer = 0;
+  let cursor = 0, effects = [], timer = 0, dirty = true, rendered;
   const react = {
     ...React,
     useState(initial) {
       const i = cursor++; slots[i] ??= { value: typeof initial === 'function' ? initial() : initial };
-      return [slots[i].value, next => { slots[i].value = typeof next === 'function' ? next(slots[i].value) : next; }];
+      return [slots[i].value, next => { const value = typeof next === 'function' ? next(slots[i].value) : next; if (!Object.is(value, slots[i].value)) { slots[i].value = value; dirty = true; } }];
     },
     useRef(initial) { const i = cursor++; slots[i] ??= { current: initial }; return slots[i]; },
     useMemo(factory, deps) {
@@ -29,7 +29,7 @@ function bootstrap(presentation, authenticated = true, search = authenticated ? 
   };
   const user = { id: 'account' };
   const requested = [];
-  const auth = { isInitializing: false, isAuthenticated: authenticated, isSessionUnavailable: false, user: authenticated ? user : null, session: authenticated ? { user } : null, pendingView: null,
+  const auth = { isInitializing: initializing, isAuthenticated: authenticated, isSessionUnavailable: false, user: authenticated ? user : null, session: authenticated ? { user } : null, pendingView: null,
     requestAuth(view) { requested.push(view); auth.pendingView = view; } };
   const { ApplicationBootstrap } = sourceModule('src/app/ApplicationBootstrap.tsx', {
     react, 'framer-motion': { AnimatePresence: 'presence' },
@@ -57,9 +57,10 @@ function bootstrap(presentation, authenticated = true, search = authenticated ? 
     clearTimeout(id) { timers.delete(id); },
   } });
   return {
-    requested,
+    requested, auth,
     authenticate() { auth.isAuthenticated = true; auth.user = user; auth.session = { user }; auth.pendingView = null; },
-    render() { cursor = 0; effects = []; const tree = ApplicationBootstrap(); effects.forEach(effect => effect()); return tree.props.children.map(child => child?.type === 'resume-provider' ? child.props.children : child); },
+    render() { cursor = 0; effects = []; dirty = false; const tree = ApplicationBootstrap(); effects.forEach(effect => effect()); rendered = tree.props.children.map(child => child?.type === 'resume-provider' ? child.props.children : child); return rendered; },
+    settle() { for (let count = 0; dirty && count < 25; count++) this.render(); assert.equal(dirty, false, 'Bootstrap must settle'); return rendered; },
     timeout() { const pending = [...timers.values()].find(item => item.delay === 12000); assert.ok(pending); pending.callback(); },
   };
 }
@@ -98,20 +99,25 @@ test('completed WEB opening stays visible with a loading mark until Home content
 
 test('ordinary signed-out WEB keeps the intro mounted until account choices can appear', () => {
  const h=bootstrap('web',false,'');const splash=h.render()[1].props.children;
- assert.equal(splash.type,'desktop-splash');
+ assert.equal(splash.type,'splash');
  assert.equal(splash.props.landing,undefined);
- assert.equal(splash.props.introCompleted,false);
+ assert.equal(splash.props.stillOnly,false);
  splash.props.onComplete();const accountEntry=h.render()[1].props.children;
  assert.equal(accountEntry.type,'splash');assert.equal(accountEntry.key,splash.key);
  assert.equal(accountEntry.props.landing.ready,true);
 });
 
-test('welcome sign-in enters MOBILE immediately and preserves the WEB Home-readiness handoff', () => {
+test('resolved guests receive Hello World before sign-in and retain MOBILE entry and WEB Home readiness', () => {
   for (const presentation of ['mobile', 'web']) {
-    const h = bootstrap(presentation, false);
+    const h = bootstrap(presentation, false, '?welcome=1', true);
     let [app, presence] = h.render();
+    assert.equal(app, null);
+    assert.equal(presence.props.children, null, 'Unresolved authentication shows no speculative opening');
+    assert.ok(h.settle()[2], 'Session restoration retains neutral progress');
+    h.auth.isInitializing = false;
+    h.render(); [app, presence] = h.settle();
     assert.equal(presence.props.children.props.landing, undefined);
-    assert.equal(presence.props.children.type, presentation === 'mobile' ? 'mobile-splash' : 'desktop-splash');
+    assert.equal(presence.props.children.type, 'splash', 'Both account openings use Hello World');
     presence.props.children.props.onComplete();
     [app, presence] = h.render();
     assert.equal(presence.props.children.props.stillOnly, false);

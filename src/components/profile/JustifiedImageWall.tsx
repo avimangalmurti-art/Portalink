@@ -4,21 +4,18 @@ import { useContentZoom } from '../../hooks/useContentZoom';
 import { ZoomReadout } from '../ui/ZoomReadout';
 import { usePresentation } from '../../presentation/usePresentation';
 import { WebGalleryControls } from '../../presentation/web/WebGalleryControls';
-import { ImageWallRows, WALL_GAP as GAP, type WallItem, type ReorderMode, type WallRow as Row } from './ImageWallLayout';
+import { ImageWallRows, WALL_GAP as GAP, type WallItem, type ReorderMode } from './ImageWallLayout';
 import { ProjectPageBrowsingProvider } from './ProjectPageBrowsingContext';
+import { packProjectCardRows } from './projectCardRows';
+import { useProjectCardMetadata } from './useProjectCardMetadata';
 export type { WallItem } from './ImageWallLayout';
 
 const ReorderableImageWall = React.lazy(() => import('./ReorderableImageWall').then(module => ({ default: module.ReorderableImageWall })));
 
 /**
- * A justified wall of images — the packing layer for pure imagery.
- *
- * Why not the bento packer: that one gives every cell the same width and lets
- * heights vary, so columns end at different points and the wall reads ragged. A
- * wall of photographs with no metadata beneath them can do better. Here the
- * ROW is the fixed unit: each complete row receives the exact selected card
- * count, then scales those frames so the row spans the full width. Every full
- * row therefore ends flush on both edges and rows sit flush against each other.
+ * A justified wall of complete cards. Every full row receives the exact chosen
+ * count and fills the width. Natural metadata remains compact; artwork sizing
+ * absorbs its varying height so the complete cards share one bottom edge.
  *
  * Crucially this leaves every frame at its own proportions — widths differ
  * within a row precisely BECAUSE the ratios differ. Nothing is cropped or
@@ -30,56 +27,6 @@ const ReorderableImageWall = React.lazy(() => import('./ReorderableImageWall').t
  * overflow, it is reduced only as far as needed. DOM order is source order
  * throughout.
  */
-
-/**
- * Count-based row packing. Pure — same inputs, same layout.
- */
-function packRows(items: WallItem[], width: number, columns: number, trailingRowHeight: number): Row[] {
-  const rows: Row[] = [];
-  let current: WallItem[] = [];
-  const flush = (entries: WallItem[]): Row => {
-    const ratioSum = entries.reduce((total, entry) => total + entry.ratio, 0);
-    const available = width - GAP * (entries.length - 1);
-    const height = available / ratioSum;
-    return {
-      height,
-      justified: true,
-      items: entries.map((entry) => ({
-        ...entry,
-        width: height * entry.ratio
-      }))
-    };
-  };
-  items.forEach((item) => {
-    current.push(item);
-    // Density is a count, not an approximate target height. Flushing after the
-    // selected number fixes portrait documents producing an extra card per row
-    // while the justified sizing still preserves every item's real ratio.
-    if (current.length === columns) {
-      rows.push(flush(current));
-      current = [];
-    }
-  });
-  if (current.length > 0) {
-    const ratioSum = current.reduce((total, entry) => total + entry.ratio, 0);
-    const available = width - GAP * (current.length - 1);
-    const precedingRowHeight = rows[rows.length - 1]?.height ?? trailingRowHeight;
-    const maximumFittingHeight = available / ratioSum;
-    // A short final row should carry the same visual weight as the projects
-    // directly above it. Preserve that height whenever it fits, and only scale
-    // down for unusually wide trailing content that would otherwise overflow.
-    const height = Math.min(precedingRowHeight, maximumFittingHeight);
-    rows.push({
-      height,
-      justified: false,
-      items: current.map((entry) => ({
-        ...entry,
-        width: height * entry.ratio
-      }))
-    });
-  }
-  return rows;
-}
 
 export function JustifiedImageWall({ items, columns, label, onColumnsChange, reorderMode, allowLayoutControls = true, showDensityControl = true, allowZoom = true, fitColumns }: {
   items: WallItem[];
@@ -108,11 +55,19 @@ export function JustifiedImageWall({ items, columns, label, onColumnsChange, reo
   // Measurement and pinch selection survive loading/entering/exiting reorder.
   const view = useContentZoom<HTMLDivElement>(columns, allowZoom && !reorderMode?.enabled, columns, onColumnsChange, fitColumns ? value => fitColumns(value,width) : undefined);
   const effectiveColumns = view.columns;
+  const metadataScope = JSON.stringify([isMobile, effectiveColumns, items.map(item => item.key)]);
+  const metadata = useProjectCardMetadata(ref, items, metadataScope);
+  const condensedRows = useRef({ scope: metadataScope, keys: new Set<string>() });
+  if (condensedRows.current.scope !== metadataScope) condensedRows.current = { scope: metadataScope, keys: new Set() };
   const rows = useMemo(() => {
     if (width === 0) return [];
     const trailingRowHeight = width / effectiveColumns / 0.82;
-    return packRows(items, width, effectiveColumns, trailingRowHeight);
-  }, [items, width, effectiveColumns]);
+    return packProjectCardRows(items, width, effectiveColumns, trailingRowHeight, metadata.heights, GAP).map(row => {
+      const key = row.items[0]?.key;
+      if (row.condensed && key) condensedRows.current.keys.add(key);
+      return { ...row, compact: row.items.some(item => metadata.compactKeys.has(item.key)), condensed: Boolean(key && condensedRows.current.keys.has(key)) };
+    });
+  }, [items, width, effectiveColumns, metadata.heights, metadata.compactKeys]);
   const itemIndexByKey = useMemo(() => new Map(items.map((item, index) => [item.key, index])), [items]);
   const rowProps = { rows, items, itemIndexByKey, reorderMode };
   const canReorder = Boolean(reorderMode?.enabled || reorderMode?.onStart);

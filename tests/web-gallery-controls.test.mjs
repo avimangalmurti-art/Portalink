@@ -19,6 +19,8 @@ function load(path, mocks = {}, globals = {}) {
   return exports;
 }
 const density = load('../src/utils/projectGridDensity.ts');
+const rowModel = load('../src/components/profile/projectCardRows.ts');
+const noMetadata = { useProjectCardMetadata: () => ({ heights: {}, compactKeys: new Set() }) };
 
 test('desktop layout exposes the existing density slider and reset through one commit callback', () => {
   const { WebGalleryControls } = load('../src/presentation/web/WebGalleryControls.tsx', { '../../components/ui/DensitySeparator': { DensitySeparator: 'density-separator' } });
@@ -105,6 +107,8 @@ test('layout controls remain desktop-only while shared galleries retain local ca
       '../../presentation/web/WebGalleryControls': { WebGalleryControls: 'web-controls' },
       '../ui/ZoomReadout': { ZoomReadout: 'zoom' },
       './ImageWallLayout': { ImageWallRows: 'rows', WALL_GAP: 4 },
+      './projectCardRows': rowModel,
+      './useProjectCardMetadata': noMetadata,
       './ProjectPageBrowsingContext': { ProjectPageBrowsingProvider: 'page-browsing' },
     });
     const tree = JustifiedImageWall({ items: hasItems ? [{ key: 'a', ratio: 1, content: 'A' }] : [], columns: 4, label: 'Projects', onColumnsChange, reorderMode: { enabled }, allowLayoutControls });
@@ -140,6 +144,8 @@ test('a header-owned density control hides only WEB gallery controls and preserv
       '../../presentation/web/WebGalleryControls': { WebGalleryControls: 'web-controls' },
       '../ui/ZoomReadout': { ZoomReadout: 'zoom' },
       './ImageWallLayout': { ImageWallRows: 'rows', WALL_GAP: 4 },
+      './projectCardRows': rowModel,
+      './useProjectCardMetadata': noMetadata,
       './ProjectPageBrowsingContext': { ProjectPageBrowsingProvider: 'page-browsing' },
     });
     const tree = JustifiedImageWall({

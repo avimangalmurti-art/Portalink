@@ -17,13 +17,14 @@ export function GeographicLayer({
   cities,
   camera,
   pixelSize,
-  onActivate
+  onActivate,
+  onCityPointerDown
 
 
 
 
 
-}: {cities: NavigableCity[];camera: GeoCamera;pixelSize: number;onActivate: (city: NavigableCity) => void;}) {
+}: {cities: NavigableCity[];camera: GeoCamera;pixelSize: number;onActivate: (city: NavigableCity) => void;onCityPointerDown: (event: React.PointerEvent<SVGCircleElement>, city: NavigableCity) => void;}) {
   // Exploration state, local by design. It is not product selection.
   const [hoveredId, setHoveredId] = useState<GeoId | null>(null);
   const [focusedId, setFocusedId] = useState<GeoId | null>(null);
@@ -42,13 +43,13 @@ export function GeographicLayer({
           <GeoMarker point={entry.point} radius={scene.dotRadius} isActive={entry.id === activeId} />
           {/* A real button, so keyboard and touch reach the destination without
            hover. Only visible destinations enter the tab order. */}
-          <circle cx={entry.point.x} cy={entry.point.y} r={scene.hitRadius} fill="transparent" className="cursor-pointer focus:outline-none" tabIndex={0} role="button" aria-label={`${entry.city.name}. Open this location.`} onPointerDown={(event) => event.stopPropagation()} onPointerUp={(event) => {
+          <circle cx={entry.point.x} cy={entry.point.y} r={scene.hitRadius} fill="transparent" className="cursor-pointer focus:outline-none" tabIndex={0} role="button" aria-label={`${entry.city.name}. Open this location.`} onPointerDown={(event) => {
+        onCityPointerDown(event, entry.city);
         event.stopPropagation();
-        onActivate(entry.city);
       }} onKeyDown={(event) => {
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault();
-          onActivate(entry.city);
+          if (!event.repeat) onActivate(entry.city);
         }
       }} onPointerEnter={() => setHoveredId(entry.id)} onPointerLeave={() => setHoveredId((current) => current === entry.id ? null : current)} onFocus={() => setFocusedId(entry.id)} onBlur={() => setFocusedId((current) => current === entry.id ? null : current)} />
           {/* Keyboard focus gets a non-colour cue of its own. */}

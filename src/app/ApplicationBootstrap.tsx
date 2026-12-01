@@ -118,15 +118,24 @@ export function ApplicationBootstrap() {
   const [hasPresentedLanding, setHasPresentedLanding] = useState(false);
   const [hasStartupCompleted, setHasStartupCompleted] = useState(isSharedView);
   const [hasSplashCompleted, setHasSplashCompleted] = useState(false);
+  // Resolve the initial destination before choosing artwork. Keep that choice
+  // for the visit so a session refresh or sign-in cannot replace a playing clip.
+  const [openingAudience, setOpeningAudience] = useState<'account' | 'workspace' | null>(() =>
+    auth.isInitializing ? null : auth.isAuthenticated ? 'workspace' : 'account');
+  useEffect(() => {
+    if (openingAudience === null && !auth.isInitializing) setOpeningAudience(auth.isAuthenticated ? 'workspace' : 'account');
+  }, [openingAudience, auth.isInitializing, auth.isAuthenticated]);
   const [playDesktopIntro] = useState(() => openingPresentation === 'web'
     && !isSharedView && !isPublicSettings && !isAuthCallback && !oauthFailed && !isRecovery);
-  const desktopIntroPending = playDesktopIntro && !hasSplashCompleted && !isRecovery;
+  const desktopIntroPending = playDesktopIntro && openingAudience === 'workspace' && !hasSplashCompleted && !isRecovery;
   const [playMobileIntro] = useState(() => openingPresentation === 'mobile'
     && !isSharedView && !isPublicSettings && !isAuthCallback && !oauthFailed && !isRecovery);
-  const mobileIntroPending = playMobileIntro && !hasSplashCompleted && !isRecovery;
+  const mobileIntroPending = playMobileIntro && openingAudience === 'workspace' && !hasSplashCompleted && !isRecovery;
+  const selectingIntro = (playDesktopIntro || playMobileIntro) && openingAudience === null && !isRecovery;
+  const accountIntroPending = (playDesktopIntro || playMobileIntro) && openingAudience === 'account' && !hasSplashCompleted && !isRecovery;
   const completeSplash = useCallback(() => setHasSplashCompleted(true), []);
   // Restored desktop accounts can prepare their work beneath the whole opening.
-  const returningAccountReady = auth.isAuthenticated && !auth.isInitializing && !resumeBlocked && !hasPresentedLanding && !desktopIntroPending && !mobileIntroPending;
+  const returningAccountReady = auth.isAuthenticated && !auth.isInitializing && !resumeBlocked && !hasPresentedLanding && !selectingIntro && !accountIntroPending && !desktopIntroPending && !mobileIntroPending;
   const startupCompleted = hasStartupCompleted || returningAccountReady;
   useEffect(() => {
     if (!returningAccountReady || playDesktopIntro || playMobileIntro) return;
@@ -146,7 +155,7 @@ export function ApplicationBootstrap() {
   const holdLanding = Boolean(!isSharedView && !isPublicSettings && !isAuthCallback && !auth.isInitializing && !auth.isAuthenticated && !isRecovery);
   // Session restoration can finish mid-clip. Keep the same splash mounted and
   // reveal the account screen after this visit's opening reports completion.
-  const showAccountEntry = holdLanding && !desktopIntroPending && !mobileIntroPending;
+  const showAccountEntry = holdLanding && !selectingIntro && !accountIntroPending && !desktopIntroPending && !mobileIntroPending;
   const [homeAttempt, setHomeAttempt] = useState(0);
   const homeScope = useMemo(() => ({ session: auth.session, account: auth.user?.id ?? null, attempt: homeAttempt }), [auth.session, auth.user?.id, homeAttempt]);
   const currentHomeScope = useRef(homeScope);
@@ -173,8 +182,8 @@ export function ApplicationBootstrap() {
     }, HOME_STARTUP_TIMEOUT_MS);
     return () => window.clearTimeout(timer);
   }, [waitingForHome, auth.isInitializing, holdLanding, auth.pendingView, homeScope, homeAttempt]);
-  const showHomeRetry = waitingForHome && homeWaitExpired === homeScope && !holdLanding && !desktopIntroPending && !auth.pendingView;
-  const desktopLoading = playDesktopIntro && !hasStartupCompleted && !isRecovery && !auth.pendingView
+  const showHomeRetry = waitingForHome && homeWaitExpired === homeScope && !holdLanding && !selectingIntro && !accountIntroPending && !desktopIntroPending && !auth.pendingView;
+  const desktopLoading = playDesktopIntro && openingAudience === 'workspace' && !hasStartupCompleted && !isRecovery && !auth.pendingView
     && !showHomeRetry && (auth.isInitializing || waitingForHome);
   const retryHome = () => {
     // Replace the reporting identity so a late completion from an older attempt cannot win.
@@ -240,13 +249,13 @@ export function ApplicationBootstrap() {
         // splash fade on the compositor instead of competing with globe work.
         window.dispatchEvent(new Event(PORTALINK_SPLASH_EXIT_EVENT));
       }}>
-        {!isSharedView && (mobileIntroPending || desktopIntroPending || desktopLoading || holdLanding || ((!startupCompleted || auth.isInitializing) && !timedIntroEnded && !showHomeRetry)) ? mobileIntroPending
+        {!isSharedView && !selectingIntro && (accountIntroPending || mobileIntroPending || desktopIntroPending || desktopLoading || holdLanding || ((!startupCompleted || auth.isInitializing) && !timedIntroEnded && !showHomeRetry)) ? mobileIntroPending
           ? <MobileStartupSplash key="portalink-mobile-splash" onComplete={completeSplash}
               hidden={Boolean(auth.pendingView || isRecovery)} />
-          : playDesktopIntro && !showAccountEntry && !hasPresentedLanding
+          : playDesktopIntro && openingAudience === 'workspace' && !showAccountEntry && !hasPresentedLanding
           ? <DesktopStartupSplash key="portalink-desktop-splash" onComplete={completeSplash} loading={desktopLoading} introCompleted={hasSplashCompleted}
               hidden={Boolean((!auth.isAuthenticated && auth.pendingView && !desktopIntroPending) || isRecovery)} />
-          : <PortalinkSplashLoader key={playDesktopIntro ? 'portalink-desktop-splash' : holdLanding || hasPresentedLanding ? 'portalink-account-entry' : 'portalink-splash'} onComplete={completeSplash} stillOnly={(!desktopLoading && startupCompleted) || (hasSplashCompleted && homeAttempt > 0 && !hasPresentedLanding)}
+          : <PortalinkSplashLoader key={openingAudience === 'account' ? 'portalink-account-entry' : playDesktopIntro ? 'portalink-desktop-splash' : holdLanding || hasPresentedLanding ? 'portalink-account-entry' : 'portalink-splash'} onComplete={completeSplash} stillOnly={(!desktopLoading && startupCompleted) || (hasSplashCompleted && homeAttempt > 0 && !hasPresentedLanding)}
           loading={desktopLoading && hasSplashCompleted}
           timedIntro={openingPresentation === 'mobile' && !hasStartupCompleted && !hasPresentedLanding && !isRecovery}
           inviteOpening={isWelcomeInvite && hasInviteLink}
@@ -261,7 +270,7 @@ export function ApplicationBootstrap() {
             onForgotPassword: () => startAccount('forgotPassword'),
           } : undefined} /> : null}
       </AnimatePresence>
-      {(isSharedView || timedIntroEnded) && auth.isInitializing && <div data-presentation={presentation} className="portalink-startup-wait fixed inset-0 grid min-h-[100dvh] place-items-center bg-[var(--surface-canvas)]">
+      {(selectingIntro || (isSharedView || timedIntroEnded) && auth.isInitializing) && <div data-presentation={presentation} className="portalink-startup-wait fixed inset-0 grid min-h-[100dvh] place-items-center bg-[var(--surface-canvas)]">
         {presentation === 'mobile' && !isSharedView
           ? <div role="status" aria-live="polite" aria-label="Opening Portalink…"><span className="premium-media-loading-mark block" aria-hidden="true" /></div>
           : <LoadingState label={isSharedView ? 'Opening shared content…' : 'Opening Portalink…'} />}

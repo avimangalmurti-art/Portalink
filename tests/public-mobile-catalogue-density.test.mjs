@@ -57,6 +57,22 @@ function fixture(initial = {}) {
   };
 }
 
+test('public profile cards expose a date only to their creator while every density retains metadata opt-in', () => {
+  for (const presentation of ['mobile', 'web']) for (const viewerProfileId of [null, 'other-creator', 'creator']) for (const columns of [1, 2, 3, 4, 13]) {
+    const h = fixture({ presentation, viewerProfileId });
+    h.density.setColumns(columns);
+    const tree = h.render(), items = wall(tree).props.items;
+    assert.ok(items.length > 0);
+    for (const item of items) {
+      const card = nodes(item.content).find(node => node.type === 'project-card');
+      assert.ok(card);
+      assert.equal(card.props.showMobileMetadata, true);
+      assert.equal(card.props.metadataSecondary, viewerProfileId === h.profile.id ? 'date' : 'none');
+      assert.equal(card.props.creator, h.profile);
+    }
+  }
+});
+
 test('active public images expose one named density control in the MOBILE links header or separate WEB header', () => {
  for (const presentation of ['mobile', 'web']) for (const viewerProfileId of [null, 'creator']) {
   const h = fixture({ presentation, viewerProfileId }), tree = h.render();

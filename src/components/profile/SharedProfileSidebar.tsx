@@ -127,12 +127,6 @@ export function SharedProfileSidebar({
       <button type="button" aria-label="Go back" className="mobile-portal-action mobile-profile-popup-back" onClick={close}><InterfaceIcon icon={ChevronLeftIcon} size="lg" mirroredInRtl /></button>
       <h1 className="min-w-0 flex-1 truncate text-[20px] font-semibold">Portals</h1>
       <div className="flex shrink-0 items-center">
-        <button type="button" className="mobile-portal-action" aria-label="Open settings" title="Settings" onClick={() => { close(); onSettingsOpen(); }}>
-          <InterfaceIcon icon={SettingsIcon} size="lg" />
-        </button>
-        <button type="button" className="mobile-portal-action" data-system-color="" aria-label={theme === 'dark' ? 'Switch shared Portalink to light mode' : 'Switch shared Portalink to dark mode'} title={theme === 'dark' ? 'Light mode' : 'Dark mode'} onClick={() => onThemeChange(theme === 'dark' ? 'light' : 'dark')}>
-          <InterfaceIcon icon={theme === 'dark' ? SunIcon : MoonIcon} size="lg" />
-        </button>
         <button type="button" className="mobile-portal-action" aria-label={portalLayout === 'list' ? 'Show portals as cards' : 'Show portals as list'} onClick={() => setPortalLayout(value => value === 'list' ? 'grid' : 'list')}>
           <InterfaceIcon icon={portalLayout === 'list' ? LayoutGridIcon : ListIcon} size="lg" />
         </button>

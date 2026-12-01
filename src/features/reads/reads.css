@@ -38,7 +38,8 @@
 .reads-weekly > div > [data-ui-control='button'] { --ui-control-height: 44px; }
 
 [data-presentation='mobile'] .reads-weekly {
-  --weekly-earth-art: url('./weekly-earth-still.webp');
+  --mobile-component-radius: var(--ui-row-radius);
+  --weekly-earth-art: url('./weekly-earth-hq-poster.webp');
   --focus-ring: #fff;
   --control-rest-surface: var(--surface-raised);
   --control-hover-surface: color-mix(in srgb, var(--surface-raised), var(--text-primary) 8%);
@@ -47,19 +48,55 @@
   --control-hover-text: var(--text-primary);
   --control-pressed-text: var(--text-primary);
   background-color: #0b1837;
-  background-image: linear-gradient(90deg, rgb(7 18 43 / 76%), rgb(7 18 43 / 60%)), var(--weekly-earth-art);
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background-image: var(--weekly-earth-art);
   background-position: center;
   background-size: cover;
   color: #fff;
 }
-[data-presentation='mobile'] .reads-weekly small { color: inherit; }
+[data-presentation='mobile'] .reads-weekly::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: linear-gradient(90deg, rgb(7 18 43 / 76%), rgb(7 18 43 / 60%));
+  pointer-events: none;
+}
+[data-presentation='mobile'] .reads-weekly-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+[data-presentation='mobile'] .reads-weekly > :not(video) { position: relative; z-index: 2; }
+[data-presentation='mobile'] .reads-weekly small {
+  color: rgb(255 255 255 / 82%);
+  font-size: .75rem;
+  font-weight: 600;
+}
 [data-presentation='mobile'] .reads-weekly > div {
   background: transparent;
-  min-height: 72px;
+  min-height: 44px;
+  margin-top: 14px;
+  flex-wrap: wrap;
+  gap: 8px;
 }
-[data-presentation='mobile'] .reads-weekly-metrics { list-style: disc; padding-inline-start: 24px; margin: 8px 0; font-size: 22px; font-weight: 650; }
-@media (prefers-reduced-motion: no-preference) {
-  [data-presentation='mobile'] .reads-weekly {
-    --weekly-earth-art: url('./weekly-earth.webp');
-  }
+[data-presentation='mobile'] .reads-weekly-metrics {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+  font-size: 1.25rem;
+  font-weight: 650;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+[data-presentation='mobile'] .reads-weekly-metrics > li + li {
+  margin-top: 4px;
+  font-size: 1rem;
+  font-weight: 500;
+  color: rgb(255 255 255 / 90%);
 }
