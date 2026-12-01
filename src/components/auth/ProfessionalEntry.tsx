@@ -8,6 +8,7 @@ import { resolveAccentTokens } from '../../utils/accentTokens';
 import { handleRadioGroupKeyDown } from '../../utils/radioGroupKeyboard';
 import { MobileOnboardingAppearance } from './MobileOnboarding';
 import { CityClock } from './CityClock';
+import { useEntryCentering } from './useEntryCentering';
 import './professional-entry.css';
 
 const teamMembers = [
@@ -88,6 +89,7 @@ export function ProfessionalEntry({ ready = true, embedded = false, onCreate, on
   const CompanyHeading = embedded ? 'h2' : 'h1';
   const presentation = usePresentation();
   const previewHost = useRef<HTMLElement>(null);
+  useEntryCentering(previewHost, presentation === 'web' && !embedded);
   const appearance = useDeviceAppearance(presentation);
   const { theme, highContrast, reduceTranslucency, systemGray } = appearance;
   const selectedAccent = presentation === 'web' && theme === 'dark' ? appearance.accentColor : findNavAccent(appearance.accentColor)[theme];
