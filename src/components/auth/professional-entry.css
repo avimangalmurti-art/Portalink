@@ -342,6 +342,9 @@
 .professional-entry[data-presentation='web'] {
   overflow-anchor: none;
 }
+.professional-entry[data-presentation='web']:not([data-entry-embedded]) > .professional-entry-frame {
+  margin-block: var(--entry-resting-top, 0px) 0;
+}
 /* The retained account-entry host sets a legacy mobile font; this scene owns its typography. */
 .portalink-splash[data-share-landing] .mobile-share-landing-actions .professional-entry .professional-entry-frame button { font-family: inherit !important; }
 @media (prefers-color-scheme: dark) {

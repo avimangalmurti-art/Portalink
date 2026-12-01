@@ -21,6 +21,7 @@ function fixture(ready = true, presentation = 'web', settings = {}) {
     '../../utils/radioGroupKeyboard': { handleRadioGroupKeyDown: () => undefined },
     './MobileOnboarding': { MobileOnboardingAppearance: 'appearance-controls' },
     './CityClock': { CityClock: 'city-clock' },
+    './useEntryCentering': { useEntryCentering: () => undefined },
     './professional-entry.css': {},
   });
   return { calls, appearanceCalls, presentationCalls, appearance, render: (embedded = false) => ProfessionalEntry({ ready, embedded, onCreate: () => calls.push('create'), onSignIn: () => calls.push('signin') }) };
