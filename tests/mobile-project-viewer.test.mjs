@@ -6,9 +6,12 @@ import test from 'node:test';
 import vm from 'node:vm';
 import React from 'react';
 import ts from 'typescript';
+import * as mediaCore from '../public/portalink-media-core.js';
 const actionMap = sourceModule('src/presentation/mobile/contextActions.ts', { 'lucide-react': new Proxy({}, { get: (_, key) => key }) });
 const pageLayout = sourceModule('src/features/projects/pageLayout.ts', {});
 const portalBrowsing = sourceModule('src/components/profile/portalProjectBrowsing.ts');
+const videoPlayback = sourceModule('src/features/media/videoPlayback.ts', { '../../../public/portalink-media-core.js': mediaCore });
+const audioVisual = sourceModule('src/features/media/audioVisual.ts', { './videoPlayback': videoPlayback });
 
 const AttachmentRenderer = () => null, EngagementBar = () => null, CommentThreadView = () => null, MediaCommentsPopover = () => null, EngagementFeedback = () => null;
 const MobileProjectPageCounter = () => null;
@@ -114,6 +117,7 @@ function harness({ signedIn = true, mobile = true, readOnlyShare = false, empty 
     };
     if (name.endsWith('/MediaInteractionBar')) return { MediaInteractionBar: 'media-interaction-bar' };
     if (name.endsWith('/AttachmentRenderer')) return { AttachmentRenderer };
+    if (name.endsWith('/audioVisual')) return audioVisual;
     if (name.endsWith('/StateViews')) return { ProjectOpeningLoader };
     if (name.endsWith('/useDocumentReadingScroll')) return { useDocumentReadingScroll: (...args) => readingScroll.push(args) };
     if (name.endsWith('/MobileVideoSequence')) return { MobileVideoSequence };
@@ -200,6 +204,29 @@ function harness({ signedIn = true, mobile = true, readOnlyShare = false, empty 
     });
   } };
 }
+
+test('audio readers resolve only their selected video cover in WEB and MOBILE platform/shared projects', () => {
+  for (const mobile of [true, false]) for (const readOnlyShare of [true, false]) {
+    const h = harness({ mobile, readOnlyShare });
+    const track = { id: 'track', kind: 'audio', displayName: 'Track', typeLabel: 'Audio', sourceUrl: '/track.mp3' };
+    const visual = { id: 'visual', kind: 'video', displayName: 'Visual', typeLabel: 'Video', isCover: true, sourceUrl: '/loop.mp4' };
+    const other = { id: 'other', kind: 'video', displayName: 'Other', typeLabel: 'Video', sourceUrl: '/other.mp4' };
+    const attachments = [track, other, visual];
+    let tree = h.render({ attachments });
+    let renderer = nodes(tree).find(node => node.type === AttachmentRenderer);
+    assert.equal(renderer.props.attachment, track);
+    assert.equal(renderer.props.audioVisual, visual);
+    assert.equal(renderer.props.autoPlay, undefined, 'A visual association does not request audio autoplay');
+    assert.deepEqual(h.audioInterruptions, [], 'The passive visual does not acquire the ordinary video-viewer hold');
+    const unselected = h.render({ attachments: attachments.map(item => ({ ...item, isCover: false })) });
+    assert.equal(nodes(unselected).find(node => node.type === AttachmentRenderer).props.audioVisual, undefined);
+    tree = h.render({ attachments });
+    button(tree, 'Other, Video').props.onClick();
+    renderer = nodes(h.render({ attachments })).find(node => node.type === AttachmentRenderer);
+    assert.equal(renderer.props.attachment, other, 'The separately selected original video retains its own reader');
+    assert.equal(renderer.props.muted, undefined);
+  }
+});
 
 test('project audio interruption belongs to the active video, including on shared catalogues', () => {
   for (const readOnlyShare of [true, false]) {

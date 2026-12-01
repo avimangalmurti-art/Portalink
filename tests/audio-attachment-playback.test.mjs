@@ -39,6 +39,8 @@ function harness(initial = {}) {
   };
   const { AudioAttachment } = sourceModule('src/components/media/AudioAttachment.tsx', {
     react, 'lucide-react': { AudioLinesIcon: 'audio-icon' }, '../ui/StateViews': { ErrorState: 'error-state' },
+    '../../features/media/videoPlayback': { videoSources: () => [] },
+    './useAudioVisualPlayback': { useAudioVisualPlayback() {} },
     '../../features/profile/profileAudioPlayback': { suspendProfileAudioForMedia() {
       const hold = { id: holds.length + 1, released: 0 }; holds.push(hold); trace.push(['hold', hold.id]);
       return () => { hold.released++; trace.push(['release', hold.id]); };

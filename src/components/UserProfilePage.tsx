@@ -292,6 +292,7 @@ function ProfileProjectTile({
       sharedCoverFallback={isSharedView}
       allowPdfFallback={!isSharedView}
       allowVideoFallback={!isSharedView}
+      videoCoverAutoplay={active !== false ? 'active' : 'paused'}
       priority={isSharedView ? 'viewport' : undefined}
       showCreator={showCreator}
       showMobileMetadata={showMobileMetadata}

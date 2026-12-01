@@ -7,6 +7,7 @@ import { usePresentation } from '../../presentation/usePresentation';
 import { motionMs } from '../../presentation/motion/motion';
 import { ImagePage } from '../media/ImageAttachment';
 import { AttachmentRenderer } from '../media/AttachmentRenderer';
+import { getAudioVisual } from '../../features/media/audioVisual';
 import { ErrorState } from '../ui/StateViews';
 import { getProjectContinuityArtwork, projectContinuityStyle } from '../../utils/projectContinuity';
 import { inlineDocumentCount, inlineDocumentCountKey, inlineDotLimit, inlineDotWindow, inlineKeyboardPage, inlinePositionMatches, inlineProjectSlides, type InlineProjectSlide } from './inlineProjectPageModel';
@@ -79,7 +80,7 @@ function InlineAttachmentPage({ project, slide, current, active, onCount }: {
   }
   if (attachment.kind === 'audio' && !attachment.sourceUrl) return <div className="p-5"><ErrorState title="Nothing to play yet" description={`${attachment.displayName} has no playable source in this session.`} /></div>;
   return current ? <AttachmentRenderer projectId={project.id} projectTitle={project.title} attachment={attachment} videoActive={active}
-    inlinePreview showMediaInteractions={false} onClose={noAction} /> : null;
+    audioVisual={getAudioVisual(project.attachments)} inlinePreview showMediaInteractions={false} onClose={noAction} /> : null;
 }
 
 /** One project only. The surrounding wall continues to own vertical navigation. */

@@ -65,6 +65,9 @@ function harness({ projects = [project('bitmap', { cover_thumbnail: manifest('bi
             return ascending ? compared : -compared;
           });
           if (range) data = data.slice(...range);
+          if (table === 'project_attachments' && record.columns !== '*') {
+            data = data.map(row => Object.fromEntries(record.columns.split(',').map(key => [key, row[key]])));
+          }
           return Promise.resolve(gates[table]).then(() => ({ data, error: errors[table] ?? null })).then(resolve, reject);
         },
       };
@@ -118,7 +121,7 @@ function harness({ projects = [project('bitmap', { cover_thumbnail: manifest('bi
   return { ...exports, queries, signing, multipart, rangeOpens };
 }
 
-test('bitmap overview keeps complete identity/counts/order without reading, signing or preparing originals', async () => {
+test('bitmap overview reads only selected cover type hints while keeping identity/counts/order and originals lazy', async () => {
   const projects = [project('first', { cover_thumbnail: manifest('first'), position: -1 }),
     project('second', { cover_thumbnail: manifest('second'), position: -2 })];
   const h = harness({ projects });
@@ -130,7 +133,11 @@ test('bitmap overview keeps complete identity/counts/order without reading, sign
   assert.equal(profile.projects.length, 2);
   assert.deepEqual(Array.from(profile.projects, row => row.id), ['second', 'first']);
   assert.ok(profile.projects.every(row => row.cover.endsWith('/800.webp') && row.attachments.length === 0));
-  assert.equal(h.queries.some(query => query.table === 'project_attachments'), false);
+  const hints = h.queries.filter(query => query.table === 'project_attachments');
+  assert.equal(hints.length, 1);
+  assert.equal(hints[0].columns, 'id,project_id,kind');
+  assert.deepEqual(hints[0].inputs, [{ key: 'id', values: ['first-cover', 'second-cover'] },
+    { key: 'project_id', values: ['first', 'second'] }]);
   assert.equal(h.signing.length, 0);
   assert.equal(h.multipart.length, 0);
 });
@@ -153,14 +160,71 @@ test('private bitmap overview signs only cover variants and does not read attach
   assert.equal(profile.isPrivate, true);
   assert.equal(profile.projects[0].cover, `signed:${manifest('private-cover', 'project-media').variants[2].path}`);
   assert.deepEqual(h.signing, [manifest('private-cover', 'project-media').variants.map(variant => variant.path)]);
-  assert.equal(h.queries.some(query => query.table === 'project_attachments'), false);
+  const hints = h.queries.filter(query => query.table === 'project_attachments');
+  assert.equal(hints.length, 1);
+  assert.equal(hints[0].columns, 'id,project_id,kind');
   assert.equal(h.multipart.length, 0);
+});
+
+test('bitmap overview discovers only its selected video/document cover type without signing or preparing any original', async () => {
+  const projects = ['movie', 'photo', 'report'].map(id => project(id, { cover_thumbnail: manifest(id) }));
+  const h = harness({ projects, attachments: [
+    attachment('movie', 'movie-cover', { kind: 'video' }),
+    attachment('photo', 'photo-cover', { kind: 'image' }),
+    attachment('photo', 'other-video', { kind: 'video', is_cover: false }),
+    attachment('report', 'report-cover'),
+  ] });
+  const profile = await h.service.getProfileOverview(PROFILE);
+  assert.equal(profile.projects.find(row => row.id === 'movie').coverKind, 'video');
+  assert.equal(profile.projects.find(row => row.id === 'report').coverKind, 'document');
+  assert.equal(profile.projects.find(row => row.id === 'photo').coverKind, undefined);
+  assert.ok(profile.projects.every(row => row.attachments.length === 0 && row.cover.endsWith('/800.webp')));
+  assert.equal(h.queries.filter(query => query.table === 'project_attachments').length, 1);
+  assert.equal(h.signing.length, 0);
+  assert.equal(h.multipart.length, 0);
+  assert.equal(h.rangeOpens.length, 0);
+});
+
+test('stale, moved and missing selected-source hints cannot mark another project as a video cover', async () => {
+  const projects = ['original', 'moved-to', 'missing', 'unknown'].map(id => project(id, { cover_thumbnail: manifest(id) }));
+  const h = harness({ projects, attachments: [
+    attachment('moved-to', 'original-cover', { kind: 'video' }),
+    attachment('moved-to', 'moved-to-cover', { kind: 'image' }),
+    attachment('unknown', 'unknown-cover', { kind: 'unknown' }),
+  ] });
+  const profile = await h.service.getProfileOverview(PROFILE);
+  assert.ok(profile.projects.every(row => row.coverKind === undefined && row.attachments.length === 0));
+  assert.equal(h.signing.length, 0);
+  assert.equal(h.multipart.length, 0);
+});
+
+test('optional type-hint query errors and transport failures preserve the available bitmap portfolio', async () => {
+  for (const failure of ['response', 'transport']) {
+    const options = failure === 'response' ? { errors: { project_attachments: { message: 'Hint unavailable' } } }
+      : { gates: { project_attachments: Promise.reject(new Error('Hint transport unavailable')) } };
+    const h = harness({ projects: [project('bitmap', { cover_thumbnail: manifest('bitmap') })], ...options });
+    const profile = await h.service.getProfileOverview(PROFILE);
+    assert.equal(profile.projects[0].coverKind, undefined);
+    assert.ok(profile.projects[0].cover.endsWith('/800.webp'));
+    assert.equal(profile.projects[0].attachments.length, 0);
+    assert.equal(h.signing.length, 0);
+    assert.equal(h.multipart.length, 0);
+  }
+});
+
+test('full profile reads keep complete attachments and do not add a bitmap type-hint query', async () => {
+  const h = harness({ projects: [project('bitmap', { cover_thumbnail: manifest('bitmap') })] });
+  const profile = await h.service.getProfile(PROFILE);
+  const queries = h.queries.filter(query => query.table === 'project_attachments');
+  assert.equal(queries.length, 1);
+  assert.equal(queries[0].columns, '*');
+  assert.equal(profile.projects[0].attachments.length, 2);
 });
 
 test('legacy overview reads only projects without bitmaps and prepares one selected PDF page and cover', async () => {
   const h = harness();
   const profile = await h.service.getProfileOverview(PROFILE);
-  const query = h.queries.find(query => query.table === 'project_attachments');
+  const query = h.queries.find(query => query.table === 'project_attachments' && query.columns === '*');
   assert.deepEqual(query.inputs, [{ key: 'project_id', values: ['legacy'] }]);
   assert.deepEqual(h.signing, [['legacy-cover.pdf', 'legacy-cover-page-7.png']]);
   assert.equal(h.multipart.length, 0);

@@ -177,6 +177,7 @@ export function ProjectEditorDialog({
     saveFeedback,
   } : {};
   const attachmentSources = new Map(editor.originalAttachments.map(attachment => [attachment.id, attachment]));
+  const hasAudioVideoFiles = ['audio', 'video'].every(kind => editor.attachmentEdits.some(edit => attachmentSources.get(edit.id)?.kind === kind) || added.items.some(item => item.family === kind));
   const photoIds = isMobile ? editor.attachmentEdits.filter(edit => attachmentSources.get(edit.id)?.kind === 'image').map(edit => edit.id) : [];
   const queuedPhotoIds = isMobile && !upload.hasPersistedMedia ? added.items.filter(item => item.family === 'image').map(item => item.id) : [];
   const mobileFiles = isMobile ? [
@@ -228,6 +229,7 @@ export function ProjectEditorDialog({
                   <Button id="project-replacement-files" variant={isMobile ? 'secondary' : 'ghost'} data-ui-shape={isMobile ? 'action' : undefined} size="sm" onClick={() => fileInputRef.current?.click()} disabled={queuedFilesLocked || added.isFull}><InterfaceIcon icon={PlusIcon} size="sm" weight="medium" />{isMobile ? 'Add files' : 'Add'}</Button>
                 </div>
                 {!isMobile && <details><summary className="min-h-11 cursor-pointer py-3 text-sm">How to replace a file</summary><p className="text-sm text-[var(--text-secondary)]">Add the new version and remove the old one. Changes apply when you save.</p></details>}
+                {hasAudioVideoFiles && <p data-audio-visual-hint="" className="text-[12px] leading-relaxed text-[var(--text-secondary)]">Choose a video cover to loop silently while audio plays. Profile and Explore previews loop its first 5 seconds.</p>}
                 {isMobile && section === 'files' && <div className="project-editor-cover-summary" data-ui-shape="row">
                   <div className="project-editor-cover-thumb" aria-hidden="true">
                     <ProjectCover source={addedCover?.previewUrl ?? coverSource?.sourceUrl} alt=""
