@@ -12,7 +12,7 @@ import { buildPath } from '../../app/routes';
 import { useAuth } from '../../contexts/AuthContext';
 import { useMobileScreenActions } from '../../presentation/mobile/MobileContextActions';
 import { useMobileScreenActive } from '../../presentation/mobile/MobileBackNavigation';
-import { suspendProfileAudioForVideo } from '../../features/profile/profileAudioPlayback';
+import { suspendProfileAudioForMedia, suspendProfileAudioForVideo } from '../../features/profile/profileAudioPlayback';
 import { contextActions } from '../../presentation/mobile/contextActions';
 import { copyPublicLink } from '../../utils/copyPublicLink';
 import { ProjectSharePathContext } from '../../features/media-interactions/ProjectSharePathContext';
@@ -264,6 +264,12 @@ export function ProjectMediaViewer({
   useLayoutEffect(() => {
     if (videoOpen) return suspendProfileAudioForVideo();
   }, [videoOpen]);
+  // A shared audio selection owns the sound while its lazy player opens too.
+  // Native playback keeps its own hold; leaving this file releases only ours.
+  const sharedAudioOpen = screenActive && readOnlyShare && active?.kind === 'audio';
+  useLayoutEffect(() => {
+    if (sharedAudioOpen) return suspendProfileAudioForMedia();
+  }, [sharedAudioOpen]);
   // Reset before the attachment's passive effect restores its focused page.
   // A passive reset here could overwrite that report and expose both toolbars.
   useLayoutEffect(() => {
