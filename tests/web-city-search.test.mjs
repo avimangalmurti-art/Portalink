@@ -166,10 +166,11 @@ test('keyboard selection scrolls only its suggestion list to keep the active loc
 test('WEB and MOBILE expose the same directory search while retaining their globe dimensions', () => {
   for (const presentation of ['web', 'mobile']) {
     let cursor = 0; const slots = [], visits = [], viewportEnabled = [];
-    const react = { ...React, useEffect() {}, useMemo: fn => fn(), useRef: value => ({ current: value }),
+    const react = { ...React, useEffect() {}, useLayoutEffect() {}, useCallback: fn => fn, useMemo: fn => fn(), useRef: value => ({ current: value }),
       useState(value) { const index = cursor++; if (!(index in slots)) slots[index] = typeof value === 'function' ? value() : value; return [slots[index], next => { slots[index] = typeof next === 'function' ? next(slots[index]) : next; }]; } };
     const { PortalinkPage } = load('src/components/PortalinkPage.tsx', name => {
       if (name === 'react') return react;
+      if (name.endsWith('/MobileBackNavigation')) return { ScreenBack: 'ScreenBack', useMobileScreenActive: () => true };
       if (name.endsWith('/usePresentation')) return { usePresentation: () => presentation };
       if (name.endsWith('/locationDirectory')) return { placeLabel: place => `${place.name}, ${place.regionName}, ${place.countryCode}` };
       if (name.endsWith('/useDialogViewport')) return { useDialogViewport: enabled => { viewportEnabled.push(enabled); return { current: null }; } };
