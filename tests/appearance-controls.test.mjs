@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import vm from 'node:vm';
 import ts from 'typescript';
@@ -184,5 +185,55 @@ test('High Contrast strengthens navigation ink and edges without changing the tr
         assert.match(highContrast['--navigation-surface'], /^#[\da-f]{6}$/i);
       }
     }
+  }
+});
+
+test('WEB grey hover stays visible, neutral and readable without changing resting ink', () => {
+  const rgb = hex => hex.slice(1).match(/../g).map(value => Number.parseInt(value, 16));
+  const names = ['--web-navigation-hover-surface', '--web-navigation-hover-foreground', '--web-control-hover-surface', '--web-control-hover-foreground'];
+  for (const theme of ['light', 'dark']) for (const gray of [undefined, ...systemGrays.map(value => value.id)]) {
+    for (const highContrast of [false, true]) for (const opaque of [false, true]) {
+      let expected;
+      for (const accent of navAccents.map(value => value[theme])) {
+        const tokens = resolve(theme, accent, highContrast, opaque, gray);
+        const rest = composite(tokens['--control-rest-surface'], theme === 'dark' ? '#000000' : '#FFFFFF');
+        const fill = tokens['--web-control-hover-surface'];
+        const before = rgb(rest), after = rgb(fill);
+        assert.ok(Math.max(...after.map((value, index) => Math.abs(value - before[index]))) >= 8,
+          `${theme}/${gray}/${highContrast}/${opaque}: grey hover must differ from its resting material`);
+        assert.ok(Math.max(...after) - Math.min(...after) <= 5, 'Hover is a neutral system gray, independent of the accent');
+        assert.equal(tokens['--web-control-hover-foreground'], tokens['--control-text']);
+        assert.equal(tokens['--web-navigation-hover-foreground'], tokens['--navigation-foreground']);
+        assert.ok(contrast(fill, tokens['--web-control-hover-foreground']) >= 4.5);
+        for (const backdrop of ['#000000', '#FFFFFF']) {
+          assert.ok(contrast(composite(tokens['--web-navigation-hover-surface'], backdrop), tokens['--web-navigation-hover-foreground']) >= 4.5,
+            `${theme}/${gray}/${highContrast}/${opaque}: resting ink must read on either hover-material backdrop`);
+        }
+        if (opaque) assert.equal(tokens['--web-navigation-hover-surface'], fill);
+        else assert.match(tokens['--web-navigation-hover-surface'], /, 0\.92\)$/);
+        const values = names.map(name => tokens[name]);
+        expected ??= values;
+        assert.deepEqual(values, expected, 'Changing accent never recolors WEB hover');
+      }
+    }
+  }
+  assert.equal(resolve('dark', '#FF375F', false, false, 'gray2')['--web-control-hover-surface'], '#515154', 'Mid-gray with light ink deepens before translucent hover can lower its contrast');
+  assert.equal(resolve('light', '#FF375F', false, false, 'gray')['--web-control-hover-surface'], '#A2A2A6', 'An identical base gray lifts toward white to preserve its dark resting ink');
+});
+
+test('WEB hover tokens preserve every prior token and remain outside MOBILE/shared consumption', () => {
+  const snapshot = [];
+  for (const theme of ['light', 'dark']) for (const gray of [undefined, ...systemGrays.map(value => value.id)]) {
+    for (const highContrast of [false, true]) for (const opaque of [false, true]) for (const accent of navAccents.map(value => value[theme])) {
+      const tokens = Object.fromEntries(Object.entries(resolve(theme, accent, highContrast, opaque, gray)).filter(([name]) => !name.startsWith('--web-')));
+      snapshot.push({ theme, gray: gray ?? null, highContrast, opaque, accent, tokens });
+    }
+  }
+  assert.equal(snapshot.length, 672);
+  // Captured before adding WEB-only tokens, from source95aff7a5's resolver.
+  assert.equal(createHash('sha256').update(JSON.stringify(snapshot)).digest('hex'), '21262774bf60fbd6a8539a25b301f17729d19cda36581b5c7099b0ef7c849291');
+  for (const path of ['src/presentation/mobile/mobile.css', 'src/presentation/navigation.css', 'src/presentation/controls.css']) {
+    const css = readFileSync(new URL('../' + path, import.meta.url), 'utf8');
+    assert.doesNotMatch(css, /--web-(?:navigation|control)-hover-/, `${path} must retain its existing hover tokens`);
   }
 });

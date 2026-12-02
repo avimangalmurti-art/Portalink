@@ -30,11 +30,54 @@
   color: var(--text-primary);
 }
 
-/* Give sidebar hover and selection the same quick colour fade. */
-#root .codex-shell[data-presentation='web'] .sidebar-surface {
+/* About's neutral grey paint, composited over each control's resting material.
+   Near-identical greys use the contrast-checked neutral fallback token.
+   These replace the sidebar's inline, preference-derived hover tokens only. */
+#root .codex-shell[data-presentation='web'] :is(.sidebar-surface, .shared-profile-sidebar) {
+  --navigation-hover-surface: var(--web-navigation-hover-surface) !important;
+  --navigation-hover-foreground: var(--web-navigation-hover-foreground) !important;
+  --control-hover-surface: var(--navigation-hover-surface) !important;
+  --control-hover-text: var(--navigation-foreground) !important;
   --navigation-control-transition:
-    background-color var(--m-fast) var(--m-enter),
+    background-color var(--m-base) cubic-bezier(.2,.75,.25,1),
     color var(--m-fast) var(--m-enter);
+}
+
+/* Standalone neutral actions share the grey fade, with fixed hit areas and no
+   movement of labels/icons. Primary, danger and content-owned actions retain
+   their own palette; the existing selected/open/pressed rules retain priority. */
+#root .codex-shell[data-presentation='web'] [data-ui-control]:is([data-control-variant='secondary'], [data-control-variant='ghost']):not([data-semantic-action], [data-keep-color], [data-system-color], [aria-busy='true']) {
+  --ui-control-hover-surface: color-mix(in srgb, var(--ui-control-rest-surface) 82%, #8e8e93 18%);
+  --ui-control-hover-text: var(--ui-control-rest-text);
+  transition: background-color var(--m-base) cubic-bezier(.2,.75,.25,1), border-color var(--m-fast) var(--m-enter), color var(--m-fast) var(--m-enter), opacity var(--m-fast) var(--m-enter);
+}
+#root .codex-shell[data-presentation='web'] [data-ui-control][data-control-variant='secondary']:not([data-semantic-action], [data-keep-color], [data-system-color], [aria-busy='true']) {
+  --ui-control-hover-surface: var(--web-control-hover-surface);
+  --ui-control-hover-text: var(--web-control-hover-foreground);
+}
+
+#root .codex-shell[data-presentation='web'] :is(.ps-btn-secondary, .ps-btn-ghost):not([data-ui-control], [data-semantic-action], [data-keep-color], [data-system-color]) {
+  --web-button-hover-surface: var(--web-control-hover-surface);
+  --web-button-hover-text: var(--web-control-hover-foreground);
+  transition: background-color var(--m-base) cubic-bezier(.2,.75,.25,1), border-color var(--m-fast) var(--m-enter), color var(--m-fast) var(--m-enter), opacity var(--m-fast) var(--m-enter);
+}
+#root .codex-shell[data-presentation='web'] .ps-btn-ghost:not([data-ui-control]) {
+  --web-button-hover-surface: rgb(142 142 147 / 18%);
+  --web-button-hover-text: var(--text-secondary);
+}
+@media (hover: hover) and (pointer: fine) {
+  #root .codex-shell[data-presentation='web'] :is(.ps-btn-secondary, .ps-btn-ghost):not([data-ui-control], [data-semantic-action], [data-keep-color], [data-system-color], :disabled, [aria-disabled='true'], [aria-busy='true'], [aria-current='page'], [aria-current='true'], [aria-selected='true'], [aria-pressed='true'], [aria-expanded='true'], [aria-checked='true']):hover:not(:active) {
+    background-color: var(--web-button-hover-surface) !important;
+    color: var(--web-button-hover-text) !important;
+  }
+}
+
+/* The viewport preference also covers controls outside the scrolling screen. */
+#root .codex-shell[data-presentation='web']:has(.app-viewport--reduce-motion) :is(.sidebar-surface, .shared-profile-sidebar) {
+  --navigation-control-transition: none;
+}
+#root .codex-shell[data-presentation='web']:has(.app-viewport--reduce-motion) :is([data-ui-control], .ps-btn-secondary, .ps-btn-ghost) {
+  transition: none !important;
 }
 
 /* Portal search uses the viewer's accent for the center of its ring. */
