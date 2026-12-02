@@ -309,7 +309,7 @@ export function ProjectMediaViewer({
    */
   const isDocumentReading = isMobileViewer && !isSavedSinglePage && active?.kind === 'document';
   const isVerticalReading = isMobileViewer && !isSavedSinglePage && (active?.kind === 'document' || active?.kind === 'image');
-  const isReadingHeader = isDocumentReading || (readOnlyShare && isVerticalReading);
+  const isReadingHeader = isVerticalReading;
   const previewScope = orderedReading ? `${projectId}:ordered-pages` : `${projectId}:${active?.id ?? ''}`;
   // Remember each reader's explicit choice for this work and file.
   const densityMemoryKey = `${viewerMemoryKey}:density:${active?.kind === 'image' ? 'images' : active?.id ?? ''}`;
@@ -670,7 +670,7 @@ export function ProjectMediaViewer({
     if (isImmersive && !isMobileViewer) setAreControlsVisible(false);
   }} className="flex h-full min-h-0 w-full flex-row">
       {opening && <ProjectOpeningLoader />}
-      {isMobileViewer && !mobileNavigation?.isIndexOpen && <MobileProjectPageCounter density={hasPageLayout && onPagesPerRowChange ? { value: mobilePagesPerRow, saving: savingPageLayout, onChange: changeMobileDensity, onCommit: value => onPagesPerRowCommit?.(normalizePagesPerRow(value)) } : undefined} readingMode={isDocumentReading && !isImmersive} showProgress={isReadingHeader && !isImmersive} segmentedProgress={!readOnlyShare} onSelectPage={isDocumentReading ? page => { jumpToProjectPage(pageSurfaceRef.current, page); } : undefined} onPositionChange={setContextPosition} showControl={!isImmersive} key={previewScope} surfaceRef={pageSurfaceRef} scope={previewScope} previewSources={pagePreviewSources} pdfDocument={previewPdf?.scope === previewScope ? previewPdf.document : null} readingPartPreviews={readingPartPreviews} />}
+      {isMobileViewer && !mobileNavigation?.isIndexOpen && <MobileProjectPageCounter density={hasPageLayout && onPagesPerRowChange ? { value: mobilePagesPerRow, saving: savingPageLayout, onChange: changeMobileDensity, onCommit: value => onPagesPerRowCommit?.(normalizePagesPerRow(value)) } : undefined} readingMode={isDocumentReading && !isImmersive} showProgress={isReadingHeader && !isImmersive} onSelectPage={isDocumentReading ? page => { jumpToProjectPage(pageSurfaceRef.current, page); } : undefined} onPositionChange={setContextPosition} showControl={!isImmersive} key={previewScope} surfaceRef={pageSurfaceRef} scope={previewScope} previewSources={pagePreviewSources} pdfDocument={previewPdf?.scope === previewScope ? previewPdf.document : null} readingPartPreviews={readingPartPreviews} />}
 
       {showEngagement && isMobileViewer && !isImmersive && (orderedReading || active?.kind === 'document') && pageTarget && <MediaInteractionBar key={`${pageTarget.attachmentId}:${currentPage}`} target={pageTarget} contextOnly isOwner={ownerReader} pageCount={currentPosition?.attachmentTotal ?? contextPosition?.total ?? pageCount ?? undefined} />}
       <div data-project-work-column="" style={{ display: singlePanel === 'response' ? 'none' : undefined }} className="relative flex min-h-0 min-w-0 flex-1 flex-col">
@@ -774,7 +774,7 @@ export function ProjectMediaViewer({
         {<nav className="mobile-content-action-bar" aria-label="Content controls">
           <button ref={mobileNavigation?.indexOpener} type="button" aria-label="Open portal" onClick={mobileNavigation?.onOpenIndex}><InterfaceIcon icon={PortalRingIcon} size="lg" />{mobileAudioProject && <span className="mobile-audio-action-label">Portals</span>}</button>
 
-          <button ref={mobileEngagementToggleRef} type="button" className="mobile-project-engagement-toggle" aria-label={readOnlyShare ? 'Show project information' : mobileEngagementOpen ? 'Hide project engagement' : 'Show project engagement'} aria-expanded={readOnlyShare ? mobilePopup === 'description' : mobileEngagementOpen} aria-controls={readOnlyShare ? 'mobile-project-popup' : 'mobile-project-engagement-actions'} onClick={() => setMobilePopup('description')}>
+          <button ref={mobileEngagementToggleRef} type="button" className="mobile-project-engagement-toggle" aria-label="Show project information" aria-expanded={mobilePopup === 'description'} aria-controls="mobile-project-popup" onClick={() => setMobilePopup('description')}>
             {mobileEngagementOpen ? <InterfaceIcon icon={XIcon} size="lg" weight="regular" />
               : <span className="reader-info-glyph" aria-hidden="true">i</span>}
             {mobileAudioProject && <span className="mobile-audio-action-label">Info</span>}

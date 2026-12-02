@@ -29,7 +29,29 @@ const eventProp = { play: 'onPlay', playing: 'onPlaying', pause: 'onPause', ende
  * Ref attachment and layout cleanup follow the commit boundary. This is not
  * browser/native-media playback evidence; the shared manager is tested apart. */
 function harness(initial = {}) {
-  const props = { attachment, ...initial }, holds = [], nativeElements = [], visualElements = [], trace = [], focus = [];
+  const { mediaSessionSupported = false, mediaSession: sharedMediaSession, profileSoundtrack = false, ...input } = initial;
+  const props = { attachment, ...input }, holds = [], nativeElements = [], visualElements = [], trace = [], focus = [];
+  const mediaSession = mediaSessionSupported ? sharedMediaSession ?? { metadata: null } : undefined;
+  const observedMetadata = () => { try { return mediaSession?.metadata; } catch { return undefined; } };
+  class MediaMetadataFixture {
+    constructor({ title, artist, artwork = [] }) {
+      this.title = title; this.artist = artist;
+      this.artwork = Array.from(artwork, ({ src }) => ({ src: new URL(src, 'https://portalink.test/').href }));
+    }
+  }
+  const mediaGlobals = { navigator: { mediaSession }, MediaMetadata: mediaSessionSupported ? MediaMetadataFixture : undefined };
+  const profilePlayers = [];
+  class ProfileAudioFixture extends EventTarget {
+    paused = true; currentTime = 0; duration = 180; ended = false; error = null; volume = 1; playCalls = 0;
+    constructor() { super(); profilePlayers.push(this); }
+    play() { this.playCalls++; this.paused = false; queueMicrotask(() => { if (!this.paused) this.dispatchEvent(new Event('playing')); }); return Promise.resolve(); }
+    pause() { if (this.paused) return; this.paused = true; queueMicrotask(() => this.dispatchEvent(new Event('pause'))); }
+    removeAttribute(name) { if (name === 'src') this.src = ''; }
+    load() { this.currentTime = 0; }
+  }
+  const profilePlayback = profileSoundtrack ? sourceModule('src/features/profile/profileAudioPlayback.ts', {}, {
+    ...mediaGlobals, Audio: ProfileAudioFixture, DOMException, queueMicrotask,
+  }) : null;
   const document = new EventTarget(); document.visibilityState = 'visible';
   document.documentElement = {}; document.fullscreenElement = null;
   document.defaultView = { getComputedStyle: () => ({ transform: 'none', perspective: 'none', filter: 'none', backdropFilter: 'none', willChange: 'auto', contain: 'none', contentVisibility: 'visible' }) };
@@ -73,9 +95,11 @@ function harness(initial = {}) {
     './useProjectAudioFullscreen': fullscreen,
     '../../features/profile/profileAudioPlayback': { suspendProfileAudioForMedia() {
       const hold = { id: holds.length + 1, released: 0 }; holds.push(hold); trace.push(['hold', hold.id]);
-      return () => { hold.released++; trace.push(['release', hold.id]); };
+      const release = profilePlayback?.suspendProfileAudioForMedia();
+      hold.metadataWhenHeld = observedMetadata();
+      return () => { hold.released++; hold.metadataAtRelease = observedMetadata(); trace.push(['release', hold.id]); release?.(); };
     } },
-  });
+  }, mediaGlobals);
   function detach(instance) {
     if (!instance.native) return;
     instance.native.ref.current = null;
@@ -166,7 +190,7 @@ function harness(initial = {}) {
     assert.equal(mounted && dirty, false, 'Audio component must settle without a render loop');
     return tree;
   }
-  const api = { holds, nativeElements, visualElements, trace, focus,
+  const api = { holds, nativeElements, visualElements, trace, focus, mediaSession, profilePlayback, profilePlayers,
     get tree() { return tree; },
     flush,
     get audio() { return current?.native?.node ?? null; },
@@ -734,4 +758,185 @@ test('expanded paired artwork survives MOBILE to WEB and back without moving eit
   assert.equal(stage.opened, false); assert.equal(h.audio, audio); assert.equal(h.visual, video);
   assert.deepEqual([audio.pauseCalls, video.pauseCalls], pauses);
   assert.equal(h.nativeElements.length, 1); assert.equal(h.visualElements.length, 1); assert.equal(h.holds.length, 1); assert.equal(h.held, 1);
+});
+
+test('Now Playing is claimed by active native playback, never by preload, metadata or an inactive neighbor', t => {
+  for (const presentation of ['mobile', 'web']) {
+    const previous = { title: 'Another player', artwork: [{ src: 'https://images.test/other.webp' }] };
+    const mediaSession = { metadata: previous };
+    const h = harness({ presentation, active: false, mediaSessionSupported: true, mediaSession,
+      title: ' Actual track ', artist: ' Actual artist ', artwork: { url: '/actual-cover.webp' } });
+    t.after(() => h.unmount()); const audio = h.audio;
+    assert.equal(mediaSession.metadata, previous);
+    h.emit(audio, 'metadata', { duration: 150 }); h.emit(audio, 'canplay');
+    assert.equal(mediaSession.metadata, previous);
+    h.play(); assert.equal(audio.paused, true); assert.equal(mediaSession.metadata, previous); assert.equal(h.held, 0);
+    h.update({ active: true }); assert.equal(mediaSession.metadata, previous);
+    h.play();
+    assert.equal(mediaSession.metadata.title, 'Actual track'); assert.equal(mediaSession.metadata.artist, 'Actual artist');
+    assert.deepEqual(mediaSession.metadata.artwork, [{ src: 'https://portalink.test/actual-cover.webp' }]);
+    assert.equal(h.held, 1); assert.equal(h.nativeElements.length, 1);
+  }
+});
+
+test('Now Playing refreshes only the playing owner without changing its time, transport or soundtrack hold', t => {
+  const h = harness({ presentation: 'mobile', mediaSessionSupported: true, title: 'First title', artist: 'First artist', artwork: { url: '/first-cover.webp' } });
+  t.after(() => h.unmount()); const audio = h.audio;
+  h.emit(audio, 'metadata', { duration: 200, currentTime: 42.5 }); h.play();
+  const pauses = audio.pauseCalls, plays = audio.playCalls;
+  h.update({ title: 'Revised title', artist: ' Revised artist ', artwork: { url: '/revised-cover.webp' } });
+  assert.equal(h.mediaSession.metadata.title, 'Revised title'); assert.equal(h.mediaSession.metadata.artist, 'Revised artist');
+  assert.deepEqual(h.mediaSession.metadata.artwork, [{ src: 'https://portalink.test/revised-cover.webp' }]);
+  assert.equal(h.audio, audio); assert.equal(audio.currentTime, 42.5); assert.equal(audio.pauseCalls, pauses); assert.equal(audio.playCalls, plays);
+  assert.equal(audio.paused, false); assert.equal(h.held, 1); assert.equal(h.holds.length, 1);
+  h.update({ artwork: undefined, artist: '  ' });
+  assert.deepEqual(h.mediaSession.metadata.artwork, []); assert.equal(h.mediaSession.metadata.artist, '');
+  assert.equal(h.mediaSession.metadata.title, 'Revised title'); assert.equal(audio.currentTime, 42.5);
+  const pausedOwner = h.mediaSession.metadata;
+  h.emit(audio, 'pause', { paused: true }); assert.equal(h.mediaSession.metadata, pausedOwner);
+  const other = { title: 'New owner' }; h.mediaSession.metadata = other;
+  h.update({ title: 'Paused edit', artwork: { url: '/paused-cover.webp' } });
+  assert.equal(h.mediaSession.metadata, other, 'An edit cannot claim the system player for paused audio');
+});
+
+test('failed or malformed track covers remove stale artwork while preserving truthful track metadata and playback', t => {
+  const h = harness({ presentation: 'mobile', mediaSessionSupported: true,
+    attachment: { ...attachment, displayName: '01_world_above.WAV' }, artwork: { url: '/uploaded-cover.webp' } });
+  t.after(() => h.unmount()); const audio = h.audio;
+  h.play(); assert.equal(h.mediaSession.metadata.title, '01 world above');
+  const cover = nodes(h.tree).find(node => node.type === 'img'); assert.ok(cover);
+  cover.props.onError(); h.flush();
+  assert.deepEqual(h.mediaSession.metadata.artwork, []); assert.equal(h.mediaSession.metadata.title, '01 world above');
+  assert.equal(h.mediaSession.metadata.artist, ''); assert.equal(audio.paused, false); assert.equal(h.held, 1);
+  h.update({ title: 'Still the same track', artwork: { url: 'https://[' } });
+  assert.deepEqual(h.mediaSession.metadata.artwork, []); assert.equal(h.mediaSession.metadata.title, 'Still the same track');
+  assert.equal(h.audio, audio); assert.equal(h.nativeElements.length, 1); assert.equal(h.holds.length, 1);
+  h.update({ artwork: { url: '/healthy-cover.webp' } });
+  assert.deepEqual(h.mediaSession.metadata.artwork, [{ src: 'https://portalink.test/healthy-cover.webp' }]);
+});
+
+test('unsupported and rejecting Media Session implementations cannot break real audio or its release', t => {
+  const cases = [{}, { mediaSessionSupported: true, mediaSession: {
+    get metadata() { return null; }, set metadata(_value) { throw new Error('Metadata is unavailable in this browser'); },
+  } }];
+  for (const options of cases) {
+    const h = harness({ presentation: 'mobile', artwork: { url: '/cover.webp' }, ...options }); t.after(() => h.unmount());
+    assert.doesNotThrow(() => h.play()); assert.equal(h.audio.paused, false); assert.equal(h.held, 1);
+    assert.doesNotThrow(() => h.emit(h.audio, 'pause', { paused: true })); onceReleased(h);
+  }
+});
+
+test('Media Session becoming unreadable or unwritable after playback cannot interrupt metadata edits or native cleanup', t => {
+  for (const failure of ['read', 'write']) {
+    let metadata = null, unavailable = false;
+    const mediaSession = {
+      get metadata() { if (unavailable && failure === 'read') throw new Error('Media Session became unavailable'); return metadata; },
+      set metadata(value) { if (unavailable && failure === 'write') throw new Error('Media Session became unavailable'); metadata = value; },
+    };
+    const h = harness({ presentation: 'mobile', mediaSessionSupported: true, mediaSession, title: 'Playing track' });
+    t.after(() => h.unmount()); const audio = h.audio;
+    h.play(); assert.equal(metadata.title, 'Playing track');
+    unavailable = true;
+    assert.doesNotThrow(() => h.update({ title: 'Edited track', artwork: { url: '/changed.webp' } }));
+    assert.equal(h.audio, audio); assert.equal(audio.paused, false); assert.equal(h.held, 1);
+    assert.doesNotThrow(() => h.emit(audio, 'pause', { paused: true })); onceReleased(h);
+  }
+});
+
+for (const lifecycle of ['pause', 'ended', 'error', 'inactive', 'source replacement', 'unmount']) {
+  test(lifecycle === 'pause' ? 'Now Playing pause retains its track cover while releasing the soundtrack hold'
+    : `Now Playing ${lifecycle} clears only the retired native owner before releasing its soundtrack hold`, t => {
+    const h = harness({ presentation: 'mobile', mediaSessionSupported: true, artwork: { url: '/cover.webp' } });
+    t.after(() => h.unmount()); const audio = h.audio;
+    h.emit(audio, 'metadata', { duration: 100, currentTime: 24 }); h.play(); const owner = h.mediaSession.metadata; assert.ok(owner);
+    if (lifecycle === 'pause') h.emit(audio, 'pause', { paused: true });
+    else if (lifecycle === 'ended') h.emit(audio, 'ended', { ended: true, currentTime: 100 });
+    else if (lifecycle === 'error') h.emit(audio, 'error', { error: { code: 4 } });
+    else if (lifecycle === 'inactive') h.update({ active: false });
+    else if (lifecycle === 'source replacement') h.update({ attachment: { ...attachment, sourceUrl: '/replacement.mp3' } });
+    else h.unmount();
+    assert.equal(h.mediaSession.metadata, lifecycle === 'pause' ? owner : null);
+    assert.equal(h.holds[0].metadataAtRelease, lifecycle === 'pause' ? owner : null); onceReleased(h);
+    if (['inactive', 'source replacement', 'error'].includes(lifecycle)) {
+      const newer = { title: 'Different playback' }; h.mediaSession.metadata = newer;
+      h.play(audio); h.emit(audio, 'error', { error: { code: 4 } });
+      assert.equal(h.mediaSession.metadata, newer);
+    }
+  });
+}
+
+test('an older project cannot reclaim or clear a newer project Now Playing owner through edits or cleanup', t => {
+  const mediaSession = { metadata: null };
+  const first = harness({ presentation: 'mobile', mediaSessionSupported: true, mediaSession, title: 'First project', artwork: { url: '/first.webp' } });
+  const next = harness({ presentation: 'mobile', mediaSessionSupported: true, mediaSession, title: 'Next project', artwork: { url: '/next.webp' } });
+  t.after(() => { first.unmount(); next.unmount(); });
+  first.play(); const oldAudio = first.audio;
+  next.play(); const owner = mediaSession.metadata;
+  assert.equal(owner.title, 'Next project');
+  first.update({ title: 'Obsolete edit', artwork: { url: '/obsolete.webp' } }); assert.equal(mediaSession.metadata, owner);
+  first.emit(oldAudio, 'pause', { paused: true }); assert.equal(mediaSession.metadata, owner);
+  first.unmount(); assert.equal(mediaSession.metadata, owner);
+  next.emit(next.audio, 'pause', { paused: true }); assert.equal(mediaSession.metadata, owner);
+  next.unmount(); assert.equal(mediaSession.metadata, null);
+});
+
+test('paired muted video, expansion and resizing cannot replace the active soundtrack Now Playing metadata', async t => {
+  const h = harness({ presentation: 'mobile', mediaSessionSupported: true, title: 'Soundtrack title', artist: 'Soundtrack artist',
+    audioVisual: coverVideo, artwork: { url: '/soundtrack.webp' } }); t.after(() => h.unmount());
+  const audio = h.audio, video = h.visual;
+  h.emit(audio, 'metadata', { duration: 120, currentTime: 37.25 }); h.play();
+  await new Promise(resolve => setImmediate(resolve)); h.flush();
+  const owner = h.mediaSession.metadata;
+  h.emit(video, 'metadata', { videoWidth: 1080, videoHeight: 1920 }); h.emit(video, 'data'); h.emit(video, 'playing');
+  h.click('Expand audio and video'); h.update({ presentation: 'web' }); h.update({ presentation: 'mobile' }); h.click('Exit fullscreen audio and video');
+  assert.equal(h.mediaSession.metadata, owner); assert.equal(owner.title, 'Soundtrack title'); assert.equal(owner.artist, 'Soundtrack artist');
+  assert.deepEqual(owner.artwork, [{ src: 'https://portalink.test/soundtrack.webp' }]);
+  assert.equal(h.audio, audio); assert.equal(h.visual, video); assert.equal(audio.currentTime, 37.25); assert.equal(video.muted, true);
+  h.emit(video, 'error'); h.emit(h.visual, 'error');
+  assert.equal(h.mediaSession.metadata, owner, 'A failed decorative video cannot clear playable audio metadata');
+  assert.equal(audio.paused, false); assert.equal(h.held, 1); assert.equal(h.nativeElements.length, 1);
+});
+
+test('real profile soundtrack yields its metadata to project audio and resumes its own cover only after project release', async t => {
+  const h = harness({ presentation: 'mobile', mediaSessionSupported: true, profileSoundtrack: true,
+    title: 'Project soundtrack', artist: 'Project creator', artwork: { url: '/project-cover.webp' } });
+  t.after(() => { h.unmount(); h.profilePlayback.clearProfileAudio(); });
+  h.profilePlayback.startProfileAudio({ key: 'profile/song', url: 'https://audio.test/profile.mp3',
+    artwork: { title: 'Profile song', artist: 'Profile artist', avatar: 'https://images.test/profile-song.webp' } });
+  await new Promise(resolve => setImmediate(resolve));
+  const soundtrack = h.profilePlayers.find(player => player.preload === 'metadata');
+  soundtrack.currentTime = 41; soundtrack.dispatchEvent(new Event('timeupdate'));
+  assert.equal(h.mediaSession.metadata.title, 'Profile song');
+  h.play(); assert.equal(h.holds[0].metadataWhenHeld, null, 'The profile owner must be cleared before the project publishes');
+  assert.equal(soundtrack.paused, true); assert.equal(h.mediaSession.metadata.title, 'Project soundtrack');
+  assert.deepEqual(h.mediaSession.metadata.artwork, [{ src: 'https://portalink.test/project-cover.webp' }]);
+  h.emit(h.audio, 'waiting'); assert.equal(h.mediaSession.metadata.title, 'Project soundtrack');
+  const projectOwner = h.mediaSession.metadata;
+  h.emit(h.audio, 'pause', { paused: true });
+  assert.equal(h.mediaSession.metadata, projectOwner); assert.equal(h.holds[0].metadataAtRelease, projectOwner);
+  await new Promise(resolve => setImmediate(resolve)); h.flush();
+  assert.equal(soundtrack.paused, false); assert.equal(soundtrack.currentTime, 41);
+  assert.equal(h.mediaSession.metadata.title, 'Profile song'); assert.equal(h.mediaSession.metadata.artist, 'Profile artist');
+  assert.deepEqual(h.mediaSession.metadata.artwork, [{ src: 'https://images.test/profile-song.webp' }]);
+  assert.equal(soundtrack.playCalls, 2); assert.equal(h.nativeElements.length, 1); onceReleased(h);
+});
+
+test('paused track cover and title edits refresh only that owner without replay, including a retained public-reader hold', async t => {
+  for (const outerHold of [false, true]) {
+    const h = harness({ presentation: 'mobile', mediaSessionSupported: true, profileSoundtrack: outerHold,
+      title: 'Paused track', artist: 'Original artist', artwork: { url: '/original.webp' } });
+    const releaseOuter = h.profilePlayback?.suspendProfileAudioForMedia();
+    t.after(() => { h.unmount(); releaseOuter?.(); }); const audio = h.audio;
+    h.emit(audio, 'metadata', { duration: 120, currentTime: 39.5 }); h.play();
+    const owner = h.mediaSession.metadata;
+    h.emit(audio, 'pause', { paused: true }); await new Promise(resolve => setImmediate(resolve)); h.flush();
+    assert.equal(h.mediaSession.metadata, owner); assert.equal(audio.paused, true); onceReleased(h);
+    const plays = audio.playCalls, pauses = audio.pauseCalls;
+    h.update({ title: 'Updated paused title', artist: ' Updated artist ', artwork: { url: '/updated-paused.webp' } });
+    assert.equal(h.mediaSession.metadata.title, 'Updated paused title'); assert.equal(h.mediaSession.metadata.artist, 'Updated artist');
+    assert.deepEqual(h.mediaSession.metadata.artwork, [{ src: 'https://portalink.test/updated-paused.webp' }]);
+    assert.equal(h.audio, audio); assert.equal(audio.currentTime, 39.5); assert.equal(audio.paused, true);
+    assert.equal(audio.playCalls, plays); assert.equal(audio.pauseCalls, pauses); assert.equal(h.holds.length, 1); assert.equal(h.held, 0);
+    h.update({ active: false }); assert.equal(h.mediaSession.metadata, null, 'Leaving still clears the retained paused owner');
+  }
 });

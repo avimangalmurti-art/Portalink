@@ -108,22 +108,30 @@ test('installed MOBILE opens Home from a bare launch even with a saved reader', 
   h.dispose();
 });
 
-test('static artwork keeps Auth unresolved until one real account or workspace intro can own the handoff', () => {
+test('MOBILE starts PN before Auth while WEB waits for its audience, and neither releases the app early', () => {
   for (const presentation of ['mobile', 'web']) for (const authenticated of [false, true]) {
     const h = fixture({ presentation, authenticated, initializing: true, savedPath: null });
     h.render(); h.settle();
-    assert.equal(h.app, null); assert.equal(h.splash, null);
-    assert.equal(h.waiting.type, 'startup-artwork'); assert.equal(h.waiting.props.presentation, presentation);
-    assert.equal(h.waiting.props.onComplete, undefined); assert.equal(h.timers.size, 0, 'Passive artwork cannot release Auth or begin the Home timeout');
+    assert.equal(h.app, null);
+    if (presentation === 'mobile') {
+      assert.equal(h.splash.type, 'mobile-splash'); assert.equal(h.splash.props.loading, true); assert.equal(h.waiting, false);
+    } else {
+      assert.equal(h.splash, null); assert.equal(h.waiting.type, 'startup-artwork'); assert.equal(h.waiting.props.presentation, presentation);
+      assert.equal(h.waiting.props.onComplete, undefined);
+    }
+    assert.equal(h.timers.size, 0, 'Unresolved Auth cannot start the Home timeout');
+    const pendingKey = h.splash?.key;
     h.rerender(); h.settle();
-    assert.equal(h.app, null); assert.equal(h.splash, null);
+    assert.equal(h.app, null); assert.equal(h.splash?.key, pendingKey);
     h.setPresentation(presentation === 'mobile' ? 'web' : 'mobile'); h.rerender(); h.settle();
-    assert.equal(h.waiting.type, 'startup-artwork'); assert.equal(h.splash, null);
+    if (presentation === 'mobile') { assert.equal(h.splash.key, pendingKey); assert.equal(h.waiting, false); }
+    else { assert.equal(h.waiting.type, 'startup-artwork'); assert.equal(h.splash, null); }
     h.setPresentation(presentation); h.auth.isInitializing = false; h.rerender(); h.settle();
     assert.equal(h.waiting, false);
-    assert.equal(h.splash.type, authenticated ? presentation === 'mobile' ? 'mobile-splash' : 'desktop-splash' : 'splash');
+    assert.equal(h.splash.type, presentation === 'mobile' ? 'mobile-splash' : authenticated ? 'desktop-splash' : 'splash');
     const introKey = h.splash.key;
-    assert.equal(h.splash.props.landing, undefined, 'Static artwork did not consume or complete the real intro');
+    assert.equal(h.splash.props.landing, undefined, 'Auth resolution cannot consume the remaining intro');
+    if (presentation === 'mobile') { assert.equal(h.splash.key, pendingKey); assert.equal(h.splash.props.loading, false); }
     h.rerender(); h.settle(); assert.equal(h.splash.key, introKey);
     if (authenticated) {
       h.app.props.onHomeStartupReady(true); h.app.props.onHomeStartupShellReady(true); h.rerender(); h.settle();
@@ -134,7 +142,8 @@ test('static artwork keeps Auth unresolved until one real account or workspace i
       assert.equal(h.splash, null); assert.equal(h.app.type, 'app');
       h.auth.isInitializing = true; h.rerender(); h.settle();
       if (presentation === 'mobile') {
-        assert.equal(h.splash, null); assert.equal(h.waiting.type, 'startup-artwork');
+        assert.equal(h.splash.key, introKey); assert.equal(h.splash.props.introCompleted, true); assert.equal(h.splash.props.loading, true);
+        assert.equal(h.waiting, false, 'Revalidation retains PN artwork without a Hello World holding stage');
       } else {
         assert.equal(h.splash.key, introKey); assert.equal(h.splash.props.introCompleted, true, 'WEB retains its completed frame during session revalidation');
         assert.equal(h.waiting, false);
@@ -142,7 +151,8 @@ test('static artwork keeps Auth unresolved until one real account or workspace i
       h.auth.isInitializing = false; h.rerender(); h.settle();
       assert.equal(h.splash, null, 'Transient revalidation cannot replay the completed intro');
     } else {
-      assert.equal(h.splash.key, introKey); assert.equal(h.splash.props.landing.ready, true);
+      if (presentation === 'web') assert.equal(h.splash.key, introKey);
+      assert.equal(h.splash.type, 'splash'); assert.equal(h.splash.props.landing.ready, true); assert.equal(h.splash.props.landing.hideMedia, true);
       assert.equal(typeof h.splash.props.landing.onSignIn, 'function');
     }
     assert.equal(h.trace.some(item => item[0] === 'request-auth'), false);
@@ -150,11 +160,11 @@ test('static artwork keeps Auth unresolved until one real account or workspace i
   }
 });
 
-test('installed Home resolves its session before the approved mobile intro even with an obsolete document marker', () => {
+test('installed Home begins PN before session restoration even with an obsolete document marker', () => {
   const h = fixture({ installed: true, installedHomeIntro: true });
   h.render();
-  assert.equal(h.splash, null);
-  assert.equal(h.waiting.type, 'startup-artwork'); assert.equal(h.waiting.props.presentation, 'mobile');
+  assert.equal(h.splash.type, 'mobile-splash'); assert.equal(h.splash.props.loading, true); assert.equal(h.app, null);
+  assert.equal(h.waiting, false);
   assert.equal(h.trace.some(([action]) => action === 'remove-preboot'), false, 'The mobile component owns first-paint removal');
   h.auth.isInitializing = false;
   h.rerender(); h.settle();
@@ -217,8 +227,8 @@ test('authenticated WEB and MOBILE plain launches prepare Explore instead of a s
   for (const presentation of ['mobile', 'web']) for (const savedPath of ['/p/creator/c/work/project?media=pdf&page=6&view=page', '/p/creator?view=projects']) {
     const h = fixture({ presentation, savedPath }); h.render();
     assert.equal(h.app, null);
-    assert.equal(h.splash, null);
-    assert.equal(h.waiting.type, 'startup-artwork', 'Unresolved authentication retains static artwork without selecting an animated intro');
+    if (presentation === 'mobile') { assert.equal(h.splash.type, 'mobile-splash'); assert.equal(h.splash.props.loading, true); assert.equal(h.waiting, false); }
+    else { assert.equal(h.splash, null); assert.equal(h.waiting.type, 'startup-artwork'); }
     h.auth.isInitializing = false; h.rerender(); h.settle();
     assert.equal(h.splash.type, presentation === 'mobile' ? 'mobile-splash' : 'desktop-splash');
     assert.equal(h.destination.type, 'resume-provider');
@@ -247,7 +257,7 @@ test('authenticated MOBILE prepares Home beneath its intro and never adds the WE
 
 test('MOBILE account entry stays gated through cancellation and ignores another account’s saved route', () => {
   const h = fixture({ authenticated: false, initializing: false }); h.render(); h.settle();
-  assert.equal(h.splash.type, 'splash'); assert.equal(h.splash.props.landing, undefined); h.completeIntro();
+  assert.equal(h.splash.type, 'mobile-splash'); assert.equal(h.splash.props.landing, undefined); h.completeIntro();
   assert.equal(h.app.type, 'app'); assert.equal(h.splash.type, 'splash');
   assert.equal(h.splash.props.landing.onContinue, undefined); assert.equal(h.splash.props.landing.continueLabel, undefined); assert.equal(h.splash.props.landing.onDismiss, undefined);
   assert.equal(h.trace.some(item => item[0] === 'pause-video'), false);
@@ -362,8 +372,25 @@ test('bootstrap passes only MOBILE presentation to install capture, including la
 test('a completed MOBILE intro stays complete when session revalidation temporarily returns to initializing', () => {
   const h = fixture({ initializing: false, savedPath: null }); h.render(); h.settle(); h.completeIntro(); assert.equal(h.splash, null);
   h.auth.isInitializing = true; h.rerender(); h.settle();
-  assert.equal(h.app, null); assert.equal(h.splash, null); assert.equal(h.waiting.type, 'startup-artwork');
-  assert.equal(h.waiting.props.presentation, 'mobile'); h.dispose();
+  assert.equal(h.app, null); assert.equal(h.splash.type, 'mobile-splash'); assert.equal(h.waiting, false);
+  assert.equal(h.splash.props.loading, true); assert.equal(h.splash.props.introCompleted, true); h.dispose();
+});
+
+test('PN completion before session restoration keeps its host until the account or workspace destination is known', () => {
+  for (const authenticated of [false, true]) {
+    const h = fixture({ authenticated, initializing: true, savedPath: null }); h.render(); h.settle();
+    const intro = h.splash; assert.equal(intro.type, 'mobile-splash'); assert.equal(intro.props.loading, true);
+    h.completeIntro(); assert.equal(h.app, null); assert.equal(h.splash.type, 'mobile-splash');
+    assert.equal(h.splash.key, intro.key); assert.equal(h.splash.props.loading, true); assert.equal(h.splash.props.introCompleted, true);
+    assert.equal(h.waiting, false); assert.equal(h.timers.size, 0);
+    h.visibility('hidden'); h.visibility('visible'); h.setPresentation('web'); h.rerender(); h.settle();
+    assert.equal(h.splash.key, intro.key); assert.equal(h.app, null);
+    h.auth.isInitializing = false; h.rerender(); h.settle();
+    assert.equal(h.waiting, false); assert.equal(h.app.type, 'app');
+    if (authenticated) assert.equal(h.splash, null);
+    else { assert.equal(h.splash.type, 'splash'); assert.equal(h.splash.props.landing.hideMedia, true); assert.equal(h.splash.props.landing.ready, true); }
+    h.dispose();
+  }
 });
 
 test('MOBILE and WEB root visitors receive account-only company entry after any opening clip', () => {

@@ -44,8 +44,6 @@ function mount(pages = [], { delayedRef = false, readingEnd = false, parts = [],
       if (name.endsWith('/MobileContextActions')) return { useMobileScreenActions() {} };
       if (name.endsWith('/contextActions')) return { contextActions: () => ({}) };
       if (name.endsWith('/pageLayout')) return pageLayout;
-      if (name === 'lucide-react') return { Grid2X2Icon: () => null };
-      if (name === '../ui/InterfaceIcon') return { InterfaceIcon: () => null };
       if (name === './MobilePageThumbnails') return { MobilePageThumbnails: () => null };
       if (name === './projectPageScroll') return pageScroll;
       throw new Error(name);
@@ -95,7 +93,8 @@ test('ordered sections wait for PDF totals and report global and attachment-loca
     { attachmentId: 'cover', firstPage: 1, count: 1 }, { attachmentId: 'report', firstPage: 2, count: 3 },
     { attachmentId: 'appendix', firstPage: 5, count: 1 },
   ]);
-  control(tree, 'Next page').props.onClick();
+  assert.equal(control(tree, 'Previous page'), undefined); assert.equal(control(tree, 'Next page'), undefined);
+  thumbnails.props.onSelectPage(4);
   assert.deepEqual(selected, [4]);
   report.pages[1].bounds = rect(-550, 0);
   appendix.pages[0].bounds = rect(10, 210); h.scroll();
@@ -145,51 +144,47 @@ test('desktop equivalent columns choose the earliest page despite subpixel width
   h.cleanup();
 });
 
-test('segmented reading progress follows the visible page forwards and backwards with one semantic value', () => {
+test('continuous reading progress follows the visible page forwards and backwards with one semantic value', () => {
   const one = page(1, 3, rect(0, 600)), two = page(2, 3, rect(602, 1202)), three = page(3, 3, rect(1204, 1804));
   const h = mount([one, two, three]); h.flush();
   const assertProgress = current => {
-    const tree = h.render(undefined, { readingMode: true, segmentedProgress: true });
+    const tree = h.render(undefined, { readingMode: true });
     const progress = control(tree, 'Reading progress');
-    assert.equal(progress.props.role, 'progressbar');
-    assert.equal(progress.props['aria-valuemin'], 0);
-    assert.equal(progress.props['aria-valuemax'], 3);
-    assert.equal(progress.props['aria-valuenow'], current);
+    assert.equal(progress.type, 'progress');
+    assert.equal(progress.props.max, 3);
+    assert.equal(progress.props.value, current);
     assert.equal(progress.props['aria-valuetext'], `Page ${current} of 3`);
-    const segments = React.Children.toArray(progress.props.children);
-    assert.equal(segments.length, 3);
-    assert.ok(segments.every(segment => segment.props['aria-hidden'] === 'true'), 'page sections do not create duplicate accessible progress');
-    assert.deepEqual(segments.map(segment => segment.props['data-reached'] !== undefined), [1, 2, 3].map(pageNumber => pageNumber <= current));
+    assert.equal(React.Children.count(progress.props.children), 0, 'Native progress has no competing segmented page indicators');
     assert.equal(nodes(tree).filter(node => node.props.role === 'progressbar' || node.type === 'progress').length, 1);
     assert.ok(control(tree, `Page ${current} of 3. Show page previews`), 'page counter and progress describe the same visible page');
+    assert.equal(control(tree, 'Previous page'), undefined); assert.equal(control(tree, 'Next page'), undefined);
   };
   assertProgress(1);
   one.bounds = rect(-600, 0); two.bounds = rect(2, 602); three.bounds = rect(604, 1204); h.scroll();
   assertProgress(2);
   one.bounds = rect(0, 600); two.bounds = rect(602, 1202); three.bounds = rect(1204, 1804); h.scroll();
   assertProgress(1);
-  assert.equal(h.render('another-project', { readingMode: true, segmentedProgress: true }), null, 'progress cannot leak into the next document before its page is measured');
+  assert.equal(h.render('another-project', { readingMode: true }), null, 'progress cannot leak into the next document before its page is measured');
   h.cleanup(); assert.equal(h.clean, true);
 });
 
-test('public/default readers preserve native progress and inactive reading headers show none', () => {
+test('image and document reading share native progress while inactive reading headers show none', () => {
   const h = mount([page(2, 3, rect(0, 600))]); h.flush();
-  for (const props of [{ readingMode: true }, { readingMode: true, segmentedProgress: false }]) {
+  for (const props of [{ readingMode: true }, { readingMode: false, showProgress: true }]) {
     const tree = h.render(undefined, props);
     const progress = control(tree, 'Reading progress');
     assert.equal(progress.type, 'progress');
     assert.equal(progress.props.value, 2);
     assert.equal(progress.props.max, 3);
+    assert.equal(progress.props['aria-valuetext'], 'Page 2 of 3');
     assert.equal(nodes(tree).some(node => node.props.role === 'progressbar'), false);
+    assert.equal(control(tree, 'Previous page'), undefined); assert.equal(control(tree, 'Next page'), undefined);
   }
-  assert.equal(control(h.render(undefined, { segmentedProgress: true }), 'Reading progress'), undefined);
+  assert.equal(control(h.render(), 'Reading progress'), undefined);
   h.surface.pages = [page(1, 1, rect(0, 600))]; h.mutate();
-  const progress = control(h.render(undefined, { readingMode: true, segmentedProgress: true }), 'Reading progress');
-  assert.equal(progress.props['aria-valuemax'], 1);
-  assert.equal(progress.props['aria-valuenow'], 1);
-  const sections = React.Children.toArray(progress.props.children);
-  assert.equal(sections.length, 1);
-  assert.equal(sections[0].props['data-reached'], '');
+  const progress = control(h.render(undefined, { readingMode: true }), 'Reading progress');
+  assert.equal(progress.type, 'progress'); assert.equal(progress.props.max, 1); assert.equal(progress.props.value, 1);
+  assert.equal(progress.props['aria-valuetext'], 'Page 1 of 1');
   h.cleanup();
 });
 
@@ -279,7 +274,7 @@ test('reader density pill preserves limits, draft and commit events, save blocki
   const slider = control(tree, 'Pages per row');
   const controls = nodes(tree).filter(node => node.type === 'input' || node.type === 'button');
   assert.deepEqual(controls.map(node => node.props['aria-label']), [
-    'Pages per row', 'Previous page', 'Page 2 of 12. Show page previews', 'Next page'
+    'Pages per row', 'Page 2 of 12. Show page previews'
   ]);
   assert.equal(slider.props.type, 'range');
   assert.equal(slider.props.min, pageLayout.MIN_PAGES_PER_ROW);
@@ -307,12 +302,15 @@ test('reader density pill preserves limits, draft and commit events, save blocki
   density.value = 3;
   const counter = nodes(tree).find(node => 'data-mobile-project-page-count' in node.props);
   assert.equal(counter.props['aria-label'], 'Page 2 of 12. Show page previews');
-  assert.ok(nodes(counter).some(node => node.type === 'span' && node.props.children === '2 / 12'));
-  control(tree, 'Previous page').props.onClick();
-  control(tree, 'Next page').props.onClick();
-  assert.deepEqual(calls.slice(-2), [['page', 1], ['page', 3]]);
+  assert.equal(counter.props['data-ui-shape'], 'capsule');
+  assert.deepEqual(nodes(counter).map(node => node.type), ['button', 'span'], 'The page picker contains its page text only');
+  assert.equal(counter.props.children.props.children, '2 / 12');
+  assert.equal(control(tree, 'Previous page'), undefined); assert.equal(control(tree, 'Next page'), undefined);
   counter.props.onClick(); tree = h.render(undefined, props);
-  assert.ok(nodes(tree).find(node => node.props.total === 12 && node.props.current === 2), 'density does not replace page previews');
+  const thumbnails = nodes(tree).find(node => node.props.total === 12 && node.props.current === 2);
+  assert.ok(thumbnails, 'density does not replace page previews');
+  thumbnails.props.onSelectPage(9);
+  assert.deepEqual(calls.at(-1), ['page', 9], 'Removing step arrows preserves direct page selection');
   h.cleanup();
 });
 
@@ -327,8 +325,9 @@ test('reader density is absent without permission, during focused view, and for 
   h.surface.pages = [page(1, 1, rect(0, 600))]; h.mutate();
   const tree = h.render(undefined, { density, readingMode: true });
   assert.equal(control(tree, 'Pages per row'), undefined);
-  assert.equal(control(tree, 'Previous page').props.disabled, true);
-  assert.equal(control(tree, 'Next page').props.disabled, true);
+  assert.equal(control(tree, 'Previous page'), undefined);
+  assert.equal(control(tree, 'Next page'), undefined);
+  assert.ok(control(tree, 'Page 1 of 1. Show page previews'));
   assert.equal(h.render('other-project', { density }), null);
   h.cleanup();
 });
@@ -344,6 +343,7 @@ test('image reading progress updates without adding document next/previous contr
     h.scroll();
     const tree = h.render(undefined, props), progress = control(tree, 'Reading progress');
     assert.equal(progress.type, 'progress'); assert.equal(progress.props.value, current); assert.equal(progress.props.max, 2);
+    assert.equal(progress.props['aria-valuetext'], `Page ${current} of 2`);
     assert.equal(control(tree, 'Previous page'), undefined); assert.equal(control(tree, 'Next page'), undefined);
     assert.equal(tree.props['data-document-reader-header'], true);
     assert.ok(control(tree, `Page ${current} of 2. Show page previews`));

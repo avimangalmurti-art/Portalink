@@ -879,7 +879,7 @@ test('mobile profile keeps links and visitor controls visible without duplicate 
     const h = profileHarness('', {presentation:'mobile',viewerRole,links});
     const tree = openProfileOptions(h);
     const grid = nodes(tree).find(node => node.type === 'PlatformGrid');
-    assert.equal(nodes(tree).some(node => node.type === 'MobileContextButton'), false);
+    assert.equal(nodes(tree).some(node => node.type === 'MobileContextButton'), viewerRole !== 'owner');
     assert.equal(grid.props.profileAudio.profileId, 'owner');
     assert.equal(grid.props.profileAudio.editable, viewerRole === 'owner');
     assert.deepEqual(Array.from(grid.props.links.filter(link => link.action), link => link.action), viewerRole === 'owner' ? ['bio','collaboration'] : ['bio','collaboration','message']);
@@ -890,9 +890,11 @@ test('mobile profile keeps links and visitor controls visible without duplicate 
     const summary = nodes(tree).find(node => node.props?.className === 'mobile-profile-summary');
     assert.ok(summary);
     if (viewerRole !== 'owner') {
-      assert.ok(React.Children.toArray(summary.props.children).some(node => node.props?.['data-profile-visitor-actions'] !== undefined), 'MOBILE relationship controls share the counts row.');
+      assert.equal(React.Children.toArray(summary.props.children).some(node => node.props?.['data-profile-visitor-actions'] !== undefined), false, 'MOBILE counts keep their full row.');
+      const actionBar = nodes(tree).find(node => node.props?.className === 'mobile-profile-action-bar');
+      assert.equal(nodes(actionBar).filter(node => node.props?.['data-profile-visitor-actions'] !== undefined).length, 1, 'Relationship controls appear once in the top action bar.');
       const details = nodes(tree).find(node => node.type === 'MobileProfileHeaderDetails');
-      assert.equal(nodes(details).filter(node => node.props?.['data-profile-visitor-actions'] !== undefined).length, 1, 'The row stays inside scroll-linked profile details.');
+      assert.equal(nodes(details).filter(node => node.props?.['data-profile-visitor-actions'] !== undefined).length, 0, 'Relationship actions are separate from the collapsing counts and links.');
     }
     const tools = nodes(tree).find(node => node.props?.id === 'profile-navigation-tools');
     assert.equal(nodes(tools).some(node => node.props?.['data-profile-visitor-actions'] !== undefined), false, 'The links row has no duplicate relationship controls.');
@@ -917,7 +919,7 @@ test('desktop profiles keep the audio slot and show Message only when viewing so
   }
 });
 
-test('mobile other-creator profiles omit options and hold actions while preserving direct follow, bookmark, Bio and contact controls', () => {
+test('mobile other-creator profiles expose inline context actions while preserving direct follow, bookmark, Bio and contact controls', () => {
   for (const viewerRole of ['visitor', 'guest']) {
     const calls = [];
     const follow = { isFollowing: false, isRequested: false, isResolving: false, isPending: false, resolveError: null, mutationError: null, onToggle: () => calls.push('follow') };
@@ -925,8 +927,9 @@ test('mobile other-creator profiles omit options and hold actions while preservi
       follow, onBack: () => calls.push('back'), onSignInRequest: () => calls.push('sign-in'), onMessage: () => calls.push('message'),
     } });
     let tree = h.render();
-    assert.equal(h.mobileActions, null); assert.equal(h.mobilePressModel, null);
-    assert.equal(nodes(tree).some(node => node.type === 'MobileContextButton' || node.props?.['aria-label'] === 'Profile options'), false);
+    assert.equal(h.mobileActions.kind, 'profile'); assert.equal(h.mobilePressModel, h.mobileActions);
+    assert.equal(nodes(tree).filter(node => node.type === 'MobileContextButton').length, 1);
+    assert.equal(nodes(tree).some(node => node.props?.['aria-label'] === 'Profile options'), false, 'Visitors use the standard screen action sheet, not the owner tool disclosure.');
     const followControl = nodes(tree).find(node => viewerRole === 'visitor' ? node.props?.['data-profile-follow'] !== undefined : node.props?.children === 'Sign in to follow');
     assert.ok(followControl); followControl.props.onClick();
     const bookmark = nodes(tree).find(node => node.type === 'CreatorSaveButton');
@@ -976,7 +979,7 @@ test('profile relationship controls retain confirmed, pending, unavailable and r
       onToggle: () => calls.push('toggle'), onRetry: () => calls.push('retry'), ...fixture.state };
     const h = profileHarness('', { presentation, viewerRole: 'visitor', isPrivate: fixture.isPrivate, props: { follow } });
     const tree = h.render();
-    const row = nodes(tree).find(node => presentation === 'mobile' ? node.props?.className === 'mobile-profile-summary' : node.props?.id === 'profile-navigation-tools');
+    const row = nodes(tree).find(node => presentation === 'mobile' ? node.props?.className === 'mobile-profile-action-bar' : node.props?.id === 'profile-navigation-tools');
     const actions = nodes(row).filter(node => node.props?.['data-profile-visitor-actions'] !== undefined);
     assert.equal(actions.length, 1);
     assert.equal(nodes(tree).filter(node => node.type === 'CreatorSaveButton').length, 1, 'Follow availability never duplicates or removes bookmark access.');
@@ -1032,7 +1035,8 @@ function openProfileOptions(h) {
   if (toggle) toggle.props.onClick();
   else if (h.isMobile) {
     if (h.isOwner) assert.ok(h.action('settings'), 'MOBILE owner delegates to the standard floating Actions button');
-    else assert.equal(h.mobileActions, null, 'MOBILE other-creator profiles use their direct controls without a context menu');
+    else if (nodes(tree).some(node => node.type === 'MobileContextButton')) assert.equal(h.mobileActions?.kind, 'profile', 'The inline menu must use this profile’s screen model');
+    else assert.equal(h.mobileActions, null, 'Shared and capability-empty profiles do not add an ordinary platform action menu');
   } else {
     assert.equal(h.isOwner, false);
     assert.ok(nodes(tree).some(node => node.props?.['aria-label'] === 'Back to previous screen'), 'WEB visitors use direct header controls.');
@@ -1554,7 +1558,11 @@ test('profile headers keep Bio behind its control and use Portals consistently o
     assert.equal(nodes(tree).some(node => node.props?.['data-shared-profile-headline'] !== undefined), false);
     const copy = nodes(tree).find(node => node.props?.className?.includes('profile-identity-copy'));
     const children = React.Children.toArray(copy.props.children);
-    assert.equal(children[0].type, 'h1'); assert.equal(children[1].props.children, 'London');
+    const inlineActions = presentation === 'mobile' && !isSharedView && viewerRole !== 'owner';
+    assert.equal(children[0].type, inlineActions ? 'div' : 'h1');
+    assert.equal(nodes(children[0]).filter(node => node.type === 'h1').length, 1, 'Identity keeps one semantic name heading with optional inline actions');
+    assert.equal(nodes(children[0]).some(node => node.props?.['data-inline-screen-actions'] !== undefined), inlineActions);
+    assert.equal(children[1].props.children, 'London');
     assert.equal(nodes(copy).some(node => node.props?.className === 'profile-short-headline'), false);
     assert.equal(nodes(copy).some(node => node.props?.children === 'Jolly Good'), false);
     assert.equal(nodes(copy).some(node => node.props?.children === profile.headline), false);
