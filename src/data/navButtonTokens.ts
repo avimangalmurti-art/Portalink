@@ -276,7 +276,22 @@ export function resolveNavButtonTokens(appearance: NavAppearance, accent: string
     rgbHex(mixRgb([255, 255, 255], hexRgb(navigationRest), 0.92)),
   ];
   const navigationSelectedInk = navigationAccent(accent, [...restingBounds, navigationSelected], tokens.text);
+  // WEB uses About's quiet system-gray wash. Keep the resting ink stable;
+  // nearby gray choices need a visible, readable fallback on either backdrop.
+  const restRgb = hexRgb(navigationRest);
+  let webHover = rgbHex(mixRgb(restRgb, [142, 142, 147], 0.18));
+  const readableWebHover = (surface: string) => [surface, ...opaqueNavigation ? [] : [
+    solidNavigationSurface(material(surface), '#000000'),
+    solidNavigationSurface(material(surface), '#FFFFFF'),
+  ]].every(background => navigationContrast(tokens.text, background) >= 4.5);
+  if (Math.max(...hexRgb(webHover).map((channel, index) => Math.abs(channel - restRgb[index]))) < 8 || !readableWebHover(webHover)) {
+    webHover = rgbHex(mixRgb(restRgb, isLightSurface(tokens.text) ? [0, 0, 0] : [255, 255, 255], 0.18));
+  }
   return {
+    '--web-navigation-hover-surface': material(webHover),
+    '--web-navigation-hover-foreground': tokens.text,
+    '--web-control-hover-surface': webHover,
+    '--web-control-hover-foreground': tokens.text,
     // Dedicated navigation material. Legacy --nav-button values stay intact;
     // neutral controls share the solid selected fill and its readable ink.
     '--navigation-surface': material(navigationRest),
