@@ -91,6 +91,7 @@ export function ProfessionalEntry({ ready = true, embedded = false, onCreate, on
   const CompanyHeading = embedded ? 'h2' : 'h1';
   const presentation = usePresentation();
   const previewHost = useRef<HTMLElement>(null);
+  const translucencyPreview = useRef<HTMLElement>(null);
   useEntryCentering(previewHost, presentation === 'web' && !embedded);
   useEntryHover(previewHost, presentation === 'web' && ready);
   const appearance = useDeviceAppearance(presentation);
@@ -133,7 +134,16 @@ export function ProfessionalEntry({ ready = true, embedded = false, onCreate, on
             onSystemGrayChange={value => appearance.chooseAppearance({ systemGray: value })} accentColor={appearance.accentColor}
             onAccentColorChange={value => appearance.chooseAppearance({ accentColor: value })} highContrast={highContrast}
             onHighContrastChange={value => appearance.chooseAppearance({ highContrast: value })} reduceTranslucency={reduceTranslucency}
-            onReduceTranslucencyChange={value => appearance.chooseAppearance({ reduceTranslucency: value })} />
+            onReduceTranslucencyChange={value => {
+              appearance.chooseAppearance({ reduceTranslucency: value });
+              translucencyPreview.current?.scrollIntoView({ block: 'nearest' });
+            }} />
+          <figure ref={translucencyPreview} className="professional-entry-translucency-preview" aria-label="Translucency preview">
+            <div className="professional-entry-translucency-scene" aria-hidden="true">
+              <div className="professional-entry-translucency-pane"><span>Portalink</span></div>
+            </div>
+            <figcaption>Translucency preview</figcaption>
+          </figure>
           {highContrast && <p className="professional-entry-appearance-note" role="status">High contrast strengthens text and borders.</p>}
         </div>
       </details>
