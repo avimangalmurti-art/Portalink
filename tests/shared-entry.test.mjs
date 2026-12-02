@@ -290,7 +290,9 @@ test('shared preboot chooses neutral first paint before the body and leaves othe
   assert.ok(sharedHiddenRule.includes('html[data-shared-view] #portalink-preboot picture'));
   assert.ok(sharedHiddenRule.includes('html[data-shared-view] #portalink-preboot .portalink-desktop-preboot'),
     'shared first paint also hides the separate desktop artwork');
-  assert.match(html, /html\[data-shared-view\] #portalink-preboot::after\s*\{[^}]*Opening shared content/);
+  assert.match(html, /<div class="portalink-startup-artwork" aria-hidden="true">/);
+  assert.match(html, /html\[data-shared-view\] #portalink-preboot > \.portalink-startup-artwork\s*\{\s*display:\s*block;/);
+  assert.doesNotMatch(html, /#portalink-preboot::after\s*\{[^}]*Opening shared content/);
   const app = read('../src/App.tsx');
   assert.doesNotMatch(app, /isSharedRoute && <SharedSignInBar/);
   assert.match(app, /<AuthDialog[^>]*showWelcomeMedia=\{!isSharedRoute\}/);
