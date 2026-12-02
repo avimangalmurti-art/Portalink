@@ -181,11 +181,12 @@ test('entry controls follow readiness without enabling account actions before re
   }
 });
 
-test('Team shows aviwashere, VennCo and Barely Passed with their photographs on both presentations', () => {
+test('Team shows aviwashere, VennCo, Barely Passed and iNet with their photographs on both presentations', () => {
   const expected = [
     ['aviwashere', '/team/aviwashere-299d5a86e64f.jpg', 905, 1280],
     ['VennCo', '/team/vennco-b0888d06a92c.jpg', 1024, 1280],
-    ['Barely Passed', '/team/barely-passed-42d7f0109859.png', 724, 1024],
+    ['Barely Passed', '/team/barely-passed-cef9f8c82e48.jpg', 1024, 1280],
+    ['iNet', '/team/inet-a4db4690f0eb.jpg', 1024, 1280],
   ];
   for (const presentation of ['mobile', 'web']) {
     const team = nodes(fixture(true, presentation).render()).find(n => n.props['data-company-section'] === 'team');
