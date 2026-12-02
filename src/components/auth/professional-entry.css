@@ -290,7 +290,7 @@
   .professional-entry-company-groups { display: contents; }
   .professional-entry-company-group:first-child { grid-column: 2; grid-row: 1 / span 2; }
   /* Team can grow left across the frame, below either expanded top column. */
-  .professional-entry[data-entry-theme] .professional-entry-company-group:has([data-company-section='team']) {
+  .professional-entry:not(:has([data-entry-appearance][open]))[data-entry-theme] .professional-entry-company-group:has([data-company-section='team']) {
     grid-column: 1 / -1;
     grid-row: 3;
     margin-block-start: 8px;
@@ -302,63 +302,74 @@
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
-  .professional-entry-company-group:has([data-company-section='team']) > li {
+  .professional-entry:not(:has([data-entry-appearance][open])) .professional-entry-company-group:has([data-company-section='team']) > li {
     grid-column: 2;
     background: var(--entry-surface);
   }
-  .professional-entry-company-group > li:has(> [data-company-section='team']) {
+  .professional-entry:not(:has([data-entry-appearance][open])) .professional-entry-company-group > li:has(> [data-company-section='team']) {
     grid-column: 1 / -1;
     background: transparent;
   }
-  [data-company-section='team'] > summary {
+  .professional-entry:not(:has([data-entry-appearance][open])) [data-company-section='team'] > summary {
     width: calc((100% - var(--entry-wide-gap)) / 2);
     margin-inline-start: calc((100% + var(--entry-wide-gap)) / 2);
     background: var(--entry-surface);
   }
-  .professional-entry[data-presentation='web'] [data-company-section='team'][open] > summary {
+  .professional-entry:not(:has([data-entry-appearance][open]))[data-presentation='web'] [data-company-section='team'][open] > summary {
     width: 100%;
     margin-inline-start: 0;
   }
-  [data-company-section='team'] > .professional-entry-company-panel {
+  .professional-entry:not(:has([data-entry-appearance][open])) [data-company-section='team'] > .professional-entry-company-panel {
     background: var(--entry-surface);
     border-start-start-radius: 28px;
     border-end-start-radius: 28px;
   }
-  .professional-entry[data-presentation='web'] [data-company-section='team'][open] > .professional-entry-company-panel {
+  .professional-entry:not(:has([data-entry-appearance][open]))[data-presentation='web'] [data-company-section='team'][open] > .professional-entry-company-panel {
     border-start-start-radius: 0;
   }
-  .professional-entry .professional-entry-company-group > li:has(> [data-company-section='team'])::after {
+  .professional-entry:not(:has([data-entry-appearance][open])) .professional-entry-company-group > li:has(> [data-company-section='team'])::after {
     left: calc((100% + var(--entry-wide-gap)) / 2 + 62px);
   }
-  .professional-entry[data-entry-theme] .professional-entry-company-group:has([data-company-section='team']) > li:not(:has(> [data-company-section='team'])),
-  .professional-entry[data-entry-theme] [data-company-section='team'] > :is(summary, .professional-entry-company-panel) {
+  .professional-entry:not(:has([data-entry-appearance][open]))[data-entry-theme] .professional-entry-company-group:has([data-company-section='team']) > li:not(:has(> [data-company-section='team'])),
+  .professional-entry:not(:has([data-entry-appearance][open]))[data-entry-theme] [data-company-section='team'] > :is(summary, .professional-entry-company-panel) {
     -webkit-backdrop-filter: var(--navigation-blur);
     backdrop-filter: var(--navigation-blur);
   }
-  .professional-entry[data-entry-contrast='true'] .professional-entry-company-group:has([data-company-section='team']) > li:not(:has(> [data-company-section='team'])),
-  .professional-entry[data-entry-contrast='true'] [data-company-section='team'] > :is(summary, .professional-entry-company-panel) {
+  .professional-entry:not(:has([data-entry-appearance][open]))[data-entry-contrast='true'] .professional-entry-company-group:has([data-company-section='team']) > li:not(:has(> [data-company-section='team'])),
+  .professional-entry:not(:has([data-entry-appearance][open]))[data-entry-contrast='true'] [data-company-section='team'] > :is(summary, .professional-entry-company-panel) {
     box-shadow: inset 0 0 0 2px var(--entry-rule);
   }
   /* Keep one outer outline; the existing inset hairlines separate these rows. */
-  .professional-entry[data-presentation='web'][data-entry-contrast='true']:not([data-entry-embedded]) .professional-entry-company-group:has([data-company-section='team']) > li:not(:has(> [data-company-section='team'])),
-  .professional-entry[data-presentation='web'][data-entry-contrast='true']:not([data-entry-embedded]) [data-company-section='team'] > :is(summary, .professional-entry-company-panel) {
+  .professional-entry:not(:has([data-entry-appearance][open]))[data-presentation='web'][data-entry-contrast='true']:not([data-entry-embedded]) .professional-entry-company-group:has([data-company-section='team']) > li:not(:has(> [data-company-section='team'])),
+  .professional-entry:not(:has([data-entry-appearance][open]))[data-presentation='web'][data-entry-contrast='true']:not([data-entry-embedded]) [data-company-section='team'] > :is(summary, .professional-entry-company-panel) {
     box-shadow: inset 2px 0 0 var(--entry-rule), inset -2px 0 0 var(--entry-rule);
   }
-  .professional-entry[data-presentation='web'][data-entry-theme][data-entry-contrast='true']:not([data-entry-embedded]) [data-company-section='team'] > summary {
+  .professional-entry:not(:has([data-entry-appearance][open]))[data-presentation='web'][data-entry-theme][data-entry-contrast='true']:not([data-entry-embedded]) [data-company-section='team'] > summary {
     box-shadow: inset 2px 0 0 var(--entry-rule), inset -2px 0 0 var(--entry-rule), inset 0 2px 0 var(--entry-rule);
   }
-  .professional-entry[data-presentation='web'][data-entry-contrast='true']:not([data-entry-embedded]) [data-company-section='team'][open] > .professional-entry-company-panel {
+  .professional-entry:not(:has([data-entry-appearance][open]))[data-presentation='web'][data-entry-contrast='true']:not([data-entry-embedded]) [data-company-section='team'][open] > .professional-entry-company-panel {
     background-image: linear-gradient(var(--entry-rule), var(--entry-rule));
     background-position: left bottom;
     background-size: calc((100% + var(--entry-wide-gap)) / 2) 2px;
     background-repeat: no-repeat;
   }
-  .professional-entry[data-presentation='web'][data-entry-contrast='true']:not([data-entry-embedded]) .professional-entry-company-group:has([data-company-section='team']) > li:last-child {
+  .professional-entry:not(:has([data-entry-appearance][open]))[data-presentation='web'][data-entry-contrast='true']:not([data-entry-embedded]) .professional-entry-company-group:has([data-company-section='team']) > li:last-child {
     box-shadow: inset 2px 0 0 var(--entry-rule), inset -2px 0 0 var(--entry-rule), inset 0 -2px 0 var(--entry-rule);
   }
   @media (forced-colors: active) {
-    .professional-entry-company-group > li:has(> [data-company-section='team']) { border: 0; }
-    [data-company-section='team'] > :is(summary, .professional-entry-company-panel) { border: 1px solid CanvasText; }
+    .professional-entry:not(:has([data-entry-appearance][open])) .professional-entry-company-group > li:has(> [data-company-section='team']) { border: 0; }
+    .professional-entry:not(:has([data-entry-appearance][open])) [data-company-section='team'] > :is(summary, .professional-entry-company-panel) { border: 1px solid CanvasText; }
+  }
+  /* Expanded Appearance owns only the left column; company rows keep their 16px gap. */
+  .professional-entry-frame:has([data-entry-appearance][open]) .professional-entry-company-groups {
+    display: grid;
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    align-content: start;
+  }
+  .professional-entry-frame:has([data-entry-appearance][open]) .professional-entry-company-group:first-child {
+    grid-column: auto;
+    grid-row: auto;
   }
 }
 .professional-entry[data-presentation='web'] .professional-entry-team {
