@@ -141,20 +141,43 @@ test('both presentations expose nine native company disclosures with distinct ic
 test('both entry presentations apply appearance tokens through the same persisted settings callbacks', () => {
  for (const presentation of ['mobile', 'web']) {
   const h = fixture(true, presentation), first = h.render();
+  const scrollRequests = [];
+  const previewIn = tree => {
+    const preview = nodes(tree).find(n => n.props.className?.split(' ').includes('professional-entry-translucency-preview'));
+    assert.ok(preview, 'Both presentations expose the inline translucency sample');
+    assert.equal(preview.type, 'figure');
+    assert.equal(preview.props['aria-label'], 'Translucency preview');
+    assert.ok(nodes(preview).some(n => n.props['aria-hidden'] === 'true'), 'The decorative pattern is hidden from assistive technology');
+    assert.equal(nodes(preview).some(n => ['button', 'input', 'select', 'textarea'].includes(n.type)
+      || n.type === 'a' && n.props.href || n.props.tabIndex >= 0
+      || ['button', 'switch', 'radio'].includes(n.props.role) || n.props.onClick || n.props.onKeyDown), false,
+    'The sample adds no controls or keyboard stops');
+    const ref = Object.getOwnPropertyDescriptor(preview.props, 'ref')?.value ?? preview.ref;
+    assert.ok(ref && typeof ref === 'object', 'The sample owns a visibility target without depending on hook order');
+    ref.current = { scrollIntoView(options) { scrollRequests.push({ ...options }); }, focus() { assert.fail('Preview visibility must not move focus'); } };
+    return preview;
+  };
+  previewIn(first);
   assert.equal(first.props['data-entry-theme'], 'light');
   const modes = nodes(first).find(n => n.props.role === 'radiogroup' && n.props['aria-label'] === 'Appearance');
   assert.ok(modes);
   nodes(modes).find(n => words(n) === 'Dark' && n.type === 'button').props.onClick();
+  assert.deepEqual(scrollRequests, [], 'Changing mode does not scroll to the sample');
   let tree = h.render();
+  previewIn(tree);
   assert.equal(tree.props['data-entry-theme'], 'dark');
   const controls = nodes(tree).find(n => n.type === 'appearance-controls');
   assert.equal(controls.props.idPrefix, 'entry', 'Home controls cannot share signup field IDs');
-  assert.equal(controls.props.showPreview, false, 'The actual home surface is the preview');
+  assert.equal(controls.props.showPreview, false, 'The entry owns its sample without enabling the shared signup preview');
   controls.props.onAccentColorChange('#A550D8');
   controls.props.onHighContrastChange(true);
+  assert.deepEqual(scrollRequests, [], 'Accent and contrast changes do not scroll to the sample');
   controls.props.onReduceTranslucencyChange(true);
+  assert.deepEqual(scrollRequests, [{ block: 'nearest' }]);
   controls.props.onSystemGrayChange('gray4');
+  assert.deepEqual(scrollRequests, [{ block: 'nearest' }], 'Changing system grey does not request another scroll');
   tree = h.render();
+  previewIn(tree);
   assert.equal(tree.props['data-entry-contrast'], true);
   assert.equal(tree.props['data-entry-solid'], true);
   assert.equal(tree.props.style['--accent-primary'], presentation==='web'?'#A550D8':'#BF5AF2', 'WEB dark keeps the effective accent while MOBILE retains its theme mapping');
@@ -162,6 +185,12 @@ test('both entry presentations apply appearance tokens through the same persiste
   assert.equal(tree.props.style['--navigation-surface'], '#3A3A3C');
   assert.equal(nodes(tree).some(n => n.props.role === 'status' && words(n) === 'High contrast strengthens text and borders.'), true);
   assert.deepEqual(JSON.parse(JSON.stringify(h.appearanceCalls)), [{ mode: 'dark' }, { accentColor: '#A550D8' }, { highContrast: true }, { reduceTranslucency: true }, { systemGray: 'gray4' }]);
+  nodes(tree).find(n => n.type === 'appearance-controls').props.onReduceTranslucencyChange(false);
+  assert.deepEqual(scrollRequests, [{ block: 'nearest' }, { block: 'nearest' }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(h.appearanceCalls.at(-1))), { reduceTranslucency: false });
+  const restored = h.render();
+  previewIn(restored);
+  assert.equal(restored.props['data-entry-solid'], false);
   assert.deepEqual(h.calls, []);
   assert.ok(h.presentationCalls.every(mode => mode === presentation));
  }
