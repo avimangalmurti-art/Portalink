@@ -173,6 +173,13 @@ export function interfaceAppearanceKey(presentation: Presentation, scope: Appear
 
 /** Legacy values are a starting snapshot only; new choices never write them. */
 export function readInterfaceAppearance(presentation: Presentation, scope: AppearanceScope = 'platform'): InterfaceAppearance {
+  const fallbackMode = readDeviceAppearanceMode();
+  // The palette runs light-to-dark in Dark mode and dark-to-light in Light mode.
+  const startingSystemGray = (mode: StoredAppearanceMode) => {
+    const brightest = presentation === 'web' && resolveAppearance(mode) === 'dark' ? 'gray' : 'gray6';
+    const stored = readNavSystemGray(brightest);
+    return presentation === 'web' && !/^gray(?:[2-6])?$/.test(stored) ? brightest : stored;
+  };
   const fallback: InterfaceAppearance = scope === 'public' && presentation === 'mobile' ? {
     ...readInterfaceAppearance(presentation),
     publicAccentColor: undefined,
@@ -180,20 +187,21 @@ export function readInterfaceAppearance(presentation: Presentation, scope: Appea
     highContrast: false,
     reduceTranslucency: false,
   } : {
-    mode: readDeviceAppearanceMode(),
+    mode: fallbackMode,
     accentColor: readAccentColor('#FF375F'),
-    systemGray: readNavSystemGray('gray6'),
+    systemGray: startingSystemGray(fallbackMode),
     highContrast: readHighContrast(false),
     reduceTranslucency: readReduceTranslucency(false),
   };
   try {
     const value = JSON.parse(read(interfaceAppearanceKey(presentation, scope)) ?? 'null');
     if (!value || typeof value !== 'object' || Array.isArray(value)) return fallback;
+    const mode: StoredAppearanceMode = ['light', 'dark', 'auto'].includes(value.mode) ? value.mode : fallback.mode;
     return {
-      mode: ['light', 'dark', 'auto'].includes(value.mode) ? value.mode : fallback.mode,
+      mode,
       accentColor: typeof value.accentColor === 'string' && /^#[\da-f]{6}$/i.test(value.accentColor) ? value.accentColor : fallback.accentColor,
       publicAccentColor: typeof value.publicAccentColor === 'string' && /^#[\da-f]{6}$/i.test(value.publicAccentColor) ? value.publicAccentColor : undefined,
-      systemGray: typeof value.systemGray === 'string' && /^gray(?:[2-6])?$/.test(value.systemGray) ? value.systemGray : fallback.systemGray,
+      systemGray: typeof value.systemGray === 'string' && /^gray(?:[2-6])?$/.test(value.systemGray) ? value.systemGray : presentation === 'web' ? startingSystemGray(mode) : fallback.systemGray,
       highContrast: typeof value.highContrast === 'boolean' ? value.highContrast : fallback.highContrast,
       reduceTranslucency: typeof value.reduceTranslucency === 'boolean' ? value.reduceTranslucency : fallback.reduceTranslucency,
       ...(presentation === 'web' ? {

@@ -453,6 +453,7 @@ function compile(path, imports, globals) {
       '../presentation/usePresentation': { PresentationContext: { Provider: 'presentation-provider' } },
       '../components/auth/ProfessionalEntry': { ProfessionalEntry: 'professional-entry' },
       '../components/ui/MobileStartupSplash': { MobileStartupSplash: 'mobile-splash' },
+      '../components/ui/StartupArtwork': { StartupArtwork: 'startup-artwork' },
       ...imports,
     };
     globals = { Event: class { constructor(type) { this.type = type; } }, document: { getElementById: () => null }, ...globals,
@@ -1151,7 +1152,7 @@ test('authenticated handoff replaces company entry with visible, focus-contained
 test('legacy embedded auth artwork stays intact beside the new MOBILE first-paint stage', () => {
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   const { MOBILE_PRESENTATION_QUERY } = compile('../src/presentation/useViewportPresentation.ts', { react: React });
-  const preboot = html.match(/<div id="portalink-preboot"[\s\S]*?<\/div>/)?.[0];
+  const preboot = html.slice(html.indexOf('<div id="portalink-preboot"'), html.indexOf('<script type="module" src="/src/index.tsx"'));
   assert.ok(preboot);
   const inline = preboot.match(/<img src="(data:image\/webp;base64,[^"]+)"/)?.[1];
   const { SPLASH_POSTER_DATA_URL } = sourceModule('src/components/ui/splashPoster.ts');
@@ -1199,7 +1200,8 @@ test('desktop startup waits for restoration and the full opening; navigation and
   let [app, presence, waiting] = render();
   if (initializing) {
     assert.equal(app, null); assert.equal(presence.props.children, null);
-    assert.equal(waiting.props.children.type, 'loading', 'Unknown session state keeps a neutral canvas instead of guessing the audience.');
+    assert.equal(waiting.type, 'startup-artwork', 'Unknown session state shows a static frame without selecting a timed intro.');
+    assert.equal(waiting.props.presentation, 'web');
     auth.isInitializing = false; render(); [app, presence] = render();
   }
   const intro = presence.props.children;
@@ -1269,8 +1271,8 @@ test('shared entry bypasses every intro on both platforms while respecting sessi
     const h=sharedBootstrap({presentation,authenticated});
     assert.equal(h.render(),null);
     assert.equal(h.app,null,'shared entry still waits for real session restoration');
-    assert.equal(h.waiting.props.children.type,'loading');
-    assert.equal(h.waiting.props.children.props.label,'Opening shared content…');
+    assert.equal(h.waiting.type,'startup-artwork');
+    assert.equal(h.waiting.props.presentation,presentation);
     h.auth.isInitializing=false;
     assert.equal(h.render(),null);
     assert.equal(h.app,null,'Every shared address remains in the public application on either presentation');
@@ -1280,8 +1282,9 @@ test('shared entry bypasses every intro on both platforms while respecting sessi
     h.setPresentation(presentation==='mobile'?'web':'mobile');
     assert.equal(h.render(),null,'rotation cannot introduce a skipped intro');
     h.auth.isInitializing=true;
-    assert.equal(h.render(),null,'a session refresh keeps shared entry free of branded media');
-    assert.equal(h.waiting.props.children.type,'loading');
+    assert.equal(h.render(),null,'a session refresh cannot introduce a timed intro into shared entry');
+    assert.equal(h.waiting.type,'startup-artwork');
+    assert.equal(h.waiting.props.presentation,presentation==='mobile'?'web':'mobile');
     h.auth.isInitializing=false;
     assert.equal(h.render(),null); assert.equal(h.app,null);
   }
@@ -1393,7 +1396,7 @@ test('MOBILE waits neutrally for authentication then completes Hello World befor
   for (const search of ['', '?welcome=1']) {
     const h = sharedBootstrap({ path: '/', search, homeReady: false });
     assert.equal(h.render(), null); assert.equal(h.app, null);
-    assert.equal(h.waiting.props.children.props['aria-label'], 'Opening Portalink…'); assert.equal(h.homeTimerCount, 0);
+    assert.equal(h.waiting.type, 'startup-artwork'); assert.equal(h.waiting.props.presentation, 'mobile'); assert.equal(h.homeTimerCount, 0);
     h.auth.isInitializing = false;
     const opening = h.render(); assert.equal(opening.type, 'splash'); assert.equal(opening.props.landing, undefined);
     assert.equal(h.app.type, 'app'); opening.props.onComplete();
@@ -1438,15 +1441,13 @@ test('restored accounts choose their platform Earth intro after restoration and 
 });
 
 
-test('main MOBILE waits with the standard accessible indicator before selecting its opening', () => {
+test('main MOBILE and WEB wait on static artwork without starting their audience intro', () => {
   const h = sharedBootstrap({ path: '/messages', search: '', authenticated: true });
-  assert.equal(h.render(), null); const status = h.waiting.props.children;
-  assert.equal(h.app, null); assert.equal(status.type, 'div'); assert.equal(status.props.role, 'status');
-  assert.equal(status.props['aria-live'], 'polite'); assert.equal(status.props['aria-label'], 'Opening Portalink…');
-  assert.equal(status.props.children.type, 'span'); assert.equal(status.props.children.props.className, 'premium-media-loading-mark block');
-  assert.equal(status.props.children.props['aria-hidden'], 'true');
-  h.setPresentation('web'); h.render(); assert.equal(h.waiting.props.children.type, 'loading');
-  h.setPresentation('mobile'); h.render(); assert.equal(h.waiting.props.children.type, 'div');
+  assert.equal(h.render(), null); assert.equal(h.app, null);
+  assert.equal(h.waiting.type, 'startup-artwork'); assert.equal(h.waiting.props.presentation, 'mobile');
+  assert.equal(h.waiting.props.onComplete, undefined, 'Static artwork cannot own or finish the later intro');
+  h.setPresentation('web'); h.render(); assert.equal(h.waiting.type, 'startup-artwork'); assert.equal(h.waiting.props.presentation, 'web');
+  h.setPresentation('mobile'); h.render(); assert.equal(h.waiting.type, 'startup-artwork'); assert.equal(h.waiting.props.presentation, 'mobile');
   h.auth.isInitializing = false; const opening = h.render(); assert.equal(opening.type, 'mobile-splash');
   assert.equal(h.app.type, 'app'); opening.props.onComplete(); assert.equal(h.render(), null);
   assert.equal(h.waiting, false); assert.equal(h.requested.length, 0);
@@ -1462,7 +1463,7 @@ test('a restored MOBILE audience stays workspace through later session revalidat
   assert.equal(h.app.props.homeStartupPending, false); assert.equal(h.waiting, false);
   assert.equal(h.requested.length, 0); assert.equal(h.homeError, false);
   h.auth.isInitializing = true; assert.equal(h.render(), null); assert.equal(h.app, null);
-  assert.equal(h.waiting.props.children.props['aria-label'], 'Opening Portalink…');
+  assert.equal(h.waiting.type, 'startup-artwork'); assert.equal(h.waiting.props.presentation, 'mobile');
   h.auth.isInitializing = false; assert.equal(h.render(), null); assert.equal(h.app.type, 'app');
 });
 
@@ -1558,7 +1559,7 @@ test('returning MOBILE sessions finish their intro then enter unready Home witho
   assert.equal(h.render(),null);assert.equal(h.homeTimerCount,0);
   h.setPresentation('web');assert.equal(h.render(),null);h.setPresentation('mobile');assert.equal(h.render(),null);
   h.auth.isInitializing=true;assert.equal(h.render(),null);assert.equal(h.app,null);
-  assert.equal(h.waiting.props.children.props['aria-label'],'Opening Portalink…');
+  assert.equal(h.waiting.type,'startup-artwork'); assert.equal(h.waiting.props.presentation,'mobile');
   h.auth.isInitializing=false;assert.equal(h.render(),null);assert.equal(h.app.type,'app');
 });
 test('an opening WEB visit retains Home readiness and retry ownership after rotation to MOBILE', () => {
