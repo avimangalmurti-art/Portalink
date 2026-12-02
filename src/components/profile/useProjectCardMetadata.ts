@@ -18,7 +18,12 @@ export function useProjectCardMetadata(surface: RefObject<HTMLDivElement | null>
       .map(cell => [cell.dataset.projectCardKey, cell]));
     const heights = Object.fromEntries(keys.map(key => {
       const footer = byKey.get(key)?.querySelector<HTMLElement>('[data-project-card-metadata]');
-      const height = footer?.getBoundingClientRect().height ?? 0;
+      const card = footer?.closest?.<HTMLElement>('.project-preview-card');
+      const scale = card && typeof getComputedStyle === 'function' ? getComputedStyle(card).scale?.trim().split(/\s+/) : undefined;
+      const ownScale = Number(scale?.[1] ?? scale?.[0]);
+      // Individual card scale is a hover presentation, not new row geometry.
+      // Keep ancestor transforms/zoom in the measured box exactly as before.
+      const height = (footer?.getBoundingClientRect().height ?? 0) / (Number.isFinite(ownScale) && ownScale > 0 ? ownScale : 1);
       const margin = footer && typeof getComputedStyle === 'function' ? parseFloat(getComputedStyle(footer).marginTop) || 0 : 0;
       return [key, height > 0 ? height + margin : 0];
     }));

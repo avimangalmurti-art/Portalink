@@ -46,12 +46,22 @@ function fixture() {
   };
   const footers = new Map();
   const footer = key => {
-    if (!footers.has(key)) footers.set(key, { key, getBoundingClientRect: () => ({ height: boxes.get(key)?.height ?? 0 }) });
+    if (!footers.has(key)) {
+      const card = { key, card: true };
+      footers.set(key, { key,
+        closest: selector => selector === '.project-preview-card' ? card : null,
+        getBoundingClientRect: () => {
+          const box = boxes.get(key);
+          return { height: (box?.height ?? 0) * (box?.scale ?? 1) * (box?.outerScale ?? 1) };
+        },
+      });
+    }
     return footers.get(key);
   };
   const ref = { current: root };
   const { useProjectCardMetadata } = sourceModule('src/components/profile/useProjectCardMetadata.ts', { react }, {
-    getComputedStyle: node => ({ marginTop: `${boxes.get(node.key)?.margin ?? 0}px` }),
+    getComputedStyle: node => node.card ? { scale: boxes.get(node.key)?.scale === undefined ? 'none' : String(boxes.get(node.key).scale) }
+      : { marginTop: `${boxes.get(node.key)?.margin ?? 0}px` },
     window: { requestAnimationFrame: callback => { frames.set(++frameId, callback); return frameId; }, cancelAnimationFrame: id => frames.delete(id) },
     ResizeObserver: class {
       constructor(callback) { this.callback = callback; this.observed = []; observers.push(this); }
@@ -93,6 +103,44 @@ test('footer measurement includes only its natural box and small top gap, never 
   h.render();
   assert.equal(h.result.heights, unchanged, 'An unchanged render must not grow a settling history or allocate geometry');
   assert.equal(h.result.compact, false);
+});
+
+test('hover and in-flight card scale cannot feed observer changes back into packing or compact mode', () => {
+  const h = fixture();
+  h.state.scope = 'web:7:1280'; h.render(); h.paint();
+  const natural = h.result.heights;
+  for (const scale of [1.02, 1.012, 1.003, 1, 1.02, 1.008, 1, 1.02, 1]) {
+    h.boxes.get('a').scale = scale;
+    h.resize();
+    const scheduled = h.frames.size;
+    h.mutate();
+    assert.equal(h.frames.size, scheduled, 'Late mutation reuses the resize measurement frame');
+    h.paint();
+    assert.equal(h.result.heights, natural, 'A visual scale does not allocate new packing measurements');
+    assert.deepEqual(plain(h.result.heights), { a: 56, b: 70 });
+    assert.deepEqual(Array.from(h.result.compactKeys), [], 'Hover cycles do not look like wrapping oscillation');
+  }
+  h.boxes.get('a').scale = 1.02;
+  h.boxes.get('a').height = 72.25;
+  h.resize(); h.mutate(); h.paint();
+  assert.deepEqual(plain(h.result.heights), { a: 78.25, b: 70 }, 'A real footer resize still reaches row packing during hover');
+  assert.equal(h.result.compact, false);
+  h.dispose();
+});
+
+test('removing own-card hover scale preserves ancestor transform or zoom geometry and the existing top gap', () => {
+  const h = fixture();
+  h.boxes.get('a').outerScale = 1.25;
+  h.boxes.get('a').scale = 1.02;
+  h.boxes.get('b').outerScale = .8;
+  h.resize(); h.paint();
+  assert.deepEqual(plain(h.result.heights), { a: 68.5, b: 57.2 });
+  const before = h.result.heights;
+  h.boxes.get('a').scale = 1;
+  h.mutate(); h.paint();
+  assert.equal(h.result.heights, before);
+  assert.equal(h.result.compact, false);
+  h.dispose();
 });
 
 test('retained hidden or zero-width walls preserve visible measurements until shown again', () => {
