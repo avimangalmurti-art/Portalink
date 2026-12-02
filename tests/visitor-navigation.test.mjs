@@ -1816,7 +1816,7 @@ test('shared catalogues persist platform mode with scoped WEB-dark defaults whil
       assert.ok(tree.props.className.includes('high-contrast'));
       assert.ok(tree.props.className.includes('reduce-translucency'));
       // WEB dark has a separate viewer default; light and MOBILE retain the creator accent.
-      const expectedAccent = presentation === 'web' && theme === 'dark' ? '#3a83f7' : publicAppearance.accentColor;
+      const expectedAccent = presentation === 'web' && theme === 'dark' ? '#FF375F' : publicAppearance.accentColor;
       assert.equal(tree.props.style['--accent-color'], expectedAccent);
       assert.equal(one(tree, 'SharedProfileSidebar').props.theme, theme);
     };

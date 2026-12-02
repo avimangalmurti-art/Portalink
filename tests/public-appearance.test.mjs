@@ -25,6 +25,7 @@ function publicModule(storage = new Map(), dark = false) {
 
 test('public appearance validates the existing gray/mode vocabulary and rejects injected CSS', () => {
   const { api } = publicModule();
+  assert.deepEqual(plain(api.DEFAULT_PUBLIC_APPEARANCE), { accentColor: '#FF375F', systemGray: 'gray6', mode: 'auto' });
   assert.deepEqual(plain(api.normalizePublicAppearance(A)), A);
   for (const invalid of [null, {}, [], { ...A, accentColor: 'url(evil)' }, { ...A, systemGray: 'gray99' }, { ...A, mode: 'blue' }]) {
     assert.equal(api.normalizePublicAppearance(invalid), null);
@@ -106,13 +107,19 @@ function hookHarness(initial = A, initialStatus = 'ready', initialPalette) {
 }
 
 test('existing creator settings load without being overwritten by local defaults', async () => {
-  const h = hookHarness();
-  assert.deepEqual(plain(h.render().appearance), A);
-  await h.render().flush();
-  assert.equal(h.writes.length, 0);
+  for (const savedAppearance of [A, B, { ...B, accentColor: '#123456' }]) {
+    const h = hookHarness(savedAppearance);
+    assert.deepEqual(plain(h.render().appearance), savedAppearance);
+    await h.render().flush();
+    assert.equal(h.writes.length, 0);
+  }
 });
 
 test('a reloaded personal palette seeds only unsaved branding, never a saved creator profile', async () => {
+  const fresh = hookHarness(null);
+  assert.deepEqual(plain(fresh.render().appearance), { accentColor: '#FF375F', systemGray: 'gray6', mode: 'auto' });
+  await fresh.render().flush();
+  assert.equal(fresh.writes[0][1].accentColor, '#FF375F');
   const storage = new Map([['portalinknetworks.interfaceAppearance.mobile', JSON.stringify({ accentColor: B.accentColor, systemGray: B.systemGray })]]);
   const { preferences } = publicModule(storage);
   const { accentColor, systemGray } = preferences.readInterfaceAppearance('mobile');
