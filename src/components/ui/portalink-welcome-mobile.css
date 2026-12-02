@@ -73,10 +73,6 @@
   max-height: none;
   object-fit: contain;
 }
-@media (min-height: 561px) {
-  /* The supplied clip contains generous blank margins around the artwork. */
-  [data-presentation='mobile'].portalink-splash[data-share-landing] .portalink-splash-media { transform: scale(1.4); }
-}
 [data-presentation='mobile'] .mobile-share-landing-actions {
   position: relative;
   z-index: 1;
@@ -127,7 +123,7 @@
 /* A welcome is the same full-viewport scene even inside a themed visitor dialog. */
 html:has(.portalink-splash[data-presentation='mobile'][data-share-landing]) { overflow: hidden !important; }
 #root .portalink-splash[data-presentation='mobile'][data-share-landing] {
-  background: #fdffff !important;
+  background: var(--portalink-splash-background, #fdffff) !important;
   width: 100vw;
   border: 0 !important;
   border-radius: 0 !important;
