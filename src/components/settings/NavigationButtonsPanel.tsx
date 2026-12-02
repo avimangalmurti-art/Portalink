@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import { useReducedMotion } from 'framer-motion';
 import { CheckIcon, ChevronRightIcon, RotateCcwIcon } from 'lucide-react';
 import { findNavAccent, findSystemGray, isLightSurface, navAccents, systemGrays } from '../../data/navButtonTokens';
-import { DEFAULT_WEB_DARK_ACCENT_COLOR, type AppearanceTheme, type StoredAppearanceMode } from '../../utils/appearancePreferences';
+import { WEB_DARK_BLUE_ACCENT_COLOR, type AppearanceTheme, type StoredAppearanceMode } from '../../utils/appearancePreferences';
 import { usePresentation } from '../../presentation/usePresentation';
 import { InterfaceIcon } from '../ui/InterfaceIcon';
 import { AppearanceSwitch } from '../ui/AppearanceSwitch';
@@ -66,8 +66,8 @@ export function NavigationButtonsPanel({
   const [layoutWasReset, setLayoutWasReset] = useState(false);
   const shouldReduceMotion = useReducedMotion();
   const isWebDark = usePresentation() === 'web' && theme === 'dark';
-  const accents = isWebDark ? navAccents.map(option => option.id === 'blue' ? { ...option, dark: DEFAULT_WEB_DARK_ACCENT_COLOR } : option) : navAccents;
-  const activeAccent = isWebDark && accentColor.toLowerCase() === DEFAULT_WEB_DARK_ACCENT_COLOR
+  const accents = isWebDark ? navAccents.map(option => option.id === 'blue' ? { ...option, dark: WEB_DARK_BLUE_ACCENT_COLOR } : option) : navAccents;
+  const activeAccent = isWebDark && accentColor.toLowerCase() === WEB_DARK_BLUE_ACCENT_COLOR
     ? accents.find(option => option.id === 'blue') ?? findNavAccent(accentColor) : findNavAccent(accentColor);
   const activeAppearance = appearanceOptions.find((option) => option.mode === appearanceMode)?.label ?? 'System';
   const activeSystemGray = findSystemGray(systemGray);
