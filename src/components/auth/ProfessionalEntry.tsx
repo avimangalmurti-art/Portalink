@@ -9,6 +9,7 @@ import { handleRadioGroupKeyDown } from '../../utils/radioGroupKeyboard';
 import { MobileOnboardingAppearance } from './MobileOnboarding';
 import { CityClock } from './CityClock';
 import { useEntryCentering } from './useEntryCentering';
+import { useEntryHover } from './useEntryHover';
 import './professional-entry.css';
 
 const teamMembers = [
@@ -91,6 +92,7 @@ export function ProfessionalEntry({ ready = true, embedded = false, onCreate, on
   const presentation = usePresentation();
   const previewHost = useRef<HTMLElement>(null);
   useEntryCentering(previewHost, presentation === 'web' && !embedded);
+  useEntryHover(previewHost, presentation === 'web' && ready);
   const appearance = useDeviceAppearance(presentation);
   const { theme, highContrast, reduceTranslucency, systemGray } = appearance;
   const selectedAccent = presentation === 'web' && theme === 'dark' ? appearance.accentColor : findNavAccent(appearance.accentColor)[theme];
@@ -106,17 +108,17 @@ export function ProfessionalEntry({ ready = true, embedded = false, onCreate, on
     </div>
   </div>;
   const accountActions = <div className="professional-entry-account-actions" role="group" aria-label="Account options">
-    <button type="button" className="professional-entry-create" data-keep-color="" disabled={!ready} onClick={onCreate}>
+    <button type="button" className="professional-entry-create" data-entry-hover-row={presentation === 'web' ? '' : undefined} data-keep-color="" disabled={!ready} onClick={onCreate}>
       <span className="professional-entry-company-icon" aria-hidden="true"><UserPlus size={20} strokeWidth={1.9} /></span><span className="professional-entry-company-title">Create account</span><ChevronRight className="professional-entry-company-chevron" size={18} aria-hidden="true" />
     </button>
-    <button type="button" className="professional-entry-signin" disabled={!ready} onClick={onSignIn}>
+    <button type="button" className="professional-entry-signin" data-entry-hover-row={presentation === 'web' ? '' : undefined} disabled={!ready} onClick={onSignIn}>
       <span className="professional-entry-company-icon" aria-hidden="true"><LogIn size={20} strokeWidth={1.9} /></span><span className="professional-entry-company-title">Sign in</span><ChevronRight className="professional-entry-company-chevron" size={18} aria-hidden="true" />
     </button>
   </div>;
   const appearanceSection = <ul className="professional-entry-company-sections professional-entry-appearance-sections" aria-label="Appearance options">
     <li className="professional-entry-appearance-item">
       <details data-entry-appearance="">
-        <summary>
+        <summary data-entry-hover-row={presentation === 'web' ? '' : undefined}>
           <span className="professional-entry-company-icon" aria-hidden="true"><SunMoon size={20} strokeWidth={1.9} /></span>
           <span className="professional-entry-company-title">Appearance</span>
           <ChevronRight className="professional-entry-company-chevron" size={18} aria-hidden="true" />
@@ -139,7 +141,7 @@ export function ProfessionalEntry({ ready = true, embedded = false, onCreate, on
   </ul>;
   const companyItems = companySections.map(section => <li key={section.id}>
     <details data-company-section={section.id}>
-      <summary>
+      <summary data-entry-hover-row={presentation === 'web' ? '' : undefined}>
         <span className="professional-entry-company-icon" aria-hidden="true"><section.icon size={20} strokeWidth={1.9} /></span>
         <span className="professional-entry-company-title">{section.title}</span>
         <ChevronRight className="professional-entry-company-chevron" size={18} aria-hidden="true" />
@@ -172,14 +174,14 @@ export function ProfessionalEntry({ ready = true, embedded = false, onCreate, on
       <div className="professional-entry-mobile-header">{companyCard}</div>
       <div className="professional-entry-main">
         <section className="professional-entry-copy" aria-label="Portalink Networks Inc.">
-          <div className="professional-entry-account-settings" role="group" aria-label="Account and appearance options">
+          <div className="professional-entry-account-settings" data-entry-hover-group={presentation === 'web' ? 'account' : undefined} role="group" aria-label="Account and appearance options">
             {accountActions}
             {appearanceSection}
           </div>
         </section>
         <div className="professional-entry-company-groups" role="group" aria-label="Explore Portalink and the company">
-          <ul className="professional-entry-company-sections professional-entry-company-group" aria-label="About Portalink and the platform">{companyItems.slice(0, 6)}</ul>
-          <ul className="professional-entry-company-sections professional-entry-company-group" aria-label="Team, careers and privacy">{companyItems.slice(6)}</ul>
+          <ul className="professional-entry-company-sections professional-entry-company-group" data-entry-hover-group={presentation === 'web' ? 'platform' : undefined} aria-label="About Portalink and the platform">{companyItems.slice(0, 6)}</ul>
+          <ul className="professional-entry-company-sections professional-entry-company-group" data-entry-hover-group={presentation === 'web' ? 'company' : undefined} aria-label="Team, careers and privacy">{companyItems.slice(6)}</ul>
         </div>
       </div>
     </div>
