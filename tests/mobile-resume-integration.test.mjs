@@ -280,6 +280,7 @@ function bootstrapFixture({ pathname = '/', search = '', hash = '', mobile = tru
     '../components/ui/PortalinkSplashLoader': { PortalinkSplashLoader: 'splash' }, '../components/ui/StateViews': { ErrorState: 'error', LoadingState: 'loading' },
     '../components/ui/DesktopStartupSplash': { DesktopStartupSplash: 'desktop-splash' },
     '../components/ui/MobileStartupSplash': { MobileStartupSplash: 'mobile-splash' },
+    '../components/ui/StartupArtwork': { StartupArtwork: 'startup-artwork' },
     '../components/auth/ProfessionalEntry': { ProfessionalEntry: 'professional-entry' },
     '../presentation/usePresentation': { PresentationContext: { Provider: 'presentation-provider' } },
     '../contexts/AuthContext': { useAuth: () => auth }, './routes': { routes, buildPath: () => '/share/profile' }, './splashLifecycle': { PORTALINK_SPLASH_EXIT_EVENT: 'splash-exit' },

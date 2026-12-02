@@ -202,6 +202,7 @@ test('public bootstrap honors a newly opened creator link while retaining guest 
     window: { location: { replace: path => redirects.push(path) }, sessionStorage: { getItem: k => storage.get(k), setItem: (k,v) => storage.set(k,v) }, setTimeout: () => 1 },
     require: name => name.endsWith('/sharedSettings') ? { sharedSettingsPath: () => undefined } : name.endsWith('/shareModel') ? shareModel : name === 'react' ? fakeReact : name === 'react-router-dom' ? router : name.includes('AuthContext') ? { useAuth: () => ({ isAuthenticated: false, isInitializing: false }) }
       : name.includes('useViewportPresentation') ? { useViewportPresentation: () => 'web' }
+      : name.endsWith('/StartupArtwork') ? { StartupArtwork: 'startup-artwork' }
       : name.includes('useMobileInstall') ? { useMobileInstallCapture() {} }
       : name.includes('useMobileResumeSession') ? { useMobileResumeSession: () => ({ resumeTo: null, launchRecord: null }) }
       : name.includes('MobileResumeContext') ? { MobileResumeProvider: 'resume-provider' }

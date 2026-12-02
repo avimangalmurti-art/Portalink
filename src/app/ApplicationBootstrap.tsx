@@ -8,7 +8,8 @@ import { PortalinkSplashLoader } from '../components/ui/PortalinkSplashLoader';
 import { DesktopStartupSplash } from '../components/ui/DesktopStartupSplash';
 import { MobileStartupSplash } from '../components/ui/MobileStartupSplash';
 import { ProfessionalEntry } from '../components/auth/ProfessionalEntry';
-import { ErrorState, LoadingState } from '../components/ui/StateViews';
+import { ErrorState } from '../components/ui/StateViews';
+import { StartupArtwork } from '../components/ui/StartupArtwork';
 import { useAuth } from '../contexts/AuthContext';
 import { buildPath, routes } from './routes';
 import { PORTALINK_SPLASH_EXIT_EVENT } from './splashLifecycle';
@@ -270,11 +271,7 @@ export function ApplicationBootstrap() {
             onForgotPassword: () => startAccount('forgotPassword'),
           } : undefined} /> : null}
       </AnimatePresence>
-      {(selectingIntro || (isSharedView || timedIntroEnded) && auth.isInitializing) && <div data-presentation={presentation} className="portalink-startup-wait fixed inset-0 grid min-h-[100dvh] place-items-center bg-[var(--surface-canvas)]">
-        {presentation === 'mobile' && !isSharedView
-          ? <div role="status" aria-live="polite" aria-label="Opening Portalink…"><span className="premium-media-loading-mark block" aria-hidden="true" /></div>
-          : <LoadingState label={isSharedView ? 'Opening shared content…' : 'Opening Portalink…'} />}
-      </div>}
+      {(selectingIntro || (isSharedView || timedIntroEnded) && auth.isInitializing) && <StartupArtwork presentation={presentation} />}
       {showHomeRetry && <div data-home-startup-retry="" data-presentation={presentation} className="portalink-startup-wait fixed inset-0 z-[1000] grid min-h-[100dvh] place-items-center bg-[var(--surface-canvas)]"><ErrorState title="Home could not finish loading" description="Check your connection and try again." onRetry={retryHome} /></div>}
       {canReopenHome && !plainHome && foregroundOpening !== null && foregroundOpening.from === locationKey && <Navigate replace to={routes.home.path} />}
     </>;
