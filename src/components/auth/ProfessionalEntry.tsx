@@ -14,7 +14,8 @@ import './professional-entry.css';
 const teamMembers = [
   { name: 'aviwashere', image: '/team/aviwashere-299d5a86e64f.jpg', width: 905, height: 1280 },
   { name: 'VennCo', image: '/team/vennco-b0888d06a92c.jpg', width: 1024, height: 1280 },
-  { name: 'Barely Passed', image: '/team/barely-passed-42d7f0109859.png', width: 724, height: 1024 },
+  { name: 'Barely Passed', image: '/team/barely-passed-cef9f8c82e48.jpg', width: 1024, height: 1280 },
+  { name: 'iNet', image: '/team/inet-a4db4690f0eb.jpg', width: 1024, height: 1280 },
 ];
 
 const companySections = [
