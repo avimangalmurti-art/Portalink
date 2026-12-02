@@ -8,7 +8,7 @@ import {
 } from './mobileSplashMotion';
 import './mobile-startup-splash.css';
 
-type Props = { onComplete: () => void; hidden?: boolean; introCompleted?: boolean };
+type Props = { onComplete: () => void; hidden?: boolean; introCompleted?: boolean; loading?: boolean };
 type MeasuredTarget = { node: HTMLElement; target: MobileSplashTarget };
 
 function restoreNativeGlobe() {
@@ -17,7 +17,7 @@ function restoreNativeGlobe() {
 }
 
 /** The MOBILE opening owns its animation; Bootstrap owns authentication. */
-export function MobileStartupSplash({ onComplete, hidden = false, introCompleted = false }: Props) {
+export function MobileStartupSplash({ onComplete, hidden = false, introCompleted = false, loading = false }: Props) {
   const [theme] = useState(() => document.documentElement.dataset.appearance === 'dark' ? 'dark' : 'light');
   const reduced = useReducedMotion();
   const [time, setTime] = useState(introCompleted ? MOBILE_SPLASH_END_MS : 0);
@@ -26,6 +26,8 @@ export function MobileStartupSplash({ onComplete, hidden = false, introCompleted
   const overlay = useRef<HTMLDivElement>(null), stage = useRef<HTMLDivElement>(null);
   const completeRef = useRef(onComplete);
   completeRef.current = onComplete;
+  const loadingRef = useRef(loading);
+  loadingRef.current = loading;
   const reported = useRef(introCompleted), skipped = useRef(introCompleted);
   const flightCancelled = useRef(false);
   const cleanupRef = useRef<(() => void) | null>(null);
@@ -43,7 +45,7 @@ export function MobileStartupSplash({ onComplete, hidden = false, introCompleted
     setPoint(null);
     if (!reported.current) { reported.current = true; completeRef.current(); }
   }, []);
-  const closed = hidden || time >= MOBILE_SPLASH_END_MS;
+  const closed = hidden || time >= MOBILE_SPLASH_END_MS && !loading;
   useModalFocus(!closed, overlay, () => undefined, true);
 
   useLayoutEffect(() => {
@@ -95,6 +97,10 @@ export function MobileStartupSplash({ onComplete, hidden = false, introCompleted
       }, remaining);
     };
     const updateFlight = () => {
+      if (loadingRef.current) {
+        if (handoffStarted) { handoffStarted = false; destination = null; cancelFlight(); }
+        return;
+      }
       if (elapsed < MOBILE_SPLASH_HANDOFF_MS || flightCancelled.current) return;
       if (elapsed >= MOBILE_SPLASH_LAND_MS + MOBILE_SPLASH_MORPH_MS) {
         restoreNativeGlobe();
@@ -168,20 +174,24 @@ export function MobileStartupSplash({ onComplete, hidden = false, introCompleted
   }, [cancelFlight, finish, hidden, introCompleted, reduced, theme]);
 
   const scene = mobileSplashScene(time);
+  // A delayed session keeps this same opening visible without replaying it or
+  // fading to an empty canvas. It never changes the animation's clock.
+  const holdArtwork = loading;
+  const showAtlas = artReady && !(loading && time >= MOBILE_SPLASH_END_MS);
   const phase = time >= MOBILE_SPLASH_END_MS ? 'complete' : time >= MOBILE_SPLASH_LAND_MS ? 'landing'
     : time >= MOBILE_SPLASH_HANDOFF_MS ? 'flight' : time < MOBILE_SPLASH_HOLD_MS ? 'hold' : 'throw';
   return <motion.div ref={overlay} data-mobile-startup-splash="" data-presentation="mobile" data-theme={theme}
     data-phase={phase} className="mobile-startup-splash" role="dialog" aria-modal={!closed || undefined}
     aria-label="Opening Portalink Networks" aria-hidden={closed || undefined} tabIndex={-1}
     style={{ display: closed ? 'none' : undefined }} initial={false} exit={{ opacity: 0 }} transition={{ duration: reduced ? 0 : .12 }}>
-    <div className="mobile-startup-canvas" style={{ opacity: 1 - scene.fade }} />
+    <div className="mobile-startup-canvas" style={{ opacity: holdArtwork ? 1 : 1 - scene.fade }} />
     <div ref={stage} className="mobile-startup-stage" aria-hidden="true">
-      <h1 className="mobile-startup-wordmark" style={{ opacity: scene.brand }}><span>Portalink</span><span>Networks</span></h1>
+      <h1 className="mobile-startup-wordmark" style={{ opacity: holdArtwork ? 1 : scene.brand }}><span>Portalink</span><span>Networks</span></h1>
       <div className="mobile-startup-character" style={{
-        opacity: scene.art,
-        backgroundImage: `url('/desktop-splash/${artReady ? 'atlas' : 'poster'}-${theme}.webp')`,
-        backgroundSize: artReady ? '400% 700%' : '100% 100%',
-        backgroundPosition: artReady ? `${scene.frame % 4 / 3 * 100}% ${Math.floor(scene.frame / 4) / 6 * 100}%` : '0 0',
+        opacity: holdArtwork ? 1 : scene.art,
+        backgroundImage: `url('/desktop-splash/${showAtlas ? 'atlas' : 'poster'}-${theme}.webp')`,
+        backgroundSize: showAtlas ? '400% 700%' : '100% 100%',
+        backgroundPosition: showAtlas ? `${scene.frame % 4 / 3 * 100}% ${Math.floor(scene.frame / 4) / 6 * 100}%` : '0 0',
       }} />
     </div>
     {point && <img src={`/desktop-splash/globe-${theme}.svg`} alt="" aria-hidden="true" className="mobile-startup-earth"

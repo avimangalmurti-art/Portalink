@@ -291,7 +291,7 @@ test('MOBILE audio uses the creator-selected image cover and exposes original fi
     { id: 'image-cover', kind: 'image', sourceUrl: '/cover.jpg', displayName: 'Selected cover', isCover: true }];
   let tree = h.render({ attachments });
   assert.equal(nodes(tree).find(node => node.type === AttachmentRenderer).props.artwork.url, '/cover.jpg');
-  button(tree, 'Show project engagement').props.onClick();
+  button(tree, 'Show project information').props.onClick();
   tree = h.render({ attachments });
   const info = nodes(tree).find(node => node.type === FollowContentInfoPopup);
   assert.ok(info.props.fileDetails);
@@ -970,18 +970,23 @@ test('the mobile action opens project information without changing WEB rail pref
     const h=harness({readOnlyShare});
     const props={onRailOpenChange:()=>assert.fail('Information must not resize the WEB rail')};
     const opening = h.render(props);
-    button(opening, readOnlyShare ? 'Show project information' : 'Show project engagement').props.onClick();
+    const trigger = button(opening, 'Show project information');
+    assert.equal(trigger.props['aria-expanded'], false); assert.equal(trigger.props['aria-controls'], 'mobile-project-popup');
+    trigger.props.onClick();
     const tree=h.render(props),sheet=nodes(tree).find(node=>node.type===FollowContentInfoPopup);
+    assert.equal(button(tree, 'Show project information').props['aria-expanded'], true);
     assert.equal(sheet.props.projectId,'project');
     assert.equal(sheet.props.showEngagement,!readOnlyShare);
     assert.equal(withProp(tree,'data-mobile-engagement-content').props.hidden,true);
     sheet.props.onClose();
-    assert.equal(nodes(h.render(props)).some(node=>node.type===FollowContentInfoPopup),false);
+    const closed = h.render(props);
+    assert.equal(nodes(closed).some(node=>node.type===FollowContentInfoPopup),false);
+    assert.equal(button(closed, 'Show project information').props['aria-expanded'], false);
   }
 });
 
 test('project information owns dismissal while its obsolete inline rail stays closed', () => {
-  const h=harness();button(h.render(),'Show project engagement').props.onClick();
+  const h=harness();button(h.render(),'Show project information').props.onClick();
   const tree=h.render();
   assert.equal(h.outsideCalls.at(-1).open,false);
   withProp(tree,'data-project-response-rail').props.onKeyDown({key:'Escape',preventDefault(){assert.fail('Modal owns Escape')},stopPropagation(){}});
@@ -992,7 +997,7 @@ test('project information owns dismissal while its obsolete inline rail stays cl
 
 test('opening the project index closes information and retains the selected attachment', () => {
   const h=harness();button(h.render(),'second, Video').props.onClick();
-  button(h.render(),'Show project engagement').props.onClick();h.render();h.openIndex();
+  button(h.render(),'Show project information').props.onClick();h.render();h.openIndex();
   const tree=h.render();assert.equal(nodes(tree).some(node=>node.type===FollowContentInfoPopup),false);
   assert.equal(nodes(tree).find(node=>node.type===AttachmentRenderer).props.attachment.id,'second');
   assert.equal(withProp(tree,'data-project-response-rail'),undefined);
@@ -1003,6 +1008,7 @@ test('WEB retains its response rail without the mobile engagement toggle for wor
     const h = harness({ mobile: false, readOnlyShare });
     const tree = h.render();
     assert.equal(button(tree, 'Show project engagement'), undefined);
+    assert.equal(button(tree, 'Show project information'), undefined);
     assert.equal(button(tree, 'Hide project engagement'), undefined);
     assert.equal(withProp(tree, 'data-mobile-engagement-content'), undefined);
     assert.ok(withProp(tree, 'data-project-response-rail'));
@@ -1215,20 +1221,20 @@ test('mobile page previews use image order, available rendered pages, or the loa
   assert.equal(nodes(harness({ mobile: false }).render()).find(node => node.type === AttachmentRenderer).props.onPreviewDocument, undefined);
 });
 
-test('segmented document progress is enabled only for platform mobile readers', () => {
+test('main and public mobile documents use the same progress contract and preserve WEB and focused controls', () => {
   const counter = tree => nodes(tree).find(node => node.type === MobileProjectPageCounter);
-  const platform = harness({ mediaKind: 'document' });
-  platform.attachments.splice(1);
-  const platformCounter = counter(platform.render());
-  assert.equal(platformCounter.props.readingMode, true);
-  assert.equal(platformCounter.props.segmentedProgress, true);
-  assert.equal(platformCounter.props.density, undefined, 'progress does not require permission to change density');
-  const sharedCounter = counter(harness({ mediaKind: 'document', readOnlyShare: true }).render());
-  assert.equal(sharedCounter.props.readingMode, true);
-  assert.equal(sharedCounter.props.segmentedProgress, false, 'public mobile keeps its native progress presentation');
-  assert.equal(counter(harness({ mediaKind: 'document', mobile: false }).render()), undefined);
-  nodes(platform.render()).find(node => node.type === AttachmentRenderer).props.onFocusModeChange(true);
-  assert.equal(counter(platform.render()).props.readingMode, false, 'focused zoom retains its own controls');
+  for (const readOnlyShare of [false, true]) {
+    const h = harness({ mediaKind: 'document', readOnlyShare }); h.attachments.splice(1);
+    let tree = h.render(), current = counter(tree);
+    assert.equal(current.props.readingMode, true); assert.equal(current.props.showProgress, true);
+    assert.equal(current.props.segmentedProgress, undefined, 'Presentation cannot select a different progress design');
+    assert.equal(current.props.density, undefined, 'progress does not require permission to change density');
+    assert.equal(typeof current.props.onSelectPage, 'function', 'Direct document selection survives the shared progress design');
+    nodes(tree).find(node => node.type === AttachmentRenderer).props.onFocusModeChange(true);
+    tree = h.render(); assert.equal(counter(tree).props.readingMode, false, 'focused zoom retains its own controls');
+    assert.equal(counter(tree).props.showProgress, false);
+    assert.equal(counter(harness({ mediaKind: 'document', mobile: false, readOnlyShare }).render()), undefined);
+  }
 });
 
 test('mobile density changes document and image columns immediately without waiting for save', () => {
@@ -1816,28 +1822,24 @@ test('Back to portals targets the viewed creator collection rather than previous
 });
 
 
-test('public mobile image progress follows the image page context and preserves platform and WEB presentation', () => {
+test('main and public mobile image progress follow the same page context while WEB remains unchanged', () => {
   const counter = tree => nodes(tree).find(node => node.type === MobileProjectPageCounter);
   const media = tree => nodes(tree).find(node => node.type === AttachmentRenderer);
-  const shared = harness({ mediaKind: 'image', readOnlyShare: true });
-  let tree = shared.render();
-  assert.equal(counter(tree).props.readingMode, false);
-  assert.equal(counter(tree).props.showProgress, true);
-  assert.equal(counter(tree).props.segmentedProgress, false);
-  assert.equal(counter(tree).props.onSelectPage, undefined, 'image previews keep their existing scroll handler');
-  for (const current of [1, 2, 1]) {
-    counter(tree).props.onPositionChange({ scope: counter(tree).props.scope, current, total: 2 });
-    tree = shared.render();
-    const context = nodes(tree).find(node => node.type === 'mobile-page-context').props.value;
-    assert.equal(context.attachmentId, shared.attachments[current - 1].id);
-    assert.equal(context.pageIndex, current - 1);
+  for (const readOnlyShare of [false, true]) {
+    const h = harness({ mediaKind: 'image', readOnlyShare }); let tree = h.render();
+    assert.equal(counter(tree).props.readingMode, false); assert.equal(counter(tree).props.showProgress, true);
+    assert.equal(counter(tree).props.segmentedProgress, undefined);
+    assert.equal(counter(tree).props.onSelectPage, undefined, 'image previews keep their existing scroll handler');
+    for (const current of [1, 2, 1]) {
+      counter(tree).props.onPositionChange({ scope: counter(tree).props.scope, current, total: 2 });
+      tree = h.render();
+      const context = nodes(tree).find(node => node.type === 'mobile-page-context').props.value;
+      assert.equal(context.attachmentId, h.attachments[current - 1].id); assert.equal(context.pageIndex, current - 1);
+    }
+    media(tree).props.onFocusModeChange(true); assert.equal(counter(h.render()).props.showProgress, false);
+    media(tree).props.onFocusModeChange(false); assert.equal(counter(h.render()).props.showProgress, true);
+    assert.equal(counter(harness({ mediaKind: 'image', mobile: false, readOnlyShare }).render()), undefined);
   }
-  media(tree).props.onFocusModeChange(true);
-  assert.equal(counter(shared.render()).props.showProgress, false);
-  media(tree).props.onFocusModeChange(false);
-  assert.equal(counter(shared.render()).props.showProgress, true);
-  assert.equal(counter(harness({ mediaKind: 'image' }).render()).props.showProgress, false, 'platform image controls retain their existing presentation');
-  assert.equal(counter(harness({ mediaKind: 'image', mobile: false, readOnlyShare: true }).render()), undefined);
   for (const mediaKind of ['video', 'audio']) assert.equal(counter(harness({ mediaKind, readOnlyShare: true }).render())?.props.readingMode ?? false, false);
 });
 
@@ -1850,7 +1852,8 @@ test('mobile content bar retains portal, information and creator navigation for 
     const controls = React.Children.toArray(bar.props.children);
     assert.equal(controls[0].props['aria-label'], 'Open portal');
     assert.equal(controls.length, 3);
-    assert.equal(controls[1].props['aria-label'], readOnlyShare ? 'Show project information' : 'Show project engagement');
+    assert.equal(controls[1].props['aria-label'], 'Show project information');
+    assert.equal(controls[1].props['aria-expanded'], false); assert.equal(controls[1].props['aria-controls'], 'mobile-project-popup');
     const glyph = React.Children.toArray(controls[1].props.children).find(child => child.props?.className === 'reader-info-glyph');
     assert.equal(glyph.props.children, 'i');
     assert.equal(glyph.props['aria-hidden'], 'true');

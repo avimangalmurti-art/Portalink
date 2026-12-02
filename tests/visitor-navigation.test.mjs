@@ -808,7 +808,7 @@ test('the mobile shared header places the Portals drawer trigger between Catalog
   }
 });
 
-test('the public header places the theme shortcut before High Contrast on MOBILE and retains Translucency on WEB', () => {
+test('the public header delegates MOBILE appearance to its named control and retains WEB contrast and translucency', () => {
   for (const presentation of ['mobile', 'web']) {
     const controls = { theme: 'dark', highContrast: false, reduceTranslucency: false,
       onThemeChange(value) { controls.theme = value; },
@@ -817,30 +817,39 @@ test('the public header places the theme shortcut before High Contrast on MOBILE
     const h = visitorProfileHarness({ presentation, appearanceControls: controls });
     const switches = () => nodes(h.render()).filter(node => node.type === 'AppearanceSwitch');
     const isMobile = presentation === 'mobile';
-    const actions = () => React.Children.toArray(nodes(h.render()).find(node => node.props['aria-label'] === 'Catalogue appearance').props.children);
     if (isMobile) {
-      assert.equal(actions()[0].props['aria-label'], 'Switch to light mode');
-      actions()[0].props.onClick();
-      assert.equal(actions()[0].props['aria-label'], 'Switch to dark mode');
-      assert.equal(actions()[1].props.label, 'High Contrast');
+      const entry = () => one(h.render(), 'MobileCatalogueAppearance');
+      assert.ok(entry()); assert.equal(entry().props.scope, h.bioProfile.id);
+      assert.equal(entry().props.theme, 'dark'); assert.equal(entry().props.highContrast, false);
+      assert.equal(entry().props.active, true);
+      assert.equal(entry().props.onThemeChange, controls.onThemeChange);
+      assert.equal(entry().props.onHighContrastChange, controls.onHighContrastChange);
+      entry().props.onThemeChange('light'); assert.equal(entry().props.theme, 'light');
+      entry().props.onHighContrastChange(true); assert.equal(entry().props.highContrast, true);
+      entry().props.onHighContrastChange(false);
+      assert.equal(switches().length, 0, 'The header no longer exposes a separate High Contrast switch');
+      assert.equal(nodes(h.render()).some(node => /Switch to .* mode/.test(node.props['aria-label'] ?? '')), false);
       assert.equal(controls.highContrast, false);
     } else {
-      assert.equal(actions().some(node => node.type === 'button'), false);
+      const actions = React.Children.toArray(nodes(h.render()).find(node => node.props['aria-label'] === 'Catalogue appearance').props.children);
+      assert.equal(actions.some(node => node.type === 'button'), false);
+      assert.equal(one(h.render(), 'MobileCatalogueAppearance'), undefined);
     }
-    assert.deepEqual(switches().map(node => node.props.label), isMobile ? ['High Contrast'] : ['High Contrast', 'Translucency']);
-    assert.deepEqual(switches().map(node => node.props.isOn), isMobile ? [false] : [false, true]);
-    switches()[0].props.onToggle();
-    assert.equal(switches()[0].props.isOn, true);
-    assert.equal(controls.reduceTranslucency, false);
-    switches()[0].props.onToggle();
-    assert.equal(switches()[0].props.isOn, false);
     if (!isMobile) {
+      assert.deepEqual(switches().map(node => node.props.label), ['High Contrast', 'Translucency']);
+      assert.deepEqual(switches().map(node => node.props.isOn), [false, true]);
+      switches()[0].props.onToggle();
+      assert.equal(switches()[0].props.isOn, true);
+      assert.equal(controls.reduceTranslucency, false);
+      switches()[0].props.onToggle();
+      assert.equal(switches()[0].props.isOn, false);
       switches()[1].props.onToggle();
       assert.equal(switches()[1].props.isOn, false);
       switches()[1].props.onToggle();
       assert.equal(switches()[1].props.isOn, true);
     }
     assert.equal(nodes(visitorProfileHarness({ presentation }).render()).some(node => node.type === 'AppearanceSwitch'), false);
+    assert.equal(one(visitorProfileHarness({ presentation }).render(), 'MobileCatalogueAppearance'), undefined);
     h.dispose();
   }
 });
@@ -947,7 +956,9 @@ test('shared mobile Journey switch stays in every profile header and exits porta
   assert.ok(one(render(),'JourneyToggle'));
   assert.equal(render().props['data-web-profile-header'],undefined);
   const identity=nodes(render()).find(node=>node.props?.className?.includes('profile-identity-copy'));
-  assert.ok(one(identity,'JourneyToggle'),'The existing MOBILE tabs remain in the identity');
+  assert.equal(one(identity,'JourneyToggle'),undefined,'The full name and city keep their identity column');
+  const navigation=nodes(render()).find(node=>node.props?.className==='mobile-shared-profile-navigation');
+  assert.ok(one(navigation,'JourneyToggle'),'The existing MOBILE tabs remain together below the profile links');
   assert.equal(nodes(render()).filter(node=>node.type==='JourneyToggle').length,1);
   assert.equal(button(render(), 'Profile options'), undefined);
   const tools=nodes(render()).find(node=>node.props?.id==='profile-navigation-tools');

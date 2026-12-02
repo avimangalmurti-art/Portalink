@@ -1316,16 +1316,19 @@ test('direct shared entry retains public Settings access and the existing guest 
   assert.equal(h.requested.length,0);
 });
 
-test('account-only landing exposes professional entry after one HQ opening and wires existing account actions', () => {
+test('account-only landing follows the platform opening and wires existing account actions without a second clip', () => {
   for (const presentation of ['mobile', 'web']) {
     const h = sharedBootstrap({ path: '/', search: '', presentation });
-    assert.equal(h.render(), null); assert.equal(h.app, null); assert.ok(h.waiting);
+    const pending = h.render(); assert.equal(h.app, null);
+    if (presentation === 'mobile') { assert.equal(pending.type, 'mobile-splash'); assert.equal(pending.props.loading, true); assert.equal(h.waiting, false); }
+    else { assert.equal(pending, null); assert.ok(h.waiting); }
     h.auth.isInitializing = false;
     const opening = h.render();
-    assert.equal(opening.type, 'splash'); assert.equal(opening.props.landing, undefined);
+    assert.equal(opening.type, presentation === 'mobile' ? 'mobile-splash' : 'splash'); assert.equal(opening.props.landing, undefined);
     opening.props.onComplete();
     const entry = h.render(); const landing = entry.props.landing;
-    assert.equal(entry.key, opening.key, 'The same Hello World loader hands off without replaying.');
+    if (presentation === 'web') assert.equal(entry.key, opening.key, 'The same Hello World loader hands off without replaying.');
+    assert.equal(entry.type, 'splash');
     assert.equal(landing.hideMedia, true); assert.equal(landing.content.type, 'presentation-provider');
     assert.equal(landing.content.props.value, presentation);
     assert.equal(landing.content.props.children.type, 'professional-entry');
@@ -1392,15 +1395,18 @@ test('a signed-in desktop invite keeps Home retry behind the clip until playback
   assert.equal(h.homeError.props.children.type, 'home-error');
 });
 
-test('MOBILE waits neutrally for authentication then completes Hello World before account entry', () => {
+test('MOBILE uses immediate PN for ordinary entry and retains the explicit invitation Hello World gate', () => {
   for (const search of ['', '?welcome=1']) {
     const h = sharedBootstrap({ path: '/', search, homeReady: false });
-    assert.equal(h.render(), null); assert.equal(h.app, null);
-    assert.equal(h.waiting.type, 'startup-artwork'); assert.equal(h.waiting.props.presentation, 'mobile'); assert.equal(h.homeTimerCount, 0);
+    const pending = h.render(); assert.equal(h.app, null);
+    if (search) { assert.equal(pending, null); assert.equal(h.waiting.type, 'startup-artwork'); }
+    else { assert.equal(pending.type, 'mobile-splash'); assert.equal(pending.props.loading, true); assert.equal(h.waiting, false); }
+    assert.equal(h.homeTimerCount, 0);
     h.auth.isInitializing = false;
-    const opening = h.render(); assert.equal(opening.type, 'splash'); assert.equal(opening.props.landing, undefined);
+    const opening = h.render(); assert.equal(opening.type, search ? 'splash' : 'mobile-splash'); assert.equal(opening.props.landing, undefined);
     assert.equal(h.app.type, 'app'); opening.props.onComplete();
-    const welcome = h.render(); assert.equal(welcome.key, opening.key); assert.equal(welcome.props.landing.ready, true);
+    const welcome = h.render(); if (search) assert.equal(welcome.key, opening.key); assert.equal(welcome.props.landing.ready, true);
+    assert.equal(welcome.props.landing.hideMedia, true, 'The account destination does not introduce another opening');
     welcome.props.landing.onSignIn(); assert.deepEqual(h.requested.at(-1), { view: 'signIn' });
     assert.equal(h.render().props.hidden, true);
     h.auth.pendingView = null; const returned = h.render();
@@ -1425,10 +1431,11 @@ test('invitation marker does not override signed-in, recovery or authentication 
   assert.equal(ordinary.requested.length,0);
 });
 
-test('restored accounts choose their platform Earth intro after restoration and prepare the app beneath it', () => {
+test('restored accounts keep the mobile PN or selected desktop Earth intro and prepare the app beneath it', () => {
   for (const presentation of ['mobile', 'web']) {
     const h = sharedBootstrap({ path: '/', search: '', presentation });
-    assert.equal(h.render(), null); assert.equal(h.app, null);
+    const initial = h.render(); assert.equal(h.app, null);
+    if (presentation === 'mobile') assert.equal(initial.type, 'mobile-splash'); else assert.equal(initial, null);
     h.auth.isInitializing = false; h.auth.isAuthenticated = true;
     const opening = h.render(); h.render(); assert.equal(h.app.type, 'app');
     assert.equal(opening.type, presentation === 'mobile' ? 'mobile-splash' : 'desktop-splash');
@@ -1441,13 +1448,12 @@ test('restored accounts choose their platform Earth intro after restoration and 
 });
 
 
-test('main MOBILE and WEB wait on static artwork without starting their audience intro', () => {
+test('an unresolved MOBILE visit keeps its PN host through rotation without selecting WEB artwork', () => {
   const h = sharedBootstrap({ path: '/messages', search: '', authenticated: true });
-  assert.equal(h.render(), null); assert.equal(h.app, null);
-  assert.equal(h.waiting.type, 'startup-artwork'); assert.equal(h.waiting.props.presentation, 'mobile');
-  assert.equal(h.waiting.props.onComplete, undefined, 'Static artwork cannot own or finish the later intro');
-  h.setPresentation('web'); h.render(); assert.equal(h.waiting.type, 'startup-artwork'); assert.equal(h.waiting.props.presentation, 'web');
-  h.setPresentation('mobile'); h.render(); assert.equal(h.waiting.type, 'startup-artwork'); assert.equal(h.waiting.props.presentation, 'mobile');
+  const initial = h.render(); assert.equal(initial.type, 'mobile-splash'); assert.equal(h.app, null); assert.equal(initial.props.loading, true);
+  assert.equal(h.waiting, false);
+  h.setPresentation('web'); assert.equal(h.render().key, initial.key); assert.equal(h.waiting, false);
+  h.setPresentation('mobile'); assert.equal(h.render().key, initial.key); assert.equal(h.waiting, false);
   h.auth.isInitializing = false; const opening = h.render(); assert.equal(opening.type, 'mobile-splash');
   assert.equal(h.app.type, 'app'); opening.props.onComplete(); assert.equal(h.render(), null);
   assert.equal(h.waiting, false); assert.equal(h.requested.length, 0);
@@ -1456,21 +1462,21 @@ test('main MOBILE and WEB wait on static artwork without starting their audience
 
 test('a restored MOBILE audience stays workspace through later session revalidation without welcome or replay', () => {
   const h = sharedBootstrap({ path: '/', search: '', homeReady: false });
-  assert.equal(h.render(), null); assert.equal(h.app, null); assert.equal(h.homeTimerCount, 0);
+  assert.equal(h.render().type, 'mobile-splash'); assert.equal(h.app, null); assert.equal(h.homeTimerCount, 0);
   h.auth.isInitializing = false; h.auth.isAuthenticated = true;
   const opening = h.render(); assert.equal(opening.type, 'mobile-splash');
   opening.props.onComplete(); assert.equal(h.render(), null); assert.equal(h.app.type, 'app');
   assert.equal(h.app.props.homeStartupPending, false); assert.equal(h.waiting, false);
   assert.equal(h.requested.length, 0); assert.equal(h.homeError, false);
-  h.auth.isInitializing = true; assert.equal(h.render(), null); assert.equal(h.app, null);
-  assert.equal(h.waiting.type, 'startup-artwork'); assert.equal(h.waiting.props.presentation, 'mobile');
+  h.auth.isInitializing = true; const checking = h.render(); assert.equal(checking.type, 'mobile-splash'); assert.equal(h.app, null);
+  assert.equal(checking.props.loading, true); assert.equal(checking.props.introCompleted, true); assert.equal(h.waiting, false);
   h.auth.isInitializing = false; assert.equal(h.render(), null); assert.equal(h.app.type, 'app');
 });
 
 
 test('an opening MOBILE visit retains its selected workspace scene through rotation without WEB Home readiness', () => {
   const h = sharedBootstrap({ path: '/', search: '', homeReady: false, authenticated: true });
-  assert.equal(h.render(), null); h.auth.isInitializing = false;
+  assert.equal(h.render().type, 'mobile-splash'); h.auth.isInitializing = false;
   const opening = h.render(); assert.equal(opening.type, 'mobile-splash');
   h.setPresentation('web'); const rotated = h.render();
   assert.equal(rotated.type, 'mobile-splash'); assert.equal(rotated.key, opening.key); assert.equal(h.app.type, 'app');
@@ -1480,16 +1486,20 @@ test('an opening MOBILE visit retains its selected workspace scene through rotat
 });
 
 
-test('ordinary account audiences play one Hello World opening and retain the choice through revalidation', () => {
+test('ordinary account audiences retain their platform opening through revalidation and skip a second media stage', () => {
   for (const presentation of ['mobile', 'web']) {
     const h = sharedBootstrap({ path: '/', search: '', presentation, homeReady: false });
-    assert.equal(h.render(), null); assert.equal(h.app, null); assert.ok(h.waiting);
+    const initial = h.render(); assert.equal(h.app, null);
+    if (presentation === 'mobile') { assert.equal(initial.type, 'mobile-splash'); assert.equal(h.waiting, false); }
+    else { assert.equal(initial, null); assert.ok(h.waiting); }
     h.auth.isInitializing = false; const opening = h.render();
-    assert.equal(opening.type, 'splash'); assert.equal(opening.props.landing, undefined);
+    const openingType = presentation === 'mobile' ? 'mobile-splash' : 'splash';
+    assert.equal(opening.type, openingType); assert.equal(opening.props.landing, undefined);
     h.auth.isInitializing = true; const checking = h.render();
-    assert.equal(checking.type, 'splash'); assert.equal(checking.key, opening.key); assert.equal(checking.props.landing, undefined);
+    assert.equal(checking.type, openingType); assert.equal(checking.key, opening.key); assert.equal(checking.props.landing, undefined);
     h.auth.isInitializing = false; opening.props.onComplete();
-    const entry = h.render(); assert.equal(entry.key, opening.key); assert.equal(entry.props.landing.ready, true);
+    const entry = h.render(); if (presentation === 'web') assert.equal(entry.key, opening.key); assert.equal(entry.props.landing.ready, true);
+    assert.equal(entry.props.landing.hideMedia, true);
     assert.equal(h.app.props.homeStartupPending, false); assert.equal(h.waiting, false);
     assert.equal(h.homeTimerCount, 0); assert.equal(h.requested.length, 0);
     assert.equal(entry.props.landing.onContinue, undefined); assert.equal(entry.props.landing.onDismiss, undefined);
@@ -1506,7 +1516,7 @@ test('the first settled audience owns its playing clip through later authenticat
     const h = sharedBootstrap({ path: '/', search: '', presentation, authenticated });
     h.auth.isInitializing = false;
     const opening = h.render();
-    const expectedType = authenticated ? presentation === 'mobile' ? 'mobile-splash' : 'desktop-splash' : 'splash';
+    const expectedType = presentation === 'mobile' ? 'mobile-splash' : authenticated ? 'desktop-splash' : 'splash';
     assert.equal(opening.type, expectedType); assert.equal(opening.props.landing, undefined);
     if (authenticated) {
       h.auth.isAuthenticated = false; h.auth.user = null; h.auth.session = null;
@@ -1558,8 +1568,8 @@ test('returning MOBILE sessions finish their intro then enter unready Home witho
   h.auth.session={user:{id:'restored-account'}};h.auth.user={id:'restored-account'};
   assert.equal(h.render(),null);assert.equal(h.homeTimerCount,0);
   h.setPresentation('web');assert.equal(h.render(),null);h.setPresentation('mobile');assert.equal(h.render(),null);
-  h.auth.isInitializing=true;assert.equal(h.render(),null);assert.equal(h.app,null);
-  assert.equal(h.waiting.type,'startup-artwork'); assert.equal(h.waiting.props.presentation,'mobile');
+  h.auth.isInitializing=true;const checking=h.render();assert.equal(checking.type,'mobile-splash');assert.equal(h.app,null);
+  assert.equal(checking.props.loading,true);assert.equal(checking.props.introCompleted,true);assert.equal(h.waiting,false);
   h.auth.isInitializing=false;assert.equal(h.render(),null);assert.equal(h.app.type,'app');
 });
 test('an opening WEB visit retains Home readiness and retry ownership after rotation to MOBILE', () => {

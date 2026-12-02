@@ -52,6 +52,11 @@ function AudioFilePlayer({ attachment, active, artwork, title, artist, initialPo
   const [position, setPosition] = useState(0);
   const [duration, setDuration] = useState(0);
   const [failedArtwork, setFailedArtwork] = useState<string | null>(null);
+  const resolvedTitle = projectAudioTitle(attachment, title);
+  const nowPlayingArtwork = artwork?.url === failedArtwork ? undefined : artwork?.url;
+  const nowPlaying = useRef({ title: resolvedTitle, artist: artist?.trim() ?? '', artwork: nowPlayingArtwork });
+  nowPlaying.current = { title: resolvedTitle, artist: artist?.trim() ?? '', artwork: nowPlayingArtwork };
+  const publishedMetadata = useRef<MediaMetadata | null>(null);
   const playerRef = useRef<HTMLAudioElement>(null);
   const playRequest = useRef(0);
   const visualRef = useRef<HTMLVideoElement>(null);
@@ -76,17 +81,46 @@ function AudioFilePlayer({ attachment, active, artwork, title, artist, initialPo
   const positionCallback = useRef(onPositionChange);
   positionCallback.current = onPositionChange;
   const invalidatePlayRequest = useCallback(() => { playRequest.current++; }, []);
+  const clearNowPlaying = useCallback(() => {
+    const metadata = publishedMetadata.current;
+    publishedMetadata.current = null;
+    try {
+      if (metadata && typeof navigator !== 'undefined' && navigator.mediaSession?.metadata === metadata) navigator.mediaSession.metadata = null;
+    } catch {
+      // Media Session support must not affect native playback or cleanup.
+    }
+  }, []);
+  const publishNowPlaying = useCallback((player: HTMLAudioElement, allowPaused = false) => {
+    if (player !== playerRef.current || !activeRef.current || (player.paused && !allowPaused) || player.ended || player.error) return;
+    if (typeof navigator === 'undefined' || !navigator.mediaSession || typeof MediaMetadata === 'undefined') return;
+    const { title: trackTitle, artist: trackArtist, artwork: trackArtwork } = nowPlaying.current;
+    try {
+      let metadata: MediaMetadata;
+      try {
+        metadata = new MediaMetadata({ title: trackTitle, artist: trackArtist, artwork: trackArtwork ? [{ src: trackArtwork }] : [] });
+      } catch {
+        // A malformed cover must not keep the previous track's artwork or stop audio.
+        metadata = new MediaMetadata({ title: trackTitle, artist: trackArtist, artwork: [] });
+      }
+      navigator.mediaSession.metadata = metadata;
+      publishedMetadata.current = metadata;
+    } catch {
+      // Some embedded browsers expose the API but cannot publish metadata.
+      clearNowPlaying();
+    }
+  }, [clearNowPlaying]);
   const reportPosition = useCallback((player: HTMLAudioElement) => {
     if (!Number.isFinite(player.currentTime) || player.currentTime < 0) return;
     if (restoreRef.current !== null && restoreRef.current > 0 && player.currentTime === 0) return;
     positionRef.current = player.currentTime;
     positionCallback.current?.(player.currentTime);
   }, []);
-  const releasePlayback = useCallback(() => {
+  const releasePlayback = useCallback((keepNowPlaying = false) => {
+    if (!keepNowPlaying) clearNowPlaying();
     const release = releaseRef.current;
     releaseRef.current = null;
     release?.();
-  }, []);
+  }, [clearNowPlaying]);
   const failed = status === 'error';
   useAudioVisualPlayback(playerRef, visualRef, active, !failed && visualSource ? `${transportPresentation}:${attempt}:${visualSource}` : undefined, setVisualBlocked);
   useLayoutEffect(() => {
@@ -108,11 +142,23 @@ function AudioFilePlayer({ attachment, active, artwork, title, artist, initialPo
       releasePlayback();
     };
   }, [active, attempt, failed, transportPresentation, releasePlayback, reportPosition, invalidatePlayRequest]);
+  useLayoutEffect(() => {
+    const player = playerRef.current;
+    // Refresh the selected track's cover/details without restarting it or taking
+    // ownership back from a newer player.
+    try {
+      if (player && publishedMetadata.current && typeof navigator !== 'undefined'
+        && navigator.mediaSession?.metadata === publishedMetadata.current) publishNowPlaying(player, true);
+    } catch {
+      clearNowPlaying();
+    }
+  }, [resolvedTitle, artist, nowPlayingArtwork, publishNowPlaying, clearNowPlaying]);
   const holdPlayback = (player: HTMLAudioElement) => {
     if (player !== playerRef.current) return;
     if (!active) { player.pause(); releasePlayback(); return; }
     if (!player.paused && !player.ended && !player.error) {
       releaseRef.current ??= suspendProfileAudioForMedia();
+      publishNowPlaying(player);
     }
   };
   const syncTime = (player: HTMLAudioElement, restore = false) => {
@@ -153,7 +199,6 @@ function AudioFilePlayer({ attachment, active, artwork, title, artist, initialPo
       }).catch(failedPlay);
     } catch (error) { failedPlay(error); }
   };
-  const resolvedTitle = projectAudioTitle(attachment, title);
   if (!attachment.sourceUrl) {
     return <div className="flex h-full items-center justify-center p-8">
         <ErrorState title="Nothing to play yet" description={`${attachment.displayName} has no playable source in this session.`} />
@@ -176,7 +221,8 @@ function AudioFilePlayer({ attachment, active, artwork, title, artist, initialPo
     }}
     onPause={event => {
       const player = event.currentTarget;
-      if (player === playerRef.current && player.paused) { setPlaying(false); setStatus(current => current === 'buffering' ? 'ready' : current); reportPosition(player); releasePlayback(); }
+      // Keep the paused item's cover until another player takes over or this one closes.
+      if (player === playerRef.current && player.paused) { setPlaying(false); setStatus(current => current === 'buffering' ? 'ready' : current); reportPosition(player); releasePlayback(true); }
     }}
     onEnded={event => {
       const player = event.currentTarget;

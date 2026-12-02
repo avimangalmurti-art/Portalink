@@ -212,6 +212,62 @@ test('hidden auth handoff and reduced/completed motion finish once without retai
   }
 });
 
+test('a completed opening holds visible PN artwork while Auth is pending without restarting its clock or atlas', () => {
+  const h = harness({ loading: true }); const initial = h.render(); h.load();
+  h.frameAt(HANDOFF); let tree = h.render();
+  assert.equal(byClass(tree, 'mobile-startup-earth'), undefined, 'An unresolved account has no underlying destination for the Earth');
+  h.frameAt(END); tree = h.render();
+  assert.equal(tree.type, initial.type); assert.equal(h.completed, 1);
+  assert.notEqual(tree.props['aria-hidden'], true); assert.equal(tree.props.role, 'dialog');
+  assert.equal(h.focus.at(-1).enabled, true);
+  for (const name of ['mobile-startup-canvas', 'mobile-startup-wordmark', 'mobile-startup-character']) {
+    assert.equal(byClass(tree, name).props.style.opacity, 1, `${name} cannot fade into a blank pending screen`);
+  }
+  assert.match(byClass(tree, 'mobile-startup-character').props.style.backgroundImage, /poster-light/);
+  assert.equal(h.frames.size, 0); assert.equal(h.timers.size, 0); assert.equal(h.images.length, 1);
+  h.resize(912, 420); h.setHidden(true); h.advance(20_000); h.setHidden(false); h.render();
+  assert.equal(h.completed, 1); assert.equal(h.images.length, 1); assert.equal(h.frames.size, 0);
+  tree = h.render({ loading: false });
+  assert.equal(tree.props['aria-hidden'], true); assert.equal(h.focus.at(-1).enabled, false);
+  assert.equal(h.completed, 1); assertRestored(h); h.cleanup();
+});
+
+test('Auth resolution during playback preserves elapsed time and a single completion', () => {
+  const h = harness({ loading: true }); h.render(); h.load(); h.frameAt(500); h.render();
+  h.render({ loading: false }); assert.equal(h.images.length, 1); assert.equal(h.completed, 0);
+  h.frameAt(END - 1); assert.equal(h.completed, 0);
+  h.frameAt(END); const tree = h.render(); assert.equal(h.completed, 1);
+  assert.equal(tree.props['aria-hidden'], true); assert.equal(h.images.length, 1); h.cleanup();
+});
+
+test('session revalidation during the flight restores the native glyph without restarting the PN opening', () => {
+  const h = harness(); h.render(); h.load(); h.frameAt(HANDOFF); assert.ok(byClass(h.render(), 'mobile-startup-earth'));
+  h.render({ loading: true }); h.frameAt(HANDOFF + 16); const pending = h.render();
+  assert.equal(byClass(pending, 'mobile-startup-earth'), undefined); assertRestored(h);
+  assert.equal(h.images.length, 1); assert.equal(h.completed, 0);
+  h.frameAt(END); assert.equal(h.completed, 1); assert.notEqual(h.render().props['aria-hidden'], true);
+  h.render({ loading: false }); assert.equal(h.images.length, 1); assert.equal(h.completed, 1); h.cleanup();
+});
+
+test('reduced motion, failed assets and completed revalidation retain pending artwork without a replay or deadlock', () => {
+  for (const mode of ['reduced', 'error', 'deadline', 'completed']) {
+    const h = harness({ loading: true, reduced: mode === 'reduced', introCompleted: mode === 'completed' });
+    let tree = h.render();
+    if (mode === 'error') h.fail();
+    if (mode === 'deadline') h.advance(DEADLINE);
+    tree = h.render();
+    assert.notEqual(tree.props['aria-hidden'], true, mode); assert.equal(h.focus.at(-1).enabled, true);
+    assert.equal(byClass(tree, 'mobile-startup-character').props.style.opacity, 1);
+    assert.equal(byClass(tree, 'mobile-startup-earth'), undefined);
+    assert.equal(h.frames.size, 0); assert.equal(h.timers.size, 0);
+    assert.equal(h.completed, mode === 'completed' ? 0 : 1);
+    assert.equal(h.images.length, ['reduced', 'completed'].includes(mode) ? 0 : 1);
+    tree = h.render({ loading: false }); assert.equal(tree.props['aria-hidden'], true);
+    h.render({ loading: true, hidden: true }); assert.equal(h.focus.at(-1).enabled, false);
+    assert.equal(h.completed, mode === 'completed' ? 0 : 1); h.cleanup();
+  }
+});
+
 test('the latest completion callback wins and unmount retires even queued native/asset callbacks', () => {
   const calls = [], h = harness({ onComplete: () => calls.push('old') }); h.render();
   const image = h.images[0], load = image.onload, error = image.onerror;
