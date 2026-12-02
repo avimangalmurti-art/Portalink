@@ -97,6 +97,111 @@ function harness({ dark = false, legacy = false, storage = new Map(), blockedSto
   };
 }
 
+test('new WEB defaults choose the brightest available grey for the starting System appearance', () => {
+  const tokens = compile('../src/data/navButtonTokens.ts', {});
+  for (const namespace of ['platform', 'public']) for (const dark of [false, true]) {
+    const h = harness({ dark, namespace });
+    const web = h.render('web'), expected = dark ? 'gray' : 'gray6';
+    assert.equal(web.mode, 'auto');
+    assert.equal(web.systemGray, expected);
+    assert.equal(tokens.resolveSystemGray(web.systemGray, web.theme), dark ? '#8E8E93' : '#F2F2F7');
+    assert.equal(saved(h.storage).systemGray, expected, 'The initial resolved choice is persisted through the existing preference writer');
+    assert.equal(h.render('mobile').systemGray, 'gray6', 'The phone default is unchanged in either System appearance');
+    h.dispose();
+  }
+});
+
+test('WEB records without a valid grey use their own starting mode rather than the opposite OS appearance', () => {
+  for (const [dark, mode, expected] of [
+    [true, 'light', 'gray6'], [false, 'dark', 'gray'],
+    [true, 'auto', 'gray'], [false, 'auto', 'gray6'],
+  ]) for (const invalid of [undefined, 'gray99', '#ffffff', null]) {
+    const storage = new Map([[scopedKey('web'), JSON.stringify({ mode, systemGray: invalid })]]);
+    const h = harness({ dark, storage });
+    assert.equal(h.render('web').mode, mode);
+    assert.equal(h.render('web').systemGray, expected);
+    assert.equal(saved(storage).systemGray, expected);
+    h.dispose();
+  }
+  for (const [dark, mode, expected] of [[true, 'light', 'gray6'], [false, 'dark', 'gray']]) {
+    const h = harness({ dark, storage: new Map([[DEVICE_KEY, mode], [scopedKey('web'), '{broken']]) });
+    assert.equal(h.render('web').systemGray, expected, 'An invalid record retains the explicit device-mode fallback');
+    h.dispose();
+  }
+});
+
+test('valid scoped and legacy WEB greys remain choices, including previously stored gray6', () => {
+  for (const dark of [false, true]) for (const gray of ['gray', 'gray2', 'gray3', 'gray4', 'gray5', 'gray6']) {
+    const explicit = harness({ dark, storage: new Map([[scopedKey('web'), JSON.stringify({ mode: 'auto', systemGray: gray })]]) });
+    assert.equal(explicit.render('web').systemGray, gray);
+    explicit.setDevice(!dark);
+    assert.equal(explicit.render('web').systemGray, gray);
+    assert.equal(saved(explicit.storage).systemGray, gray);
+    explicit.dispose();
+
+    const storage = new Map([['portalinknetworks.navSystemGray', gray]]), legacy = harness({ dark, storage });
+    assert.equal(legacy.render('web').systemGray, gray, 'A legacy palette choice takes priority over the new default');
+    assert.equal(legacy.render('mobile').systemGray, gray);
+    assert.equal(storage.get('portalinknetworks.navSystemGray'), gray, 'The legacy preference is read, not rewritten');
+    legacy.dispose();
+  }
+});
+
+test('malformed legacy grey ids fall back to the brightest WEB starting grey without changing MOBILE handling', () => {
+  const legacyKey = 'portalinknetworks.navSystemGray';
+  for (const invalid of ['gray99', '#ffffff', ' gray', 'GRAY', 'url(evil)']) {
+    for (const [dark, mode, expected] of [
+      [false, undefined, 'gray6'], [true, undefined, 'gray'],
+      [true, 'light', 'gray6'], [false, 'dark', 'gray'],
+    ]) {
+      const storage = new Map([[legacyKey, invalid]]);
+      if (mode) storage.set(scopedKey('web'), JSON.stringify({ mode }));
+      const h = harness({ dark, storage });
+      assert.equal(h.render('web').systemGray, expected);
+      assert.equal(saved(storage).systemGray, expected);
+      assert.equal(h.render('mobile').systemGray, invalid, 'The desktop correction leaves the existing phone fallback behavior intact');
+      assert.equal(storage.get(legacyKey), invalid, 'Validation does not rewrite the legacy key');
+      h.dispose();
+    }
+    const chosen = harness({ dark: true, storage: new Map([[legacyKey, invalid], [scopedKey('web'), JSON.stringify({ mode: 'dark', systemGray: 'gray2' })]]) });
+    assert.equal(chosen.render('web').systemGray, 'gray2', 'A valid scoped choice still takes priority');
+    chosen.dispose();
+  }
+});
+
+test('a starting WEB grey stays selected across System changes and later explicit choices remain editable', () => {
+  const storage = new Map(), h = harness({ dark: true, storage });
+  assert.equal(h.render('web').systemGray, 'gray');
+  h.setDevice(false);
+  assert.equal(h.render('web').theme, 'light');
+  assert.equal(h.render('web').systemGray, 'gray', 'The existing palette contract stores one id rather than reselecting it on theme changes');
+  h.dispose();
+  const returning = harness({ dark: false, storage });
+  assert.equal(returning.render('web').systemGray, 'gray');
+  returning.render('web').chooseAppearance({ systemGray: 'gray4' });
+  assert.equal(returning.render('web').systemGray, 'gray4');
+  assert.equal(saved(storage).systemGray, 'gray4');
+  returning.dispose();
+});
+
+test('the WEB grey default preserves platform and public MOBILE defaults and independent saved choices', () => {
+  const platformKey = scopedKey('mobile'), publicKey = 'portalinknetworks.publicAppearance.mobile';
+  for (const namespace of ['platform', 'public']) for (const dark of [false, true]) {
+    const fresh = harness({ dark, namespace });
+    assert.equal(fresh.render('mobile').systemGray, 'gray6');
+    fresh.dispose();
+    const platform = { mode: 'dark', accentColor: '#30D158', systemGray: 'gray4', highContrast: true, reduceTranslucency: true };
+    const visitor = { mode: 'light', accentColor: '#FF375F', systemGray: 'gray2', highContrast: false, reduceTranslucency: false };
+    const storage = new Map([[platformKey, JSON.stringify(platform)], [publicKey, JSON.stringify(visitor)]]);
+    const h = harness({ dark, namespace, storage });
+    h.render('web');
+    assert.equal(h.render('mobile').systemGray, namespace === 'public' ? visitor.systemGray : platform.systemGray);
+    assert.deepEqual(JSON.parse(storage.get(platformKey)), platform);
+    assert.deepEqual(JSON.parse(storage.get(publicKey)), visitor);
+    h.dispose();
+  }
+});
+
 test('fresh WEB dark starts Blue while MOBILE and light retain Pink and their saved colour choices', () => {
   for (const dark of [false, true]) {
     const h = harness({ dark });
