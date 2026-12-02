@@ -97,11 +97,11 @@ function harness({ dark = false, legacy = false, storage = new Map(), blockedSto
   };
 }
 
-test('fresh WEB dark starts Blue while MOBILE and light retain Pink and their saved colour choices', () => {
-  for (const dark of [false, true]) {
-    const h = harness({ dark });
+test('fresh WEB and MOBILE start Pink in both themes and preserve saved colour choices', () => {
+  for (const namespace of ['platform', 'public']) for (const dark of [false, true]) {
+    const h = harness({ dark, namespace });
     for (const presentation of ['web', 'mobile']) {
-      assert.equal(h.render(presentation).accentColor, presentation === 'web' && dark ? '#3a83f7' : '#FF375F');
+      assert.equal(h.render(presentation).accentColor, '#FF375F');
       assert.equal(h.render(presentation).theme, dark ? 'dark' : 'light');
     }
     h.dispose();
@@ -120,6 +120,21 @@ test('fresh WEB dark starts Blue while MOBILE and light retain Pink and their sa
     assert.equal(returning.render('mobile').accentColor, mobile);
     returning.dispose();
   }
+  for (const accent of ['#3a83f7', '#0A84FF', '#123456']) {
+    const storage = new Map([[scopedKey('web'), JSON.stringify({ mode: 'dark', accentColor: '#FF375F', webDarkAccentColor: accent, webDarkPublicAccentColor: accent })]]);
+    for (const namespace of ['platform', 'public']) {
+      for (let visit = 0; visit < 2; visit++) {
+        const h = harness({ storage, namespace });
+        assert.equal(h.render('web').accentColor, accent);
+        assert.equal(h.render('web').publicAccentColor, accent);
+        h.render('web').chooseMode('light'); assert.equal(h.render('web').accentColor, '#FF375F');
+        h.render('web').chooseMode('dark'); assert.equal(h.render('web').accentColor, accent);
+        assert.equal(saved(storage).webDarkAccentColor, accent);
+        assert.equal(saved(storage).webDarkPublicAccentColor, accent);
+        h.dispose();
+      }
+    }
+  }
 });
 
 test('WEB dark defaults resolve over raw legacy/light values without persisting a preset or changing MOBILE', () => {
@@ -128,7 +143,7 @@ test('WEB dark defaults resolve over raw legacy/light values without persisting 
   const storage = new Map([[scopedKey('web'), JSON.stringify(raw)], [scopedKey('mobile'), JSON.stringify(mobile)]]);
   const h = harness({ storage });
   const dark = h.render('web');
-  assert.equal(dark.accentColor, '#3a83f7'); assert.equal(dark.publicAccentColor, '#3a83f7');
+  assert.equal(dark.accentColor, '#FF375F'); assert.equal(dark.publicAccentColor, '#FF375F');
   assert.equal(dark.reduceTranslucency, true); assert.equal(dark.brandingAccentColor, raw.accentColor);
   assert.equal(dark.systemGray, raw.systemGray); assert.equal(dark.highContrast, true);
   assert.deepEqual(saved(storage), raw, 'The effective dark defaults never become stored light or explicit dark choices');
@@ -137,7 +152,7 @@ test('WEB dark defaults resolve over raw legacy/light values without persisting 
   const light = h.render('web');
   assert.equal(light.accentColor, raw.accentColor); assert.equal(light.publicAccentColor, raw.publicAccentColor);
   assert.equal(light.reduceTranslucency, false);
-  light.chooseMode('dark'); assert.equal(h.render('web').accentColor, '#3a83f7');
+  light.chooseMode('dark'); assert.equal(h.render('web').accentColor, '#FF375F');
   const phone = h.render('mobile'); assert.equal(phone.accentColor, mobile.accentColor); assert.equal(phone.reduceTranslucency, false);
   assert.deepEqual(saved(storage, 'mobile'), mobile); h.dispose();
 });
@@ -170,7 +185,7 @@ test('System-mode palette patches target the current OS theme without bleeding i
   h.render('web').chooseAppearance({ mode: 'auto', accentColor: '#FF9500', reduceTranslucency: false });
   assert.equal(h.render('web').accentColor, '#FF9500');
   h.setDevice(true);
-  assert.equal(h.render('web').accentColor, '#3a83f7'); assert.equal(h.render('web').reduceTranslucency, true);
+  assert.equal(h.render('web').accentColor, '#FF375F'); assert.equal(h.render('web').reduceTranslucency, true);
   h.render('web').chooseAppearance({ accentColor: '#BF5AF2', reduceTranslucency: false });
   assert.equal(h.render('web').accentColor, '#BF5AF2'); assert.equal(h.render('web').reduceTranslucency, false);
   h.setDevice(false);
@@ -192,7 +207,7 @@ test('WEB dark flat preferences validate independently and public WEB keeps the 
   h.dispose();
   storage.set(scopedKey('web'), JSON.stringify({ ...raw, webDarkAccentColor: 'red; color: white', webDarkPublicAccentColor: '#abc', webDarkReduceTranslucency: 'false' }));
   const invalid = harness({ storage });
-  assert.equal(invalid.render('web').accentColor, '#3a83f7'); assert.equal(invalid.render('web').publicAccentColor, '#3a83f7');
+  assert.equal(invalid.render('web').accentColor, '#FF375F'); assert.equal(invalid.render('web').publicAccentColor, '#FF375F');
   assert.equal(invalid.render('web').reduceTranslucency, true); assert.equal(saved(storage).accentColor, raw.accentColor);
   assert.equal(saved(storage).webDarkAccentColor, undefined); assert.equal(saved(storage).webDarkReduceTranslucency, undefined);
   invalid.dispose();
@@ -206,7 +221,7 @@ test('WEB dark choices sync across mounted platform/public views and tabs withou
   const publicMobile = JSON.stringify(visitor.render('mobile'));
   home.render('web').chooseAppearance({ accentColor: '#30D158', reduceTranslucency: false }); home.render('web');
   assert.equal(app.render('web').accentColor, '#30D158'); assert.equal(app.render('web').reduceTranslucency, false);
-  assert.equal(visitor.render('web').publicAccentColor, '#3a83f7', 'Public accent remains an independent choice');
+  assert.equal(visitor.render('web').publicAccentColor, '#FF375F', 'Public accent remains an independent choice');
   visitor.render('web').chooseAppearance({ publicAccentColor: '#BF5AF2' }); visitor.render('web');
   assert.equal(app.render('web').publicAccentColor, '#BF5AF2'); assert.equal(app.render('web').accentColor, '#30D158');
   assert.equal(saved(storage).accentColor, raw.accentColor); assert.equal(saved(storage).publicAccentColor, raw.publicAccentColor);
@@ -220,7 +235,7 @@ test('WEB dark choices sync across mounted platform/public views and tabs withou
 
 test('blocked storage retains editable WEB dark defaults only for the current session', () => {
   const h = harness({ dark: true, blockedStorage: true });
-  assert.equal(h.render('web').accentColor, '#3a83f7'); assert.equal(h.render('web').reduceTranslucency, true);
+  assert.equal(h.render('web').accentColor, '#FF375F'); assert.equal(h.render('web').reduceTranslucency, true);
   h.render('web').chooseAppearance({ accentColor: '#BF5AF2', reduceTranslucency: false });
   assert.equal(h.render('web').accentColor, '#BF5AF2'); assert.equal(h.render('web').reduceTranslucency, false);
   h.render('web').chooseMode('light'); assert.equal(h.render('web').accentColor, '#FF375F'); assert.equal(h.render('web').reduceTranslucency, false);
@@ -464,7 +479,7 @@ const tokenResolvers = {
 test('App seeds legacy account branding from the raw accent while explicit WEB-dark choices still update branding', () => {
   const h = harness({ dark: true, storage: new Map([[scopedKey('web'), JSON.stringify({ mode: 'dark', accentColor: '#BF5AF2', systemGray: 'gray4' })]]) });
   const appearance = h.render('web');
-  assert.equal(appearance.accentColor, '#3a83f7'); assert.equal(appearance.brandingAccentColor, '#BF5AF2');
+  assert.equal(appearance.accentColor, '#FF375F'); assert.equal(appearance.brandingAccentColor, '#BF5AF2');
   for (const isSharedRoute of [false, true]) {
     const context = { auth: { viewerProfileId: 'creator' }, isSharedRoute, accentColor: appearance.accentColor,
       brandingAccentColor: appearance.brandingAccentColor, navSystemGray: appearance.systemGray,

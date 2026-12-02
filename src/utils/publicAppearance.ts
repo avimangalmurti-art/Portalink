@@ -2,7 +2,7 @@ import type { PublicAppearance } from '../types/domain';
 import { resolveAppearance, type AppearanceTheme } from './appearancePreferences';
 import type { Presentation } from '../presentation/usePresentation';
 
-export const DEFAULT_PUBLIC_APPEARANCE: PublicAppearance = { accentColor: '#0A84FF', systemGray: 'gray6', mode: 'auto' };
+export const DEFAULT_PUBLIC_APPEARANCE: PublicAppearance = { accentColor: '#FF375F', systemGray: 'gray6', mode: 'auto' };
 
 /** Accept only the existing palette vocabulary, never arbitrary CSS from a profile. */
 export function normalizePublicAppearance(value: unknown): PublicAppearance | null {

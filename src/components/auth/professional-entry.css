@@ -6,6 +6,7 @@
   --entry-rule: #dededb;
   --entry-preview: #f0f0ec;
   --entry-surface: #fff;
+  --entry-hover-fill: rgb(142 142 147 / 18%);
   box-sizing: border-box;
   position: fixed;
   inset-inline: 0;
@@ -146,7 +147,7 @@
     --entry-muted: color-mix(in srgb, var(--navigation-foreground) 85%, var(--nav-button-background));
     --entry-rule: var(--navigation-border);
     --entry-action: var(--navigation-selected-foreground);
-    --entry-icon: var(--entry-action);
+    --entry-icon: var(--accent-primary);
     --text-primary: var(--entry-ink);
     --text-secondary: var(--entry-muted);
     --surface-placeholder: var(--nav-button-background-selected);
@@ -191,6 +192,13 @@
   .professional-entry-avatar { --text-primary: var(--entry-ink); --surface-raised: var(--entry-surface); flex: 0 0 68px; width: 68px; height: 68px; }
   .professional-entry-avatar > button { --mobile-component-radius: 22%; width: 68px; height: 68px; min-height: 68px; padding: 0; border-radius: 22%; background: transparent; }
   .professional-entry-avatar > button:focus-visible { border-radius: var(--shape-container); outline-offset: 3px; }
+  /* Keep the company's white video matte consistent while its preview opens and plays. */
+  #root .professional-entry[data-profile-avatar-host] > [data-avatar-preview-scrim] > [data-avatar-preview] > [data-avatar-preview-image] {
+    background: #fff;
+    border: 0;
+    box-shadow: none;
+    outline: none;
+  }
   .professional-entry-company-name { font-size: clamp(16px, calc(8.4vw - 11px), 1.5rem); white-space: nowrap; overflow-wrap: normal; }
   .professional-entry-city-clock { font-variant-numeric: tabular-nums; }
   .professional-entry-clock-time { white-space: nowrap; }
@@ -377,7 +385,7 @@
   width: var(--entry-hover-width, calc(100% - 12px));
   height: var(--entry-hover-height, calc(100% - 8px));
   border-radius: 15px;
-  background: rgb(142 142 147 / 18%);
+  background: var(--entry-hover-fill);
   transform: translate(var(--entry-hover-x, 0px), var(--entry-hover-y, 0px));
   opacity: 0;
   pointer-events: none;
@@ -388,7 +396,7 @@
 .professional-entry[data-presentation='web'] [data-entry-hover-active='true']::before { opacity: 1; }
 .professional-entry[data-presentation='web'] [data-entry-hover-snap='true']::before { transition: none; }
 .professional-entry[data-presentation='web'] [data-entry-hover-row] .professional-entry-company-icon {
-  color: var(--entry-ink);
+  color: var(--entry-icon);
   opacity: .84;
   transition: opacity var(--m-fast) ease;
 }
@@ -396,6 +404,7 @@
   transition: transform var(--m-base) ease, translate var(--m-base) ease, color var(--m-base) ease;
 }
 .professional-entry[data-presentation='web'] [data-entry-hover-active='true'] .professional-entry-company-icon { opacity: 1; }
+.professional-entry[data-presentation='web'][data-entry-contrast='true'] .professional-entry-company-icon { opacity: 1; }
 .professional-entry[data-presentation='web'] [data-entry-hover-active='true'] .professional-entry-company-chevron {
   color: var(--entry-ink);
   translate: 2px 0;
@@ -405,14 +414,39 @@
   outline-offset: -5px;
   border-radius: 20px;
 }
-.professional-entry[data-presentation='web'][data-entry-contrast='true'] [data-entry-hover-row]::before { box-shadow: inset 0 0 0 1px var(--entry-ink); }
 .professional-entry[data-presentation='web'] .professional-entry-company-sections > li::after { z-index: 2; pointer-events: none; }
+/* Appearance controls share the menu's grey paint without changing their swatches or selection borders. */
+#root .professional-entry[data-presentation='web'] .professional-entry-appearance button {
+  background-color: transparent !important;
+}
+.professional-entry[data-presentation='web'] .professional-entry-appearance :is(.professional-entry-modes button, .mobile-onboarding-swatches button, .mobile-onboarding-switch) {
+  position: relative;
+  isolation: isolate;
+}
+.professional-entry[data-presentation='web'] .professional-entry-appearance :is(.professional-entry-modes button, .mobile-onboarding-swatches button, .mobile-onboarding-switch)::before {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  border-radius: 15px;
+  background: var(--entry-hover-fill);
+  opacity: 0;
+  pointer-events: none;
+  z-index: -1;
+  transition: opacity var(--m-fast) ease;
+}
+.professional-entry[data-presentation='web'] .professional-entry-appearance :is(.professional-entry-modes button, .mobile-onboarding-swatches button):focus-visible::before,
+.professional-entry[data-presentation='web'] .professional-entry-appearance .mobile-onboarding-switch:has(:focus-visible)::before { opacity: 1; }
+@media (hover: hover) and (pointer: fine) {
+  .professional-entry[data-presentation='web'] .professional-entry-appearance :is(.professional-entry-modes button, .mobile-onboarding-swatches button, .mobile-onboarding-switch):hover::before { opacity: 1; }
+}
 @media (prefers-reduced-motion: reduce) {
   .professional-entry[data-presentation='web'] [data-entry-hover-row]::before,
+  .professional-entry[data-presentation='web'] .professional-entry-appearance :is(.professional-entry-modes button, .mobile-onboarding-swatches button, .mobile-onboarding-switch)::before,
   .professional-entry[data-presentation='web'] [data-entry-hover-row] :is(.professional-entry-company-icon, .professional-entry-company-chevron) { transition: none; }
 }
 @media (forced-colors: active) {
   .professional-entry[data-presentation='web'] [data-entry-hover-row]::before { background: Canvas; box-shadow: inset 0 0 0 1px CanvasText; }
+  .professional-entry[data-presentation='web'] .professional-entry-appearance :is(.professional-entry-modes button, .mobile-onboarding-swatches button, .mobile-onboarding-switch)::before { background: Canvas; box-shadow: inset 0 0 0 1px CanvasText; }
 }
 .professional-entry[data-presentation='web']:not([data-entry-embedded]) > .professional-entry-frame {
   margin-block: var(--entry-resting-top, 0px) 0;

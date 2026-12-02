@@ -11,7 +11,7 @@ const appearanceModule = sourceModule('src/components/auth/MobileOnboarding.tsx'
   '../../data/navButtonTokens': tokens,
   '../../utils/radioGroupKeyboard': { handleRadioGroupKeyDown() {} },
   '../../presentation/usePresentation': { usePresentation: () => appearancePresentation },
-  '../../utils/appearancePreferences': { DEFAULT_WEB_DARK_ACCENT_COLOR:'#3a83f7' },
+  '../../utils/appearancePreferences': sourceModule('src/utils/appearancePreferences.ts'),
   '../ui/AppearanceSwitch': { AppearanceSwitch:'switch' }, '../ui/Button': { Button:'button' },
 });
 const nodes = tree => !tree || typeof tree !== 'object' ? [] : Array.isArray(tree) ? tree.flatMap(nodes) : [tree, ...nodes(tree.props?.children)];
@@ -104,18 +104,18 @@ test('a real gray radio selection updates the actual card while accent, accessib
   }
 });
 
-test('the entry palette recognizes exact WEB dark Blue and leaves MOBILE/light swatches unchanged',()=>{
- for(const presentation of ['web','mobile'])for(const theme of ['dark','light']){
+test('the entry palette recognizes default Pink and saved Blue across both presentations and themes',()=>{
+ for(const presentation of ['web','mobile'])for(const theme of ['dark','light'])for(const selected of ['Pink','Blue']){
   appearancePresentation=presentation;
   const webDark=presentation==='web'&&theme==='dark',changes=[];
-  const accentColor=webDark?'#3A83F7':theme==='dark'?'#0A84FF':'#007AFF';
+  const accentColor=selected==='Pink'?'#FF375F':webDark?'#3A83F7':theme==='dark'?'#0A84FF':'#007AFF';
   const tree=appearanceModule.MobileOnboardingAppearance({...base,theme,accentColor,onAccentColorChange:value=>changes.push(value)});
   const group=nodes(tree).find(node=>node.props['aria-label']==='Accent colour');
   const radios=nodes(group).filter(node=>node.props.role==='radio');
-  assert.deepEqual(radios.filter(node=>node.props['aria-checked']).map(node=>node.props['aria-label']),['Blue']);
-  const blue=radios.find(node=>node.props['aria-label']==='Blue'),expected=webDark?'#3a83f7':theme==='dark'?'#0A84FF':'#007AFF';
-  assert.equal(blue.props.tabIndex,0);assert.equal(nodes(blue).find(node=>node.type==='span').props.style.backgroundColor,expected);
-  assert.deepEqual(changes,[]);blue.props.onClick();assert.deepEqual(changes,[expected]);
+  assert.deepEqual(radios.filter(node=>node.props['aria-checked']).map(node=>node.props['aria-label']),[selected]);
+  const radio=radios.find(node=>node.props['aria-label']===selected),expected=selected==='Pink'?(theme==='dark'?'#FF375F':'#FF2D55'):webDark?'#3a83f7':theme==='dark'?'#0A84FF':'#007AFF';
+  assert.equal(radio.props.tabIndex,0);assert.equal(nodes(radio).find(node=>node.type==='span').props.style.backgroundColor,expected);
+  assert.deepEqual(changes,[]);radio.props.onClick();assert.deepEqual(changes,[expected]);
  }
  assert.equal(tokens.navAccents.find(option=>option.id==='blue').dark,'#0A84FF','The shared palette is never mutated.');
 });

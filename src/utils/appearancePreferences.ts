@@ -162,7 +162,9 @@ export type InterfaceAppearance = {
   webDarkPublicAccentColor?: string;
 };
 
-export const DEFAULT_WEB_DARK_ACCENT_COLOR = '#3a83f7';
+export const DEFAULT_WEB_DARK_ACCENT_COLOR = '#FF375F';
+// Keep the established Blue swatch independent of the initial accent.
+export const WEB_DARK_BLUE_ACCENT_COLOR = '#3a83f7';
 export type AppearanceScope = 'platform' | 'public';
 export const INTERFACE_APPEARANCE_EVENT = 'portalink:interface-appearance';
 export function interfaceAppearanceKey(presentation: Presentation, scope: AppearanceScope = 'platform'): string {

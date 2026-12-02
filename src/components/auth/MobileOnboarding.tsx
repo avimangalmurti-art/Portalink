@@ -6,15 +6,15 @@ import { handleRadioGroupKeyDown } from '../../utils/radioGroupKeyboard';
 import { AppearanceSwitch } from '../ui/AppearanceSwitch';
 import { Button } from '../ui/Button';
 import { usePresentation } from '../../presentation/usePresentation';
-import { DEFAULT_WEB_DARK_ACCENT_COLOR } from '../../utils/appearancePreferences';
+import { WEB_DARK_BLUE_ACCENT_COLOR } from '../../utils/appearancePreferences';
 
 export type MobileSignupStep = 'appearance' | 'account' | 'profile' | 'verification';
 
 export function MobileOnboardingAppearance(props: AccountAppearanceProps & { children?: React.ReactNode; showPreview?: boolean; idPrefix?: string }) {
   const theme = props.theme ?? 'dark';
   const isWebDark = usePresentation() === 'web' && theme === 'dark';
-  const accents = isWebDark ? navAccents.map(option => option.id === 'blue' ? { ...option, dark: DEFAULT_WEB_DARK_ACCENT_COLOR } : option) : navAccents;
-  const selectedId = isWebDark && props.accentColor.toLowerCase() === DEFAULT_WEB_DARK_ACCENT_COLOR ? 'blue' : findNavAccent(props.accentColor).id;
+  const accents = isWebDark ? navAccents.map(option => option.id === 'blue' ? { ...option, dark: WEB_DARK_BLUE_ACCENT_COLOR } : option) : navAccents;
+  const selectedId = isWebDark && props.accentColor.toLowerCase() === WEB_DARK_BLUE_ACCENT_COLOR ? 'blue' : findNavAccent(props.accentColor).id;
   const prefix = props.idPrefix ?? 'onboarding';
   return <div className="mobile-onboarding-appearance">
     {/* Preview the same neutral material as navigation without making the form
