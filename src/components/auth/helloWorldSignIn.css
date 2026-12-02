@@ -1,29 +1,29 @@
 /* Sign-in shares Hello World's canvas and animation on both presentations.
    Scope every override to this view; signup and recovery retain their frames. */
 #root .codex-shell .auth-signin-experience.account-welcome-overlay[data-account-signin] {
-  background: #fdffff !important;
+  background: var(--hello-world-canvas, #fff) !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
 #root .codex-shell .auth-signin-experience.account-welcome-overlay[data-account-signin] > .account-welcome-card {
-  --text-primary: #071326;
-  --text-secondary: #626a78;
-  --text-tertiary: #626a78;
-  --surface-sunken: #fdffff;
-  --hairline-strong: #929aa4;
-  --control-hover-surface: #edf2f3;
-  --focus-ring: #071326;
-  --status-danger: #b42318;
-  color: #071326 !important;
-  color-scheme: light;
-  background: #fdffff !important;
+  --text-primary: var(--hello-world-ink, #071326);
+  --text-secondary: var(--hello-world-muted, #626a78);
+  --text-tertiary: var(--hello-world-muted, #626a78);
+  --surface-sunken: var(--hello-world-canvas, #fff);
+  --hairline-strong: var(--hello-world-rule, #929aa4);
+  --control-hover-surface: var(--hello-world-hover, #edf2f3);
+  --focus-ring: var(--hello-world-ink, #071326);
+  --status-danger: var(--hello-world-danger, #b42318);
+  color: var(--hello-world-ink, #071326) !important;
+  color-scheme: var(--hello-world-scheme, light);
+  background: var(--hello-world-canvas, #fff) !important;
   border: 0 !important;
   box-shadow: none !important;
 }
 #root .codex-shell [data-account-signin] > .account-welcome-card::before,
 #root .codex-shell [data-account-signin] > .account-welcome-card::after { content: none !important; }
 #root .codex-shell [data-account-signin] .account-welcome-close {
-  color: #071326;
+  color: var(--hello-world-ink, #071326);
   min-width: 44px;
   min-height: 44px;
   background: transparent !important;
@@ -39,7 +39,7 @@
   overflow: hidden;
   height: clamp(180px, calc(var(--dialog-viewport-height, 100dvh) - 400px), 380px);
   margin-bottom: 16px;
-  background: #fdffff;
+  background: var(--hello-world-canvas, #fff);
   pointer-events: none;
 }
 #root .codex-shell [data-account-signin] .portalink-splash-media {
@@ -48,9 +48,6 @@
   max-height: 100%;
   min-height: 0;
   object-fit: contain;
-  transform: scale(1.4);
-}
-#root .codex-shell[data-presentation='mobile'] [data-account-signin] .portalink-splash-media {
   transform: none;
 }
 #root .codex-shell [data-account-signin] form { gap: 14px; }
@@ -58,16 +55,16 @@
   min-height: 48px;
   border-radius: 18px !important;
   corner-shape: round;
-  color: #071326 !important;
-  background: #fdffff !important;
+  color: var(--hello-world-ink, #071326) !important;
+  background: var(--hello-world-canvas, #fff) !important;
 }
 #root .codex-shell [data-account-signin] form button[type='submit'] {
   min-height: 52px;
   border: 0 !important;
   border-radius: 999px !important;
   corner-shape: round;
-  background: #071326 !important;
-  color: #fff !important;
+  background: var(--hello-world-ink, #071326) !important;
+  color: var(--hello-world-canvas, #fff) !important;
   font-size: 18px;
 }
 #root .codex-shell [data-account-signin] .account-welcome-view-link {
@@ -75,8 +72,20 @@
   border: 0 !important;
   background: transparent !important;
   box-shadow: none !important;
-  color: #626a78 !important;
+  color: var(--hello-world-muted, #626a78) !important;
   font-size: 16px;
   font-weight: 400;
   line-height: 24px;
+}
+
+/* Dark artwork includes white Hello World lettering; keep its entire canvas
+   and the adjacent form readable instead of blending it into the light film. */
+#root .codex-shell [data-account-signin][data-account-theme='dark'] {
+  --hello-world-canvas: #000;
+  --hello-world-ink: #fff;
+  --hello-world-muted: #b8b8be;
+  --hello-world-rule: #8e8e93;
+  --hello-world-hover: #242426;
+  --hello-world-danger: #ff6961;
+  --hello-world-scheme: dark;
 }

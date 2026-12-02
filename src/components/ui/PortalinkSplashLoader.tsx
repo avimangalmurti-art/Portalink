@@ -15,7 +15,7 @@ const PRIMARY_LOAD_TIMEOUT_MS = 10_000;
 const FALLBACK_CYCLE_MS = 1500;
 
 /** Startup plays once; the mobile welcome screen loops until an action is chosen. */
-export function PortalinkSplashLoader({ onComplete, stillOnly = false, hidden = false, timedIntro = false, inviteOpening = false, landing, welcomeMedia = false, welcomeHandoff = false, loading = false }: {
+export function PortalinkSplashLoader({ onComplete, stillOnly = false, hidden = false, timedIntro = false, inviteOpening = false, landing, welcomeMedia = false, welcomeHandoff = false, loading = false, theme: requestedTheme }: {
   onComplete?: () => void;
   stillOnly?: boolean;
   hidden?: boolean;
@@ -24,6 +24,8 @@ export function PortalinkSplashLoader({ onComplete, stillOnly = false, hidden = 
   inviteOpening?: boolean;
   /** Reuse the looping Hello World media inside the sign-in form, without a launch overlay. */
   welcomeMedia?: boolean;
+  /** Use the caller's resolved appearance for embedded account artwork. */
+  theme?: 'light' | 'dark';
   /** Leaving the white welcome scene for the app, including a completed sign-in. */
   welcomeHandoff?: boolean;
   /** Keep the finished desktop opening visible while its first screen settles. */
@@ -40,7 +42,7 @@ export function PortalinkSplashLoader({ onComplete, stillOnly = false, hidden = 
     const preboot = !welcomeMedia && typeof document.getElementById === 'function'
       ? document.getElementById('portalink-preboot-video') : null;
     const selected = preboot?.tagName === 'VIDEO' && preboot.dataset.portalinkAdopted !== 'true'
-      && preboot.getAttribute('src') === MOBILE_SPLASH_MEDIA.light.video
+      && Object.values(MOBILE_SPLASH_MEDIA).some(media => preboot.getAttribute('src') === media.video)
       ? preboot.dataset.portalinkPresentation : undefined;
     return selected === 'mobile' || selected === 'web' ? selected : viewportPresentation;
   });
@@ -51,8 +53,10 @@ export function PortalinkSplashLoader({ onComplete, stillOnly = false, hidden = 
   const playbackHidden = hidden || Boolean(landing?.hideMedia) || openingWorkspace;
   const playbackHiddenRef = useRef(playbackHidden);
   playbackHiddenRef.current = playbackHidden;
-  // Hello World uses the supplied high-quality artwork on both presentations.
-  const media = MOBILE_SPLASH_MEDIA.light;
+  // Freeze a complete, matching artwork family for this opening, including its
+  // embedded Hello World lettering, poster, backup and canvas.
+  const [mediaTheme] = useState(() => requestedTheme ?? (document.documentElement?.dataset.appearance === 'dark' ? 'dark' : 'light'));
+  const media = MOBILE_SPLASH_MEDIA[mediaTheme];
   const videoSrc = media.video;
   const animatedBackupSrc = media.backup;
   const posterSrc = media.poster;
@@ -391,6 +395,7 @@ export function PortalinkSplashLoader({ onComplete, stillOnly = false, hidden = 
   return (
     <motion.div
       ref={landingRef}
+      data-hello-world-theme={mediaTheme}
       data-portalink-splash={welcomeMedia ? undefined : 'true'}
       data-portalink-invite-splash={presentation === 'mobile' && inviteOpening && !sceneLanding && !welcomeHandoff && !openingWorkspace ? '' : undefined}
       data-presentation={presentation}

@@ -430,7 +430,7 @@ test('shared catalogue preboot matches the platform mode and system color on eit
       assert.equal(root.style.colorScheme, platform.render(scope).theme);
       assert.equal(flags.has('data-mobile-catalogue-launch'), scope === 'mobile');
       assert.equal(flags.has('data-web-catalogue-launch'), scope === 'web');
-      assert.equal(meta.get('content'), scope === 'mobile' || expected === 'light' ? '#ffffff' : '#000000');
+      assert.equal(meta.get('content'), expected === 'light' ? '#ffffff' : '#000000');
       platform.dispose();
     }
   }

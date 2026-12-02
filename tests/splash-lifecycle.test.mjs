@@ -240,7 +240,7 @@ test('the shared catalogue keeps its chrome lock while HQ MOBILE artwork follows
     assert.match(body.children[0].children[0].src, new RegExp(`splash-mobile-hq/${expected}-loop\\.webp`));
     assert.ok(body.children[0].children[0].style.background.includes(mobileSplash.MOBILE_SPLASH_MEDIA[expected].poster));
     assert.deepEqual(head.children, [theme, darkTheme]);
-    assert.ok(head.children.every(tag => tag.getAttribute('content') === '#ffffff'));
+    assert.ok(head.children.every(tag => tag.getAttribute('content') === viewerColor));
     expire();
     assert.equal(body.children.length, 0);
     assert.equal(root.hasAttribute('data-mobile-catalogue-launch'), false);
@@ -288,7 +288,7 @@ test('desktop shared media covers its decoded edge while preserving the supplied
       assert.equal(host.tag, 'div');
       assert.equal(host.hasAttribute('data-web-splash-frame'), true);
       assert.equal(host.style.overflow, 'hidden');
-      assert.equal(host.style.colorScheme, 'light');
+      assert.equal(host.style.colorScheme, 'dark');
       assert.equal(host.getAttribute('aria-hidden'), 'true');
       assert.equal(host.style.width, 'min(100vw, 407px)');assert.equal(host.style.maxWidth, '67.6056dvh');
       assert.equal(host.style.aspectRatio, '1152 / 1704');
@@ -302,10 +302,10 @@ test('desktop shared media covers its decoded edge while preserving the supplied
       assert.equal(edge.hasAttribute('data-web-splash-edge'), true);
       assert.equal(edge.style.position, 'absolute');assert.equal(edge.style.inset, '0');
       assert.equal(edge.style.pointerEvents, 'none');
-      assert.equal(edge.style.boxShadow, 'inset 0 0 3px 4px #ffffff');
+      assert.equal(edge.style.boxShadow, 'inset 0 0 3px 4px #000000');
       assert.equal(progress.className, 'portalink-splash-loading-mark premium-media-loading-mark');
       assert.equal(progress.style.display, 'none', 'The edge treatment does not introduce a pending mark before media finishes');
-      assert.equal(layer.style.backgroundColor, '#ffffff');
+      assert.equal(layer.style.backgroundColor, '#000000');
     }
   }
 });
@@ -323,8 +323,8 @@ test('desktop Catalogue and exact Portal links play the full shared opening even
     assert.equal(layer.hasAttribute('data-web-catalogue-splash'), true);
     const [video] = layer.children[0].children;
     assert.equal(video.tag, 'video');
-    assert.equal(video.src, mobileSplash.MOBILE_SPLASH_MEDIA.light.video);
-    assert.ok(video.poster === mobileSplash.MOBILE_SPLASH_MEDIA.light.poster);
+    assert.equal(video.src, mobileSplash.MOBILE_SPLASH_MEDIA.dark.video);
+    assert.ok(video.poster === mobileSplash.MOBILE_SPLASH_MEDIA.dark.poster);
     assert.equal(video.playRequested, true);
     assert.equal(video.muted, true);
     launch.commitShell();
@@ -475,7 +475,7 @@ function compile(path, imports, globals) {
   }
   return exports;
 }
-function loader({ reduced = false, stillOnly = false, blocked = false, throws = false, hidden = false, legacy = false, play, presentation = 'web', landing = undefined, timedIntro = false, welcomeMedia = false, welcomeHandoff = false, loading = false, bootVideo = undefined, findBootVideo = undefined } = {}) {
+function loader({ reduced = false, stillOnly = false, blocked = false, throws = false, hidden = false, legacy = false, play, presentation = 'web', landing = undefined, timedIntro = false, welcomeMedia = false, welcomeHandoff = false, loading = false, bootVideo = undefined, findBootVideo = undefined, appearance = 'light', theme } = {}) {
   const h = hooks();
   let completed = 0, plays = 0, pauses = 0, exitDuration = 0, renderedPresentation, surfaceHidden = false, renderedMediaRef;
   const listeners = new Map(), docListeners = new Map(), windowListeners = new Map(), frames = new Map(), modalCalls = [], modalDismissals = [], viewportCalls = [], entryViewportCalls = [];
@@ -498,6 +498,7 @@ function loader({ reduced = false, stillOnly = false, blocked = false, throws = 
   };
   const document = {
     hidden,
+    documentElement: { dataset: { appearance } },
     getElementById(id) {
       if (id === 'portalink-preboot-video') return findBootVideo ? findBootVideo() : bootVideo && video.id === id ? video : null;
       if (id === 'portalink-preboot') return bootRemoved ? null : boot;
@@ -527,7 +528,7 @@ function loader({ reduced = false, stillOnly = false, blocked = false, throws = 
     },
     pause() { pauses++; this.paused = true; listeners.get('pause')?.(); },
   };
-  if (bootVideo) Object.assign(video, { id: 'portalink-preboot-video', src: mobileSplash.MOBILE_SPLASH_MEDIA.light.video }, bootVideo, { dataset: { ...bootVideo.dataset } });
+  if (bootVideo) Object.assign(video, { id: 'portalink-preboot-video', src: mobileSplash.MOBILE_SPLASH_MEDIA[theme ?? appearance].video }, bootVideo, { dataset: { ...bootVideo.dataset } });
   const { PortalinkSplashLoader } = compile('../src/components/ui/PortalinkSplashLoader.tsx', {
     react: h.react, 'framer-motion': { motion: { div: 'div' }, useReducedMotion: () => reduced },
     '../../presentation/useViewportPresentation': { useViewportPresentation: () => presentation },
@@ -540,7 +541,7 @@ function loader({ reduced = false, stillOnly = false, blocked = false, throws = 
   const onComplete = () => completed++;
   return { ...h,
     render() {
-      const tree = h.render(() => PortalinkSplashLoader({ onComplete, stillOnly, landing, timedIntro, welcomeMedia, welcomeHandoff, loading, hidden: surfaceHidden }));
+      const tree = h.render(() => PortalinkSplashLoader({ onComplete, stillOnly, landing, timedIntro, welcomeMedia, welcomeHandoff, loading, hidden: surfaceHidden, theme }));
       exitDuration = tree.props.transition.duration;
       renderedPresentation = tree.props['data-presentation'];
       const mediaContainer = React.Children.toArray(tree.props.children).find(child =>
@@ -573,6 +574,7 @@ function loader({ reduced = false, stillOnly = false, blocked = false, throws = 
     leave() { windowListeners.get('pagehide')?.(); },
     gesture() { docListeners.get('pointerup')?.(); },
     setViewport(nextPresentation) { presentation = nextPresentation; },
+    setAppearance(value) { document.documentElement.dataset.appearance = value; },
     video, host,
     get bootRemoved() { return bootRemoved; },
     get completed() { return completed; }, get plays() { return plays; }, get pauses() { return pauses; },
@@ -611,6 +613,38 @@ test('welcome and embedded Hello World use the same HQ media on BOTH presentatio
     assert.equal(phone.media.props.width,1152); assert.equal(phone.media.props.height,1704);
     mobile.unmount();
   }
+});
+
+test('Hello World keeps one complete theme family through startup, welcome and sign-in on both presentations', () => {
+  for (const presentation of ['mobile', 'web']) for (const theme of ['light', 'dark']) {
+    for (const options of [{}, { landing: welcome }, { welcomeMedia: true, theme }]) {
+      const h = loader({ presentation, appearance: options.welcomeMedia ? (theme === 'light' ? 'dark' : 'light') : theme, ...options });
+      const view = h.render();
+      assert.equal(view.tree.props['data-hello-world-theme'], theme);
+      assert.equal(view.media.props.src, mobileSplash.MOBILE_SPLASH_MEDIA[theme].video);
+      assert.equal(view.poster.props.src, mobileSplash.MOBILE_SPLASH_MEDIA[theme].poster);
+      h.setAppearance(theme === 'light' ? 'dark' : 'light');
+      assert.equal(h.render().media.props.src, view.media.props.src, 'A playing opening cannot switch to mismatched artwork mid-cycle');
+      h.unmount();
+    }
+  }
+});
+
+test('dark Hello World adopts only a matching HQ native clip without rewinding its painted heading', () => {
+  const dark = mobileSplash.MOBILE_SPLASH_MEDIA.dark;
+  const h = loader({ presentation: 'web', appearance: 'dark', bootVideo: {
+    paused: false, readyState: 2, currentTime: .63,
+    dataset: { portalinkPainted: 'true', portalinkPresentation: 'mobile' },
+  } });
+  const view = h.render();
+  assert.equal(view.media.type, 'div'); assert.equal(h.host.children[0], h.video);
+  assert.equal(h.presentation, 'mobile'); assert.equal(view.poster.props.src, dark.poster);
+  assert.equal(h.video.currentTime, .63); assert.equal(h.plays, 0);
+  h.unmount();
+  const stale = loader({ appearance: 'dark', bootVideo: { src: mobileSplash.MOBILE_SPLASH_MEDIA.light.video } });
+  assert.equal(stale.render().media.type, 'video', 'A light clip cannot be adopted onto the dark canvas');
+  assert.equal(stale.host.children.length, 0);
+  stale.unmount();
 });
 
 test('preboot presentation stays with its selected media when viewport crosses the breakpoint before React adoption', () => {
