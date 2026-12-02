@@ -6,7 +6,7 @@ import { sourceModule } from './helpers/source-module.mjs';
 const nodes = tree => React.isValidElement(tree) ? [tree, ...React.Children.toArray(tree.props.children).flatMap(nodes)] : [];
 const words = tree => React.isValidElement(tree) ? React.Children.toArray(tree.props.children).map(words).join('') : tree == null ? '' : String(tree);
 function fixture(ready = true, presentation = 'web', settings = {}) {
-  const calls = [], appearanceCalls = [], presentationCalls = [];
+  const calls = [], appearanceCalls = [], presentationCalls = [], hoverCalls = [];
   const appearance = { mode: 'auto', theme: 'light', accentColor: '#0A84FF', systemGray: 'gray6', highContrast: false, reduceTranslucency: false, ...settings,
     chooseMode(mode) { appearanceCalls.push({ mode }); appearance.mode = mode; appearance.theme = mode === 'auto' ? 'light' : mode; },
     chooseAppearance(patch) { appearanceCalls.push(patch); Object.assign(appearance, patch); } };
@@ -22,10 +22,24 @@ function fixture(ready = true, presentation = 'web', settings = {}) {
     './MobileOnboarding': { MobileOnboardingAppearance: 'appearance-controls' },
     './CityClock': { CityClock: 'city-clock' },
     './useEntryCentering': { useEntryCentering: () => undefined },
+    './useEntryHover': { useEntryHover: (_ref, enabled) => hoverCalls.push(enabled) },
     './professional-entry.css': {},
   });
-  return { calls, appearanceCalls, presentationCalls, appearance, render: (embedded = false) => ProfessionalEntry({ ready, embedded, onCreate: () => calls.push('create'), onSignIn: () => calls.push('signin') }) };
+  return { calls, appearanceCalls, presentationCalls, hoverCalls, appearance, render: (embedded = false) => ProfessionalEntry({ ready, embedded, onCreate: () => calls.push('create'), onSignIn: () => calls.push('signin') }) };
 }
+
+test('fluid menu hover is grouped on ready WEB only and never changes device appearance', () => {
+  for (const presentation of ['web', 'mobile']) for (const ready of [true, false]) {
+    const h = fixture(ready, presentation), all = nodes(h.render());
+    assert.deepEqual(h.hoverCalls, [presentation === 'web' && ready]);
+    const groups = all.filter(n => n.props['data-entry-hover-group'] !== undefined);
+    const rows = all.filter(n => n.props['data-entry-hover-row'] !== undefined);
+    assert.equal(groups.length, presentation === 'web' ? 3 : 0);
+    assert.equal(rows.length, presentation === 'web' ? 12 : 0);
+    assert.deepEqual(h.appearanceCalls, []);
+    assert.equal(h.appearance.mode, 'auto');
+  }
+});
 test('embedded company entry keeps a single outer main landmark and page heading', () => {
   for (const presentation of ['mobile', 'web']) {
     const tree = fixture(true, presentation).render(true), all = nodes(tree);
@@ -181,11 +195,12 @@ test('entry controls follow readiness without enabling account actions before re
   }
 });
 
-test('Team shows aviwashere, VennCo and Barely Passed with their photographs on both presentations', () => {
+test('Team shows aviwashere, VennCo, Barely Passed and iNet with their photographs on both presentations', () => {
   const expected = [
     ['aviwashere', '/team/aviwashere-299d5a86e64f.jpg', 905, 1280],
     ['VennCo', '/team/vennco-b0888d06a92c.jpg', 1024, 1280],
-    ['Barely Passed', '/team/barely-passed-42d7f0109859.png', 724, 1024],
+    ['Barely Passed', '/team/barely-passed-cef9f8c82e48.jpg', 1024, 1280],
+    ['iNet', '/team/inet-a4db4690f0eb.jpg', 1024, 1280],
   ];
   for (const presentation of ['mobile', 'web']) {
     const team = nodes(fixture(true, presentation).render()).find(n => n.props['data-company-section'] === 'team');
@@ -200,10 +215,10 @@ test('Team shows aviwashere, VennCo and Barely Passed with their photographs on 
   }
 });
 
-test('WEB and MOBILE render identical entry content and controls from the shared markup', () => {
+test('WEB and MOBILE retain identical entry content and controls apart from desktop hover markers', () => {
   const shape = tree => !React.isValidElement(tree) ? tree : {
     type: tree.type,
-    props: Object.fromEntries(Object.entries(tree.props).filter(([name, value]) => !['children', 'ref', 'previewHost', 'data-presentation'].includes(name) && typeof value !== 'function')),
+    props: Object.fromEntries(Object.entries(tree.props).filter(([name, value]) => !['children', 'ref', 'previewHost', 'data-presentation', 'data-entry-hover-group', 'data-entry-hover-row'].includes(name) && typeof value !== 'function')),
     children: React.Children.toArray(tree.props.children).map(shape),
   };
   const mobile = fixture(true, 'mobile', { theme: 'dark', highContrast: true, reduceTranslucency: true }).render();
