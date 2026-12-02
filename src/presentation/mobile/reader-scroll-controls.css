@@ -215,10 +215,7 @@ html:has(#root .codex-shell[data-presentation='mobile'] [data-project-opening-lo
   line-height: 1;
   font-variant-numeric: tabular-nums;
 }
-/* Progress and the open page list keep their original screen anchors. */
-#root .codex-shell[data-presentation='mobile'] [data-page-density-enabled][data-document-reader-header] > :is(.mobile-reader-progress, progress) {
-  left: calc(0px - var(--mobile-control-size) - var(--mobile-control-group-gap) - var(--reader-density-slot));
-}
+/* The open page list keeps its original screen anchor. */
 #root .codex-shell[data-presentation='mobile'] [data-page-density-enabled][data-document-reader-header] .mobile-page-thumbnails {
   left: calc(0px - var(--reader-density-slot));
 }
@@ -246,11 +243,8 @@ html:has(#root .codex-shell[data-presentation='mobile'] [data-project-opening-lo
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
 }
-#root .codex-shell[data-presentation='mobile'] [data-reader-page-arrows] {
-  --reader-counter-leading-space: 46px; /* One existing 44px arrow and its 2px gap. */
-}
 #root .codex-shell[data-presentation='mobile'][data-project-scrolling] .mobile-project-page-counter[data-mobile-project-page-count] {
-  transform: translateX(calc(0px - var(--mobile-control-size) - var(--mobile-control-group-gap) - var(--reader-counter-leading-space, 0px) - var(--reader-density-slot, 0px)));
+  transform: translateX(calc(0px - var(--mobile-control-size) - var(--mobile-control-group-gap) - var(--reader-density-slot, 0px)));
   opacity: 1 !important;
   visibility: visible !important;
   pointer-events: auto !important;
@@ -268,7 +262,7 @@ html:has(#root .codex-shell[data-presentation='mobile'] [data-project-opening-lo
   pointer-events: auto !important;
 }
 
-/* One content-sized page capsule for images and documents in both entries.
+/* One content-sized text capsule for images and documents in both entries.
    The reader header positions controls; the counter owns its frosted material. */
 #root .codex-shell[data-presentation='mobile'] [data-mobile-page-navigator][data-document-reader-header] {
   background: transparent !important;
@@ -285,43 +279,29 @@ html:has(#root .codex-shell[data-presentation='mobile'] [data-project-opening-lo
   max-width: none;
   height: var(--mobile-control-size);
   padding-inline: 14px;
-  gap: 4px;
+  gap: 0;
+  font-variant-numeric: tabular-nums;
   font-size: 13px;
   background: var(--navigation-item-surface, var(--navigation-item-rest-surface)) !important;
   box-shadow: var(--navigation-item-shadow) !important;
   -webkit-backdrop-filter: var(--project-control-blur) !important;
   backdrop-filter: var(--project-control-blur) !important;
 }
-#root .codex-shell[data-presentation='mobile'] [data-mobile-page-navigator] > .mobile-project-page-counter[data-mobile-project-page-count][data-ui-shape='capsule'] [data-interface-icon-frame] {
-  display: inline-flex;
-  flex-shrink: 0;
+/* The same thin continuous reading line for every paged MOBILE reader. */
+#root .codex-shell[data-presentation='mobile'] [data-mobile-page-navigator][data-document-reader-header] > progress {
+  position: absolute;
+  left: calc(0px - var(--mobile-control-size) - var(--mobile-control-group-gap) - var(--reader-density-slot, 0px));
+  top: calc(0px - min(10px, var(--mobile-control-edge)));
+  width: calc(100vw - var(--mobile-navigation-inset-start) - var(--mobile-navigation-inset-end));
+  height: 3px;
+  border: 0;
+  border-radius: 999px;
+  appearance: none;
+  overflow: hidden;
+  background: var(--hairline-strong);
+  color: var(--accent-primary);
+  pointer-events: none;
 }
-#root .codex-shell[data-presentation='mobile'] [data-mobile-page-navigator][data-reader-page-arrows] > button:not([data-mobile-project-page-count]) {
-  background: var(--project-control-surface);
-  box-shadow: var(--project-control-shadow);
-  -webkit-backdrop-filter: var(--project-control-blur);
-  backdrop-filter: var(--project-control-blur);
-}
-
-/* Reserve the page capsule and both PDF arrows before sizing the slider. */
-@media (max-width: 431px) {
-  #root .codex-shell[data-presentation='mobile'] [data-mobile-page-navigator][data-reader-page-arrows][data-page-density-enabled] {
-    /* Two 44px arrows, their 4px gap, and space for a long page count. */
-    --mobile-density-width: clamp(44px, calc(100vw - var(--mobile-navigation-inset-start) - var(--mobile-navigation-inset-end) - var(--mobile-control-size) - 2 * var(--mobile-control-group-gap) - 212px), 100px);
-  }
-}
-/* On the smallest phones the slider keeps its usable track on a second row. */
-@media (max-width: 343px) {
-  #root .codex-shell[data-presentation='mobile'] [data-mobile-page-navigator][data-reader-page-arrows][data-page-density-enabled] {
-    --reader-density-slot: 0px;
-    --mobile-density-width: 100px;
-  }
-  #root .codex-shell[data-presentation='mobile'] [data-mobile-page-navigator][data-reader-page-arrows][data-page-density-enabled] > .mobile-project-density {
-    top: calc(100% + var(--mobile-control-group-gap));
-    left: calc(0px - var(--mobile-control-size) - var(--mobile-control-group-gap));
-    right: auto;
-  }
-  #root .codex-shell[data-presentation='mobile'] [data-mobile-page-navigator][data-reader-page-arrows][data-page-density-enabled] .mobile-page-thumbnails {
-    top: calc(200% + var(--mobile-control-group-gap) + 16px);
-  }
-}
+#root .codex-shell[data-presentation='mobile'] [data-mobile-page-navigator][data-document-reader-header] > progress::-webkit-progress-bar { background: var(--hairline-strong); }
+#root .codex-shell[data-presentation='mobile'] [data-mobile-page-navigator][data-document-reader-header] > progress::-webkit-progress-value { background: var(--accent-primary); }
+#root .codex-shell[data-presentation='mobile'] [data-mobile-page-navigator][data-document-reader-header] > progress::-moz-progress-bar { background: var(--accent-primary); }

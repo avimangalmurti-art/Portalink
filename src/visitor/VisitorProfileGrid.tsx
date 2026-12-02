@@ -5,12 +5,10 @@ import { JourneyToggle } from '../features/journey/JourneyToggle';
 import type { TimelineProjectSource, TimelineReturn } from '../features/journey/desktopTimelineReturn';
 import { useJourneySelection } from '../features/journey/useJourneySelection';
 import React, { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { MoonIcon, SunIcon } from 'lucide-react';
 import type { Profile } from '../types/domain';
 import { ProfileAvatar } from '../components/profile/ProfileAvatar';
 import { DesktopProfileHeader } from '../components/profile/DesktopProfileHeader';
 import { AppearanceSwitch } from '../components/ui/AppearanceSwitch';
-import { InterfaceIcon } from '../components/ui/InterfaceIcon';
 import { PlatformGrid } from '../components/profile/PlatformGrid';
 import { JustifiedImageWall } from '../components/profile/JustifiedImageWall';
 import { ProjectPreviewCard } from '../components/profile/ProjectPreviewCard';
@@ -25,6 +23,8 @@ import { observeMobileCatalogueScroll, repairMobileCatalogueScroll } from '../co
 import '../components/profile/profile-header.css';
 import { MobileProfileHeaderDetails } from '../components/profile/MobileProfileHeaderDetails';
 import { projectBelongsToPortal } from '../features/projects/projectPortals';
+import { MobileCatalogueAppearance } from './MobileCatalogueAppearance';
+import './mobile/shared-catalogue-header.css';
 
 const JourneyView = lazy(() => import('../features/journey/JourneyView').then(m => ({ default: m.JourneyView })));
 const ProfileBioSheet = lazy(() => import('../features/profile/ProfileBioSheet').then(module => ({ default: module.ProfileBioSheet })));
@@ -71,17 +71,21 @@ export function VisitorProfileGrid({ profile, categoryId, onOpen, onMessage, onB
   const projects = useMemo(() => categoryId ? profile.projects.filter(project => projectBelongsToPortal(project, categoryId)) : profile.projects, [profile.projects, categoryId]);
   const contentGutter = !isMobile && imageCatalogue && projects.length > 0 ? 'px-[12px]' : 'px-[var(--content-gutter)]';
   const links = resolveProfileLinks(profile.links, profile.socialLinks);
-  const appearance = appearanceControls && <div className={`public-profile-appearance-controls flex shrink-0 ${isMobile ? 'items-center gap-1' : 'flex-col'}`} role="group" aria-label="Catalogue appearance">
-    {isMobile && <button type="button" data-ui-control="icon" data-control-size="md" data-control-variant="ghost" data-system-color=""
-      aria-label={appearanceControls.theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-      onClick={() => appearanceControls.onThemeChange(appearanceControls.theme === 'dark' ? 'light' : 'dark')}>
-      <InterfaceIcon icon={appearanceControls.theme === 'dark' ? SunIcon : MoonIcon} size="md" />
-    </button>}
-    <AppearanceSwitch label="High Contrast" showLabel={!isMobile} isOn={appearanceControls.highContrast}
+  const appearance = !isMobile && appearanceControls && <div className="public-profile-appearance-controls flex shrink-0 flex-col" role="group" aria-label="Catalogue appearance">
+    <AppearanceSwitch label="High Contrast" showLabel isOn={appearanceControls.highContrast}
       onToggle={() => appearanceControls.onHighContrastChange(!appearanceControls.highContrast)} />
-    {!isMobile && <AppearanceSwitch label="Translucency" showLabel isOn={!appearanceControls.reduceTranslucency}
-      onToggle={() => appearanceControls.onReduceTranslucencyChange(!appearanceControls.reduceTranslucency)} />}
+    <AppearanceSwitch label="Translucency" showLabel isOn={!appearanceControls.reduceTranslucency}
+      onToggle={() => appearanceControls.onReduceTranslucencyChange(!appearanceControls.reduceTranslucency)} />
   </div>;
+  const name = <h1 tabIndex={isMobile ? -1 : undefined} className="cdx-panel-title min-w-0 truncate font-semibold" title={profile.name}>{profile.name}</h1>;
+  const mobileNavigation = isMobile && (showTimeline || openPortals) && <div className="mobile-shared-profile-navigation" data-shared-portal-tabs={openPortals ? '' : undefined}><JourneyToggle view={isJourney ? 'journey' : 'portfolio'} showTimeline={showTimeline}
+    portalsButton={openPortals && <button type="button" data-shared-drawer-opener="" aria-haspopup="dialog" aria-controls="mobile-shared-profile-navigation" onClick={openPortals}>Portals</button>}
+    onChange={view => {
+      if (view === 'portfolio') onLeaveTimeline?.();
+      journey.select(view);
+      if (categoryId) onBack?.();
+      else if (portalsView) setSearch(previous => { const next = new URLSearchParams(previous); next.delete('view'); return next; });
+    }} /></div>;
   const items = projects.map(project => ({ key: project.id, ratio: getProjectAspectRatio(project), content:
     <ProjectPreviewCard active={active} project={project} creator={profile} onOpen={() => onOpen(categoryId ?? project.categoryId, project.id)}
       creatorHref={buildPath('sharedProfile', { profileId: profile.id })} showCreator={false} showEngagementMetrics={false}
@@ -90,23 +94,18 @@ export function VisitorProfileGrid({ profile, categoryId, onOpen, onMessage, onB
       videoCoverAutoplay={active ? 'active' : 'paused'} sharedCoverFallback /> }));
   return <div ref={profilePageRef} hidden={!active} aria-hidden={!active || undefined}
     style={!active ? { display: 'none' } : undefined} onClickCapture={isMobile && active ? onCaptureOpener : undefined}
-    data-web-profile-header={!isMobile ? '' : undefined} data-web-launch-ready={!isMobile && active && !isJourney && !portalsView ? 'catalogue' : undefined} data-profile-journey={isJourney ? '' : undefined} data-public-image-catalogue={mobileImageCatalogue ? '' : undefined} data-profile-page="" data-public-portfolio-grid="" className="user-profile-canvas flex min-h-full w-full flex-col text-[var(--text-primary)]">
+    data-mobile-shared-header={isMobile ? '' : undefined} data-web-profile-header={!isMobile ? '' : undefined} data-web-launch-ready={!isMobile && active && !isJourney && !portalsView ? 'catalogue' : undefined} data-profile-journey={isJourney ? '' : undefined} data-public-image-catalogue={mobileImageCatalogue ? '' : undefined} data-profile-page="" data-public-portfolio-grid="" className="user-profile-canvas flex min-h-full w-full flex-col text-[var(--text-primary)]">
     <div data-profile-header="" className="profile-header-region contents">
       <header className="profile-compact-header" data-expanded>
         <div className="profile-identity-and-links flex w-full min-w-0 flex-wrap items-start gap-x-6 gap-y-3">
           <div className="profile-identity-main flex min-w-0 max-w-full items-center gap-2.5">
             <ProfileAvatar name={profile.name} avatar={profile.avatar} size="profile" priority="viewport" />
             <div className="profile-identity-copy flex min-w-0 flex-col justify-center">
-              <h1 tabIndex={isMobile ? -1 : undefined} className="cdx-panel-title min-w-0 truncate font-semibold" title={profile.name}>{profile.name}</h1>
+              {isMobile ? <div className="mobile-shared-profile-name">{name}{appearanceControls && <MobileCatalogueAppearance
+                theme={appearanceControls.theme} onThemeChange={appearanceControls.onThemeChange}
+                highContrast={appearanceControls.highContrast} onHighContrastChange={appearanceControls.onHighContrastChange}
+                active={active} scope={profile.id} />}</div> : name}
               {profile.location && <p className="mt-0.5 truncate text-[12px] font-medium leading-[1.2] text-[var(--text-secondary)]">{profile.location}</p>}
-              {isMobile && (showTimeline || openPortals) && <div className="profile-identity-view" data-shared-portal-tabs={openPortals ? '' : undefined}><JourneyToggle view={isJourney ? 'journey' : 'portfolio'} showTimeline={showTimeline}
-                portalsButton={openPortals && <button type="button" data-shared-drawer-opener="" aria-haspopup="dialog" aria-controls="mobile-shared-profile-navigation" onClick={openPortals}>Portals</button>}
-                onChange={view => {
-                  if (view === 'portfolio') onLeaveTimeline?.();
-                  journey.select(view);
-                  if (categoryId) onBack?.();
-                  else if (portalsView) setSearch(previous => { const next = new URLSearchParams(previous); next.delete('view'); return next; });
-                }} /></div>}
             </div>
           </div>
         </div>
@@ -119,6 +118,7 @@ export function VisitorProfileGrid({ profile, categoryId, onOpen, onMessage, onB
             onMessage={onMessage} profileAudio={{ profileId: profile.id, accountId: auth.user?.id ?? null, profileAvatar: profile.avatar, editable: false, active: active && !auth.isInitializing && !categoryId && !portalsView }} /></div>
         </div>
       </header>}
+      {mobileNavigation}
       {isMobile && isJourney && <div className="timeline-header-controls" ref={setTimelineToolbarHost} />}
       {isMobile && imageCatalogue && <DensitySeparator columns={density.columns} onChange={density.setColumns} onPreview={density.previewColumns} label="Projects per row" />}
       </MobileProfileHeaderDetails>

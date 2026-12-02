@@ -48,26 +48,35 @@ test('retained HQ account-entry poster data still matches both supplied mobile a
   assert.match(loader, /MOBILE_SPLASH_MEDIA/);
 });
 
-function firstPaint({ shared = false, mobile = true, appearance = 'light', installed = false, mediaQueryAvailable = true } = {}) {
+function firstPaint({ shared = false, mobile = true, appearance = 'light', installed = false, mediaQueryAvailable = true,
+  path = shared ? '/share/creator' : '/', search = '', hash = '' } = {}) {
   let plays = 0, pauses = 0, loads = 0, listeners = 0;
-  const properties = new Map();
+  const properties = new Map(), attributes = new Set(), preloads = [];
   const picture = { dataset: {}, style: { setProperty: (name, value) => properties.set(name, value) } };
   const video = { parentElement: picture, dataset: { mobileSrc: '/portalink-splash-mobile.mp4?v=9c1a9457' },
     removeAttribute(name) { this.removedAttribute = name; },
     play() { plays++; }, pause() { pauses++; }, load() { loads++; }, addEventListener() { listeners++; } };
-  const art = () => ({ dataset: { lightSrc: '/desktop-splash/poster-light.webp', darkSrc: '/desktop-splash/poster-dark.webp' } });
+  const art = () => ({ dataset: { lightSrc: '/desktop-splash/poster-light.webp', darkSrc: '/desktop-splash/poster-dark.webp' },
+    getAttribute(name) { return name === 'data-dark-src' ? this.dataset.darkSrc : this.dataset.lightSrc; } });
   const desktopPoster = art(), mobilePoster = art();
-  const document = { documentElement: { dataset: { appearance }, hasAttribute: name => name === 'data-shared-view' ? shared : name === 'data-installed-home-launch' ? installed : false },
+  const document = { documentElement: { dataset: { appearance }, style: {},
+    toggleAttribute(name, enabled) { if (enabled) attributes.add(name); else attributes.delete(name); }, hasAttribute: name => attributes.has(name) },
+    head: { appendChild: node => preloads.push(node) }, createElement: tagName => ({ tagName }), querySelectorAll: () => [],
     getElementById: id => id === 'portalink-preboot-video' ? video : id === 'portalink-desktop-preboot-poster' ? desktopPoster : id === 'portalink-mobile-preboot-poster' ? mobilePoster : null };
-  const window = mediaQueryAvailable ? { matchMedia: query => ({ matches: query === '(max-width: 639px)' && mobile }) } : {};
+  const window = { navigator: { standalone: installed }, location: { pathname: path, search, hash }, localStorage: { getItem: () => appearance },
+    ...(mediaQueryAvailable ? { matchMedia: query => ({ matches: query === '(max-width: 639px)' && mobile }) } : {}) };
+  const classification = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)].find(match => match[1].includes("root.toggleAttribute('data-shared-view'"));
+  assert.ok(classification, 'First-paint entry classification must exist before artwork selection');
+  vm.runInNewContext(classification[1], { document, window, URLSearchParams });
   vm.runInNewContext(html.match(/<script data-portalink-early-video>([\s\S]*?)<\/script>/)[1], { document, window });
-  return { video, picture, properties, desktopPoster, mobilePoster, plays, pauses, loads, listeners };
+  return { video, picture, properties, attributes, preloads, desktopPoster, mobilePoster, plays, pauses, loads, listeners };
 }
 
-test('MOBILE and WEB first paint establish geometry without requesting timed audience artwork or playing media', () => {
+test('ordinary MOBILE first paint immediately selects PN while WEB preserves neutral audience selection', () => {
   for (const mobile of [true, false]) for (const appearance of ['light', 'dark']) {
     const f = firstPaint({ mobile, appearance });
-    assert.equal(f.mobilePoster.src, undefined); assert.equal(f.desktopPoster.src, undefined);
+    assert.equal(f.mobilePoster.src, mobile ? `/desktop-splash/poster-${appearance}.webp` : undefined); assert.equal(f.desktopPoster.src, undefined);
+    assert.deepEqual(f.preloads.map(node => node.href), mobile ? [`/desktop-splash/atlas-${appearance}.webp`] : []);
     assert.equal(f.video.dataset.portalinkPresentation, mobile ? 'mobile' : 'web');
     assert.equal(f.picture.dataset.portalinkPresentation, mobile ? 'mobile' : 'web');
     assert.equal(f.video.width, mobile ? 1152 : 512); assert.equal(f.video.height, mobile ? 1704 : 720);
@@ -84,10 +93,24 @@ test('public entries retain their own loading owner and an obsolete installed ma
     assert.equal(shared.video.src, undefined); assert.equal(shared.plays, 0);
   }
   const installed = firstPaint({ installed: true, appearance: 'dark' });
-  assert.equal(installed.mobilePoster.src, undefined); assert.equal(installed.desktopPoster.src, undefined);
+  assert.equal(installed.mobilePoster.src, '/desktop-splash/poster-dark.webp'); assert.equal(installed.desktopPoster.src, undefined);
   assert.equal(installed.video.src, undefined); assert.equal(installed.loads, 0);
   assert.equal(installed.plays, 0); assert.equal(installed.video.dataset.portalinkPresentation, 'mobile');
   assert.doesNotMatch(html, /<script[^>]+src="\/portalink-mobile-launch\.js/);
+});
+
+test('explicit invitation, public, Settings and authentication entries retain their original first-paint owner', () => {
+  for (const options of [{ search: '?welcome=1' }, { shared: true }, { path: '/settings' }, { path: '/appearance' },
+    { search: '?code=callback' }, { hash: '#type=recovery' }, { hash: '#access_token=callback' }]) {
+    const f = firstPaint(options);
+    assert.equal(f.attributes.has('data-mobile-platform-launch'), false, JSON.stringify(options));
+    assert.equal(f.mobilePoster.src, undefined); assert.equal(f.desktopPoster.src, undefined);
+    assert.equal(f.preloads.length, 0); assert.equal(f.video.src, undefined); assert.equal(f.plays, 0);
+  }
+  for (const path of ['/', '/messages', '/p/creator/c/work/project']) {
+    const f = firstPaint({ path }); assert.equal(f.attributes.has('data-mobile-platform-launch'), true);
+    assert.equal(f.mobilePoster.src, '/desktop-splash/poster-light.webp');
+  }
 });
 
 test('first paint remains safe without matchMedia and its phone geometry matches the responsive runtime stage', () => {

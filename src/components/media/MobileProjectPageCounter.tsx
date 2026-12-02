@@ -1,8 +1,6 @@
 import { useMobileScreenActions } from '../../presentation/mobile/MobileContextActions';
 import { contextActions } from '../../presentation/mobile/contextActions';
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { ChevronLeftIcon, ChevronRightIcon, Grid2X2Icon } from 'lucide-react';
-import { InterfaceIcon } from '../ui/InterfaceIcon';
 import { MobilePageThumbnails, type ReadingPartPreviews } from './MobilePageThumbnails';
 import { projectPageSelector, projectReadingParts, type ProjectReadingPart } from './projectPageScroll';
 import type { PdfDocument } from './PdfPage';
@@ -14,15 +12,13 @@ export type PagePosition = { scope: string; current: number; total: number; read
 type ReadingMeasurement = { position: PagePosition; parts: ProjectReadingPart[] };
 
 /** Read the pages actually displayed by the current renderer, including lazy PDF pages. */
-export function MobileProjectPageCounter({ surfaceRef, scope, previewSources = [], pdfDocument = null, readingPartPreviews, onPositionChange, showControl = true, readingMode = false, showProgress = readingMode, segmentedProgress = false, onSelectPage, density }: {
+export function MobileProjectPageCounter({ surfaceRef, scope, previewSources = [], pdfDocument = null, readingPartPreviews, onPositionChange, showControl = true, readingMode = false, showProgress = readingMode, onSelectPage, density }: {
   density?: { value: number; saving: boolean; onChange: (value: number) => void; onCommit: (value: number) => void };
   onPositionChange?: (position: PagePosition | null) => void;
   showControl?: boolean;
   readingMode?: boolean;
-  /** Images can report reading progress without document navigation buttons. */
+  /** Images and documents share scroll-based reading progress. */
   showProgress?: boolean;
-  /** Platform reader styling is independent of the public portfolio reader. */
-  segmentedProgress?: boolean;
   onSelectPage?: (page: number) => void;
   surfaceRef: React.RefObject<HTMLDivElement>;
   scope: string;
@@ -65,7 +61,7 @@ export function MobileProjectPageCounter({ surfaceRef, scope, previewSources = [
   useMobileScreenActions(showControl && position?.scope === scope ? contextActions('project', { signedIn: true }, { handlers: { pageIndex: () => setOpenScope(scope) } }) : null, 12);
   if (!position || position.scope !== scope) return null;
   const showDensity = Boolean(density && showControl && position.total > 1);
-  return <div ref={navigatorRef} data-mobile-page-navigator="" data-page-density-enabled={showDensity || undefined} data-document-reader-header={readingMode || showProgress || undefined} data-reader-page-arrows={readingMode || undefined} data-project-reading-control={readingMode || showProgress || undefined}>
+  return <div ref={navigatorRef} data-mobile-page-navigator="" data-page-density-enabled={showDensity || undefined} data-document-reader-header={readingMode || showProgress || undefined} data-project-reading-control={readingMode || showProgress || undefined}>
     {showDensity && density && <label className="mobile-project-density" data-project-reading-control="">
       <input data-pages-per-row-slider="" type="range" min={MIN_PAGES_PER_ROW} max={MAX_PAGES_PER_ROW} step={1} value={densityValue} disabled={density.saving}
         onChange={event => setDensityDraft({ scope, value: Number(event.currentTarget.value) })}
@@ -75,19 +71,12 @@ export function MobileProjectPageCounter({ surfaceRef, scope, previewSources = [
         aria-label="Pages per row" aria-valuetext={densityLabel} />
       <span data-pages-per-row-label="" aria-hidden="true">{`${densityValue} per row`}</span>
     </label>}
-    {readingMode && <button type="button" aria-label="Previous page" disabled={position.current <= 1} onClick={() => onSelectPage?.(position.current-1)}><InterfaceIcon icon={ChevronLeftIcon} size="lg" /></button>}
     <button hidden={!showControl} ref={triggerRef} type="button" data-mobile-project-page-count="" data-ui-shape="capsule" className="mobile-project-page-counter"
     aria-label={`Page ${position.current} of ${position.total}. ${open ? 'Hide' : 'Show'} page previews`}
     aria-expanded={open} aria-controls={open ? panelId : undefined} onClick={() => setOpenScope(open ? null : scope)}>
-    <InterfaceIcon icon={Grid2X2Icon} size="sm" weight="medium" />
     <span>{`${position.current} / ${position.total}`}</span>
     </button>
-    {readingMode && <button type="button" aria-label="Next page" disabled={position.current >= position.total} onClick={() => onSelectPage?.(position.current+1)}><InterfaceIcon icon={ChevronRightIcon} size="lg" /></button>}
-    {showProgress && (segmentedProgress ? <div className="mobile-reader-progress" role="progressbar" aria-label="Reading progress"
-        aria-valuemin={0} aria-valuemax={position.total} aria-valuenow={position.current} aria-valuetext={`Page ${position.current} of ${position.total}`}
-        style={{ '--reader-page-count': position.total } as React.CSSProperties}>
-        {Array.from({ length: position.total }, (_, index) => <span key={index} aria-hidden="true" data-reached={index < position.current ? '' : undefined} />)}
-      </div> : <progress aria-label="Reading progress" value={position.current} max={position.total} />)}
+    {showProgress && <progress aria-label="Reading progress" aria-valuetext={`Page ${position.current} of ${position.total}`} value={position.current} max={position.total} />}
     {open && <MobilePageThumbnails onSelectPage={onSelectPage} id={panelId} current={position.current} total={position.total} surfaceRef={surfaceRef}
       previewSources={previewSources} pdfDocument={pdfDocument} readingParts={measurement?.parts} readingPartPreviews={readingPartPreviews} />}
   </div>;

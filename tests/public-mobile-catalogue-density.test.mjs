@@ -51,6 +51,8 @@ function fixture(initial = {}) {
     '../presentation/usePresentation': { usePresentation: () => state.presentation },
     '../components/profile/mobileCatalogueScroll': { repairMobileCatalogueScroll: () => false, observeMobileCatalogueScroll: () => () => {} },
     '../components/profile/profile-header.css': {},
+    './MobileCatalogueAppearance': { MobileCatalogueAppearance: 'catalogue-appearance' },
+    './mobile/shared-catalogue-header.css': {},
   });
   return { state, profile, calls, changes, density,
     render: () => VisitorProfileGrid({ profile, categoryId: state.categoryId, active: state.active, onOpen() {}, onCollaboration() {}, onMessage() {}, onBack() {} }),

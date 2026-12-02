@@ -275,6 +275,24 @@ function timelineActionsHarness(presentation, viewerRole = 'visitor', followStat
   return h;
 }
 
+// The approved MOBILE header has an inline action sheet. Check its actual rows
+// instead of the former blanket "no visitor menu" rule; WEB remains unchanged.
+function assertVisitorProfileActions(h, presentation, mobileActionIds) {
+  const expected = presentation === 'mobile' ? mobileActionIds : [];
+  const openers = h.nodes().filter(node => node.type === 'mobile-actions');
+  if (expected.length === 0) {
+    assert.equal(h.model, null); assert.equal(h.pressModel, null);
+    assert.equal(openers.length, 0, 'An empty capability set must not leave a visible action opener.');
+    return;
+  }
+  assert.equal(h.model.kind, 'profile');
+  assert.equal(h.model.title, h.profile.name);
+  assert.equal(h.model.viewer.owner, false);
+  assert.equal(h.pressModel, h.model, 'Held touch and the inline opener use the same current profile model.');
+  assert.deepEqual([...h.model.primary, ...h.model.groups.flat()].map(action => action.id), expected);
+  assert.equal(openers.length, 1, 'Available profile actions have exactly one inline opener.');
+}
+
 for (const presentation of ['mobile', 'web']) {
   test(`${presentation} another creator's Timeline omits follow and bookmark capabilities and Portfolio restores confirmed states`, () => {
     for (const state of [{}, { isFollowing: true }, { isRequested: true }]) {
@@ -284,21 +302,25 @@ for (const presentation of ['mobile', 'web']) {
       assert.ok(initial); assert.equal(initial.props.onClick, h.follow.onToggle);
       assert.equal(initial.props['data-profile-follow'], state.isFollowing ? 'following' : '');
       const label = initial.props['aria-label'], selected = initial.props['aria-pressed'];
-      assert.equal(h.model, null); assert.equal(h.pressModel, null);
+      assertVisitorProfileActions(h, presentation, ['follow', 'share', 'copy']);
+      if (presentation === 'mobile') assert.equal(h.model.primary[0].run, h.follow.onToggle);
       assert.match(h.bookmarkHtml, /aria-label="Unsave Creator"/);
       assert.equal(h.bookmarkModel, null);
       h.select('journey');
       assert.ok(h.nodes().some(node => node.type === 'JourneyView'));
       assert.equal(h.nodes().some(node => node.props['data-profile-follow'] !== undefined), false);
       assert.equal(h.nodes().some(node => node.props.id === 'profile-navigation-tools'), false);
-      assert.equal(h.model, null); assert.equal(h.pressModel, null);
+      assertVisitorProfileActions(h, presentation, ['share', 'copy']);
+      assert.equal(h.model?.target.handlers.follow, undefined, 'Timeline does not retain the Portfolio follow callback.');
       assert.equal(h.bookmarkHtml, ''); assert.equal(h.bookmarkModel, undefined, 'An absent CreatorSaveButton cannot register a save action.');
       assert.equal(h.button('Profile options'), undefined);
       assert.ok(h.button('Back to previous screen'));
       h.select('portfolio'); h.openTools();
       const restored = h.nodes().find(node => node.props['data-profile-follow'] !== undefined);
       assert.equal(restored.props['aria-label'], label); assert.equal(restored.props['aria-pressed'], selected); assert.equal(restored.props.onClick, h.follow.onToggle);
-      assert.equal(h.model, null); assert.equal(h.bookmarkModel, null);
+      assertVisitorProfileActions(h, presentation, ['follow', 'share', 'copy']);
+      if (presentation === 'mobile') assert.equal(h.model.primary[0].run, h.follow.onToggle);
+      assert.equal(h.bookmarkModel, null);
       assert.match(h.bookmarkHtml, /aria-label="Unsave Creator"/);
       assert.deepEqual(h.mutations, [], 'Switching views changes no confirmed follow or bookmark state.');
     }
@@ -307,12 +329,15 @@ for (const presentation of ['mobile', 'web']) {
   test(`${presentation} guest Timeline omits the follow sign-in control and bookmark entry until Portfolio returns`, () => {
     const h = timelineActionsHarness(presentation, 'guest');
     h.render(); h.openTools(); assert.ok(h.button('Sign in to follow'));
+    assertVisitorProfileActions(h, presentation, ['share', 'copy']);
     assert.match(h.bookmarkHtml, /data-profile-bookmark/);
     h.select('journey');
     assert.equal(h.button('Sign in to follow'), undefined); assert.equal(h.bookmarkHtml, ''); assert.equal(h.bookmarkModel, undefined);
-    assert.equal(h.model, null);
+    assertVisitorProfileActions(h, presentation, ['share', 'copy']);
+    assert.equal(h.model?.target.handlers.follow, undefined);
     assert.deepEqual(h.requests, []);
     h.select('portfolio'); h.openTools(); h.button('Sign in to follow').props.onClick();
+    assertVisitorProfileActions(h, presentation, ['share', 'copy']);
     assert.deepEqual(h.requests, ['follow-sign-in']);
     assert.match(h.bookmarkHtml, /data-profile-bookmark/);
   });
@@ -329,8 +354,9 @@ for (const presentation of ['mobile', 'web']) {
       if (presentation === 'mobile') assert.equal(h.nodes().some(node => node.props['data-inline-screen-actions'] !== undefined), false, 'No empty options wrapper remains on another creator profile');
       h.select('portfolio'); h.openTools();
       assert.match(h.bookmarkHtml, /data-profile-bookmark/);
-      if (viewerRole === 'visitor') assert.equal(h.model, null);
-      else assert.ok(h.button('Sign in to follow'));
+      assertVisitorProfileActions(h, presentation, viewerRole === 'visitor' ? ['follow'] : []);
+      if (viewerRole === 'visitor' && presentation === 'mobile') assert.equal(h.model.primary[0].run, h.follow.onToggle);
+      if (viewerRole === 'guest') assert.ok(h.button('Sign in to follow'));
       assert.deepEqual(h.mutations, []); assert.deepEqual(h.requests, []);
     }
   });
