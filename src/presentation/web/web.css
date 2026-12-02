@@ -439,6 +439,22 @@
   z-index: 3;
 }
 
+/* A visual lift only: the packed cell and its row dimensions stay unchanged. */
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .codex-shell:where([data-presentation='web']) .project-preview-card[data-project-hover-grow]:not(:where(.reduce-motion *, .app-viewport--reduce-motion *)) {
+    scale: 1;
+    transition: scale var(--m-base) var(--m-enter);
+  }
+  .codex-shell:where([data-presentation='web']) .project-preview-card[data-project-hover-grow]:hover:not(:where(.reduce-motion *, .app-viewport--reduce-motion *)):not(:has(.inline-project-track[data-dragging])) {
+    scale: 1.02;
+    z-index: 4;
+  }
+  .codex-shell:where([data-presentation='web']) [data-project-preview-cell]:has(.project-preview-card[data-project-hover-grow]:hover:not(:where(.reduce-motion *, .app-viewport--reduce-motion *))):not(:has(.inline-project-track[data-dragging])) {
+    position: relative;
+    z-index: 4;
+  }
+}
+
 /* Publishing is portalled, so scope to its own presentation host. */
 [data-presentation='web'] [data-web-publish] .project-form-media--populated .project-media-list {
   max-height: clamp(128px, calc(var(--dialog-viewport-height, 100dvh) * 0.24), 200px);

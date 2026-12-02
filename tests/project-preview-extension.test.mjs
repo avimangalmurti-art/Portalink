@@ -282,6 +282,15 @@ test('profile and Explore secondary metadata follows explicit context at every v
   }
 });
 
+test('hover growth belongs only to active enabled WEB cards', () => {
+  for (const presentation of ['web', 'mobile']) {
+    const h = cardHarness(presentation);
+    assert.equal(h.render().props['data-project-hover-grow'], presentation === 'web' ? '' : undefined);
+    assert.equal(h.render({ active: false }).props['data-project-hover-grow'], undefined);
+    assert.equal(h.render({ disabled: true }).props['data-project-hover-grow'], undefined);
+  }
+});
+
 test('own-profile mobile metadata omits creator identity while keeping project title date and details', () => {
   const publishedAt = '2026-10-14T12:00:00.000Z';
   for (const inline of [true, false]) {
