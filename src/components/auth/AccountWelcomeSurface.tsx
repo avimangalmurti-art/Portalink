@@ -155,19 +155,19 @@ export function AccountWelcomeSurface({ title, theme = 'dark', accentColor, onAc
     </section>
     {pendingLeave && <ConfirmationDialog title="Discard your changes?" description="Your unsaved account details will be lost." confirmLabel="Discard changes" cancelLabel="Keep editing" variant="destructive" pending={busy} onCancel={keepEditing} onConfirm={()=>{if(busy||!pendingLeave)return;const leave=pendingLeave;setPendingLeave(null);leave();}}/>}
   </div>;
-  return <div ref={viewportRef} data-mobile-onboarding={onboarding ? theme : undefined} data-account-signin={signIn || undefined} className="modal-scrim auth-signin-experience account-welcome-overlay fixed inset-x-0 z-[80] flex items-center justify-center p-4" style={{
+  return <div ref={viewportRef} data-mobile-onboarding={onboarding ? theme : undefined} data-account-signin={signIn || undefined} data-account-theme={signIn ? theme : undefined} className="modal-scrim auth-signin-experience account-welcome-overlay fixed inset-x-0 z-[80] flex items-center justify-center p-4" style={{
     top: 'var(--dialog-viewport-top, 0px)', height: 'var(--dialog-viewport-height, 100dvh)',
   }} onPointerDown={event => { if (event.target === event.currentTarget) dismiss(); }}>
     <section ref={sheetRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} aria-busy={busy} data-welcome-contrast={highContrast} data-welcome-solid={reduceTranslucency}
       data-ui-shape={!isMobile && !signIn ? 'popup' : undefined} className={`${signIn ? '' : 'auth-signin-vanta '}account-welcome-card flex max-h-full w-full max-w-[560px] flex-col rounded-[14px] border p-5 text-[var(--text-primary)] outline-none sm:p-7`}
-      style={resolveAccentTokens(accentColor, signIn ? 'light' : onboarding ? theme : 'dark')}>
+      style={resolveAccentTokens(accentColor, signIn || onboarding ? theme : 'dark')}>
       <button type="button" aria-label={isMobile ? 'Back' : 'Close'} disabled={busy} onClick={onboarding && onStepBack && !pendingLeave ? onStepBack : dismiss} className="account-welcome-close self-end rounded-lg p-1.5 text-[var(--text-secondary)] hover:text-white focus-visible:outline focus-visible:outline-2 disabled:opacity-40">{onboarding ? <ChevronLeftIcon size={26} aria-hidden="true" /> : isMobile ? <><ArrowLeftIcon size={20} aria-hidden="true" /><span>Back</span></> : <XIcon size={18} aria-hidden="true" />}</button>
       <div ref={contentRef} className="account-welcome-content scrollbar-slim min-h-0 overflow-y-auto overscroll-contain px-1 pb-1">
         <header className={signIn && showWelcomeMedia ? 'sr-only' : 'account-welcome-heading mb-5 text-center'}>
           {!onboarding && !signIn && <h1 className="text-[clamp(23px,5.4vw,34px)] font-semibold leading-tight tracking-[-0.045em] text-white">WELCOME TO PORTALINK</h1>}
           <h2 ref={headingRef} tabIndex={-1} className="mt-2 text-[15px] font-medium text-[var(--text-secondary)]">{title}</h2>
         </header>
-        {signIn && showWelcomeMedia && <PortalinkSplashLoader welcomeMedia />}
+        {signIn && showWelcomeMedia && <PortalinkSplashLoader key={theme} welcomeMedia theme={theme} />}
         {showAppearance && !signIn && <div className="account-welcome-appearance mb-5">
           <div role="radiogroup" onKeyDown={handleRadioGroupKeyDown} aria-label="Accent color" className="account-welcome-colors">
             {navAccents.map(option => <button key={option.id} type="button" role="radio" aria-checked={selected.id === option.id} tabIndex={selected.id === option.id ? 0 : -1} aria-label={option.label} title={option.label}

@@ -187,9 +187,11 @@ test('sign-in embeds Hello World media and the existing form on MOBILE and WEB w
       React.createElement('button', { type: 'submit' }, 'Sign in'));
     const tree = h.render('Sign in', { signIn: true, showAppearance: true, children: form, onDismiss: () => actions.push('dismiss') });
     assert.equal(tree.props['data-account-signin'], true);
+    assert.equal(tree.props['data-account-theme'], 'dark');
     const media = nodes(tree).filter(node => node.type === 'welcome-media');
     assert.equal(media.length, 1);
     assert.equal(media[0].props.welcomeMedia, true);
+    assert.equal(media[0].props.theme, 'dark', 'The supplied account appearance also selects the animation family');
     assert.equal(media[0].props.landing, undefined, 'The sign-in form owns the actions; embedded media must not add landing controls');
     assert.equal(media[0].props.onComplete, undefined, 'Media readiness cannot dismiss the sign-in form');
     assert.equal(nodes(tree).some(node => node.type === 'img'), false, 'The old static app-icon is removed');
