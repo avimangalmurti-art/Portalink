@@ -64,6 +64,7 @@ function fixture({ presentation = 'mobile', installed = false, installedHomeIntr
     '../App': { App: 'app' }, '../components/ui/PortalinkSplashLoader': { PortalinkSplashLoader: 'splash' },
     '../components/ui/DesktopStartupSplash': { DesktopStartupSplash: 'desktop-splash' },
     '../components/ui/MobileStartupSplash': { MobileStartupSplash: 'mobile-splash' },
+    '../components/ui/StartupArtwork': { StartupArtwork: 'startup-artwork' },
     '../components/auth/ProfessionalEntry': { ProfessionalEntry: 'professional-entry' }, '../presentation/usePresentation': { PresentationContext: { Provider: 'presentation-provider' } },
     '../components/ui/StateViews': { LoadingState: 'loading', ErrorState: 'error' }, '../contexts/AuthContext': { useAuth: () => auth },
     './routes': { routes, buildPath: (_name, params) => `/share/${params.profileId}` }, './splashLifecycle': { PORTALINK_SPLASH_EXIT_EVENT: 'splash-exited' },
@@ -107,11 +108,53 @@ test('installed MOBILE opens Home from a bare launch even with a saved reader', 
   h.dispose();
 });
 
+test('static artwork keeps Auth unresolved until one real account or workspace intro can own the handoff', () => {
+  for (const presentation of ['mobile', 'web']) for (const authenticated of [false, true]) {
+    const h = fixture({ presentation, authenticated, initializing: true, savedPath: null });
+    h.render(); h.settle();
+    assert.equal(h.app, null); assert.equal(h.splash, null);
+    assert.equal(h.waiting.type, 'startup-artwork'); assert.equal(h.waiting.props.presentation, presentation);
+    assert.equal(h.waiting.props.onComplete, undefined); assert.equal(h.timers.size, 0, 'Passive artwork cannot release Auth or begin the Home timeout');
+    h.rerender(); h.settle();
+    assert.equal(h.app, null); assert.equal(h.splash, null);
+    h.setPresentation(presentation === 'mobile' ? 'web' : 'mobile'); h.rerender(); h.settle();
+    assert.equal(h.waiting.type, 'startup-artwork'); assert.equal(h.splash, null);
+    h.setPresentation(presentation); h.auth.isInitializing = false; h.rerender(); h.settle();
+    assert.equal(h.waiting, false);
+    assert.equal(h.splash.type, authenticated ? presentation === 'mobile' ? 'mobile-splash' : 'desktop-splash' : 'splash');
+    const introKey = h.splash.key;
+    assert.equal(h.splash.props.landing, undefined, 'Static artwork did not consume or complete the real intro');
+    h.rerender(); h.settle(); assert.equal(h.splash.key, introKey);
+    if (authenticated) {
+      h.app.props.onHomeStartupReady(true); h.app.props.onHomeStartupShellReady(true); h.rerender(); h.settle();
+      assert.equal(h.splash.key, introKey, 'Ready content cannot truncate the intro');
+    }
+    h.completeIntro();
+    if (authenticated) {
+      assert.equal(h.splash, null); assert.equal(h.app.type, 'app');
+      h.auth.isInitializing = true; h.rerender(); h.settle();
+      if (presentation === 'mobile') {
+        assert.equal(h.splash, null); assert.equal(h.waiting.type, 'startup-artwork');
+      } else {
+        assert.equal(h.splash.key, introKey); assert.equal(h.splash.props.introCompleted, true, 'WEB retains its completed frame during session revalidation');
+        assert.equal(h.waiting, false);
+      }
+      h.auth.isInitializing = false; h.rerender(); h.settle();
+      assert.equal(h.splash, null, 'Transient revalidation cannot replay the completed intro');
+    } else {
+      assert.equal(h.splash.key, introKey); assert.equal(h.splash.props.landing.ready, true);
+      assert.equal(typeof h.splash.props.landing.onSignIn, 'function');
+    }
+    assert.equal(h.trace.some(item => item[0] === 'request-auth'), false);
+    h.dispose();
+  }
+});
+
 test('installed Home resolves its session before the approved mobile intro even with an obsolete document marker', () => {
   const h = fixture({ installed: true, installedHomeIntro: true });
   h.render();
   assert.equal(h.splash, null);
-  assert.equal(h.waiting.props.children.props['aria-label'], 'Opening Portalink…');
+  assert.equal(h.waiting.type, 'startup-artwork'); assert.equal(h.waiting.props.presentation, 'mobile');
   assert.equal(h.trace.some(([action]) => action === 'remove-preboot'), false, 'The mobile component owns first-paint removal');
   h.auth.isInitializing = false;
   h.rerender(); h.settle();
@@ -175,7 +218,7 @@ test('authenticated WEB and MOBILE plain launches prepare Explore instead of a s
     const h = fixture({ presentation, savedPath }); h.render();
     assert.equal(h.app, null);
     assert.equal(h.splash, null);
-    assert.ok(h.waiting, 'Unresolved authentication cannot select either opening artwork');
+    assert.equal(h.waiting.type, 'startup-artwork', 'Unresolved authentication retains static artwork without selecting an animated intro');
     h.auth.isInitializing = false; h.rerender(); h.settle();
     assert.equal(h.splash.type, presentation === 'mobile' ? 'mobile-splash' : 'desktop-splash');
     assert.equal(h.destination.type, 'resume-provider');
@@ -319,8 +362,8 @@ test('bootstrap passes only MOBILE presentation to install capture, including la
 test('a completed MOBILE intro stays complete when session revalidation temporarily returns to initializing', () => {
   const h = fixture({ initializing: false, savedPath: null }); h.render(); h.settle(); h.completeIntro(); assert.equal(h.splash, null);
   h.auth.isInitializing = true; h.rerender(); h.settle();
-  assert.equal(h.app, null); assert.equal(h.splash, null); assert.equal(h.waiting.props.children.props.role, 'status');
-  assert.equal(h.waiting.props.children.props['aria-label'], 'Opening Portalink…'); h.dispose();
+  assert.equal(h.app, null); assert.equal(h.splash, null); assert.equal(h.waiting.type, 'startup-artwork');
+  assert.equal(h.waiting.props.presentation, 'mobile'); h.dispose();
 });
 
 test('MOBILE and WEB root visitors receive account-only company entry after any opening clip', () => {

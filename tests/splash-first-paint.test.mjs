@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const poster = readFileSync(new URL('../src/components/ui/splashPoster.ts', import.meta.url), 'utf8').match(/SPLASH_POSTER_DATA_URL = '([^']+)'/)[1];
 
-test('main startup retains its artwork behind a neutral canvas until the account opening is selected', () => {
+test('main startup shows the approved static frame while keeping timed audience media unselected', () => {
   const preboot = html.slice(html.indexOf('id="portalink-preboot"'), html.indexOf('<script type="module" src="/src/index.tsx"'));
   assert.ok(preboot.includes(`src="${poster}"`));
   assert.doesNotMatch(preboot, /<video[^>]*\ssrc=/, 'No old video request is issued while parsing startup');
@@ -21,6 +21,16 @@ test('main startup retains its artwork behind a neutral canvas until the account
   const neutralRule = html.match(/html:root #portalink-preboot\[data-startup-selecting\][\s\S]*?\{[^}]*\}/)[0];
   for (const kind of ['portalink-preboot-media', 'portalink-mobile-preboot', 'portalink-desktop-preboot']) assert.ok(neutralRule.includes(kind));
   assert.match(neutralRule, /display:\s*none/);
+  const staticArtwork = preboot.match(/<div class="portalink-startup-artwork"[^>]*>([\s\S]*?)<\/div>/)?.[1];
+  assert.ok(staticArtwork, 'Pre-React startup has real inline artwork while the audience is unresolved');
+  const media = JSON.parse(readFileSync(new URL('../src/components/ui/mobileSplashMedia.ts', import.meta.url), 'utf8').match(/MOBILE_SPLASH_MEDIA = (\{[\s\S]+\}) as const;/)[1]);
+  for (const theme of ['light', 'dark']) {
+    const image = staticArtwork.match(new RegExp(`<img[^>]*data-startup-theme="${theme}"[^>]*>`))?.[0];
+    assert.ok(image?.includes(`src="${media[theme].poster}"`), `${theme} startup uses the exact HQ inline first frame`);
+    assert.match(image, /width="1152" height="1704"/);
+  }
+  assert.doesNotMatch(staticArtwork, /<video|<audio|Opening Portalink|Opening shared content/);
+  assert.doesNotMatch(html, /::after\s*\{[^}]*content:\s*['"]Opening (?:Portalink|shared content)/);
   const loader = readFileSync(new URL('../src/components/ui/PortalinkSplashLoader.tsx', import.meta.url), 'utf8');
   assert.match(loader, /MOBILE_SPLASH_MEDIA/);
   assert.doesNotMatch(loader, /\/portalink-splash-mobile\.mp4|\/portalink-welcome-loop\.webp/, 'Both account layouts use the HQ media rather than the retained legacy files.');
@@ -54,7 +64,7 @@ function firstPaint({ shared = false, mobile = true, appearance = 'light', insta
   return { video, picture, properties, desktopPoster, mobilePoster, plays, pauses, loads, listeners };
 }
 
-test('MOBILE and WEB first paint establish geometry without requesting either audience artwork or playing media', () => {
+test('MOBILE and WEB first paint establish geometry without requesting timed audience artwork or playing media', () => {
   for (const mobile of [true, false]) for (const appearance of ['light', 'dark']) {
     const f = firstPaint({ mobile, appearance });
     assert.equal(f.mobilePoster.src, undefined); assert.equal(f.desktopPoster.src, undefined);

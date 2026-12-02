@@ -37,6 +37,7 @@ function bootstrap(presentation, authenticated = true, search = authenticated ? 
     '../App': { App: 'app' }, '../components/ui/PortalinkSplashLoader': { PortalinkSplashLoader: 'splash' },
     '../components/ui/DesktopStartupSplash': { DesktopStartupSplash: 'desktop-splash' },
     '../components/ui/MobileStartupSplash': { MobileStartupSplash: 'mobile-splash' },
+    '../components/ui/StartupArtwork': { StartupArtwork: 'startup-artwork' },
     '../components/auth/ProfessionalEntry': { ProfessionalEntry: 'professional-entry' },
     '../components/ui/StateViews': { ErrorState: 'error', LoadingState: 'loading' },
     '../contexts/AuthContext': { useAuth: () => auth },
