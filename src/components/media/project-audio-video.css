@@ -1,0 +1,193 @@
+/* A paired file keeps one video, title and transport on both presentations.
+   Plain audio retains its existing MOBILE compact and WEB native layouts. */
+[data-project-audio-video-player] {
+  --project-audio-video-visual-max-height: min(40dvh, 360px);
+  box-sizing: border-box;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 16px max(16px, env(safe-area-inset-right, 0px)) 20px max(16px, env(safe-area-inset-left, 0px));
+  border: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  container-name: none;
+  container-type: normal;
+  background: var(--surface-canvas, Canvas);
+  color: var(--text-primary, CanvasText);
+}
+
+[data-project-audio-video-player] .project-audio-video-content {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 100%;
+  max-width: 720px;
+  min-width: 0;
+  margin: auto;
+}
+
+[data-project-audio-video-player] .project-audio-video-expand {
+  display: inline-flex;
+  flex: none;
+  align-self: flex-end;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
+  margin: 0 0 8px;
+  padding: 0;
+  border: 1px solid var(--hairline);
+  border-radius: var(--ui-icon-radius, 50%);
+  background: var(--surface-raised, Canvas);
+  color: var(--text-primary, CanvasText);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+[data-project-audio-video-player] .project-audio-video-expand > svg { width: 22px; height: 22px; }
+[data-project-audio-video-player] .project-audio-video-expand:active { background: var(--surface-pressed, var(--surface-raised)); }
+[data-project-audio-video-player] .project-audio-video-expand:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
+
+[data-project-audio-video-player] .project-audio-video-visual {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  flex: none;
+  place-items: center;
+  width: min(100%, calc(var(--project-audio-video-visual-max-height) * var(--project-audio-video-aspect, 1.777778)));
+  max-height: var(--project-audio-video-visual-max-height);
+  min-width: 0;
+  min-height: 0;
+  aspect-ratio: var(--project-audio-video-aspect, 1.777778);
+  margin-inline: auto;
+  overflow: hidden;
+  border: 1px solid var(--hairline);
+  border-radius: var(--shape-container, 18px);
+  background: var(--surface-sunken, transparent);
+}
+[data-project-audio-video-player] .project-audio-video-visual > * { grid-area: 1 / 1; }
+[data-project-audio-video-player] .project-audio-video-visual :is(video, img) {
+  position: static;
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  background: transparent;
+}
+[data-project-audio-video-player] .project-audio-video-visual > svg { width: 48px; height: 48px; color: var(--text-secondary); }
+[data-project-audio-video-player] .project-audio-video-placeholder {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+[data-project-audio-video-player] .project-audio-video-copy {
+  min-width: 0;
+  margin-top: 16px;
+}
+[data-project-audio-video-player] .project-audio-video-copy h2 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  margin: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+[data-project-audio-video-player] .project-audio-video-copy > p { margin: 5px 0 0; overflow-wrap: anywhere; font-size: 14px; line-height: 1.45; color: var(--text-secondary); }
+[data-project-audio-video-player] .project-audio-video-transport { flex: none; width: 100%; min-width: 0; margin-top: 8px; }
+[data-project-audio-video-player] .project-audio-video-transport > audio:not(.mobile-project-audio-native) { display: block; width: 100%; min-height: 44px; margin: 0; }
+[data-project-audio-video-player] .project-audio-video-transport .mobile-project-audio-progress { margin-top: 0; }
+[data-project-audio-video-player] .project-audio-video-transport .mobile-project-audio-controls { margin-top: 12px; }
+[data-project-audio-video-player] .mobile-project-audio-status:empty { display: none; }
+[data-project-audio-video-player] :is(.mobile-project-audio-visual-status button, .mobile-project-audio-visual-action, .project-audio-video-visual-status button, .project-audio-video-visual-action) {
+  min-width: 44px;
+  min-height: 44px;
+  padding-block: 8px;
+  color: var(--text-secondary);
+  text-decoration: underline;
+}
+
+/* Fullscreen and its top-layer fallback keep this exact transport and video. */
+[data-project-audio-video-player]:is([data-project-audio-expanded='true'], :fullscreen) {
+  --project-audio-expanded-height: var(--dialog-viewport-height, 100dvh);
+  --project-audio-expanded-top: var(--dialog-viewport-top, 0px);
+  --project-audio-exit-top: max(12px, env(safe-area-inset-top, 0px));
+  --project-audio-video-visual-max-height: clamp(112px, calc(var(--project-audio-expanded-height) - 320px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)), 640px);
+  position: fixed;
+  inset: var(--project-audio-expanded-top) 0 auto;
+  z-index: 1000;
+  width: 100vw;
+  max-width: none;
+  height: var(--project-audio-expanded-height);
+  max-height: none;
+  margin: 0;
+  padding: max(12px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
+  border: 0;
+  border-radius: 0;
+  isolation: isolate;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+[data-project-audio-video-player]:fullscreen {
+  --project-audio-expanded-height: 100dvh;
+  --project-audio-expanded-top: 0px;
+}
+[data-project-audio-video-player]:is([data-project-audio-expanded='true'], :fullscreen) .project-audio-video-content { max-width: 960px; }
+[data-project-audio-video-player]:is([data-project-audio-expanded='true'], :fullscreen) .project-audio-video-expand {
+  position: sticky;
+  top: var(--project-audio-exit-top);
+  z-index: 2;
+}
+[data-project-audio-video-player]::backdrop { background: var(--surface-canvas, Canvas); }
+
+html:has([data-project-audio-video-player][data-project-audio-expanded='true']),
+body:has([data-project-audio-video-player][data-project-audio-expanded='true']) {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+/* Only the controller's unsupported-top-layer fallback marks actual blockers. */
+[data-project-audio-expanded-ancestor] {
+  transform: none !important;
+  perspective: none !important;
+  filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  will-change: auto !important;
+  contain: none !important;
+  content-visibility: visible !important;
+}
+
+/* Short views preserve vertical order and comfortable transport targets. */
+@media (max-height: 520px) {
+  [data-project-audio-video-player] { --project-audio-video-visual-max-height: min(32dvh, 160px); padding-block: 8px; }
+  [data-project-audio-video-player] .project-audio-video-expand { margin-bottom: 4px; }
+  [data-project-audio-video-player] .project-audio-video-copy { margin-top: 8px; }
+  [data-project-audio-video-player] .project-audio-video-copy h2 { font-size: 18px; line-height: 1.25; }
+  [data-project-audio-video-player] .project-audio-video-copy > p { margin-top: 2px; font-size: 12px; line-height: 1.3; }
+  [data-project-audio-video-player] .project-audio-video-transport { margin-top: 4px; }
+  [data-project-audio-video-player] .project-audio-video-transport .mobile-project-audio-controls { gap: 20px; margin-top: 4px; }
+  [data-project-audio-video-player] .mobile-project-audio-controls .mobile-project-audio-toggle { width: 56px; min-width: 56px; height: 56px; min-height: 56px; }
+  [data-project-audio-video-player]:is([data-project-audio-expanded='true'], :fullscreen) {
+    --project-audio-exit-top: max(8px, env(safe-area-inset-top, 0px));
+    --project-audio-video-visual-max-height: clamp(96px, calc(var(--project-audio-expanded-height) - 244px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)), 200px);
+    padding-block: max(8px, env(safe-area-inset-top, 0px)) max(8px, env(safe-area-inset-bottom, 0px));
+  }
+}

@@ -1,12 +1,14 @@
 import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
-import { AudioLinesIcon, PauseIcon, PlayIcon, RotateCcwIcon, RotateCwIcon } from 'lucide-react';
+import { AudioLinesIcon, Maximize2Icon, Minimize2Icon, PauseIcon, PlayIcon, RotateCcwIcon, RotateCwIcon } from 'lucide-react';
 import { ErrorState } from '../ui/StateViews';
 import type { ProjectAttachment } from '../../types/domain';
 import { suspendProfileAudioForMedia } from '../../features/profile/profileAudioPlayback';
 import { usePresentation } from '../../presentation/usePresentation';
 import { videoSources } from '../../features/media/videoPlayback';
 import { useAudioVisualPlayback } from './useAudioVisualPlayback';
+import { useProjectAudioFullscreen } from './useProjectAudioFullscreen';
 import './mobile-project-audio.css';
+import './project-audio-video.css';
 
 type AudioAttachmentProps = {
   attachment: ProjectAttachment;
@@ -59,11 +61,16 @@ function AudioFilePlayer({ attachment, active, artwork, title, artist, initialPo
   const [visualBlocked, setVisualBlocked] = useState(false);
   const visualIndex = visualSelection.key === visualKey ? visualSelection.index : 0;
   const visualSource = visualSources[visualIndex];
+  const paired = visualSources.length > 0;
+  const transportPresentation = paired ? 'paired' : isMobile ? 'mobile' : 'web';
+  const fullscreen = useProjectAudioFullscreen(paired && active && Boolean(attachment.sourceUrl));
+  const [visualAspect, setVisualAspect] = useState(16 / 9);
+  const [readyVisualSource, setReadyVisualSource] = useState<string | null>(null);
   const releaseRef = useRef<(() => void) | null>(null);
   const activeRef = useRef(active);
   activeRef.current = active;
-  const presentationRef = useRef(isMobile);
-  presentationRef.current = isMobile;
+  const presentationRef = useRef(transportPresentation);
+  presentationRef.current = transportPresentation;
   const positionRef = useRef(0);
   const restoreRef = useRef<number | null>(Number.isFinite(initialPosition) && (initialPosition ?? 0) > 0 ? initialPosition ?? null : null);
   const positionCallback = useRef(onPositionChange);
@@ -81,7 +88,7 @@ function AudioFilePlayer({ attachment, active, artwork, title, artist, initialPo
     release?.();
   }, []);
   const failed = status === 'error';
-  useAudioVisualPlayback(playerRef, visualRef, active, !failed && visualSource ? `${isMobile ? 'mobile' : 'web'}:${attempt}:${visualSource}` : undefined, setVisualBlocked);
+  useAudioVisualPlayback(playerRef, visualRef, active, !failed && visualSource ? `${transportPresentation}:${attempt}:${visualSource}` : undefined, setVisualBlocked);
   useLayoutEffect(() => {
     const player = playerRef.current;
     if (player?.paused) setPlaying(false);
@@ -96,11 +103,11 @@ function AudioFilePlayer({ attachment, active, artwork, title, artist, initialPo
       if (player) reportPosition(player);
       // Changing presentation replaces the transport's DOM, even though this
       // component stays mounted. Carry native time into the replacement only.
-      if (isMobile !== presentationRef.current && player && Number.isFinite(player.currentTime) && player.currentTime > 0) restoreRef.current = player.currentTime;
+      if (transportPresentation !== presentationRef.current && player && Number.isFinite(player.currentTime) && player.currentTime > 0) restoreRef.current = player.currentTime;
       player?.pause();
       releasePlayback();
     };
-  }, [active, attempt, failed, isMobile, releasePlayback, reportPosition, invalidatePlayRequest]);
+  }, [active, attempt, failed, transportPresentation, releasePlayback, reportPosition, invalidatePlayRequest]);
   const holdPlayback = (player: HTMLAudioElement) => {
     if (player !== playerRef.current) return;
     if (!active) { player.pause(); releasePlayback(); return; }
@@ -152,7 +159,7 @@ function AudioFilePlayer({ attachment, active, artwork, title, artist, initialPo
         <ErrorState title="Nothing to play yet" description={`${attachment.displayName} has no playable source in this session.`} />
       </div>;
   }
-  if (status === 'error' && !isMobile) {
+  if (status === 'error' && !isMobile && !paired) {
     return <div className="flex h-full items-center justify-center p-8">
         <ErrorState title="This track could not be played" description={attachment.fileName} onRetry={retry} />
       </div>;
@@ -184,16 +191,55 @@ function AudioFilePlayer({ attachment, active, artwork, title, artist, initialPo
     onError={event => { if (event.currentTarget === playerRef.current) { reportPosition(event.currentTarget); releasePlayback(); setPlaying(false); setStatus('error'); } }}
     className={isMobile ? 'mobile-project-audio-native' : 'mt-5 w-full'} />;
   const visualVideo = visualSource && <video key={visualSource} ref={visualRef} src={visualSource} muted loop playsInline preload="metadata" tabIndex={-1}
-    className="h-full w-full object-contain" onError={event => {
-      if (event.currentTarget === visualRef.current) setVisualSelection({ key: visualKey, index: visualIndex + 1 });
+    poster={paired ? artwork?.url : undefined} className="h-full w-full object-contain" onLoadedMetadata={event => {
+      const video = event.currentTarget;
+      if (video === visualRef.current && video.videoWidth > 0 && video.videoHeight > 0) setVisualAspect(video.videoWidth / video.videoHeight);
+    }} onLoadedData={event => { if (event.currentTarget === visualRef.current) setReadyVisualSource(visualSource); }} onError={event => {
+      if (event.currentTarget === visualRef.current) { setReadyVisualSource(null); setVisualSelection({ key: visualKey, index: visualIndex + 1 }); }
     }} />;
-  const retryVisual = () => setVisualSelection({ key: visualKey, index: 0 });
+  const retryVisual = () => { setReadyVisualSource(null); setVisualSelection({ key: visualKey, index: 0 }); };
   const playVisual = () => {
     const video = visualRef.current, player = playerRef.current;
     if (!active || !video || !player || player.paused || player.ended || player.error) return;
     video.defaultMuted = true; video.muted = true;
     void video.play().then(() => { if (visualRef.current === video) setVisualBlocked(false); }, () => { if (visualRef.current === video) setVisualBlocked(true); });
   };
+  const mobileTransport = status === 'error' ? <div className="mobile-project-audio-error"><ErrorState title="This track could not be played" description="Try loading the audio again." onRetry={retry} /></div> : <>
+    <div className="mobile-project-audio-progress">
+      <input type="range" min={0} max={duration || 1} step={0.1} value={Math.min(position, duration || 0)} disabled={!active || !duration}
+        aria-label="Seek within track" aria-valuetext={`${formatProjectAudioTime(position)} of ${duration ? formatProjectAudioTime(duration) : 'unknown duration'}`}
+        onChange={event => seek(Number(event.currentTarget.value))} />
+      <div className="mobile-project-audio-times" aria-hidden="true"><span>{formatProjectAudioTime(position)}</span><span>{duration ? formatProjectAudioTime(duration) : '—:—'}</span></div>
+    </div>
+    <div className="mobile-project-audio-controls">
+      <button type="button" data-ui-shape="icon" aria-label="Back 15 seconds" disabled={!active || !duration} onClick={() => seek((playerRef.current?.currentTime ?? 0) - 15)}><RotateCcwIcon aria-hidden="true" /><span>15</span></button>
+      <button type="button" data-ui-shape="icon" className="mobile-project-audio-toggle" aria-label={playing ? 'Pause' : 'Play'} disabled={!active} onClick={toggle}>{playing ? <PauseIcon aria-hidden="true" /> : <PlayIcon aria-hidden="true" />}</button>
+      <button type="button" data-ui-shape="icon" aria-label="Forward 15 seconds" disabled={!active || !duration} onClick={() => seek((playerRef.current?.currentTime ?? 0) + 15)}><RotateCwIcon aria-hidden="true" /><span>15</span></button>
+    </div>
+    <p className="mobile-project-audio-status" role="status" aria-live="polite">{status === 'loading' ? 'Loading audio…' : status === 'buffering' ? 'Buffering…' : ''}</p>
+  </>;
+  if (paired) return <section ref={fullscreen.stageRef} data-project-audio-video-player="" data-audio-visual-player={visualSource ? '' : undefined}
+    data-mobile-audio-player={isMobile ? '' : undefined} data-project-audio-expanded={fullscreen.expanded ? 'true' : undefined}
+    data-presentation={isMobile ? 'mobile' : 'web'} className="project-audio-video" style={{ '--project-audio-video-aspect': visualAspect } as React.CSSProperties}
+    role={fullscreen.expanded ? 'dialog' : undefined} aria-modal={fullscreen.expanded ? true : undefined} tabIndex={-1} aria-label={`${resolvedTitle} audio and video player`}>
+    <div className="project-audio-video-content">
+      <button type="button" data-ui-shape="icon" className="project-audio-video-expand" aria-label={fullscreen.expanded ? 'Exit fullscreen audio and video' : 'Expand audio and video'}
+        aria-pressed={fullscreen.expanded} disabled={!active} onClick={fullscreen.toggle}>{fullscreen.expanded ? <Minimize2Icon aria-hidden="true" /> : <Maximize2Icon aria-hidden="true" />}</button>
+      <div className="project-audio-video-visual" aria-hidden="true">
+        {visualVideo || (artwork?.url && failedArtwork !== artwork.url ? <img src={artwork.url} alt="" onError={() => setFailedArtwork(artwork.url)} /> : <AudioLinesIcon className="mobile-project-audio-placeholder" />)}
+        {visualSource && readyVisualSource !== visualSource && !artwork?.url && <AudioLinesIcon className="project-audio-video-placeholder" />}
+      </div>
+      <div className="mobile-project-audio-copy project-audio-video-copy"><h2 title={resolvedTitle}>{resolvedTitle}</h2>{artist?.trim() && <p>{artist.trim()}</p>}
+        {visualSource && readyVisualSource !== visualSource && !artwork?.url && <p role="status">Video preview loads when playback starts.</p>}
+        {!visualSource && <div className="mobile-project-audio-visual-status"><p role="status">Video unavailable. You can still play the audio.</p><button type="button" onClick={retryVisual}>Retry video</button></div>}
+        {visualSource && visualBlocked && <button type="button" className="mobile-project-audio-visual-action" onClick={playVisual}>Play visual</button>}
+      </div>
+      <div className="project-audio-video-transport">
+        {isMobile ? mobileTransport : status === 'error' ? <ErrorState title="This track could not be played" description={attachment.fileName} onRetry={retry} /> : null}
+        {nativeAudio}
+      </div>
+    </div>
+  </section>;
   if (isMobile) return <section data-mobile-audio-player="" data-audio-visual-player={visualSource ? '' : undefined} data-presentation="mobile" className="mobile-project-audio" aria-label={`${resolvedTitle} audio player`}>
     <div className="mobile-project-audio-content">
       <div className="mobile-project-audio-artwork">
@@ -204,20 +250,7 @@ function AudioFilePlayer({ attachment, active, artwork, title, artist, initialPo
         {!visualSource && visualSources.length > 0 && <div className="mobile-project-audio-visual-status"><p role="status">Video unavailable. You can still play the audio.</p><button type="button" onClick={retryVisual}>Retry video</button></div>}
         {visualSource && visualBlocked && <button type="button" className="mobile-project-audio-visual-action" onClick={playVisual}>Play visual</button>}
       </div>
-      {status === 'error' ? <div className="mobile-project-audio-error"><ErrorState title="This track could not be played" description="Try loading the audio again." onRetry={retry} /></div> : <>
-        <div className="mobile-project-audio-progress">
-          <input type="range" min={0} max={duration || 1} step={0.1} value={Math.min(position, duration || 0)} disabled={!active || !duration}
-            aria-label="Seek within track" aria-valuetext={`${formatProjectAudioTime(position)} of ${duration ? formatProjectAudioTime(duration) : 'unknown duration'}`}
-            onChange={event => seek(Number(event.currentTarget.value))} />
-          <div className="mobile-project-audio-times" aria-hidden="true"><span>{formatProjectAudioTime(position)}</span><span>{duration ? formatProjectAudioTime(duration) : '—:—'}</span></div>
-        </div>
-        <div className="mobile-project-audio-controls">
-          <button type="button" data-ui-shape="icon" aria-label="Back 15 seconds" disabled={!active || !duration} onClick={() => seek((playerRef.current?.currentTime ?? 0) - 15)}><RotateCcwIcon aria-hidden="true" /><span>15</span></button>
-          <button type="button" data-ui-shape="icon" className="mobile-project-audio-toggle" aria-label={playing ? 'Pause' : 'Play'} disabled={!active} onClick={toggle}>{playing ? <PauseIcon aria-hidden="true" /> : <PlayIcon aria-hidden="true" />}</button>
-          <button type="button" data-ui-shape="icon" aria-label="Forward 15 seconds" disabled={!active || !duration} onClick={() => seek((playerRef.current?.currentTime ?? 0) + 15)}><RotateCwIcon aria-hidden="true" /><span>15</span></button>
-        </div>
-        <p className="mobile-project-audio-status" role="status" aria-live="polite">{status === 'loading' ? 'Loading audio…' : status === 'buffering' ? 'Buffering…' : ''}</p>
-      </>}
+      {mobileTransport}
       {nativeAudio}
     </div>
   </section>;

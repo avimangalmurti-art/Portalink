@@ -1556,24 +1556,45 @@
   gap: 8px;
 }
 
-/* Public mobile appearance actions live with the links, leaving identity full width. */
-#root .codex-shell[data-public-portfolio][data-presentation='mobile'] .profile-compact-header .profile-identity-copy {
-  padding-inline-end: 0;
+/* Appearance shares the name row; location and tabs keep the full text width. */
+#root .codex-shell[data-public-portfolio][data-presentation='mobile'] .profile-compact-header:has(> .public-profile-appearance-controls) {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr) auto;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  column-gap: 10px;
+  row-gap: 0;
 }
 
-#root .codex-shell[data-public-portfolio][data-presentation='mobile'] #profile-navigation-tools [data-mobile-profile-links] {
-  flex: 1 0 auto;
-  width: auto;
-  flex-basis: auto;
+#root .codex-shell[data-public-portfolio][data-presentation='mobile'] .profile-compact-header:has(> .public-profile-appearance-controls) :is(.profile-identity-and-links, .profile-identity-main, .profile-identity-copy) {
+  display: contents;
 }
 
-#root .codex-shell[data-public-portfolio][data-presentation='mobile'] .public-profile-appearance-controls {
-  margin-inline-start: auto;
+#root .codex-shell[data-public-portfolio][data-presentation='mobile'] .profile-compact-header:has(> .public-profile-appearance-controls) .profile-identity-avatar {
+  grid-column: 1;
+  grid-row: 1 / 4;
 }
 
-#root .codex-shell[data-public-portfolio][data-presentation='mobile'] .public-profile-appearance-row {
-  display: flex;
-  padding: 0 12px 12px;
+#root .codex-shell[data-public-portfolio][data-presentation='mobile'] .profile-compact-header:has(> .public-profile-appearance-controls) .profile-identity-copy > h1 {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: center;
+  margin-top: 0;
+}
+
+#root .codex-shell[data-public-portfolio][data-presentation='mobile'] .profile-compact-header:has(> .public-profile-appearance-controls) .profile-identity-copy > p {
+  grid-column: 2 / -1;
+  grid-row: 2;
+}
+
+#root .codex-shell[data-public-portfolio][data-presentation='mobile'] .profile-compact-header:has(> .public-profile-appearance-controls) .profile-identity-view {
+  grid-column: 2 / -1;
+  grid-row: 3;
+}
+
+#root .codex-shell[data-public-portfolio][data-presentation='mobile'] .profile-compact-header > .public-profile-appearance-controls {
+  grid-column: 3;
+  grid-row: 1;
+  align-self: start;
 }
 
 #root .codex-shell[data-presentation='mobile'] .profile-link-icons {

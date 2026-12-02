@@ -9,14 +9,17 @@ const videoPlayback = sourceModule('src/features/media/videoPlayback.ts', { '../
 
 const attachment = { id: 'track-a', kind: 'audio', sourceUrl: '/track-a.mp3', displayName: 'Selected track', fileName: 'track-a.mp3', typeLabel: 'Audio' };
 const nodes = tree => React.isValidElement(tree) ? [tree, ...React.Children.toArray(tree.props.children).flatMap(nodes)] : [];
-const eventProp = { play: 'onPlay', playing: 'onPlaying', pause: 'onPause', ended: 'onEnded', emptied: 'onEmptied', metadata: 'onLoadedMetadata', error: 'onError', waiting: 'onWaiting', time: 'onTimeUpdate', duration: 'onDurationChange', canplay: 'onCanPlay', seeked: 'onSeeked' };
+const eventProp = { play: 'onPlay', playing: 'onPlaying', pause: 'onPause', ended: 'onEnded', emptied: 'onEmptied', metadata: 'onLoadedMetadata', data: 'onLoadedData', error: 'onError', waiting: 'onWaiting', time: 'onTimeUpdate', duration: 'onDurationChange', canplay: 'onCanPlay', seeked: 'onSeeked' };
 
 /** Execute the real keyed component and hooks, with a controlled native element.
  * Ref attachment and layout cleanup follow the commit boundary. This is not
  * browser/native-media playback evidence; the shared manager is tested apart. */
 function harness(initial = {}) {
-  const props = { attachment, ...initial }, holds = [], nativeElements = [], visualElements = [], trace = [];
+  const props = { attachment, ...initial }, holds = [], nativeElements = [], visualElements = [], trace = [], focus = [];
   const document = new EventTarget(); document.visibilityState = 'visible';
+  document.documentElement = {}; document.fullscreenElement = null;
+  document.defaultView = { getComputedStyle: () => ({ transform: 'none', perspective: 'none', filter: 'none', backdropFilter: 'none', willChange: 'auto', contain: 'none', contentVisibility: 'visible' }) };
+  document.exitFullscreen = async () => { document.fullscreenElement = null; document.dispatchEvent(new Event('fullscreenchange')); };
   let current = null, rendering = null, tree, dirty = true, mounted = true;
   const same = (left, right) => left && right && left.length === right.length && left.every((value, index) => Object.is(value, right[index]));
   const react = { ...React,
@@ -44,11 +47,16 @@ function harness(initial = {}) {
     },
   };
   const visualPlayback = sourceModule('src/components/media/useAudioVisualPlayback.ts', { react }, { document });
+  const fullscreen = sourceModule('src/components/media/useProjectAudioFullscreen.ts', {
+    react, '../../hooks/useDialogViewport': { useDialogViewport: () => react.useRef(null) },
+    '../../hooks/useModalFocus': { useModalFocus(open, ref, dismiss, preventScroll) { focus.push({ open, ref, dismiss, preventScroll }); } },
+  });
   const { AudioAttachment } = sourceModule('src/components/media/AudioAttachment.tsx', {
-    react, 'lucide-react': { AudioLinesIcon: 'audio-icon', PauseIcon: 'pause-icon', PlayIcon: 'play-icon', RotateCcwIcon: 'back-icon', RotateCwIcon: 'forward-icon' }, '../ui/StateViews': { ErrorState: 'error-state' },
-    '../../presentation/usePresentation': { usePresentation: () => props.presentation ?? 'web' }, './mobile-project-audio.css': {},
+    react, 'lucide-react': { AudioLinesIcon: 'audio-icon', Maximize2Icon: 'expand-icon', Minimize2Icon: 'minimize-icon', PauseIcon: 'pause-icon', PlayIcon: 'play-icon', RotateCcwIcon: 'back-icon', RotateCwIcon: 'forward-icon' }, '../ui/StateViews': { ErrorState: 'error-state' },
+    '../../presentation/usePresentation': { usePresentation: () => props.presentation ?? 'web' }, './mobile-project-audio.css': {}, './project-audio-video.css': {},
     '../../features/media/videoPlayback': videoPlayback,
     './useAudioVisualPlayback': visualPlayback,
+    './useProjectAudioFullscreen': fullscreen,
     '../../features/profile/profileAudioPlayback': { suspendProfileAudioForMedia() {
       const hold = { id: holds.length + 1, released: 0 }; holds.push(hold); trace.push(['hold', hold.id]);
       return () => { hold.released++; trace.push(['release', hold.id]); };
@@ -65,10 +73,24 @@ function harness(initial = {}) {
     instance.slots.forEach(slot => slot?.cleanup?.());
     detach(instance);
     detachVisual(instance);
+    if (instance.stage) { instance.stage.ref.current = null; instance.stage.node.isConnected = false; instance.stage = null; }
   }
   function eventsFor(node) {
     const events = new EventTarget();
     return Object.assign(node, { addEventListener: events.addEventListener.bind(events), removeEventListener: events.removeEventListener.bind(events), dispatchEvent: events.dispatchEvent.bind(events) });
+  }
+  function commitStage(instance, element) {
+    if (!element.ref) return;
+    if (!instance.stage) {
+      const attributes = new Map();
+      const node = eventsFor({ ownerDocument: document, parentElement: document.documentElement, isConnected: true, opened: false,
+        setAttribute(key, value) { attributes.set(key, value); }, removeAttribute(key) { attributes.delete(key); }, getAttribute(key) { return attributes.get(key) ?? null; },
+        showPopover() { this.opened = true; }, hidePopover() { this.opened = false; }, matches() { return this.opened; },
+        contains(child) { return child === this; },
+      });
+      instance.stage = { ref: element.ref, node };
+    }
+    element.ref.current = instance.stage.node;
   }
   function detachVisual(instance) {
     if (!instance.visual) return;
@@ -123,6 +145,7 @@ function harness(initial = {}) {
       // React cleans the previous layout effect before attaching replacement
       // refs, then runs setup against the committed native element.
       current.layouts.forEach(effect => effect.previous?.cleanup?.());
+      commitStage(current, tree);
       commitNative(current, nodes(tree).find(node => node.type === 'audio'), tree.type);
       commitVisual(current, nodes(tree).find(node => node.type === 'video'), tree.type);
       current.layouts.forEach(effect => { effect.slot.cleanup = effect.callback(); });
@@ -130,11 +153,12 @@ function harness(initial = {}) {
     assert.equal(mounted && dirty, false, 'Audio component must settle without a render loop');
     return tree;
   }
-  const api = { holds, nativeElements, visualElements, trace,
+  const api = { holds, nativeElements, visualElements, trace, focus,
     get tree() { return tree; },
     flush,
     get audio() { return current?.native?.node ?? null; },
     get visual() { return current?.visual?.node ?? null; },
+    get stage() { return current?.stage?.node ?? null; },
     get error() { return nodes(tree).find(node => node.type === 'error-state'); },
     get held() { return holds.filter(hold => hold.released === 0).length; },
     update(changes) { Object.assign(props, changes); dirty = true; return flush(); },
@@ -466,11 +490,13 @@ test('MOBILE and WEB retain the real selected visual, muted looping and audio-ow
     assert.notEqual(video.props.autoPlay, true); assert.equal(video.props.controls, undefined);
     assert.equal(video.playCalls, 0); assert.equal(audio.playCalls, 0);
     assert.equal(nodes(h.tree).some(node => node.type === 'img'), false, 'A paired video takes artwork priority');
-    if (presentation === 'web') {
-      assert.equal(h.tree.props.className, 'relative flex h-full w-full items-center justify-center p-8 flex-col');
-      assert.ok(nodes(h.tree).some(node => node.props.className === 'relative z-10 mt-auto w-full max-w-[520px] rounded-[16px] bg-black/80 p-4 text-center text-white'));
-      assert.equal(audio.props.controls, true);
-    } else assert.ok(nodes(h.tree).some(node => node.props.className === 'mobile-project-audio-visual'));
+    assert.equal(h.tree.props['data-project-audio-video-player'], '');
+    const content = h.tree.props.children;
+    assert.deepEqual(React.Children.toArray(content.props.children).map(child => child.props.className), [
+      'project-audio-video-expand', 'project-audio-video-visual', 'mobile-project-audio-copy project-audio-video-copy', 'project-audio-video-transport',
+    ], 'Video precedes title and transport at both presentation sizes');
+    assert.equal(video.props.poster, '/image.jpg');
+    assert.equal(audio.props.controls, presentation === 'web');
     h.emit(audio, 'metadata', { duration: 200, currentTime: 49 });
     h.play(); await new Promise(resolve => setImmediate(resolve)); h.flush();
     assert.equal(video.paused, false); assert.equal(video.currentTime, 9);
@@ -504,21 +530,64 @@ test('visual source fallback/retry preserves native audio and MOBILE image fallb
   h.unmount(); onceReleased(h);
 });
 
-test('presentation and audio retry retire the paired visual link and never auto-resume the replacement audio', async t => {
+test('paired presentation changes retain the media clock while audio retry creates only a paused replacement transport', async t => {
   const h = harness({ presentation: 'mobile', audioVisual: coverVideo }); t.after(() => h.unmount());
   const oldAudio = h.audio, oldVideo = h.visual;
   h.emit(oldAudio, 'metadata', { duration: 100, currentTime: 31 }); h.play();
   await new Promise(resolve => setImmediate(resolve)); h.flush();
   h.update({ presentation: 'web' });
   const audio = h.audio, video = h.visual;
-  assert.notEqual(audio, oldAudio); assert.notEqual(video, oldVideo);
-  assert.equal(oldAudio.paused, true); assert.equal(oldVideo.paused, true); onceReleased(h);
-  h.emit(audio, 'metadata', { duration: 100 }); h.emit(audio, 'seeked');
-  assert.equal(audio.currentTime, 31); assert.equal(audio.playCalls, 0); assert.equal(video.currentTime, 11); assert.equal(video.playCalls, 0);
-  h.play(); await new Promise(resolve => setImmediate(resolve)); h.flush();
+  assert.equal(audio, oldAudio); assert.equal(video, oldVideo);
+  assert.equal(audio.paused, false); assert.equal(video.paused, false); assert.equal(h.held, 1); assert.equal(h.holds.length, 1);
+  assert.equal(audio.currentTime, 31); assert.equal(video.currentTime, 11); assert.equal(audio.props.controls, true);
   h.emit(audio, 'error', { error: { code: 4 } });
-  assert.equal(video.paused, true); assert.equal(h.audio, null); assert.equal(h.visual, null); onceReleased(h);
+  assert.equal(video.paused, true); assert.equal(h.audio, null); assert.equal(h.visual, video); onceReleased(h);
   h.retry(); const retried = h.audio, retriedVideo = h.visual;
+  assert.notEqual(retried, audio); assert.equal(retriedVideo, video);
   h.emit(retried, 'metadata', { duration: 100 }); h.emit(retried, 'seeked');
-  assert.equal(retried.currentTime, 31); assert.equal(retried.playCalls, 0); assert.equal(retriedVideo.playCalls, 0);
+  assert.equal(retried.currentTime, 31); assert.equal(retried.playCalls, 0); assert.equal(retriedVideo.paused, true);
+});
+
+test('paired expansion and Escape keep actual audio/video identity, time and soundtrack ownership', async t => {
+  for (const presentation of ['mobile', 'web']) {
+    const h = harness({ presentation, audioVisual: coverVideo }); t.after(() => h.unmount());
+    const audio = h.audio, video = h.visual, stage = h.stage;
+    h.emit(audio, 'metadata', { duration: 100, currentTime: 37.25 }); h.play();
+    await new Promise(resolve => setImmediate(resolve)); h.flush();
+    const audioPauses = audio.pauseCalls, videoPauses = video.pauseCalls;
+    h.click('Expand audio and video');
+    assert.equal(h.stage, stage); assert.equal(stage.opened, true); assert.equal(h.audio, audio); assert.equal(h.visual, video);
+    assert.equal(h.tree.props.role, 'dialog'); assert.equal(h.tree.props['aria-modal'], true);
+    assert.equal(h.focus.at(-1).open, true); assert.equal(h.focus.at(-1).preventScroll, true);
+    assert.equal(audio.currentTime, 37.25); assert.equal(audio.paused, false); assert.equal(video.paused, false); assert.equal(h.held, 1);
+    assert.equal(audio.pauseCalls, audioPauses); assert.equal(video.pauseCalls, videoPauses);
+    h.focus.at(-1).dismiss(); h.flush();
+    assert.equal(stage.opened, false); assert.equal(h.tree.props.role, undefined); assert.equal(h.audio, audio); assert.equal(h.visual, video);
+    assert.equal(audio.currentTime, 37.25); assert.equal(audio.paused, false); assert.equal(h.holds.length, 1); assert.equal(h.held, 1);
+    h.click('Expand audio and video'); h.update({ active: false });
+    assert.equal(stage.opened, false); assert.equal(audio.paused, true); assert.equal(video.paused, true); onceReleased(h);
+    h.update({ active: true });
+    assert.equal(h.tree.props['data-project-audio-expanded'], undefined); assert.equal(audio.paused, true);
+    h.click('Expand audio and video'); h.unmount();
+    assert.equal(stage.opened, false); assert.equal(stage.isConnected, false); onceReleased(h);
+  }
+});
+
+test('paused paired preview never autoplays; real metadata supplies aspect and loaded data removes the placeholder', t => {
+  const h = harness({ presentation: 'mobile', audioVisual: coverVideo }); t.after(() => h.unmount());
+  const audio = h.audio, video = h.visual;
+  assert.equal(nodes(h.tree).some(node => node.props.className === 'project-audio-video-placeholder'), true);
+  h.emit(video, 'metadata', { videoWidth: 1080, videoHeight: 1920 });
+  assert.equal(h.tree.props.style['--project-audio-video-aspect'], 1080 / 1920);
+  h.emit(video, 'data');
+  assert.equal(nodes(h.tree).some(node => node.props.className === 'project-audio-video-placeholder'), false);
+  h.emit(video, 'error');
+  assert.equal(nodes(h.tree).some(node => node.props.className === 'project-audio-video-placeholder'), true, 'The replacement source has not loaded its own frame yet');
+  h.emit(h.visual, 'data'); h.emit(h.visual, 'error');
+  const retry = nodes(h.tree).find(node => node.type === 'button' && node.props.children === 'Retry video');
+  retry.props.onClick(); h.flush();
+  assert.equal(h.visual.props.src, video.props.src);
+  assert.equal(nodes(h.tree).some(node => node.props.className === 'project-audio-video-placeholder'), true, 'Retrying a previously loaded URL still waits for this native video');
+  h.click('Expand audio and video'); h.click('Exit fullscreen audio and video');
+  assert.equal(audio.playCalls, 0); assert.equal(video.playCalls, 0); assert.equal(h.holds.length, 0);
 });
