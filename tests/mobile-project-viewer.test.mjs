@@ -12,6 +12,8 @@ const pageLayout = sourceModule('src/features/projects/pageLayout.ts', {});
 const portalBrowsing = sourceModule('src/components/profile/portalProjectBrowsing.ts');
 const videoPlayback = sourceModule('src/features/media/videoPlayback.ts', { '../../../public/portalink-media-core.js': mediaCore });
 const audioVisual = sourceModule('src/features/media/audioVisual.ts', { './videoPlayback': videoPlayback });
+const coverSources = sourceModule('src/features/media/coverThumbnailSources.ts', { './publicMediaUrl': { publicMediaUrl: source => source } });
+const audioArtwork = sourceModule('src/features/media/projectAudioArtwork.ts', { './coverThumbnailSources': coverSources });
 
 const AttachmentRenderer = () => null, EngagementBar = () => null, CommentThreadView = () => null, MediaCommentsPopover = () => null, EngagementFeedback = () => null;
 const MobileProjectPageCounter = () => null;
@@ -118,6 +120,7 @@ function harness({ signedIn = true, mobile = true, readOnlyShare = false, empty 
     if (name.endsWith('/MediaInteractionBar')) return { MediaInteractionBar: 'media-interaction-bar' };
     if (name.endsWith('/AttachmentRenderer')) return { AttachmentRenderer };
     if (name.endsWith('/audioVisual')) return audioVisual;
+    if (name.endsWith('/projectAudioArtwork')) return audioArtwork;
     if (name.endsWith('/StateViews')) return { ProjectOpeningLoader };
     if (name.endsWith('/useDocumentReadingScroll')) return { useDocumentReadingScroll: (...args) => readingScroll.push(args) };
     if (name.endsWith('/MobileVideoSequence')) return { MobileVideoSequence };
@@ -293,6 +296,22 @@ test('MOBILE audio uses the creator-selected image cover and exposes original fi
   const info = nodes(tree).find(node => node.type === FollowContentInfoPopup);
   assert.ok(info.props.fileDetails);
   assert.ok(nodes(info.props.fileDetails).some(node => node.type === 'dd' && node.props.children === 'first'));
+});
+
+test('MOBILE main and shared audio receive the existing project cover bitmap before a paired video decodes, while WEB keeps its attachment artwork', () => {
+  for (const readOnlyShare of [false, true]) for (const mobile of [false, true]) {
+    const h = harness({ mediaKind: 'audio', mobile, readOnlyShare });
+    const attachments = [...h.attachments,
+      { id: 'video-cover', kind: 'video', isCover: true, sourceUrl: '/actual-cover.mp4', displayName: 'Selected video cover' },
+      { id: 'image-extra', kind: 'image', sourceUrl: '/extra-image.jpg', displayName: 'Extra image' }];
+    const projectCover = { cover: '/actual-cover.mp4', coverAlt: 'Creator selected cover', coverKind: 'video', attachments,
+      coverThumbnail: { variants: [{ sourceUrl: '/actual-cover-800.webp', width: 800, height: 450 }] } };
+    const tree = h.render({ attachments, projectCover });
+    const renderer = nodes(tree).find(node => node.type === AttachmentRenderer);
+    assert.equal(renderer.props.artwork.url, mobile ? '/actual-cover-800.webp' : '/extra-image.jpg');
+    assert.equal(renderer.props.audioVisual.id, 'video-cover');
+    assert.notEqual(renderer.props.artwork.url, '/actual-cover.mp4');
+  }
 });
 
 test('only shared audio selection interrupts before the deferred player opens, across MOBILE and WEB', () => {

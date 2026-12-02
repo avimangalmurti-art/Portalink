@@ -9,6 +9,20 @@ const videoPlayback = sourceModule('src/features/media/videoPlayback.ts', { '../
 
 const attachment = { id: 'track-a', kind: 'audio', sourceUrl: '/track-a.mp3', displayName: 'Selected track', fileName: 'track-a.mp3', typeLabel: 'Audio' };
 const nodes = tree => React.isValidElement(tree) ? [tree, ...React.Children.toArray(tree.props.children).flatMap(nodes)] : [];
+const classNode = (tree, className) => nodes(tree).find(node => node.props.className?.split(' ').includes(className));
+// A host descendant moves/remounts if any unkeyed ancestor slot or type changes.
+// Keep empty child slots here; filtering them would incorrectly hide a remount
+// when artwork/status siblings are inserted before a native media element.
+function nativePath(tree, target, parent = '') {
+  if (!React.isValidElement(tree) || !target) return undefined;
+  const path = `${parent}/${String(tree.type)}:${tree.key ?? 'root'}`;
+  if (tree.type === target.type && tree.ref === target.ref) return path;
+  let result;
+  React.Children.forEach(tree.props.children, (child, index) => {
+    if (!result && React.isValidElement(child)) result = nativePath(child, target, `${path}/${child.key ?? index}`);
+  });
+  return result;
+}
 const eventProp = { play: 'onPlay', playing: 'onPlaying', pause: 'onPause', ended: 'onEnded', emptied: 'onEmptied', metadata: 'onLoadedMetadata', data: 'onLoadedData', error: 'onError', waiting: 'onWaiting', time: 'onTimeUpdate', duration: 'onDurationChange', canplay: 'onCanPlay', seeked: 'onSeeked' };
 
 /** Execute the real keyed component and hooks, with a controlled native element.
@@ -98,8 +112,8 @@ function harness(initial = {}) {
     instance.visual.node.connected = false;
     instance.visual = null;
   }
-  function commitVisual(instance, element, containerType) {
-    if (!element || instance.visual?.key !== element.key || instance.visual?.containerType !== containerType) detachVisual(instance);
+  function commitVisual(instance, element, path) {
+    if (!element || instance.visual?.key !== element.key || instance.visual?.path !== path) detachVisual(instance);
     if (!element) return;
     if (!instance.visual) {
       const node = eventsFor({ paused: true, ended: false, error: null, seeking: false, currentTime: 0, duration: 20, playbackRate: 1,
@@ -108,15 +122,13 @@ function harness(initial = {}) {
         pause() { this.pauseCalls++; this.paused = true; },
       });
       visualElements.push(node);
-      instance.visual = { key: element.key, ref: element.ref, containerType, node };
+      instance.visual = { key: element.key, ref: element.ref, path, node };
     }
     instance.visual.node.props = element.props;
     element.ref.current = instance.visual.node;
   }
-  function commitNative(instance, element, containerType) {
-    // The actual MOBILE section and WEB div have different root types. React
-    // replaces their native descendants across that presentation boundary.
-    if (!element || instance.native?.key !== element.key || instance.native?.ref !== element.ref || instance.native?.containerType !== containerType) detach(instance);
+  function commitNative(instance, element, path) {
+    if (!element || instance.native?.key !== element.key || instance.native?.ref !== element.ref || instance.native?.path !== path) detach(instance);
     if (!element) return;
     if (!instance.native) {
       const node = eventsFor({ id: nativeElements.length + 1, paused: true, ended: false, error: null, connected: true,
@@ -125,7 +137,7 @@ function harness(initial = {}) {
         play() { this.playCalls++; this.paused = false; return Promise.resolve(); },
       });
       nativeElements.push(node);
-      instance.native = { key: element.key, ref: element.ref, containerType, node };
+      instance.native = { key: element.key, ref: element.ref, path, node };
     }
     instance.native.node.props = element.props;
     element.ref.current = instance.native.node;
@@ -146,8 +158,9 @@ function harness(initial = {}) {
       // refs, then runs setup against the committed native element.
       current.layouts.forEach(effect => effect.previous?.cleanup?.());
       commitStage(current, tree);
-      commitNative(current, nodes(tree).find(node => node.type === 'audio'), tree.type);
-      commitVisual(current, nodes(tree).find(node => node.type === 'video'), tree.type);
+      const audio = nodes(tree).find(node => node.type === 'audio'), video = nodes(tree).find(node => node.type === 'video');
+      commitNative(current, audio, nativePath(tree, audio));
+      commitVisual(current, video, nativePath(tree, video));
       current.layouts.forEach(effect => { effect.slot.cleanup = effect.callback(); });
     }
     assert.equal(mounted && dirty, false, 'Audio component must settle without a render loop');
@@ -489,12 +502,19 @@ test('MOBILE and WEB retain the real selected visual, muted looping and audio-ow
     assert.equal(video.props.muted, true); assert.equal(video.props.loop, true); assert.equal(video.props.playsInline, true);
     assert.notEqual(video.props.autoPlay, true); assert.equal(video.props.controls, undefined);
     assert.equal(video.playCalls, 0); assert.equal(audio.playCalls, 0);
-    assert.equal(nodes(h.tree).some(node => node.type === 'img'), false, 'A paired video takes artwork priority');
+    const image = nodes(h.tree).find(node => node.type === 'img');
+    if (presentation === 'mobile') {
+      assert.equal(image.props.src, '/image.jpg', 'MOBILE paints supplied artwork before video readiness');
+      assert.equal(image.props['data-cover-visible'], 'true');
+      assert.ok(classNode(h.tree, 'project-audio-video-backdrop'));
+    } else assert.equal(image, undefined, 'WEB retains its native video poster');
     assert.equal(h.tree.props['data-project-audio-video-player'], '');
     const content = h.tree.props.children;
-    assert.deepEqual(React.Children.toArray(content.props.children).map(child => child.props.className), [
-      'project-audio-video-expand', 'project-audio-video-visual', 'mobile-project-audio-copy project-audio-video-copy', 'project-audio-video-transport',
-    ], 'Video precedes title and transport at both presentation sizes');
+    const children = React.Children.toArray(content.props.children);
+    assert.ok(nodes(children[0]).some(node => node.type === 'video'), 'Artwork/video precedes copy and transport');
+    assert.equal(children[1].props.className, 'mobile-project-audio-copy project-audio-video-copy');
+    assert.equal(children[2].props.className, 'project-audio-video-transport');
+    assert.equal(nodes(children[2]).filter(node => node.type === 'audio').length, 1);
     assert.equal(video.props.poster, '/image.jpg');
     assert.equal(audio.props.controls, presentation === 'web');
     h.emit(audio, 'metadata', { duration: 200, currentTime: 49 });
@@ -573,8 +593,8 @@ test('paired expansion and Escape keep actual audio/video identity, time and sou
   }
 });
 
-test('paused paired preview never autoplays; real metadata supplies aspect and loaded data removes the placeholder', t => {
-  const h = harness({ presentation: 'mobile', audioVisual: coverVideo }); t.after(() => h.unmount());
+test('WEB paused paired preview keeps its loading placeholder and real aspect without autoplay', t => {
+  const h = harness({ presentation: 'web', audioVisual: coverVideo }); t.after(() => h.unmount());
   const audio = h.audio, video = h.visual;
   assert.equal(nodes(h.tree).some(node => node.props.className === 'project-audio-video-placeholder'), true);
   h.emit(video, 'metadata', { videoWidth: 1080, videoHeight: 1920 });
@@ -590,4 +610,128 @@ test('paused paired preview never autoplays; real metadata supplies aspect and l
   assert.equal(nodes(h.tree).some(node => node.props.className === 'project-audio-video-placeholder'), true, 'Retrying a previously loaded URL still waits for this native video');
   h.click('Expand audio and video'); h.click('Exit fullscreen audio and video');
   assert.equal(audio.playCalls, 0); assert.equal(video.playCalls, 0); assert.equal(h.holds.length, 0);
+});
+
+test('MOBILE paired artwork is available before media events with exactly one contained transport', t => {
+  const h = harness({ presentation: 'mobile', audioVisual: coverVideo, artwork: { url: '/uploaded cover.webp' } });
+  t.after(() => h.unmount());
+  const artwork = classNode(h.tree, 'project-audio-video-artwork');
+  const cover = classNode(artwork, 'project-audio-video-cover');
+  assert.equal(cover.props.src, '/uploaded cover.webp');
+  assert.equal(cover.props['data-cover-visible'], 'true');
+  assert.equal(classNode(artwork, 'project-audio-video-backdrop').props.style.backgroundImage, 'url("/uploaded cover.webp")');
+  for (const label of ['Play', 'Expand audio and video']) {
+    assert.equal(nodes(artwork).filter(node => node.type === 'button' && node.props['aria-label'] === label).length, 1);
+    assert.equal(nodes(h.tree).filter(node => node.type === 'button' && node.props['aria-label'] === label).length, 1);
+  }
+  assert.equal(nodes(artwork).filter(node => node.type === 'input' && node.props['aria-label'] === 'Seek within track').length, 1);
+  assert.equal(nodes(h.tree).filter(node => node.type === 'input').length, 1);
+  assert.equal(h.button('Back 15 seconds'), undefined); assert.equal(h.button('Forward 15 seconds'), undefined);
+  assert.equal(nodes(h.tree).some(node => node.props.children === 'Video preview loads when playback starts.'), false);
+  assert.equal(nodes(h.tree).some(node => node.props.className === 'project-audio-video-placeholder'), false);
+  assert.equal(artwork.props.onClick, undefined, 'Transport clicks must not also trigger a parent playback toggle');
+  assert.equal(h.audio.playCalls, 0); assert.equal(h.visual.playCalls, 0); assert.equal(h.holds.length, 0);
+});
+
+test('MOBILE artwork controls play, seek and pause the one native soundtrack while buffering preserves ownership', async t => {
+  const h = harness({ presentation: 'mobile', audioVisual: coverVideo, artwork: { url: '/cover.webp' } });
+  t.after(() => h.unmount());
+  const audio = h.audio, video = h.visual;
+  h.emit(audio, 'metadata', { duration: 120, currentTime: 38 }); h.emit(video, 'data');
+  h.click('Play'); assert.equal(audio.playCalls, 1); h.play();
+  await new Promise(resolve => setImmediate(resolve)); h.flush();
+  assert.equal(h.held, 1); assert.ok(h.button('Pause')); assert.equal(video.paused, false);
+  assert.equal(classNode(h.tree, 'project-audio-video-cover').props['data-cover-visible'], undefined);
+  h.seek(66.5); h.emit(audio, 'seeked');
+  assert.equal(audio.currentTime, 66.5); assert.equal(video.currentTime, 6.5);
+  assert.equal(h.audio, audio); assert.equal(h.visual, video); assert.equal(audio.playCalls, 1);
+  h.emit(audio, 'waiting');
+  assert.ok(h.button('Pause')); assert.equal(video.paused, true); assert.equal(h.held, 1);
+  assert.equal(nodes(classNode(h.tree, 'project-audio-video-notice')).find(node => node.props.role === 'status').props.children, 'Buffering…');
+  h.play(audio, 'playing'); await new Promise(resolve => setImmediate(resolve)); h.flush();
+  assert.equal(classNode(h.tree, 'project-audio-video-notice'), undefined);
+  h.click('Pause'); h.emit(audio, 'pause');
+  assert.equal(audio.paused, true); assert.equal(video.paused, true); assert.ok(h.button('Play')); onceReleased(h);
+  assert.equal(h.nativeElements.length, 1); assert.equal(h.visualElements.length, 1);
+});
+
+test('MOBILE slow initial playback reports loading inside the artwork without starting another transport', t => {
+  const h = harness({ presentation: 'mobile', audioVisual: coverVideo, artwork: { url: '/cover.webp' } });
+  t.after(() => h.unmount());
+  const audio = h.audio, video = h.visual;
+  assert.equal(classNode(h.tree, 'project-audio-video-notice'), undefined, 'The paused cover does not need technical loading copy');
+  h.click('Play'); h.play(audio, 'play');
+  const notice = classNode(h.tree, 'project-audio-video-notice');
+  assert.equal(nodes(notice).find(node => node.props.role === 'status').props.children, 'Loading audio…');
+  assert.ok(classNode(classNode(h.tree, 'project-audio-video-artwork'), 'project-audio-video-notice'));
+  assert.equal(h.audio, audio); assert.equal(h.visual, video); assert.equal(audio.playCalls, 1); assert.equal(h.held, 1);
+  h.emit(audio, 'metadata', { duration: 120 });
+  assert.equal(classNode(h.tree, 'project-audio-video-notice'), undefined);
+});
+
+test('MOBILE cover readiness, failure and replacement never recreate or pause active native media', async t => {
+  const h = harness({ presentation: 'mobile', audioVisual: coverVideo, artwork: { url: '/first-cover.webp' } });
+  t.after(() => h.unmount());
+  const audio = h.audio, video = h.visual;
+  const failedCover = classNode(h.tree, 'project-audio-video-cover');
+  h.emit(video, 'metadata', { videoWidth: 1080, videoHeight: 1920 }); h.emit(video, 'data');
+  assert.equal(classNode(h.tree, 'project-audio-video-cover').props['data-cover-visible'], 'true', 'A decoded video must not replace the initial paused cover');
+  assert.equal(h.tree.props.style['--project-audio-video-aspect'], 1080 / 1920);
+  h.emit(audio, 'metadata', { duration: 200, currentTime: 8 }); h.play();
+  await new Promise(resolve => setImmediate(resolve)); h.flush();
+  const pauses = [audio.pauseCalls, video.pauseCalls];
+  failedCover.props.onError(); h.flush();
+  assert.equal(classNode(h.tree, 'project-audio-video-cover'), undefined);
+  assert.equal(classNode(h.tree, 'project-audio-video-backdrop'), undefined);
+  assert.equal(h.audio, audio); assert.equal(h.visual, video); assert.equal(audio.currentTime, 8);
+  h.update({ artwork: { url: '/next-cover.webp' } });
+  assert.equal(classNode(h.tree, 'project-audio-video-cover').props.src, '/next-cover.webp');
+  assert.equal(classNode(h.tree, 'project-audio-video-backdrop').props.style.backgroundImage, 'url("/next-cover.webp")');
+  failedCover.props.onError(); h.flush();
+  assert.equal(classNode(h.tree, 'project-audio-video-cover').props.src, '/next-cover.webp', 'A retired image error cannot hide the current artwork');
+  assert.equal(h.audio, audio); assert.equal(h.visual, video);
+  assert.deepEqual([audio.pauseCalls, video.pauseCalls], pauses);
+  assert.equal(audio.paused, false); assert.equal(h.held, 1); assert.equal(h.holds.length, 1);
+  assert.equal(h.nativeElements.length, 1); assert.equal(h.visualElements.length, 1);
+});
+
+test('MOBILE artwork audio error and retry restore actual time paused without replacing the companion video', async t => {
+  const h = harness({ presentation: 'mobile', audioVisual: coverVideo, artwork: { url: '/cover.webp' } });
+  t.after(() => h.unmount());
+  const oldAudio = h.audio, video = h.visual;
+  h.emit(oldAudio, 'metadata', { duration: 120, currentTime: 53 }); h.play();
+  await new Promise(resolve => setImmediate(resolve)); h.flush();
+  h.emit(oldAudio, 'error', { error: { code: 4 } });
+  assert.equal(h.audio, null); assert.equal(h.visual, video); assert.equal(video.paused, true); onceReleased(h);
+  const artwork = classNode(h.tree, 'project-audio-video-artwork');
+  const retry = nodes(artwork).find(node => node.type === 'button' && node.props.children === 'Try again');
+  assert.ok(retry); assert.equal(h.button('Play'), undefined); assert.equal(nodes(h.tree).some(node => node.type === 'input'), false);
+  retry.props.onClick(); h.flush(); const audio = h.audio;
+  assert.notEqual(audio, oldAudio); assert.equal(h.visual, video);
+  h.emit(audio, 'metadata', { duration: 120 });
+  assert.equal(audio.currentTime, 53); assert.equal(audio.paused, true); assert.equal(audio.playCalls, 0); assert.equal(h.held, 0);
+  h.emit(oldAudio, 'time', { currentTime: 999 }); h.play(oldAudio);
+  assert.equal(h.audio, audio); assert.equal(audio.currentTime, 53); assert.equal(h.held, 0);
+});
+
+test('expanded paired artwork survives MOBILE to WEB and back without moving either native media element', async t => {
+  const h = harness({ presentation: 'mobile', audioVisual: coverVideo, artwork: { url: '/cover.webp' } });
+  t.after(() => h.unmount());
+  const audio = h.audio, video = h.visual, stage = h.stage;
+  h.emit(audio, 'metadata', { duration: 150, currentTime: 37.25 }); h.play();
+  await new Promise(resolve => setImmediate(resolve)); h.flush();
+  const pauses = [audio.pauseCalls, video.pauseCalls];
+  h.click('Expand audio and video');
+  for (const presentation of ['web', 'mobile']) {
+    h.update({ presentation });
+    assert.equal(h.audio, audio); assert.equal(h.visual, video); assert.equal(h.stage, stage); assert.equal(stage.opened, true);
+    assert.equal(audio.currentTime, 37.25); assert.equal(audio.paused, false); assert.equal(video.paused, false);
+    assert.equal(audio.props.controls, presentation === 'web');
+    assert.equal(nodes(h.tree).filter(node => node.type === 'input').length, presentation === 'mobile' ? 1 : 0);
+    assert.equal(nodes(h.tree).filter(node => node.type === 'button' && /^(Play|Pause)$/.test(node.props['aria-label'] ?? '')).length, presentation === 'mobile' ? 1 : 0);
+  }
+  h.click('Exit fullscreen audio and video');
+  assert.equal(stage.opened, false); assert.equal(h.audio, audio); assert.equal(h.visual, video);
+  assert.deepEqual([audio.pauseCalls, video.pauseCalls], pauses);
+  assert.equal(h.nativeElements.length, 1); assert.equal(h.visualElements.length, 1); assert.equal(h.holds.length, 1); assert.equal(h.held, 1);
 });
