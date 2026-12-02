@@ -382,7 +382,7 @@
   opacity: 0;
   pointer-events: none;
   z-index: -1;
-  transition: transform 180ms cubic-bezier(.2,.75,.25,1), width 180ms cubic-bezier(.2,.75,.25,1), height 180ms cubic-bezier(.2,.75,.25,1), opacity 130ms ease;
+  transition: transform var(--m-base) cubic-bezier(.2,.75,.25,1), width var(--m-base) cubic-bezier(.2,.75,.25,1), height var(--m-base) cubic-bezier(.2,.75,.25,1), opacity var(--m-fast) ease;
 }
 .professional-entry[data-presentation='web'] [data-entry-hover-active='true'] { z-index: 1; }
 .professional-entry[data-presentation='web'] [data-entry-hover-active='true']::before { opacity: 1; }
@@ -390,10 +390,10 @@
 .professional-entry[data-presentation='web'] [data-entry-hover-row] .professional-entry-company-icon {
   color: var(--entry-ink);
   opacity: .84;
-  transition: opacity 140ms ease;
+  transition: opacity var(--m-fast) ease;
 }
 .professional-entry[data-presentation='web'] [data-entry-hover-row] .professional-entry-company-chevron {
-  transition: transform 160ms ease, translate 180ms ease, color 180ms ease;
+  transition: transform var(--m-base) ease, translate var(--m-base) ease, color var(--m-base) ease;
 }
 .professional-entry[data-presentation='web'] [data-entry-hover-active='true'] .professional-entry-company-icon { opacity: 1; }
 .professional-entry[data-presentation='web'] [data-entry-hover-active='true'] .professional-entry-company-chevron {
