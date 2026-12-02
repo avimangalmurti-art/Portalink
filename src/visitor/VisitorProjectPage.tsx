@@ -149,7 +149,7 @@ export function VisitorProjectPage({ profile, project, categoryId, loading = fal
     <div ref={workspace.ref} className="relative flex min-h-0 flex-1">
       {!isMobile && index}
       <section className="flex min-h-0 min-w-0 flex-1" style={{ display: !isMobile && layout.singlePanel === 'index' ? 'none' : undefined }} aria-label={project ? `${project.title} files` : `${category?.label ?? 'Portal'} work`}>
-      {project ? <ProjectMediaViewer key={project.id} creator={profile} projectId={project.id} primaryPortalId={project.categoryId} projectTitle={project.title} projectSummary={project.summary}
+      {project ? <ProjectMediaViewer key={project.id} creator={profile} projectId={project.id} primaryPortalId={project.categoryId} projectTitle={project.title} projectCover={project} projectSummary={project.summary}
         publishedAt={project.publishedAt} credits={project.credits} attachments={attachments} pageCount={pageCount} onDocumentPageCountResolved={resolvePageCount}
         contentTypefaceStack={getTypefaceStack(project.design?.typefaceId ?? 'default')} pagesPerRow={pagesPerRow} desktopMediaColumns={selectedPagesPerRow} resolvedDocumentPageCounts={resolvedCounts} onPagesPerRowChange={setPagesPerRow} onPageFocusModeChange={setFocused}
         sharedDesktopRailStyle={isMobile ? undefined : desktopNavigationStyle}

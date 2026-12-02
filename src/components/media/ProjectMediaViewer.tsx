@@ -24,6 +24,7 @@ import { UserRoundIcon, AlertCircleIcon, AudioLinesIcon, BoxIcon, ChevronLeftIco
 import { PortalRingIcon } from '../PortalRingIcon';
 import { AttachmentRenderer } from './AttachmentRenderer';
 import { getAudioVisual } from '../../features/media/audioVisual';
+import { projectAudioArtwork, type ProjectAudioCover } from '../../features/media/projectAudioArtwork';
 import { MobileVideoSequence, type VideoSequenceEntry } from './MobileVideoSequence';
 import { MobileVideoFrame, type VideoCreator } from './MobileVideoFrame';
 import { useNavigationOutsideTap } from '../../presentation/mobile/useNavigationOutsideTap';
@@ -93,6 +94,7 @@ export function ProjectMediaViewer({
   projectId,
   primaryPortalId,
   projectTitle,
+  projectCover,
   projectSummary,
   descriptionEditor, onDeleteProject,
   publishedAt,
@@ -127,7 +129,7 @@ export function ProjectMediaViewer({
 
 
 
-}: {creator?: VideoCreator;videoSequence?: { scope: string; entries: VideoSequenceEntry[]; onSelectProject: (id: string) => void };responseRailWidth: ReturnType<typeof useResizablePanelWidth>;singlePanel: 'index' | 'response' | null;mobileNavigation?: { indexOpener?: React.RefObject<HTMLButtonElement>; index: React.ReactNode; isIndexOpen: boolean; onOpenIndex: () => void; onCloseIndex: () => void; onBack: () => void };projectId: string;primaryPortalId?: string;projectTitle: string; /** The project's own words about the work. Absent when it has none. */projectSummary?: string;descriptionEditor?: ProjectManagement['editor'];onDeleteProject?: () => void;publishedAt?: string;credits?: ProjectCredit[];pageCount: number | null;attachments: ProjectAttachment[];contentTypefaceStack?: string; /** Creator-selected initial pages-per-row layout. */pagesPerRow?: number; /** An explicit desktop density also sizes standalone media previews. */desktopMediaColumns?: number; resolvedDocumentPageCounts?: Readonly<Record<string, number>>; /** Viewer-side density changes made directly over the work surface. */onPagesPerRowChange?: (pagesPerRow: number) => void; /** Persists the final density after a pinch settles. Omitted for public, read-only views. */onPagesPerRowCommit?: (pagesPerRow: number) => void; savingPageLayout?: boolean; /** A new value toggles between the page overview and the last focused page. */pageViewToggleRequest?: number;onPageFocusModeChange?: (focused: boolean) => void; /** Canonical processing state is owned by the workspace so the header and renderer read the same fixed total. */processing: AssetProcessingState; /** Reports the PDF catalog's immutable total to the navigation header. */onDocumentPageCountResolved?: (attachmentId: string, pageCount: number) => void; /** Controlled by the profile workspace so it survives project and portal navigation. */isRailOpen: boolean;onRailOpenChange: (open: boolean) => void; /** True when the signed-in creator is looking at their own project. */isOwner?: boolean; /** Public catalogue reading hides engagement and creator editing. */readOnlyShare?: boolean;sharedDesktopRailStyle?: React.CSSProperties;onTimelineBack?: () => void;onClose: () => void;}) {
+}: {creator?: VideoCreator;videoSequence?: { scope: string; entries: VideoSequenceEntry[]; onSelectProject: (id: string) => void };responseRailWidth: ReturnType<typeof useResizablePanelWidth>;singlePanel: 'index' | 'response' | null;mobileNavigation?: { indexOpener?: React.RefObject<HTMLButtonElement>; index: React.ReactNode; isIndexOpen: boolean; onOpenIndex: () => void; onCloseIndex: () => void; onBack: () => void };projectId: string;primaryPortalId?: string;projectTitle: string;projectCover?: ProjectAudioCover; /** The project's own words about the work. Absent when it has none. */projectSummary?: string;descriptionEditor?: ProjectManagement['editor'];onDeleteProject?: () => void;publishedAt?: string;credits?: ProjectCredit[];pageCount: number | null;attachments: ProjectAttachment[];contentTypefaceStack?: string; /** Creator-selected initial pages-per-row layout. */pagesPerRow?: number; /** An explicit desktop density also sizes standalone media previews. */desktopMediaColumns?: number; resolvedDocumentPageCounts?: Readonly<Record<string, number>>; /** Viewer-side density changes made directly over the work surface. */onPagesPerRowChange?: (pagesPerRow: number) => void; /** Persists the final density after a pinch settles. Omitted for public, read-only views. */onPagesPerRowCommit?: (pagesPerRow: number) => void; savingPageLayout?: boolean; /** A new value toggles between the page overview and the last focused page. */pageViewToggleRequest?: number;onPageFocusModeChange?: (focused: boolean) => void; /** Canonical processing state is owned by the workspace so the header and renderer read the same fixed total. */processing: AssetProcessingState; /** Reports the PDF catalog's immutable total to the navigation header. */onDocumentPageCountResolved?: (attachmentId: string, pageCount: number) => void; /** Controlled by the profile workspace so it survives project and portal navigation. */isRailOpen: boolean;onRailOpenChange: (open: boolean) => void; /** True when the signed-in creator is looking at their own project. */isOwner?: boolean; /** Public catalogue reading hides engagement and creator editing. */readOnlyShare?: boolean;sharedDesktopRailStyle?: React.CSSProperties;onTimelineBack?: () => void;onClose: () => void;}) {
   /**
    * How many pages sit side by side. The creator chooses the opening reading for
    * this project and the project record carries it to every visitor. The choice
@@ -296,10 +298,9 @@ export function ProjectMediaViewer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active?.id, viewerMemoryKey, onPageFocusModeChange]);
   /**
-   * When audio and an image are uploaded as separate files, the image is the
-   * track's cover rather than a second thing to click through to. Resolved from the
-   * project's own files only — nothing is generated, so audio with no image simply
-   * has no cover.
+   * MOBILE first uses the creator's existing project-cover bitmap, including a
+   * stored video poster. Otherwise a separately uploaded image supplies artwork.
+   * Both sources belong to this project; no identity artwork is substituted.
    */
   /*
    * Every image the project holds, in record order. They are read as pages of
@@ -379,10 +380,10 @@ export function ProjectMediaViewer({
   }, [active?.id, active?.kind, imagePages, switchable]);
   const artworkAttachment = (isMobileViewer ? attachments.find(item => item.kind === 'image' && item.isCover && item.sourceUrl) : undefined)
     ?? attachments.find(item => item.kind === 'image' && item.sourceUrl);
-  const artwork = artworkAttachment?.sourceUrl ? {
+  const artwork = (isMobileViewer ? projectAudioArtwork(projectCover) : undefined) ?? (artworkAttachment?.sourceUrl ? {
     url: artworkAttachment.sourceUrl,
     alt: artworkAttachment.displayName
-  } : undefined;
+  } : undefined);
   const documentPageCount = active?.kind === 'document'
     ? Math.max(active.metadata?.renderedPages?.length ?? 0, active.metadata?.pageCount ?? 0)
     : 0;

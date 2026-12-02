@@ -204,6 +204,29 @@ function AudioFilePlayer({ attachment, active, artwork, title, artist, initialPo
     video.defaultMuted = true; video.muted = true;
     void video.play().then(() => { if (visualRef.current === video) setVisualBlocked(false); }, () => { if (visualRef.current === video) setVisualBlocked(true); });
   };
+  const cover = artwork?.url && failedArtwork !== artwork.url ? artwork : undefined;
+  const showCover = !visualSource || readyVisualSource !== visualSource || visualBlocked || (!playing && position === 0);
+  const pendingLabel = status === 'buffering' ? 'Buffering…' : status === 'loading' && playing ? 'Loading audio…' : '';
+  const mobileArtworkControls = isMobile && <div className="project-audio-video-overlay">
+    {status === 'error' ? <div className="project-audio-video-error" role="alert">
+      <p>This track could not be played.</p><button type="button" onClick={retry}>Try again</button>
+    </div> : <>
+      <button type="button" data-ui-shape="icon" className="project-audio-video-toggle" aria-label={playing ? 'Pause' : 'Play'} disabled={!active} onClick={toggle}>
+        {playing ? <PauseIcon aria-hidden="true" /> : <PlayIcon aria-hidden="true" />}
+      </button>
+      <div className="project-audio-video-timeline">
+        <input type="range" min={0} max={duration || 1} step={0.1} value={Math.min(position, duration || 0)} disabled={!active || !duration}
+          aria-label="Seek within track" aria-valuetext={`${formatProjectAudioTime(position)} of ${duration ? formatProjectAudioTime(duration) : 'unknown duration'}`}
+          onChange={event => seek(Number(event.currentTarget.value))} />
+        <div aria-hidden="true"><span>{formatProjectAudioTime(position)}</span><span>{duration ? formatProjectAudioTime(duration) : '—:—'}</span></div>
+      </div>
+    </>}
+    {(pendingLabel || !visualSource || visualBlocked) && <div className="project-audio-video-notice">
+      <span role="status" aria-live="polite">{[pendingLabel, !visualSource ? 'Video unavailable.' : ''].filter(Boolean).join(' ')}</span>
+      {!visualSource && <button type="button" onClick={retryVisual}>Retry video</button>}
+      {visualSource && visualBlocked && <button type="button" onClick={playVisual}>Play visual</button>}
+    </div>}
+  </div>;
   const mobileTransport = status === 'error' ? <div className="mobile-project-audio-error"><ErrorState title="This track could not be played" description="Try loading the audio again." onRetry={retry} /></div> : <>
     <div className="mobile-project-audio-progress">
       <input type="range" min={0} max={duration || 1} step={0.1} value={Math.min(position, duration || 0)} disabled={!active || !duration}
@@ -223,19 +246,25 @@ function AudioFilePlayer({ attachment, active, artwork, title, artist, initialPo
     data-presentation={isMobile ? 'mobile' : 'web'} className="project-audio-video" style={{ '--project-audio-video-aspect': visualAspect } as React.CSSProperties}
     role={fullscreen.expanded ? 'dialog' : undefined} aria-modal={fullscreen.expanded ? true : undefined} tabIndex={-1} aria-label={`${resolvedTitle} audio and video player`}>
     <div className="project-audio-video-content">
-      <button type="button" data-ui-shape="icon" className="project-audio-video-expand" aria-label={fullscreen.expanded ? 'Exit fullscreen audio and video' : 'Expand audio and video'}
-        aria-pressed={fullscreen.expanded} disabled={!active} onClick={fullscreen.toggle}>{fullscreen.expanded ? <Minimize2Icon aria-hidden="true" /> : <Maximize2Icon aria-hidden="true" />}</button>
-      <div className="project-audio-video-visual" aria-hidden="true">
-        {visualVideo || (artwork?.url && failedArtwork !== artwork.url ? <img src={artwork.url} alt="" onError={() => setFailedArtwork(artwork.url)} /> : <AudioLinesIcon className="mobile-project-audio-placeholder" />)}
-        {visualSource && readyVisualSource !== visualSource && !artwork?.url && <AudioLinesIcon className="project-audio-video-placeholder" />}
+      <div className="project-audio-video-artwork">
+        <button type="button" data-ui-shape="icon" className="project-audio-video-expand" aria-label={fullscreen.expanded ? 'Exit fullscreen audio and video' : 'Expand audio and video'}
+          aria-pressed={fullscreen.expanded} disabled={!active} onClick={fullscreen.toggle}>{fullscreen.expanded ? <Minimize2Icon aria-hidden="true" /> : <Maximize2Icon aria-hidden="true" />}</button>
+        <div className="project-audio-video-visual" aria-hidden="true">
+          {isMobile && cover && <div className="project-audio-video-backdrop" style={{ backgroundImage: `url(${JSON.stringify(cover.url)})` }} />}
+          {visualVideo || (!isMobile && cover ? <img src={cover.url} alt="" onError={() => setFailedArtwork(cover.url)} /> : !isMobile ? <AudioLinesIcon className="mobile-project-audio-placeholder" /> : null)}
+          {isMobile && cover && <img className="project-audio-video-cover" src={cover.url} alt="" data-cover-visible={showCover ? 'true' : undefined}
+            decoding="async" onError={() => setFailedArtwork(cover.url)} />}
+          {!isMobile && visualSource && readyVisualSource !== visualSource && !artwork?.url && <AudioLinesIcon className="project-audio-video-placeholder" />}
+        </div>
+        {mobileArtworkControls}
       </div>
       <div className="mobile-project-audio-copy project-audio-video-copy"><h2 title={resolvedTitle}>{resolvedTitle}</h2>{artist?.trim() && <p>{artist.trim()}</p>}
-        {visualSource && readyVisualSource !== visualSource && !artwork?.url && <p role="status">Video preview loads when playback starts.</p>}
-        {!visualSource && <div className="mobile-project-audio-visual-status"><p role="status">Video unavailable. You can still play the audio.</p><button type="button" onClick={retryVisual}>Retry video</button></div>}
-        {visualSource && visualBlocked && <button type="button" className="mobile-project-audio-visual-action" onClick={playVisual}>Play visual</button>}
+        {!isMobile && visualSource && readyVisualSource !== visualSource && !artwork?.url && <p role="status">Video preview loads when playback starts.</p>}
+        {!isMobile && !visualSource && <div className="mobile-project-audio-visual-status"><p role="status">Video unavailable. You can still play the audio.</p><button type="button" onClick={retryVisual}>Retry video</button></div>}
+        {!isMobile && visualSource && visualBlocked && <button type="button" className="mobile-project-audio-visual-action" onClick={playVisual}>Play visual</button>}
       </div>
       <div className="project-audio-video-transport">
-        {isMobile ? mobileTransport : status === 'error' ? <ErrorState title="This track could not be played" description={attachment.fileName} onRetry={retry} /> : null}
+        {!isMobile && status === 'error' ? <ErrorState title="This track could not be played" description={attachment.fileName} onRetry={retry} /> : null}
         {nativeAudio}
       </div>
     </div>
