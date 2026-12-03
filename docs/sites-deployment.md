@@ -1,3 +1,13 @@
+## Sites694 — Mobile profile updates and reporting published
+
+Published [Portalink](https://portalinknetworks.com/) from exact GitHub runtime source `4f2394b2c278856497495aa65c20be06b341b6c0` in open [PR232](https://github.com/avimangalmurti-art/Portalink/pull/232). Saved version `appgprj_6a9273ef43f8819198e0878a0020ad91~appgver_30dae53469108191b0e7780d7a255e9b`, deployment `appgdep_6b11d677ed488191ba84f7b46e8d7200` succeeded `2026-12-03T20:52:15.873812Z` (12:52 Pacific). Public audience/runtime revision2 retained. Main integration remains separate.
+
+The pending mobile profile/shared-catalogue header, scrolling, spacing, visitor moderation and Timeline relationship controls are live. The user separately approved the exact [reporting migration](../supabase/migrations/20261203205116_profile_reports.sql), which was applied and verified before publication; see [migration status](migration-status.md). No unrelated SQL, account-data write, Auth change or separate media-worker deployment ran. Existing worker/D1 data are preserved.
+
+All five exact-source Quality jobs, configured build/both bundle guards, focused feature checks and the final12 reporting/schema-replay checks pass. The680-file archive preserves457 public files, worker, four D1 SQL payloads, dependencies and hosting bindings from693. Gzip artifact SHA256 `e4da5faa0f7dda231b62d2806e5bd3176a665aefe37bb868c79b02d45a77db61` and native stored-tar SHA256 `05f695cf2b8002764a42634323fe403d7834b17e92cbef195e155416ed691d1c` describe different serialized containers; strict payload audit and live hashes establish file parity.
+
+Both live domains passed20 entry-route checks,4 privacy checks and all274 frozen runtime/protected assets per domain with zero failures. Initial sandbox DNS failures were resolved by rerunning the unchanged read-only verifiers with network access. Receipts are under this worktree's ignored `logs/profile-release-qa`. Browser access was unavailable; Instagram, physical-phone interactions and the persistent top-gap result still need device testing. Post-publication SQL/test/document bookkeeping changes no runtime/build input; the published source remains4f2394b2.
+
 ## Sites 668 — Published card/Portal release, now integrated into main
 
 Published https://portalinknetworks.com/ from exact GitHub source `625c0137643caa4806a6491237612375088d9604` in [PR205](https://github.com/avimangalmurti-art/Portalink/pull/205). The subsequent December1 normal merge `4d877349f9cd6d5c01e5053c14c98c973cd0ba0c` has an identical tree and retains all Sites659–668 release history. This is a source reconciliation, not a new deployment.

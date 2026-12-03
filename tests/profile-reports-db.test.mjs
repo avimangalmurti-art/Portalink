@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 const modulePath = process.env.PGLITE_MODULE_PATH ?? process.env.PGLITE_MODULE;
 const id = value => `00000000-0000-4000-8000-${String(value).padStart(12, '0')}`;
 const source = name => readFileSync(new URL(`../supabase/migrations/${name}`, import.meta.url), 'utf8');
-const proposal = readFileSync(new URL('../supabase/pending/profile_reports.sql', import.meta.url), 'utf8');
+const reportMigration = source('20261203205116_profile_reports.sql');
 
 function existingFunction(sql, name) {
   const pattern = new RegExp(`create (?:or replace )?function public\\.${name}\\(`, 'i');
@@ -58,7 +58,7 @@ test('profile reports enforce actual PostgreSQL roles, RLS, column grants, recei
     await db.exec(existingFunction(source('202610120002_immediate_account_session_revocation.sql'), 'is_account_session_active'));
     await db.exec('revoke all on function public.is_account_session_active() from public; grant execute on function public.is_account_session_active() to anon, authenticated;');
     await db.exec('create policy profiles_read on public.profiles for select to anon, authenticated using (public.can_view_profile(id));');
-    await db.exec(proposal);
+    await db.exec(reportMigration);
     for (let n = 1; n <= 5; n++) {
       await db.query('insert into auth.users values ($1)', [account(n)]);
       await db.query('insert into auth.sessions values ($1,$2,null)', [session(n), account(n)]);
