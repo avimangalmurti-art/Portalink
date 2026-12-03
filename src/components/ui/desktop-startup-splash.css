@@ -1,4 +1,6 @@
 .desktop-startup-splash{--desktop-splash-bg:#fff;--desktop-splash-ink:#101012;position:fixed;inset:0;z-index:1000;display:grid;place-items:center;overflow:hidden;color:var(--desktop-splash-ink);outline:none;isolation:isolate}
+/* Focus belongs to this full-screen host without drawing a viewport frame. */
+#root .desktop-startup-splash[data-presentation='web']{border:0!important;border-radius:0!important;box-shadow:none!important;outline:none!important;outline-offset:0!important}
 .desktop-startup-splash[data-theme='dark']{--desktop-splash-bg:#000000;--desktop-splash-ink:#ededed}
 .desktop-startup-canvas{position:absolute;inset:0;background:var(--desktop-splash-bg)}
 .desktop-startup-stage{position:relative;width:min(38vw,calc(68svh * .676),520px);aspect-ratio:1152/1704;container-type:inline-size;pointer-events:none}

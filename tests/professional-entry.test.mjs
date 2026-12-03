@@ -96,8 +96,9 @@ test('both presentations expose nine native company disclosures with distinct ic
     assert.equal(nodes(brand).filter(n => n.type === 'city-clock').length, 1, 'Both presentations place the same live clock beneath the company name');
     assert.equal(nodes(brand).filter(n => n.type === 'creative-thought').length, 0);
     const avatar = nodes(brand).find(n => n.type === 'profile-avatar');
-    assert.equal(avatar.props.avatar, '/icons/portalink-app-512-62b9d2e7.png');
-    assert.equal(avatar.props.videoSrc, '/company/avatar-loop-098c2e5d5e1e.mp4');
+    assert.deepEqual([avatar.props.avatar, avatar.props.videoSrc], presentation === 'web'
+      ? ['/company/avatar-loop-web-poster-443bd716.png', '/company/avatar-loop-web-a7b43fee.mp4']
+      : ['/icons/portalink-app-512-62b9d2e7.png', '/company/avatar-loop-098c2e5d5e1e.mp4']);
     assert.equal(avatar.props.name, 'Portalink Networks Inc.');
     assert.equal(avatar.props.inlinePreview, true);
     assert.equal(avatar.props.previewHost, tree.ref, 'The viewer mounts at the unfiltered welcome root');
@@ -245,10 +246,10 @@ test('Team shows aviwashere, VennCo, Barely Passed and iNet with their photograp
   }
 });
 
-test('WEB and MOBILE retain identical entry content and controls apart from desktop hover markers', () => {
+test('WEB and MOBILE retain identical entry content and controls apart from verified video formats and desktop hover markers', () => {
   const shape = tree => !React.isValidElement(tree) ? tree : {
     type: tree.type,
-    props: Object.fromEntries(Object.entries(tree.props).filter(([name, value]) => !['children', 'ref', 'previewHost', 'data-presentation', 'data-entry-hover-group', 'data-entry-hover-row'].includes(name) && typeof value !== 'function')),
+    props: Object.fromEntries(Object.entries(tree.props).filter(([name, value]) => !(tree.type === 'profile-avatar' && ['avatar', 'videoSrc'].includes(name)) && !['children', 'ref', 'previewHost', 'data-presentation', 'data-entry-hover-group', 'data-entry-hover-row'].includes(name) && typeof value !== 'function')),
     children: React.Children.toArray(tree.props.children).map(shape),
   };
   const mobile = fixture(true, 'mobile', { theme: 'dark', highContrast: true, reduceTranslucency: true }).render();

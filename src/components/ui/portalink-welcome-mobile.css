@@ -1,3 +1,14 @@
+/* Full-screen focus hosts stay clear at the viewport edge. */
+#root .portalink-splash[data-presentation='web'] {
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  outline: none !important;
+  outline-offset: 0 !important;
+}
+#root .portalink-splash[data-presentation='web'][data-entry-form] { background: #fff !important; }
+#root .portalink-splash[data-presentation='web'][data-entry-form]:has(.professional-entry[data-entry-theme='dark']) { background: #000 !important; }
+
 /* The shared catalogue can show the intro without the main HTML preboot. */
 @media (max-width: 639px) and (display-mode: browser) {
   html[data-appearance='dark']:not([data-standalone]) { --portalink-mobile-opening-canvas: #000000; }

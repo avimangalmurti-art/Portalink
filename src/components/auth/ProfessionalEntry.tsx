@@ -100,7 +100,7 @@ export function ProfessionalEntry({ ready = true, embedded = false, onCreate, on
   const companyCard = <div className="professional-entry-company-card">
     <div className="professional-entry-wordmark">
       <div className="professional-entry-avatar">
-        <ProfileAvatar name="Portalink Networks Inc." avatar="/icons/portalink-app-512-62b9d2e7.png" videoSrc="/company/avatar-loop-098c2e5d5e1e.mp4" size="profile" priority inlinePreview previewHost={previewHost} />
+        <ProfileAvatar name="Portalink Networks Inc." avatar={presentation === 'web' ? '/company/avatar-loop-web-poster-443bd716.png' : '/icons/portalink-app-512-62b9d2e7.png'} videoSrc={presentation === 'web' ? '/company/avatar-loop-web-a7b43fee.mp4' : '/company/avatar-loop-098c2e5d5e1e.mp4'} size="profile" priority inlinePreview previewHost={previewHost} />
       </div>
       <div className="professional-entry-brand-copy">
         <CompanyHeading id="professional-entry-title" className="professional-entry-company-name">Portalink Networks Inc.</CompanyHeading>
