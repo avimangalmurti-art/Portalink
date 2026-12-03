@@ -131,7 +131,10 @@ export interface AuthService {
  * one model, one validation vocabulary, and one service boundary.
  */
 export type TimelinePair = { id: string; then: string; now: string } & TimelinePairFraming;
+export type ProfileReportReceipt = { id: Id; createdAt: string; status: 'submitted' };
 export interface ProfileService {
+  /** Authenticated profile report, independent of conversations. Retries reuse requestId. */
+  reportProfile?(profileId: Id, reason: string, requestId: Id, expectedReporterProfileId: Id): Promise<ProfileReportReceipt>;
   listTimelinePairs?(profileId: Id): Promise<TimelinePair[]>;
   listTimelinePairOrder?(profileId: Id): Promise<string[]>;
   reorderTimelinePairs?(profileId: Id, pairIds: string[]): Promise<void>;
@@ -527,6 +530,9 @@ export interface MessagingService {
   setMuted(conversationId: Id, muted: boolean): Promise<void>;
   archiveConversation(conversationId: Id): Promise<void>;
   blockParticipant(conversationId: Id): Promise<void>;
+  /** The current viewer's block edge; no conversation is created or changed. */
+  isProfileBlocked(profileId: Id): Promise<boolean>;
+  blockProfile(profileId: Id): Promise<void>;
   listBlockedPeople(): Promise<import('../types/messages').BlockedPerson[]>;
   unblockParticipant(profileId: Id): Promise<void>;
   reportConversation(conversationId: Id, reason: string): Promise<void>;

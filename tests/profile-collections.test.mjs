@@ -280,6 +280,7 @@ function profileHarness(search = '', options = {}) {
     if (name.endsWith('/employer')) return employer;
     if (name.endsWith('/journey')) return journeyHelpers;
     if (name.endsWith('/useProfileVisibility')) return { useProfileVisibility: (profile) => ({ isPrivate: profile.isPrivate === true }) };
+    if (name.endsWith('/useProfileModeration')) return { useProfileModeration: ({ enabled }) => ({ blocked: false, canBlock: enabled, canReport: enabled, dialog: null, openBlock() {}, openReport() {} }) };
     if (name.endsWith('/useFollowRequests')) return { useFollowRequests: () => ({ count: 0, requests: [] }) };
     if (name.endsWith('/useProfileConnections')) return { useProfileConnections: () => ({ items: [{ profileId: 'person', name: 'Person Name', avatar: '' }], counts: {}, loading: false, error: null, nextOffset: null }) };
     if (name.endsWith('/MobileContextActions')) return { MobileContextButton: 'MobileContextButton', useMobileScreenActions(model) { mobileActions = model; }, useMobileContextPress: model => { mobilePressModel = model; return {}; } };
@@ -295,7 +296,7 @@ function profileHarness(search = '', options = {}) {
   const profile = { id: 'owner', name: 'Owner', projects, categories: [{ id: 'photos', label: 'Photography', iconName: 'camera' }], stats: [], showJourney: options.showJourney, isPrivate: options.isPrivate ?? false };
   return { navigation, projectOrder, density, densityCalls, surfaceOwner, profile, isMobile: options.presentation === 'mobile', isOwner: (options.viewerRole ?? 'owner') === 'owner' && !options.isSharedView, get mobileActions() { return mobileActions; }, get mobilePressModel() { return mobilePressModel; }, action: id => [...(mobileActions?.primary ?? []), ...(mobileActions?.groups.flat() ?? [])].find(action => action.id === id), flushEffects: () => { while (pendingEffects.length) pendingEffects.shift()(); }, outside: () => outside, search: () => params.toString(), render: (updates = {}) => {
     cursor = 0;
-    return UserProfilePage({ profile, viewerRole: options.viewerRole ?? 'owner', isSharedView: options.isSharedView, onBack() {}, onOpenProject() {}, ...options.props, ...updates });
+    return UserProfilePage({ profile, viewerRole: options.viewerRole ?? 'owner', isSharedView: options.isSharedView, onBack() {}, onOpenProject() {}, onSignInRequest: () => navigation.push({ auth: 'signIn' }), ...options.props, ...updates });
   } };
 }
 

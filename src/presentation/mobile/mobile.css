@@ -2005,6 +2005,13 @@
   padding-top: 0;
 }
 
+/* Stop profile overviews at the document edge without removing their safe inset.
+   Retained screens, shared catalogues and project previews do not own this rule. */
+html:has(#root .codex-shell[data-presentation='mobile']:not([data-public-portfolio], .shared-portalink-shell) .app-screen-layer.screen-active:not([aria-hidden='true'], [data-mobile-screen-retained]) [data-profile-page] > .profile-header-region:not(.hidden, [data-mobile-project-header-preview])),
+body:has(#root .codex-shell[data-presentation='mobile']:not([data-public-portfolio], .shared-portalink-shell) .app-screen-layer.screen-active:not([aria-hidden='true'], [data-mobile-screen-retained]) [data-profile-page] > .profile-header-region:not(.hidden, [data-mobile-project-header-preview])) {
+  overscroll-behavior-y: none;
+}
+
 #root .codex-shell[data-presentation='mobile'] :is(.profile-header-region, .mobile-home-search-header) {
   display: block;
   position: sticky;

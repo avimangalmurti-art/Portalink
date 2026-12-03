@@ -4,6 +4,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 import React from 'react';
 import ts from 'typescript';
+import { sourceModule } from './helpers/source-module.mjs';
 
 function fixture({ height = 180, top = 0, stickyTop = 0, presentation = 'mobile' } = {}) {
   const layout = { height, top, stickyTop, presentation };
@@ -16,6 +17,7 @@ function fixture({ height = 180, top = 0, stickyTop = 0, presentation = 'mobile'
     removeProperty(name) { values.delete(name); },
   };
   const root = {
+    hasAttribute: () => false,
     closest: () => null,
     getBoundingClientRect: () => ({ top: layout.top, width: 420, height: 1800 }),
     scrollIntoView(options) { focusReveals.push(options); layout.top = 0; },
@@ -89,6 +91,105 @@ function fixture({ height = 180, top = 0, stickyTop = 0, presentation = 'mobile'
     scroll(top) { layout.top = -top; listeners.get('scroll')?.callback({ target: root }); },
     resize(height = layout.height) { layout.height = height; resize(); },
     focus(options) { focusListeners.get('focusin')?.({ target: new FocusControl(options) }); },
+  };
+}
+
+function visitorFixture({ leadingHeight = 58, detailsHeight = 180, tabsHeight = 44, identityOffset = 48, avatarHeight = 76,
+  stickyTop = 0, top = 0, menu = true, marked = true } = {}) {
+  const layout = { leadingHeight, detailsHeight, tabsHeight, identityOffset, avatarHeight, stickyTop, top, inactive: false };
+  const values = new Map(), priorities = new Map(), windowListeners = new Map(), frames = new Map(), observed = new Set(), focusReveals = [], scrollWrites = [];
+  const document = { activeElement: null };
+  let id = 0, resizeCallback, mutationCallback, mutationOptions, disconnected = 0;
+  class ElementFixture {
+    constructor() {
+      this.attributes = new Map();
+      const attribute = key => 'data-' + String(key).replace(/[A-Z]/g, letter => '-' + letter.toLowerCase());
+      this.dataset = new Proxy({}, { get: (_, key) => this.attributes.get(attribute(key)), set: (_, key, value) => { this.attributes.set(attribute(key), value); return true; }, deleteProperty: (_, key) => { this.attributes.delete(attribute(key)); return true; } });
+      this.inert = false; this.listeners = new Map(); this.style = {
+        getPropertyValue: name => values.get(name) ?? '', getPropertyPriority: name => priorities.get(name) ?? '',
+        setProperty(name, value, priority = '') { values.set(name, value); if (priority) priorities.set(name, priority); else priorities.delete(name); },
+        removeProperty(name) { values.delete(name); priorities.delete(name); },
+      };
+    }
+    getAttribute(name) { return this.attributes.get(name) ?? null; }
+    hasAttribute(name) { return this.attributes.has(name); }
+    setAttribute(name, value) { this.attributes.set(name, value); }
+    removeAttribute(name) { this.attributes.delete(name); }
+    addEventListener(name, callback) { this.listeners.set(name, callback); }
+    removeEventListener(name, callback) { if (this.listeners.get(name) === callback) this.listeners.delete(name); }
+    contains(node) { return node === this || node?.region === this || node === this.firstElementChild; }
+  }
+  class FocusControl extends ElementFixture {
+    constructor(region, { keyboard = false, top = 100, bottom = top + 44 } = {}) { super(); Object.assign(this, { region, keyboard, top, bottom }); }
+    matches(selector) { assert.equal(selector, ':focus-visible'); return this.keyboard; }
+    getBoundingClientRect() { return { top: this.top, bottom: this.bottom }; }
+    blur() { this.blurred = true; document.activeElement = null; }
+  }
+  const profile = new ElementFixture(), header = new ElementFixture(), identity = new ElementFixture(), avatar = new ElementFixture();
+  const name = new ElementFixture(), city = new ElementFixture(), leading = new ElementFixture(), tabs = new ElementFixture(), details = new ElementFixture();
+  const leadingContent = new ElementFixture(), tabsContent = new ElementFixture(), detailsContent = new ElementFixture();
+  let replacementName = null, replacementCity = null;
+  let currentMenu = menu ? new ElementFixture() : null;
+  if (marked) profile.setAttribute('data-mobile-visitor-header', '');
+  const number = name => parseFloat(values.get(name) ?? '0');
+  const bounds = (top, height) => ({ top, bottom: top + height, left: 0, right: 420, width: 420, height });
+  const identityTop = () => layout.stickyTop + layout.leadingHeight - number('--profile-leading-collapse');
+  const identityHeight = () => Math.max(layout.avatarHeight, layout.identityOffset + layout.tabsHeight - number('--profile-tabs-collapse'));
+  const lookup = selector => {
+    if (selector.includes('data-mobile-profile-leading-controls')) return leading;
+    if (selector.includes('data-mobile-profile-tabs-viewport')) return tabs;
+    if (selector.includes('data-inline-screen-actions')) return currentMenu;
+    if (selector.includes('profile-identity-main')) return identity;
+    if (selector.includes('profile-identity-avatar')) return avatar;
+    if (selector.includes('h1')) return replacementName ?? name;
+    if (selector.includes('p')) return replacementCity ?? city;
+    return null;
+  };
+  profile.closest = () => layout.inactive ? {} : null;
+  profile.getBoundingClientRect = () => bounds(layout.top, 1800);
+  profile.scrollIntoView = options => { focusReveals.push(options); layout.top = layout.stickyTop; };
+  header.closest = selector => selector === '[data-profile-page]' ? profile : null;
+  header.querySelector = lookup;
+  header.getBoundingClientRect = () => bounds(layout.stickyTop, layout.leadingHeight + Math.max(layout.avatarHeight, layout.identityOffset + layout.tabsHeight) + layout.detailsHeight - number('--profile-controls-collapse'));
+  identity.querySelector = lookup; identity.querySelectorAll = selector => selector.includes('h1') || selector.includes('p') ? [replacementName ?? name, replacementCity ?? city] : [];
+  identity.getBoundingClientRect = () => bounds(identityTop(), identityHeight());
+  avatar.getBoundingClientRect = () => bounds(identityTop(), layout.avatarHeight);
+  name.getBoundingClientRect = () => bounds(identityTop(), 24);
+  city.getBoundingClientRect = () => bounds(identityTop() + 24, layout.identityOffset - 24);
+  leading.firstElementChild = leadingContent; tabs.firstElementChild = tabsContent; details.firstElementChild = detailsContent;
+  leading.getBoundingClientRect = () => bounds(layout.stickyTop, Math.max(0, layout.leadingHeight - number('--profile-leading-collapse')));
+  tabs.getBoundingClientRect = () => bounds(identityTop() + layout.identityOffset, Math.max(0, layout.tabsHeight - number('--profile-tabs-collapse')));
+  details.getBoundingClientRect = () => bounds(identityTop() + identityHeight(), Math.max(0, layout.detailsHeight - number('--profile-details-collapse')));
+  details.closest = selector => selector === '.profile-header-region' ? header : null;
+  const setupMenu = node => { node.getBoundingClientRect = () => bounds(identityTop(), 44); return node; };
+  if (currentMenu) setupMenu(currentMenu);
+  for (const [node, height] of [[leadingContent, () => layout.leadingHeight], [tabsContent, () => layout.tabsHeight], [detailsContent, () => layout.detailsHeight], [avatar, () => layout.avatarHeight], [name, () => 24], [city, () => layout.identityOffset - 24]]) {
+    Object.defineProperty(node, 'offsetHeight', { get: height }); Object.defineProperty(node, 'scrollHeight', { get: height });
+  }
+  const schedule = callback => { const key = ++id; frames.set(key, callback); return key; };
+  const globals = {
+    HTMLElement: ElementFixture, document, requestAnimationFrame: schedule, cancelAnimationFrame: key => frames.delete(key),
+    getComputedStyle: () => ({ top: String(layout.stickyTop) + 'px' }),
+    window: { addEventListener(name, callback, options) { windowListeners.set(name, { callback, options }); }, removeEventListener(name, callback) { if (windowListeners.get(name)?.callback === callback) windowListeners.delete(name); }, scrollTo: (...args) => scrollWrites.push(args), scrollBy: (...args) => scrollWrites.push(args) },
+    ResizeObserver: class { constructor(callback) { resizeCallback = callback; } observe(node) { observed.add(node); } unobserve(node) { observed.delete(node); } disconnect() { disconnected++; observed.clear(); } },
+    MutationObserver: class { constructor(callback) { mutationCallback = callback; } observe(node, options) { assert.equal(node, identity); mutationOptions = options; } disconnect() { disconnected++; } },
+  };
+  const observer = sourceModule('src/components/profile/observeMobileProfileHeader.ts', {}, globals);
+  return { ...observer, layout, values, priorities, header, profile, identity, avatar, name, city, leading, tabs, details, leadingContent, tabsContent, detailsContent,
+    frames, observed, focusReveals, scrollWrites, windowListeners, document,
+    number, get menu() { return currentMenu; }, get disconnected() { return disconnected; }, get mutationOptions() { return mutationOptions; },
+    flush() { const pending = [...frames.values()]; frames.clear(); pending.forEach(callback => callback()); },
+    scroll(distance) { layout.top = layout.stickyTop - distance; windowListeners.get('scroll')?.callback(); },
+    resize(patch = {}) { Object.assign(layout, patch); resizeCallback(); },
+    focus(region, options) { const target = new FocusControl(region, options); document.activeElement = target; header.listeners.get('focusin')?.({ target }); return target; },
+    replaceMenu(present = true) { currentMenu = present ? setupMenu(new ElementFixture()) : null; mutationCallback?.([]); return currentMenu; },
+    replaceText(kind) {
+      const previous = kind === 'name' ? replacementName ?? name : replacementCity ?? city, next = new ElementFixture();
+      for (const property of ['offsetHeight', 'scrollHeight']) Object.defineProperty(next, property, Object.getOwnPropertyDescriptor(previous, property));
+      next.getBoundingClientRect = previous.getBoundingClientRect;
+      if (kind === 'name') replacementName = next; else replacementCity = next;
+      mutationCallback?.([]); return next;
+    },
   };
 }
 
@@ -204,4 +305,137 @@ test('inactive mobile details and WEB never install scroll behavior, and WEB add
     }
     cleanups.forEach(cleanup => cleanup?.());
   }
+});
+
+test('visitor control regions share scroll-linked progress while retaining the avatar and full identity footprint', () => {
+  const h = visitorFixture(), stop = h.observeMobileProfileHeader(h.details);
+  assert.equal(h.header.dataset.mobileVisitorProfileCollapse, '');
+  assert.equal(h.windowListeners.get('scroll').options.capture, true);
+  assert.equal(h.windowListeners.get('scroll').options.passive, true);
+  // 58 leading + 180 details + (92 expanded identity - 76 pinned identity).
+  const distance = 254;
+  for (const scroll of [0, 1, 5, 23, 64, 142, 254, 180, 72, 12, 0]) {
+    h.scroll(scroll); h.flush();
+    const progress = scroll / distance;
+    assert.ok(Math.abs(h.number('--profile-controls-progress') - progress) < 1e-9);
+    assert.ok(Math.abs(h.number('--profile-leading-collapse') - 58 * progress) < 1e-9);
+    assert.ok(Math.abs(h.number('--profile-tabs-collapse') - 44 * progress) < 1e-9);
+    assert.ok(Math.abs(h.number('--profile-details-collapse') - 180 * progress) < 1e-9);
+    assert.ok(h.identity.getBoundingClientRect().height >= 76);
+    for (const pinned of [h.identity, h.avatar, h.name, h.city]) {
+      assert.equal(pinned.inert, false); assert.equal(pinned.getAttribute('aria-hidden'), null);
+      assert.equal(pinned.hasAttribute('data-mobile-profile-controls-hidden'), false);
+    }
+  }
+  h.scroll(127); h.flush();
+  assert.equal(h.number('--profile-controls-collapse'), 135, 'Compensation uses actual identity loss with its 76px avatar floor');
+  assert.equal(h.identity.getBoundingClientRect().height, 76);
+  h.scroll(171); h.scroll(33); h.scroll(120); assert.equal(h.frames.size, 1); h.flush();
+  assert.equal(h.number('--profile-controls-progress'), 120 / distance); assert.equal(h.frames.size, 0);
+  assert.deepEqual(h.scrollWrites, []); stop();
+});
+
+test('fully collapsed visitors make all four control regions unavailable and restore them on reverse scroll', () => {
+  const h = visitorFixture(), stop = h.observeMobileProfileHeader(h.details), regions = [h.leading, h.tabs, h.details, h.menu];
+  const focused = h.focus(h.menu, { keyboard: false, top: 0, bottom: 44 });
+  h.scroll(5000); h.flush();
+  assert.equal(h.number('--profile-controls-progress'), 1); assert.equal(h.number('--profile-controls-collapse'), 254);
+  assert.equal(focused.blurred, true); assert.equal(h.document.activeElement, null);
+  for (const region of regions) { assert.equal(region.inert, true); assert.equal(region.getAttribute('aria-hidden'), 'true'); assert.equal(region.hasAttribute('data-mobile-profile-controls-hidden'), true); }
+  assert.equal(h.menu.listeners.size, 0, 'The existing header owns focus observation; menu DOM is retained');
+  h.scroll(253); h.flush();
+  for (const region of regions) { assert.equal(region.inert, false); assert.equal(region.getAttribute('aria-hidden'), null); assert.equal(region.hasAttribute('data-mobile-profile-controls-hidden'), false); }
+  h.scroll(-80); h.flush(); assert.equal(h.number('--profile-controls-progress'), 0); assert.equal(h.header.dataset.mobileProfileContracting, undefined);
+  stop();
+});
+
+test('natural visitor measurements reflow without counting an absolute menu or amplifying repeated updates', () => {
+  const h = visitorFixture(), stop = h.observeMobileProfileHeader(h.details);
+  for (const content of [h.leadingContent, h.detailsContent, h.tabsContent, h.avatar, h.name, h.city]) assert.equal(h.observed.has(content), true);
+  for (const clipped of [h.leading, h.details, h.tabs, h.menu]) assert.equal(h.observed.has(clipped), false);
+  h.scroll(127); h.flush(); const first = h.number('--profile-controls-collapse');
+  h.windowListeners.get('scroll').callback(); h.flush(); h.resize(); h.flush(); assert.equal(h.number('--profile-controls-collapse'), first);
+  h.resize({ detailsHeight: 260, identityOffset: 90 }); h.flush();
+  assert.equal(h.number('--profile-details-height'), 260); assert.equal(h.number('--profile-leading-height'), 58); assert.equal(h.number('--profile-tabs-height'), 44);
+  assert.equal(h.number('--profile-controls-progress'), 127 / 362, 'Wrapped identity is measured from its natural tabs position');
+  h.scroll(362); h.flush(); assert.equal(h.number('--profile-controls-collapse'), 362);
+  assert.equal(h.identity.getBoundingClientRect().height, 90, 'Long name/city remains above the avatar floor');
+  h.resize({ leadingHeight: 0, detailsHeight: 0, tabsHeight: 0, identityOffset: 40 }); h.flush();
+  assert.equal(h.number('--profile-controls-progress'), 0); assert.ok([...h.values.values()].every(value => !String(value).includes('NaN')));
+  stop();
+});
+
+test('visitor keyboard focus recovers clipped leading, tabs, details and menu controls without moving pointer focus', () => {
+  const h = visitorFixture(), stop = h.observeMobileProfileHeader(h.details);
+  for (const region of [h.leading, h.tabs, h.details, h.menu]) {
+    h.scroll(127); h.flush(); const bounds = region.getBoundingClientRect();
+    h.focus(region, { keyboard: false, top: bounds.bottom + 5 }); assert.equal(h.frames.size, 0);
+    const before = h.focusReveals.length;
+    h.focus(region, { keyboard: true, top: bounds.bottom + 5 });
+    assert.equal(h.focusReveals.length, before, 'Focus recovery waits for layout from the same key event');
+    h.flush(); assert.equal(h.focusReveals.length, before + 1); assert.equal(h.focusReveals.at(-1).behavior, 'instant');
+    h.flush(); assert.equal(h.number('--profile-controls-progress'), 0);
+  }
+  h.scroll(80); h.flush(); const bounds = h.details.getBoundingClientRect();
+  const before = h.focusReveals.length; h.focus(h.details, { keyboard: true, top: bounds.top + 5, bottom: bounds.top + 20 });
+  h.flush(); assert.equal(h.focusReveals.length, before, 'Visible keyboard controls retain the reading position');
+  stop();
+});
+
+test('menu-less visitors retain collapse and a late menu joins the already collapsed state', () => {
+  const h = visitorFixture({ menu: false }), stop = h.observeMobileProfileHeader(h.details);
+  assert.equal(h.header.dataset.mobileVisitorProfileCollapse, ''); h.scroll(5000); h.flush();
+  assert.equal(h.leading.inert, true); assert.equal(h.tabs.inert, true); assert.equal(h.details.inert, true);
+  const menu = h.replaceMenu(); menu.setAttribute('aria-hidden', 'false'); h.flush();
+  assert.equal(menu.inert, true); assert.equal(menu.getAttribute('aria-hidden'), 'true'); assert.equal(menu.hasAttribute('data-mobile-profile-controls-hidden'), true);
+  assert.equal(h.mutationOptions.childList, true); assert.equal(h.mutationOptions.subtree, true); assert.notEqual(h.mutationOptions.attributes, true);
+  h.replaceMenu(false); h.flush(); stop();
+  assert.equal(menu.inert, false); assert.equal(menu.getAttribute('aria-hidden'), 'false'); assert.equal(menu.hasAttribute('data-mobile-profile-controls-hidden'), false);
+});
+
+test('replaced identity text is reobserved while inactive profiles and superseded keyboard focus do not move the page', () => {
+  const h = visitorFixture(), stop = h.observeMobileProfileHeader(h.details);
+  h.scroll(127); h.flush();
+  const newName = h.replaceText('name'); h.layout.identityOffset = 90; const newCity = h.replaceText('city'); h.flush();
+  assert.equal(h.observed.has(h.name), false); assert.equal(h.observed.has(h.city), false);
+  assert.equal(h.observed.has(newName), true); assert.equal(h.observed.has(newCity), true);
+  assert.equal(h.number('--profile-controls-progress'), 127 / 282);
+  const before = new Map(h.values); h.layout.inactive = true; h.scroll(5000); h.flush(); assert.deepEqual(h.values, before);
+  h.layout.inactive = false; h.scroll(127); h.flush();
+  const target = h.focus(h.tabs, { keyboard: true, top: 600, bottom: 644 }); target.keyboard = false; h.flush();
+  assert.deepEqual(h.focusReveals, []); assert.equal(h.number('--profile-controls-progress'), 127 / 282);
+  stop();
+});
+
+test('visitor cleanup cancels scroll and focus paints and restores pre-existing control accessibility and header markers', () => {
+  const h = visitorFixture();
+  h.menu.inert = true; h.menu.setAttribute('aria-hidden', 'false'); h.menu.setAttribute('data-mobile-profile-controls-hidden', 'existing');
+  h.header.dataset.mobileProfileCollapse = 'old-collapse'; h.header.dataset.mobileProfileContracting = 'old-contracting';
+  h.header.dataset.mobileVisitorProfileCollapse = 'old-visitor';
+  const originalValues = new Map([
+    ['--profile-leading-height', '58px'], ['--profile-leading-collapse', '0px'], ['--profile-tabs-height', '44px'], ['--profile-tabs-collapse', '0px'],
+    ['--profile-details-height', '180px'], ['--profile-details-collapse', '0px'], ['--profile-details-opacity', '.7'], ['--profile-controls-collapse', '0px'], ['--profile-controls-progress', '.3'],
+  ]);
+  for (const [property, value] of originalValues) h.header.style.setProperty(property, value, property.endsWith('height') ? 'important' : '');
+  const originalPriorities = new Map(h.priorities);
+  const stop = h.observeMobileProfileHeader(h.details);
+  h.scroll(5000); h.flush(); h.scroll(127); h.flush();
+  assert.equal(h.menu.inert, true); assert.equal(h.menu.getAttribute('aria-hidden'), 'false'); assert.equal(h.menu.getAttribute('data-mobile-profile-controls-hidden'), 'existing');
+  h.scroll(120); h.focus(h.tabs, { keyboard: true, top: 500, bottom: 544 }); assert.equal(h.frames.size, 2);
+  const stale = [...h.frames.values()]; stop(); stale.forEach(callback => callback());
+  assert.equal(h.frames.size, 0); assert.equal(h.windowListeners.size, 0); assert.equal(h.header.listeners.size, 0); assert.equal(h.disconnected, 2);
+  assert.deepEqual(h.focusReveals, []); assert.deepEqual(h.scrollWrites, []);
+  assert.equal(h.header.dataset.mobileProfileCollapse, 'old-collapse'); assert.equal(h.header.dataset.mobileProfileContracting, 'old-contracting'); assert.equal(h.header.dataset.mobileVisitorProfileCollapse, 'old-visitor');
+  assert.equal(h.menu.inert, true); assert.equal(h.menu.getAttribute('aria-hidden'), 'false'); assert.equal(h.menu.getAttribute('data-mobile-profile-controls-hidden'), 'existing');
+  for (const region of [h.leading, h.tabs, h.details]) { assert.equal(region.inert, false); assert.equal(region.getAttribute('aria-hidden'), null); assert.equal(region.hasAttribute('data-mobile-profile-controls-hidden'), false); }
+  assert.deepEqual(h.values, originalValues); assert.deepEqual(h.priorities, originalPriorities);
+});
+
+test('unmarked own/public headers retain the existing single-region observer contract', () => {
+  const h = visitorFixture({ marked: false }), stop = h.observeMobileProfileHeader(h.details);
+  h.scroll(90); h.flush(); assert.equal(h.number('--profile-details-collapse'), 90);
+  assert.equal(h.header.dataset.mobileVisitorProfileCollapse, undefined);
+  assert.equal(h.values.has('--profile-leading-collapse'), false); assert.equal(h.values.has('--profile-tabs-collapse'), false);
+  assert.equal(h.leading.inert, false); assert.equal(h.tabs.inert, false); assert.equal(h.menu.inert, false);
+  assert.deepEqual([...h.observed], [h.detailsContent]); stop();
 });
