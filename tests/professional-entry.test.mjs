@@ -173,9 +173,10 @@ test('both entry presentations apply appearance tokens through the same persiste
   controls.props.onHighContrastChange(true);
   assert.deepEqual(scrollRequests, [], 'Accent and contrast changes do not scroll to the sample');
   controls.props.onReduceTranslucencyChange(true);
-  assert.deepEqual(scrollRequests, [{ block: 'nearest' }]);
+  const expectedScroll = presentation === 'mobile' ? [{ block: 'nearest' }] : [];
+  assert.deepEqual(scrollRequests, expectedScroll, 'WEB retains the toggle position while MOBILE keeps its nearest preview reveal');
   controls.props.onSystemGrayChange('gray4');
-  assert.deepEqual(scrollRequests, [{ block: 'nearest' }], 'Changing system grey does not request another scroll');
+  assert.deepEqual(scrollRequests, expectedScroll, 'Changing system grey does not request another scroll');
   tree = h.render();
   previewIn(tree);
   assert.equal(tree.props['data-entry-contrast'], true);
@@ -186,7 +187,7 @@ test('both entry presentations apply appearance tokens through the same persiste
   assert.equal(nodes(tree).some(n => n.props.role === 'status' && words(n) === 'High contrast strengthens text and borders.'), true);
   assert.deepEqual(JSON.parse(JSON.stringify(h.appearanceCalls)), [{ mode: 'dark' }, { accentColor: '#A550D8' }, { highContrast: true }, { reduceTranslucency: true }, { systemGray: 'gray4' }]);
   nodes(tree).find(n => n.type === 'appearance-controls').props.onReduceTranslucencyChange(false);
-  assert.deepEqual(scrollRequests, [{ block: 'nearest' }, { block: 'nearest' }]);
+  assert.deepEqual(scrollRequests, presentation === 'mobile' ? [...expectedScroll, ...expectedScroll] : [], 'Both translucency transitions retain their platform scroll behavior');
   assert.deepEqual(JSON.parse(JSON.stringify(h.appearanceCalls.at(-1))), { reduceTranslucency: false });
   const restored = h.render();
   previewIn(restored);
@@ -255,12 +256,33 @@ test('WEB and MOBILE retain identical entry content and controls apart from desk
   assert.deepEqual(JSON.parse(JSON.stringify(shape(web))), JSON.parse(JSON.stringify(shape(mobile))));
 });
 
-test('WEB dark entry preserves the exact effective accent without changing other mode mappings',()=>{
+test('WEB dark entry keeps effective accents and readable selection ink without changing other mode mappings',()=>{
  const palette=sourceModule('src/data/navButtonTokens.ts');
  for(const presentation of ['web','mobile'])for(const theme of ['light','dark'])for(const accentColor of ['#3a83f7','#123456','#0A84FF']){
   const h=fixture(true,presentation,{theme,accentColor}),tree=h.render();
   const expected=presentation==='web'&&theme==='dark'?accentColor:palette.findNavAccent(accentColor)[theme];
   assert.equal(tree.props.style['--accent-primary'],expected);
   assert.deepEqual(h.appearanceCalls,[]);
+ }
+ const luminance = color => {
+  const values = /^#[\da-f]{6}$/i.test(color)
+   ? [1,3,5].map(index=>parseInt(color.slice(index,index+2),16))
+   : color.match(/^rgb\(([\d.,\s]+)\)$/)?.[1].split(',').map(Number);
+  assert.equal(values?.length,3,'Selection ink must resolve to an actual color');
+  const linear=values.map(value=>{const channel=value/255;return channel<=.04045?channel/12.92:((channel+.055)/1.055)**2.4;});
+  return linear.reduce((sum,value,index)=>sum+value*[.2126,.7152,.0722][index],0);
+ };
+ const surface=luminance('#111111');
+ const accents=[...new Set([...palette.navAccents.map(option=>option.dark),'#000000','#123456','#2A173D','#3a83f7'])];
+ for(const gray of palette.systemGrays){
+  const h=fixture(true,'web',{theme:'dark',systemGray:gray.id});
+  for(const accentColor of accents){
+   h.appearance.accentColor=accentColor;
+   const tree=h.render(),ink=luminance(tree.props.style['--accent-text']);
+   const ratio=(Math.max(ink,surface)+.05)/(Math.min(ink,surface)+.05);
+   assert.ok(ratio>=4.5,`${gray.id}/${accentColor}: selection ink needs 4.5:1 against the actual #111111 About card, got ${ratio.toFixed(2)}`);
+   assert.equal(tree.props.style['--accent-primary'],accentColor,'Readable selection ink must not rewrite the chosen accent');
+  }
+  assert.deepEqual(h.appearanceCalls,[],'Rendering readable selection tokens never saves a new preference');
  }
 });
