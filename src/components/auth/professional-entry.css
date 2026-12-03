@@ -422,7 +422,7 @@
   -webkit-text-stroke: 3px var(--entry-bg);
   paint-order: stroke fill;
 }
-/* Fill each squircle so the portrait clip's rectangular matte stays outside it. */
+/* The WEB animation's square frames fill the squircle without clipping its artwork. */
 #root .professional-entry[data-presentation='web'] :is(.professional-entry-avatar, [data-avatar-preview-image]) video {
   background: transparent !important;
   object-fit: cover;
