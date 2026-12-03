@@ -315,12 +315,25 @@
       flex-wrap: nowrap;
       align-items: center;
       gap: 16px;
-      padding: 24px 8px;
+      padding: 24px 8px 4px;
       text-align: center;
     }
     .professional-entry[data-presentation='mobile'] .professional-entry-brand-copy { flex: none; width: 100%; }
-    .professional-entry[data-presentation='mobile'] .professional-entry-avatar { flex-basis: 104px; width: 104px; height: 104px; }
+    .professional-entry[data-presentation='mobile'] .professional-entry-avatar { position: relative; flex-basis: 128px; width: 128px; height: 128px; }
     #root .professional-entry[data-presentation='mobile'] .professional-entry-avatar > button { width: 100%; height: 100%; min-height: 100%; }
+    /* Trace the portrait's existing SVG squircle above its white video matte. */
+    .professional-entry[data-presentation='mobile'][data-entry-theme='light'] .professional-entry-avatar::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background: color-mix(in srgb, var(--entry-ink) 25%, var(--entry-bg));
+      -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'><path d='M50 0C4 0 0 4 0 50c0 46 4 50 50 50s50-4 50-50C100 4 96 0 50 0z' fill='none' stroke='black' stroke-width='2' vector-effect='non-scaling-stroke'/></svg>") 0 0 / 100% 100% no-repeat;
+      mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'><path d='M50 0C4 0 0 4 0 50c0 46 4 50 50 50s50-4 50-50C100 4 96 0 50 0z' fill='none' stroke='black' stroke-width='2' vector-effect='non-scaling-stroke'/></svg>") 0 0 / 100% 100% no-repeat;
+    }
+    .professional-entry[data-presentation='mobile'][data-entry-theme='light'][data-entry-contrast='true'] .professional-entry-avatar::after { background: var(--entry-ink); }
+    .professional-entry[data-presentation='mobile'] .professional-entry-city-clock { margin-top: 24px; }
+    .professional-entry[data-presentation='mobile'] .professional-entry-city-clock:focus-within { margin-bottom: 20px; }
     .professional-entry[data-presentation='mobile'] .professional-entry-company-name {
       font-size: clamp(1.5rem, 6.5vw, 1.875rem);
       white-space: normal;
