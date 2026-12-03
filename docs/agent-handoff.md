@@ -1,3 +1,7 @@
+## 2026-12-02 — Mobile splash release fixture repair before publication
+
+Full GitHub Quality on source67c found exactly three failures on each OS, all in the navigation integration fixture: its explicit dependency map lacked the new MobileAboutOpening import. Added that single dependency stub in tests/mobile-resume-integration.test.mjs; existing production execution, route, account and resume assertions remain unchanged. All26 focused integration checks pass with zero skips; no production fix was required. Configured build and49 relevant entry/avatar/emitted-style checks also pass after integrating current main9830. The next ordinary source commit supersedes4af for fresh full Quality, final artifact audit and publication. Sites692 remains live; neither earlier candidate was published. Physical iPhone/Safari/Instagram motion remains unverified.
+
 ## 2026-12-03 — Mobile splash release preserves concurrent About version692
 
 While preparing PR231/source67c53439 for the explicitly authorized splash deployment, another reviewed release advanced the Sites source mirror and then published version692. The supported helper rejected the old push without overwriting source or creating this task's archive/deployment. Renewed opening identified the divergence; canonical GitHub main subsequently advanced to `9830b99f3b1024f2439336feeefc32d534d75c2d` through PR230, source `805a1d934965250f15274a425ecab4b08610b562`. That release changes only the already-reviewed About stylesheet and its complete handoff prefix.
