@@ -1,4 +1,8 @@
 export const MOBILE_SPLASH_HOLD_MS = 350;
+// Atlas frames 0–15 keep the Earth in the character's hands. Frames 16–27
+// contain the wind-up, release and follow-through, and must only run once ready.
+export const MOBILE_SPLASH_SPIN_MS = 16 * 1000 / 30;
+export const MOBILE_SPLASH_THROW_MS = MOBILE_SPLASH_HOLD_MS + MOBILE_SPLASH_SPIN_MS;
 export const MOBILE_SPLASH_HANDOFF_MS = 1050;
 export const MOBILE_SPLASH_FLIGHT_MS = 620;
 export const MOBILE_SPLASH_LAND_MS = 1670;
@@ -23,8 +27,7 @@ export function mobileSplashScene(time: number) {
   return {
     frame: Math.min(27, Math.floor(Math.max(0, time - MOBILE_SPLASH_HOLD_MS) * 30 / 1000)),
     fade: clamp((time - 1320) / 560),
-    brand: 1 - clamp((time - 1070) / 330),
-    art: 1 - clamp((time - 1300) / 580),
+    opacity: 1 - clamp((time - 1300) / 580),
     flight: time >= MOBILE_SPLASH_HANDOFF_MS,
     morph: clamp((time - MOBILE_SPLASH_LAND_MS) / MOBILE_SPLASH_MORPH_MS),
   };

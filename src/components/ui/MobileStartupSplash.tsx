@@ -4,6 +4,7 @@ import { useModalFocus } from '../../hooks/useModalFocus';
 import {
   MOBILE_SPLASH_ASSET_TIMEOUT_MS, MOBILE_SPLASH_END_MS, MOBILE_SPLASH_HANDOFF_MS, MOBILE_SPLASH_HOLD_MS,
   MOBILE_SPLASH_LAND_MS, MOBILE_SPLASH_MORPH_MS, mobileSplashPoint, mobileSplashScene,
+  MOBILE_SPLASH_SPIN_MS, MOBILE_SPLASH_THROW_MS,
   type MobileSplashTarget,
 } from './mobileSplashMotion';
 import './mobile-startup-splash.css';
@@ -16,7 +17,7 @@ function restoreNativeGlobe() {
   document.documentElement.style.removeProperty('--mobile-splash-morph');
 }
 
-/** The MOBILE opening owns its animation; Bootstrap owns authentication. */
+/** Bootstrap owns destination readiness; this opening spins until it can throw. */
 export function MobileStartupSplash({ onComplete, hidden = false, introCompleted = false, loading = false }: Props) {
   const [theme] = useState(() => document.documentElement.dataset.appearance === 'dark' ? 'dark' : 'light');
   const reduced = useReducedMotion();
@@ -46,7 +47,8 @@ export function MobileStartupSplash({ onComplete, hidden = false, introCompleted
     if (!reported.current) { reported.current = true; completeRef.current(); }
   }, []);
   const closed = hidden || time >= MOBILE_SPLASH_END_MS && !loading;
-  useModalFocus(!closed, overlay, () => undefined, true);
+  const readyToPresent = artReady || time >= MOBILE_SPLASH_END_MS || hidden;
+  useModalFocus(!closed && readyToPresent, overlay, () => undefined, true);
 
   useLayoutEffect(() => {
     const unusedVideo = document.getElementById('portalink-preboot-video') as HTMLVideoElement | null;
@@ -54,14 +56,18 @@ export function MobileStartupSplash({ onComplete, hidden = false, introCompleted
     // cached first-paint entry. The new opening never adopts or replays it.
     unusedVideo?.dispatchEvent(new Event('portalink:splash-adopt'));
     unusedVideo?.pause();
-    document.getElementById('portalink-preboot')?.remove();
   }, []);
+  useLayoutEffect(() => {
+    // Keep the matching first frame until the atlas is ready to paint. Neither
+    // the wordmark nor the character should appear on its own during download.
+    if (readyToPresent) document.getElementById('portalink-preboot')?.remove();
+  }, [readyToPresent]);
 
   useEffect(() => {
     if (introCompleted || reduced || hidden || skipped.current) { finish(); return; }
-    let active = true, ready = false, handoffStarted = false;
+    let active = true, ready = false, released = false, handoffStarted = false;
     let frame: number | undefined, deadline: number | undefined;
-    let elapsed = 0, previous = 0, remaining = MOBILE_SPLASH_ASSET_TIMEOUT_MS, deadlineStarted = 0;
+    let elapsed = 0, spinning = 0, previous = 0, remaining = MOBILE_SPLASH_ASSET_TIMEOUT_MS, deadlineStarted = 0;
     let destination: MeasuredTarget | null = null;
     const image = new Image();
     flightCancelled.current = false;
@@ -88,7 +94,7 @@ export function MobileStartupSplash({ onComplete, hidden = false, introCompleted
       deadline = undefined;
     };
     const startDeadline = () => {
-      if (!active || skipped.current || document.hidden || deadline !== undefined) return;
+      if (!active || ready || skipped.current || document.hidden || deadline !== undefined) return;
       deadlineStarted = performance.now();
       deadline = window.setTimeout(() => {
         deadline = undefined;
@@ -101,7 +107,7 @@ export function MobileStartupSplash({ onComplete, hidden = false, introCompleted
         if (handoffStarted) { handoffStarted = false; destination = null; cancelFlight(); }
         return;
       }
-      if (elapsed < MOBILE_SPLASH_HANDOFF_MS || flightCancelled.current) return;
+      if (!released || elapsed < MOBILE_SPLASH_HANDOFF_MS || flightCancelled.current) return;
       if (elapsed >= MOBILE_SPLASH_LAND_MS + MOBILE_SPLASH_MORPH_MS) {
         restoreNativeGlobe();
         setPoint(null);
@@ -126,8 +132,22 @@ export function MobileStartupSplash({ onComplete, hidden = false, introCompleted
     const tick = (now: number) => {
       frame = undefined;
       if (!active || skipped.current || document.hidden) return;
-      elapsed = Math.min(MOBILE_SPLASH_END_MS, elapsed + Math.max(0, now - previous));
+      const delta = Math.max(0, now - previous);
       previous = now;
+      if (released) elapsed = Math.min(MOBILE_SPLASH_END_MS, elapsed + delta);
+      else {
+        const before = spinning;
+        spinning += delta;
+        // Finish the current rotation before the wind-up, avoiding a jump from
+        // an arbitrary spinning frame when readiness changes between frames.
+        const boundary = MOBILE_SPLASH_HOLD_MS
+          + (Math.floor(Math.max(0, before - MOBILE_SPLASH_HOLD_MS) / MOBILE_SPLASH_SPIN_MS) + 1) * MOBILE_SPLASH_SPIN_MS;
+        if (!loadingRef.current && spinning >= boundary) {
+          released = true;
+          elapsed = Math.min(MOBILE_SPLASH_END_MS, MOBILE_SPLASH_THROW_MS + spinning - boundary);
+        } else elapsed = spinning < MOBILE_SPLASH_HOLD_MS ? spinning
+          : MOBILE_SPLASH_HOLD_MS + (spinning - MOBILE_SPLASH_HOLD_MS) % MOBILE_SPLASH_SPIN_MS;
+      }
       updateFlight();
       setTime(elapsed);
       if (elapsed >= MOBILE_SPLASH_END_MS) { finish(); return; }
@@ -158,11 +178,20 @@ export function MobileStartupSplash({ onComplete, hidden = false, introCompleted
     cleanupRef.current = cleanup;
     document.addEventListener('visibilitychange', visibility);
     window.addEventListener('resize', resize);
-    image.onload = () => {
+    const acceptArtwork = () => {
       if (!active || skipped.current) return;
       ready = true;
+      pauseDeadline();
       setArtReady(true);
       resume();
+    };
+    image.onload = () => {
+      // Decoding before revealing the whole stage prevents the text painting
+      // a frame ahead of the larger sprite sheet on a cold phone launch.
+      if (typeof image.decode === 'function') image.decode().then(acceptArtwork, () => {
+        if (active && !skipped.current) finish();
+      });
+      else acceptArtwork();
     };
     image.onerror = () => { if (active && !skipped.current) finish(); };
     startDeadline();
@@ -174,21 +203,21 @@ export function MobileStartupSplash({ onComplete, hidden = false, introCompleted
   }, [cancelFlight, finish, hidden, introCompleted, reduced, theme]);
 
   const scene = mobileSplashScene(time);
-  // A delayed session keeps this same opening visible without replaying it or
-  // fading to an empty canvas. It never changes the animation's clock.
-  const holdArtwork = loading;
+  // Exceptional/reduced-motion completion retains a still while Bootstrap is
+  // pending. Successful asset loading has no deadline on the spinning phase.
+  const holdArtwork = loading && time >= MOBILE_SPLASH_THROW_MS;
   const showAtlas = artReady && !(loading && time >= MOBILE_SPLASH_END_MS);
   const phase = time >= MOBILE_SPLASH_END_MS ? 'complete' : time >= MOBILE_SPLASH_LAND_MS ? 'landing'
-    : time >= MOBILE_SPLASH_HANDOFF_MS ? 'flight' : time < MOBILE_SPLASH_HOLD_MS ? 'hold' : 'throw';
+    : time >= MOBILE_SPLASH_HANDOFF_MS ? 'flight' : time >= MOBILE_SPLASH_THROW_MS ? 'throw'
+      : time < MOBILE_SPLASH_HOLD_MS ? 'hold' : 'spinning';
   return <motion.div ref={overlay} data-mobile-startup-splash="" data-presentation="mobile" data-theme={theme}
     data-phase={phase} className="mobile-startup-splash" role="dialog" aria-modal={!closed || undefined}
     aria-label="Opening Portalink Networks" aria-hidden={closed || undefined} tabIndex={-1}
-    style={{ display: closed ? 'none' : undefined }} initial={false} exit={{ opacity: 0 }} transition={{ duration: reduced ? 0 : .12 }}>
+    style={{ display: closed ? 'none' : undefined, visibility: readyToPresent ? undefined : 'hidden' }} initial={false} exit={{ opacity: 0 }} transition={{ duration: reduced ? 0 : .12 }}>
     <div className="mobile-startup-canvas" style={{ opacity: holdArtwork ? 1 : 1 - scene.fade }} />
-    <div ref={stage} className="mobile-startup-stage" aria-hidden="true">
-      <h1 className="mobile-startup-wordmark" style={{ opacity: holdArtwork ? 1 : scene.brand }}><span>Portalink</span><span>Networks</span></h1>
+    <div ref={stage} className="mobile-startup-stage" aria-hidden="true" style={{ opacity: holdArtwork ? 1 : scene.opacity }}>
+      <h1 className="mobile-startup-wordmark"><span>Portalink</span><span>Networks</span></h1>
       <div className="mobile-startup-character" style={{
-        opacity: holdArtwork ? 1 : scene.art,
         backgroundImage: `url('/desktop-splash/${showAtlas ? 'atlas' : 'poster'}-${theme}.webp')`,
         backgroundSize: showAtlas ? '400% 700%' : '100% 100%',
         backgroundPosition: showAtlas ? `${scene.frame % 4 / 3 * 100}% ${Math.floor(scene.frame / 4) / 6 * 100}%` : '0 0',

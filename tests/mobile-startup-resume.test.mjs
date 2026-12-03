@@ -44,7 +44,7 @@ function fixture({ presentation = 'mobile', installed = false, installedHomeIntr
     setTimeout(callback, delay) { timers.set(++timerId, { callback, delay }); return timerId; }, clearTimeout(id) { timers.delete(id); }, location: { replace: value => trace.push(['replace', value]) } };
   const dispatch = window.dispatchEvent; window.dispatchEvent = event => { trace.push(['window-event', event.type]); dispatch(event); };
   let bootRemoved = false;
-  const document = { ...events(), documentElement: { hasAttribute: name => (installed && name === 'data-standalone') || (installedHomeIntro && name === 'data-installed-home-launch') }, querySelector: () => authoring ? {} : null, visibilityState: 'visible', getElementById(id) {
+  const document = { ...events(), documentElement: { dataset: { appearance: 'light' }, hasAttribute: name => (installed && name === 'data-standalone') || (installedHomeIntro && name === 'data-installed-home-launch') }, querySelector: () => authoring ? {} : null, visibilityState: 'visible', getElementById(id) {
     if (id === 'portalink-preboot') return bootRemoved ? null : { remove() { bootRemoved = true; trace.push(['remove-preboot']); } };
     if (id === 'portalink-preboot-video') return bootRemoved ? null : { dispatchEvent: event => trace.push(['video-event', event.type]), pause: () => trace.push(['pause-video']) };
     assert.fail(`Unexpected DOM read ${id}`);
@@ -64,6 +64,7 @@ function fixture({ presentation = 'mobile', installed = false, installedHomeIntr
     '../App': { App: 'app' }, '../components/ui/PortalinkSplashLoader': { PortalinkSplashLoader: 'splash' },
     '../components/ui/DesktopStartupSplash': { DesktopStartupSplash: 'desktop-splash' },
     '../components/ui/MobileStartupSplash': { MobileStartupSplash: 'mobile-splash' },
+    '../components/ui/MobileAboutOpening': { MobileAboutOpening: 'about-opening' },
     '../components/ui/StartupArtwork': { StartupArtwork: 'startup-artwork' },
     '../components/auth/ProfessionalEntry': { ProfessionalEntry: 'professional-entry' }, '../presentation/usePresentation': { PresentationContext: { Provider: 'presentation-provider' } },
     '../components/ui/StateViews': { LoadingState: 'loading', ErrorState: 'error' }, '../contexts/AuthContext': { useAuth: () => auth },
@@ -87,7 +88,7 @@ function fixture({ presentation = 'mobile', installed = false, installedHomeIntr
     get catalogWelcome() { return rendered.props.children.find(child => child?.type === 'catalog-welcome') ?? false; },
     get waiting() { return rendered.props.children[2]; },
     get homeRedirect() { return rendered.props.children.at(-1); },
-    completeIntro() { const intro = rendered.props.children[1].props.children; assert.ok(['splash', 'mobile-splash', 'desktop-splash'].includes(intro?.type)); assert.equal(intro.props.landing, undefined, 'Complete the opening, not the later account screen'); intro.props.onComplete(); dirty = true; render(); return this.settle(); },
+    completeIntro() { const intro = rendered.props.children[1].props.children; assert.ok(['splash', 'mobile-splash', 'desktop-splash', 'about-opening'].includes(intro?.type)); if (intro.type === 'about-opening') assert.equal(intro.props.introPending, true, 'Complete the dedicated Hello World opening, not the later About screen'); else assert.equal(intro.props.landing, undefined, 'Complete the opening, not the later account screen'); intro.props.onComplete(); dirty = true; render(); return this.settle(); },
     dispose() { for (const slot of slots) slot?.cleanup?.(); },
   };
 }
@@ -108,13 +109,13 @@ test('installed MOBILE opens Home from a bare launch even with a saved reader', 
   h.dispose();
 });
 
-test('MOBILE starts PN before Auth while WEB waits for its audience, and neither releases the app early', () => {
+test('both presentations await Auth before selecting one correct opening family and never release the app early', () => {
   for (const presentation of ['mobile', 'web']) for (const authenticated of [false, true]) {
     const h = fixture({ presentation, authenticated, initializing: true, savedPath: null });
     h.render(); h.settle();
     assert.equal(h.app, null);
     if (presentation === 'mobile') {
-      assert.equal(h.splash.type, 'mobile-splash'); assert.equal(h.splash.props.loading, true); assert.equal(h.waiting, false);
+      assert.equal(h.splash, null); assert.equal(h.waiting.props['data-mobile-startup-pending'], '');
     } else {
       assert.equal(h.splash, null); assert.equal(h.waiting.type, 'startup-artwork'); assert.equal(h.waiting.props.presentation, presentation);
       assert.equal(h.waiting.props.onComplete, undefined);
@@ -124,14 +125,15 @@ test('MOBILE starts PN before Auth while WEB waits for its audience, and neither
     h.rerender(); h.settle();
     assert.equal(h.app, null); assert.equal(h.splash?.key, pendingKey);
     h.setPresentation(presentation === 'mobile' ? 'web' : 'mobile'); h.rerender(); h.settle();
-    if (presentation === 'mobile') { assert.equal(h.splash.key, pendingKey); assert.equal(h.waiting, false); }
+    if (presentation === 'mobile') { assert.equal(h.splash, null); assert.equal(h.waiting.props['data-mobile-startup-pending'], ''); }
     else { assert.equal(h.waiting.type, 'startup-artwork'); assert.equal(h.splash, null); }
     h.setPresentation(presentation); h.auth.isInitializing = false; h.rerender(); h.settle();
     assert.equal(h.waiting, false);
-    assert.equal(h.splash.type, presentation === 'mobile' ? 'mobile-splash' : authenticated ? 'desktop-splash' : 'splash');
+    assert.equal(h.splash.type, presentation === 'mobile' ? authenticated ? 'mobile-splash' : 'about-opening' : authenticated ? 'desktop-splash' : 'splash');
     const introKey = h.splash.key;
-    assert.equal(h.splash.props.landing, undefined, 'Auth resolution cannot consume the remaining intro');
-    if (presentation === 'mobile') { assert.equal(h.splash.key, pendingKey); assert.equal(h.splash.props.loading, false); }
+    if (presentation === 'mobile' && !authenticated) { assert.equal(h.splash.props.introPending, true); assert.equal(h.splash.props.landing.hideMedia, true, 'One About destination prepares beneath Hello World'); }
+    else assert.equal(h.splash.props.landing, undefined, 'Auth resolution cannot consume the remaining intro');
+    if (presentation === 'mobile') assert.equal(h.splash.props.loading, authenticated, 'A restored account still needs Home readiness; a guest needs no protected feed');
     h.rerender(); h.settle(); assert.equal(h.splash.key, introKey);
     if (authenticated) {
       h.app.props.onHomeStartupReady(true); h.app.props.onHomeStartupShellReady(true); h.rerender(); h.settle();
@@ -152,7 +154,8 @@ test('MOBILE starts PN before Auth while WEB waits for its audience, and neither
       assert.equal(h.splash, null, 'Transient revalidation cannot replay the completed intro');
     } else {
       if (presentation === 'web') assert.equal(h.splash.key, introKey);
-      assert.equal(h.splash.type, 'splash'); assert.equal(h.splash.props.landing.ready, true); assert.equal(h.splash.props.landing.hideMedia, true);
+      assert.equal(h.splash.type, presentation === 'mobile' ? 'about-opening' : 'splash'); assert.equal(h.splash.props.landing.ready, true); assert.equal(h.splash.props.landing.hideMedia, true);
+      if (presentation === 'mobile') { assert.equal(h.splash.key, introKey); assert.equal(h.splash.props.introPending, false); }
       assert.equal(typeof h.splash.props.landing.onSignIn, 'function');
     }
     assert.equal(h.trace.some(item => item[0] === 'request-auth'), false);
@@ -160,16 +163,19 @@ test('MOBILE starts PN before Auth while WEB waits for its audience, and neither
   }
 });
 
-test('installed Home begins PN before session restoration even with an obsolete document marker', () => {
+test('installed Home keeps neutral startup until Auth selects PN despite an obsolete document marker', () => {
   const h = fixture({ installed: true, installedHomeIntro: true });
   h.render();
-  assert.equal(h.splash.type, 'mobile-splash'); assert.equal(h.splash.props.loading, true); assert.equal(h.app, null);
-  assert.equal(h.waiting, false);
+  assert.equal(h.splash, null); assert.equal(h.app, null);
+  assert.equal(h.waiting.props['data-mobile-startup-pending'], '');
   assert.equal(h.trace.some(([action]) => action === 'remove-preboot'), false, 'The mobile component owns first-paint removal');
   h.auth.isInitializing = false;
   h.rerender(); h.settle();
   assert.equal(h.splash.type, 'mobile-splash');
   assert.equal(h.waiting, false);
+  assert.equal(h.splash.props.loading, true, 'Session restoration alone cannot release the Home handoff');
+  h.app.props.onHomeStartupReady(true); h.app.props.onHomeStartupShellReady(true); h.rerender(); h.settle();
+  assert.equal(h.splash.props.loading, false);
   h.completeIntro();
   assert.equal(h.splash, null);
   assert.equal(h.waiting, false);
@@ -227,7 +233,7 @@ test('authenticated WEB and MOBILE plain launches prepare Explore instead of a s
   for (const presentation of ['mobile', 'web']) for (const savedPath of ['/p/creator/c/work/project?media=pdf&page=6&view=page', '/p/creator?view=projects']) {
     const h = fixture({ presentation, savedPath }); h.render();
     assert.equal(h.app, null);
-    if (presentation === 'mobile') { assert.equal(h.splash.type, 'mobile-splash'); assert.equal(h.splash.props.loading, true); assert.equal(h.waiting, false); }
+    if (presentation === 'mobile') { assert.equal(h.splash, null); assert.equal(h.waiting.props['data-mobile-startup-pending'], ''); }
     else { assert.equal(h.splash, null); assert.equal(h.waiting.type, 'startup-artwork'); }
     h.auth.isInitializing = false; h.rerender(); h.settle();
     assert.equal(h.splash.type, presentation === 'mobile' ? 'mobile-splash' : 'desktop-splash');
@@ -246,19 +252,23 @@ test('authenticated WEB and MOBILE plain launches prepare Explore instead of a s
   }
 });
 
-test('authenticated MOBILE prepares Home beneath its intro and never adds the WEB feed-readiness timeout', () => {
+test('authenticated MOBILE prepares Home beneath its intro with bounded real Home readiness', () => {
   const h = fixture({ initializing: false, savedPath: null }); h.render(); h.settle();
   assert.equal(h.app.type, 'app'); assert.equal(h.splash.type, 'mobile-splash'); assert.equal(h.app.props.homeStartupPending, true);
-  assert.equal([...h.timers.values()].some(item => item.delay === 12000), false);
+  assert.equal([...h.timers.values()].some(item => item.delay === 12000), true, 'A stalled Home has a bounded retry path');
   h.app.props.onHomeStartupReady(false); h.app.props.onHomeStartupShellReady(false); h.rerender(); h.settle();
-  assert.equal(h.splash.type, 'mobile-splash'); h.completeIntro(); assert.equal(h.splash, null);
+  assert.equal(h.splash.type, 'mobile-splash'); assert.equal(h.splash.props.loading, true);
+  h.app.props.onHomeStartupReady(true); h.rerender(); h.settle(); assert.equal(h.splash.props.loading, true, 'Content alone cannot release the throw');
+  h.app.props.onHomeStartupShellReady(true); h.rerender(); h.settle(); assert.equal(h.splash.props.loading, false);
+  assert.equal([...h.timers.values()].some(item => item.delay === 12000), false);
+  h.completeIntro(); assert.equal(h.splash, null);
   assert.equal(h.app.props.homeStartupPending, false); h.dispose();
 });
 
 test('MOBILE account entry stays gated through cancellation and ignores another account’s saved route', () => {
   const h = fixture({ authenticated: false, initializing: false }); h.render(); h.settle();
-  assert.equal(h.splash.type, 'mobile-splash'); assert.equal(h.splash.props.landing, undefined); h.completeIntro();
-  assert.equal(h.app.type, 'app'); assert.equal(h.splash.type, 'splash');
+  assert.equal(h.splash.type, 'about-opening'); assert.equal(h.splash.props.introPending, true); assert.equal(h.splash.props.landing.hideMedia, true); const key = h.splash.key; h.completeIntro();
+  assert.equal(h.app.type, 'app'); assert.equal(h.splash.type, 'about-opening'); assert.equal(h.splash.key, key); assert.equal(h.splash.props.introPending, false);
   assert.equal(h.splash.props.landing.onContinue, undefined); assert.equal(h.splash.props.landing.continueLabel, undefined); assert.equal(h.splash.props.landing.onDismiss, undefined);
   assert.equal(h.trace.some(item => item[0] === 'pause-video'), false);
   h.splash.props.landing.onSignIn(); h.rerender(); h.settle(); assert.deepEqual(h.trace.find(item => item[0] === 'request-auth'), ['request-auth', 'signIn']);
@@ -352,7 +362,7 @@ test('Auth callbacks, recovery, pending forms, unavailable sessions and transiti
 });
 
 test('the completed MOBILE intro keeps guest account entry until sign-in, then enters without replay', () => {
-  const h = fixture({ authenticated: false, initializing: false }); h.render(); h.settle(); h.completeIntro(); assert.equal(h.splash.type, 'splash');
+  const h = fixture({ authenticated: false, initializing: false }); h.render(); h.settle(); h.completeIntro(); assert.equal(h.splash.type, 'about-opening');
   const accountEntryKey = h.splash.key;
   h.rerender(); h.settle();
   assert.equal(h.splash.key, accountEntryKey); assert.equal(h.splash.props.landing.ready, true);
@@ -370,25 +380,30 @@ test('bootstrap passes only MOBILE presentation to install capture, including la
 });
 
 test('a completed MOBILE intro stays complete when session revalidation temporarily returns to initializing', () => {
-  const h = fixture({ initializing: false, savedPath: null }); h.render(); h.settle(); h.completeIntro(); assert.equal(h.splash, null);
+  const h = fixture({ initializing: false, savedPath: null }); h.render(); h.settle();
+  h.app.props.onHomeStartupReady(true); h.app.props.onHomeStartupShellReady(true); h.rerender(); h.settle();
+  h.completeIntro(); assert.equal(h.splash, null);
   h.auth.isInitializing = true; h.rerender(); h.settle();
   assert.equal(h.app, null); assert.equal(h.splash.type, 'mobile-splash'); assert.equal(h.waiting, false);
   assert.equal(h.splash.props.loading, true); assert.equal(h.splash.props.introCompleted, true); h.dispose();
 });
 
-test('PN completion before session restoration keeps its host until the account or workspace destination is known', () => {
+test('Auth resolution selects the mobile family instead of stale account hints before any intro can complete', () => {
   for (const authenticated of [false, true]) {
     const h = fixture({ authenticated, initializing: true, savedPath: null }); h.render(); h.settle();
-    const intro = h.splash; assert.equal(intro.type, 'mobile-splash'); assert.equal(intro.props.loading, true);
-    h.completeIntro(); assert.equal(h.app, null); assert.equal(h.splash.type, 'mobile-splash');
-    assert.equal(h.splash.key, intro.key); assert.equal(h.splash.props.loading, true); assert.equal(h.splash.props.introCompleted, true);
-    assert.equal(h.waiting, false); assert.equal(h.timers.size, 0);
+    assert.equal(h.splash, null); assert.equal(h.app, null); assert.equal(h.waiting.props['data-mobile-startup-pending'], ''); assert.equal(h.timers.size, 0);
     h.visibility('hidden'); h.visibility('visible'); h.setPresentation('web'); h.rerender(); h.settle();
-    assert.equal(h.splash.key, intro.key); assert.equal(h.app, null);
+    assert.equal(h.splash, null); assert.equal(h.app, null); assert.equal(h.waiting.props['data-mobile-startup-pending'], '');
     h.auth.isInitializing = false; h.rerender(); h.settle();
     assert.equal(h.waiting, false); assert.equal(h.app.type, 'app');
-    if (authenticated) assert.equal(h.splash, null);
-    else { assert.equal(h.splash.type, 'splash'); assert.equal(h.splash.props.landing.hideMedia, true); assert.equal(h.splash.props.landing.ready, true); }
+    if (authenticated) {
+      assert.equal(h.splash.type, 'mobile-splash'); assert.equal(h.splash.props.loading, true, 'The chosen PN opening must wait for its real Home destination');
+      assert.equal(h.splash.props.introCompleted, false);
+      h.app.props.onHomeStartupReady(true); h.app.props.onHomeStartupShellReady(true); h.rerender(); h.settle();
+      h.completeIntro();
+      assert.equal(h.splash, null);
+    }
+    else { assert.equal(h.splash.type, 'about-opening'); assert.equal(h.splash.props.introPending, true); h.completeIntro(); assert.equal(h.splash.props.introPending, false); assert.equal(h.splash.props.landing.hideMedia, true); assert.equal(h.splash.props.landing.ready, true); }
     h.dispose();
   }
 });
@@ -397,7 +412,8 @@ test('MOBILE and WEB root visitors receive account-only company entry after any 
   for (const presentation of ['mobile', 'web']) {
     const h = fixture({ presentation, authenticated: false, initializing: false, savedPath: null }); h.render(); h.settle();
     if (presentation === 'web' || presentation === 'mobile') {
-      assert.equal(h.splash.props.landing, undefined);
+      if (presentation === 'mobile') { assert.equal(h.splash.type, 'about-opening'); assert.equal(h.splash.props.introPending, true); assert.equal(h.splash.props.landing.hideMedia, true); }
+      else assert.equal(h.splash.props.landing, undefined);
       h.splash.props.onComplete(); h.rerender(); h.settle();
     }
     assert.equal(h.catalogWelcome, false); assert.equal(h.splash.props.hidden, false); assert.equal(h.splash.props.landing.ready, true);
