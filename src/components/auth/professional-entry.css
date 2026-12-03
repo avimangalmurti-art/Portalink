@@ -129,7 +129,7 @@
     color-scheme: inherit !important;
   }
   html:root:has([data-portalink-splash][data-presentation='mobile']:not([aria-hidden='true']) .professional-entry[data-entry-theme='dark']) {
-    --portalink-welcome-canvas: #2c2c2e;
+    --portalink-welcome-canvas: #000000;
     color-scheme: dark !important;
   }
 }
@@ -281,9 +281,14 @@
     .professional-entry[data-entry-theme] { --entry-surface: var(--nav-button-background); }
   }
   @layer portalink-accessibility {
-    .professional-entry.reduce-translucency [data-avatar-preview-backdrop] { background-color: var(--entry-bg) !important; }
-    @media (prefers-reduced-transparency: reduce) {
-      .professional-entry[data-entry-theme] [data-avatar-preview-backdrop] { background-color: var(--entry-bg) !important; }
+    /* The enlarged About avatar always keeps one blur behind its artwork. */
+    #root .professional-entry[data-profile-avatar-host] > [data-avatar-preview-backdrop],
+    #root .professional-entry[data-profile-avatar-host][data-presentation='web'] > [data-avatar-preview-scrim] {
+      -webkit-backdrop-filter: blur(24px) saturate(125%) !important;
+      backdrop-filter: blur(24px) saturate(125%) !important;
+    }
+    #root .professional-entry[data-profile-avatar-host] > [data-avatar-preview-backdrop] {
+      background-color: rgba(0, 0, 0, .46) !important;
     }
   }
   @media (max-height: 800px) {
@@ -292,6 +297,20 @@
   @media (max-width: 639px) {
     .professional-entry[data-presentation='mobile'] {
       scroll-padding-block-start: max(12px, env(safe-area-inset-top, 0px));
+    }
+    .professional-entry[data-presentation='mobile'][data-entry-theme='dark'] {
+      --entry-bg: #000000;
+      --entry-ink: #ededed;
+      --entry-muted: #b8b8bd;
+      --entry-rule: #343437;
+      --entry-action: var(--accent-text);
+      --entry-preview: #111111;
+      --entry-surface: #111111;
+    }
+    .professional-entry[data-presentation='mobile'][data-entry-theme='dark'][data-entry-contrast='true'] {
+      --entry-ink: #ffffff;
+      --entry-muted: #ffffff;
+      --entry-rule: #a9a9ad;
     }
     /* The account identity belongs to the page flow, above the grouped actions. */
     .professional-entry[data-presentation='mobile'] .professional-entry-mobile-header {
@@ -314,7 +333,7 @@
       flex-direction: column;
       flex-wrap: nowrap;
       align-items: center;
-      gap: 16px;
+      gap: 12px;
       padding: 24px 8px 4px;
       text-align: center;
     }
@@ -332,8 +351,9 @@
       mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'><path d='M50 0C4 0 0 4 0 50c0 46 4 50 50 50s50-4 50-50C100 4 96 0 50 0z' fill='none' stroke='black' stroke-width='2' vector-effect='non-scaling-stroke'/></svg>") 0 0 / 100% 100% no-repeat;
     }
     .professional-entry[data-presentation='mobile'][data-entry-theme='light'][data-entry-contrast='true'] .professional-entry-avatar::after { background: var(--entry-ink); }
-    .professional-entry[data-presentation='mobile'] .professional-entry-city-clock { margin-top: 24px; }
-    .professional-entry[data-presentation='mobile'] .professional-entry-city-clock:focus-within { margin-bottom: 20px; }
+    .professional-entry[data-presentation='mobile'] .professional-entry-account-settings { margin-top: 0; }
+    .professional-entry[data-presentation='mobile'] .professional-entry-city-clock { margin-top: 12px; }
+    .professional-entry[data-presentation='mobile'] .professional-entry-city-clock:focus-within { margin-bottom: 32px; }
     .professional-entry[data-presentation='mobile'] .professional-entry-company-name {
       font-size: clamp(1.5rem, 6.5vw, 1.875rem);
       white-space: normal;
@@ -411,8 +431,6 @@
 /* The About video floats over the page without a second modal surface. */
 #root .professional-entry[data-presentation='web'][data-profile-avatar-host] > [data-avatar-preview-scrim][data-presentation='web'] {
   background: transparent !important;
-  -webkit-backdrop-filter: none !important;
-  backdrop-filter: none !important;
   outline: none !important;
 }
 #root .professional-entry[data-presentation='web'][data-profile-avatar-host] > [data-avatar-preview-scrim] > [data-avatar-preview] > [data-avatar-preview-image] {
