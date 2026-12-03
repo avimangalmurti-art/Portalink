@@ -134,7 +134,7 @@ function visitorFixture({ leadingHeight = 58, detailsHeight = 180, tabsHeight = 
   const number = name => parseFloat(values.get(name) ?? '0');
   const bounds = (top, height) => ({ top, bottom: top + height, left: 0, right: 420, width: 420, height });
   const identityTop = () => layout.stickyTop + layout.leadingHeight - number('--profile-leading-collapse');
-  const identityHeight = () => Math.max(layout.avatarHeight, layout.identityOffset + layout.tabsHeight - number('--profile-tabs-collapse'));
+  const identityHeight = () => Math.max(layout.avatarHeight, layout.identityOffset + layout.tabsHeight);
   const lookup = selector => {
     if (selector.includes('data-mobile-profile-leading-controls')) return leading;
     if (selector.includes('data-mobile-profile-tabs-viewport')) return tabs;
@@ -158,7 +158,7 @@ function visitorFixture({ leadingHeight = 58, detailsHeight = 180, tabsHeight = 
   city.getBoundingClientRect = () => bounds(identityTop() + 24, layout.identityOffset - 24);
   leading.firstElementChild = leadingContent; tabs.firstElementChild = tabsContent; details.firstElementChild = detailsContent;
   leading.getBoundingClientRect = () => bounds(layout.stickyTop, Math.max(0, layout.leadingHeight - number('--profile-leading-collapse')));
-  tabs.getBoundingClientRect = () => bounds(identityTop() + layout.identityOffset, Math.max(0, layout.tabsHeight - number('--profile-tabs-collapse')));
+  tabs.getBoundingClientRect = () => bounds(identityTop() + layout.identityOffset, layout.tabsHeight);
   details.getBoundingClientRect = () => bounds(identityTop() + identityHeight(), Math.max(0, layout.detailsHeight - number('--profile-details-collapse')));
   details.closest = selector => selector === '.profile-header-region' ? header : null;
   const setupMenu = node => { node.getBoundingClientRect = () => bounds(identityTop(), 44); return node; };
@@ -307,43 +307,48 @@ test('inactive mobile details and WEB never install scroll behavior, and WEB add
   }
 });
 
-test('visitor control regions share scroll-linked progress while retaining the avatar and full identity footprint', () => {
+test('visitor relationship and detail regions collapse while the complete identity and tabs stay pinned', () => {
   const h = visitorFixture(), stop = h.observeMobileProfileHeader(h.details);
   assert.equal(h.header.dataset.mobileVisitorProfileCollapse, '');
   assert.equal(h.windowListeners.get('scroll').options.capture, true);
   assert.equal(h.windowListeners.get('scroll').options.passive, true);
-  // 58 leading + 180 details + (92 expanded identity - 76 pinned identity).
-  const distance = 254;
-  for (const scroll of [0, 1, 5, 23, 64, 142, 254, 180, 72, 12, 0]) {
+  const distance = 58 + 180, identityHeight = 48 + 44;
+  const naturalHeaderHeight = distance + identityHeight;
+  for (const scroll of [0, 1, 5, 23, 64, 142, 238, 180, 72, 12, 0]) {
     h.scroll(scroll); h.flush();
     const progress = scroll / distance;
     assert.ok(Math.abs(h.number('--profile-controls-progress') - progress) < 1e-9);
     assert.ok(Math.abs(h.number('--profile-leading-collapse') - 58 * progress) < 1e-9);
-    assert.ok(Math.abs(h.number('--profile-tabs-collapse') - 44 * progress) < 1e-9);
     assert.ok(Math.abs(h.number('--profile-details-collapse') - 180 * progress) < 1e-9);
-    assert.ok(h.identity.getBoundingClientRect().height >= 76);
-    for (const pinned of [h.identity, h.avatar, h.name, h.city]) {
+    assert.equal(h.identity.getBoundingClientRect().height, identityHeight);
+    assert.equal(h.tabs.getBoundingClientRect().height, 44);
+    assert.ok(Math.abs(h.tabs.getBoundingClientRect().top - h.identity.getBoundingClientRect().top - 48) < 1e-9);
+    assert.ok(Math.abs(h.header.getBoundingClientRect().height + h.number('--profile-controls-collapse') - naturalHeaderHeight) < 1e-9,
+      'The compensating flow height remains constant without removing any identity or tab height');
+    assert.ok(Math.abs(h.header.getBoundingClientRect().height - (identityHeight + distance * (1 - progress))) < 1e-9);
+    for (const pinned of [h.identity, h.avatar, h.name, h.city, h.tabs, h.tabsContent]) {
       assert.equal(pinned.inert, false); assert.equal(pinned.getAttribute('aria-hidden'), null);
       assert.equal(pinned.hasAttribute('data-mobile-profile-controls-hidden'), false);
     }
   }
   h.scroll(127); h.flush();
-  assert.equal(h.number('--profile-controls-collapse'), 135, 'Compensation uses actual identity loss with its 76px avatar floor');
-  assert.equal(h.identity.getBoundingClientRect().height, 76);
+  assert.equal(h.number('--profile-controls-collapse'), 127, 'Only the disappearing leading/detail controls contribute to compensation');
+  assert.equal(h.identity.getBoundingClientRect().height, identityHeight);
   h.scroll(171); h.scroll(33); h.scroll(120); assert.equal(h.frames.size, 1); h.flush();
   assert.equal(h.number('--profile-controls-progress'), 120 / distance); assert.equal(h.frames.size, 0);
   assert.deepEqual(h.scrollWrites, []); stop();
 });
 
-test('fully collapsed visitors make all four control regions unavailable and restore them on reverse scroll', () => {
-  const h = visitorFixture(), stop = h.observeMobileProfileHeader(h.details), regions = [h.leading, h.tabs, h.details, h.menu];
+test('fully collapsed visitors hide relationship, detail and menu controls while tabs stay available on reverse scroll', () => {
+  const h = visitorFixture(), stop = h.observeMobileProfileHeader(h.details), regions = [h.leading, h.details, h.menu];
   const focused = h.focus(h.menu, { keyboard: false, top: 0, bottom: 44 });
   h.scroll(5000); h.flush();
-  assert.equal(h.number('--profile-controls-progress'), 1); assert.equal(h.number('--profile-controls-collapse'), 254);
+  assert.equal(h.number('--profile-controls-progress'), 1); assert.equal(h.number('--profile-controls-collapse'), 238);
   assert.equal(focused.blurred, true); assert.equal(h.document.activeElement, null);
   for (const region of regions) { assert.equal(region.inert, true); assert.equal(region.getAttribute('aria-hidden'), 'true'); assert.equal(region.hasAttribute('data-mobile-profile-controls-hidden'), true); }
+  assert.equal(h.tabs.inert, false); assert.equal(h.tabs.getAttribute('aria-hidden'), null); assert.equal(h.tabs.hasAttribute('data-mobile-profile-controls-hidden'), false);
   assert.equal(h.menu.listeners.size, 0, 'The existing header owns focus observation; menu DOM is retained');
-  h.scroll(253); h.flush();
+  h.scroll(237); h.flush();
   for (const region of regions) { assert.equal(region.inert, false); assert.equal(region.getAttribute('aria-hidden'), null); assert.equal(region.hasAttribute('data-mobile-profile-controls-hidden'), false); }
   h.scroll(-80); h.flush(); assert.equal(h.number('--profile-controls-progress'), 0); assert.equal(h.header.dataset.mobileProfileContracting, undefined);
   stop();
@@ -351,23 +356,27 @@ test('fully collapsed visitors make all four control regions unavailable and res
 
 test('natural visitor measurements reflow without counting an absolute menu or amplifying repeated updates', () => {
   const h = visitorFixture(), stop = h.observeMobileProfileHeader(h.details);
-  for (const content of [h.leadingContent, h.detailsContent, h.tabsContent, h.avatar, h.name, h.city]) assert.equal(h.observed.has(content), true);
+  for (const content of [h.leadingContent, h.detailsContent]) assert.equal(h.observed.has(content), true);
   for (const clipped of [h.leading, h.details, h.tabs, h.menu]) assert.equal(h.observed.has(clipped), false);
   h.scroll(127); h.flush(); const first = h.number('--profile-controls-collapse');
   h.windowListeners.get('scroll').callback(); h.flush(); h.resize(); h.flush(); assert.equal(h.number('--profile-controls-collapse'), first);
   h.resize({ detailsHeight: 260, identityOffset: 90 }); h.flush();
-  assert.equal(h.number('--profile-details-height'), 260); assert.equal(h.number('--profile-leading-height'), 58); assert.equal(h.number('--profile-tabs-height'), 44);
-  assert.equal(h.number('--profile-controls-progress'), 127 / 362, 'Wrapped identity is measured from its natural tabs position');
-  h.scroll(362); h.flush(); assert.equal(h.number('--profile-controls-collapse'), 362);
-  assert.equal(h.identity.getBoundingClientRect().height, 90, 'Long name/city remains above the avatar floor');
+  assert.equal(h.number('--profile-details-height'), 260); assert.equal(h.number('--profile-leading-height'), 58);
+  assert.equal(h.number('--profile-controls-progress'), 127 / 318, 'Wrapped pinned identity does not change the distance of disappearing controls');
+  h.scroll(318); h.flush(); assert.equal(h.number('--profile-controls-collapse'), 318);
+  assert.equal(h.identity.getBoundingClientRect().height, 134, 'Long name/city and the complete tabs row remain visible');
+  assert.equal(h.header.getBoundingClientRect().height, 134);
+  h.resize({ tabsHeight: 64 }); h.flush(); assert.equal(h.tabs.getBoundingClientRect().height, 64);
+  assert.equal(h.identity.getBoundingClientRect().height, 154); assert.equal(h.header.getBoundingClientRect().height, 154);
+  assert.equal(h.number('--profile-controls-progress'), 1, 'A taller pinned tab row does not reopen hidden relationship controls');
   h.resize({ leadingHeight: 0, detailsHeight: 0, tabsHeight: 0, identityOffset: 40 }); h.flush();
   assert.equal(h.number('--profile-controls-progress'), 0); assert.ok([...h.values.values()].every(value => !String(value).includes('NaN')));
   stop();
 });
 
-test('visitor keyboard focus recovers clipped leading, tabs, details and menu controls without moving pointer focus', () => {
+test('visitor keyboard focus recovers clipped leading, details and menu controls without moving pointer focus', () => {
   const h = visitorFixture(), stop = h.observeMobileProfileHeader(h.details);
-  for (const region of [h.leading, h.tabs, h.details, h.menu]) {
+  for (const region of [h.leading, h.details, h.menu]) {
     h.scroll(127); h.flush(); const bounds = region.getBoundingClientRect();
     h.focus(region, { keyboard: false, top: bounds.bottom + 5 }); assert.equal(h.frames.size, 0);
     const before = h.focusReveals.length;
@@ -382,10 +391,26 @@ test('visitor keyboard focus recovers clipped leading, tabs, details and menu co
   stop();
 });
 
+test('visible pinned tabs remain keyboard-focusable through full and reverse collapse without a reading-position jump', () => {
+  const h = visitorFixture(); h.tabs.setAttribute('aria-hidden', 'false'); h.tabs.setAttribute('tabindex', '0');
+  const stop = h.observeMobileProfileHeader(h.details);
+  h.scroll(5000); h.flush(); const bounds = h.tabs.getBoundingClientRect();
+  const focused = h.focus(h.tabs, { keyboard: true, top: bounds.top, bottom: bounds.bottom });
+  for (const position of [5000, 100, 0, 238, 5000, 20]) {
+    h.scroll(position); h.flush();
+    assert.equal(h.tabs.inert, false); assert.equal(h.tabs.getAttribute('aria-hidden'), 'false');
+    assert.equal(h.tabs.getAttribute('tabindex'), '0'); assert.equal(h.tabs.hasAttribute('data-mobile-profile-controls-hidden'), false);
+    assert.equal(h.tabs.getBoundingClientRect().height, 44);
+    assert.equal(h.document.activeElement, focused); assert.notEqual(focused.blurred, true);
+  }
+  assert.deepEqual(h.focusReveals, []); assert.deepEqual(h.scrollWrites, []);
+  stop(); assert.equal(h.tabs.getAttribute('aria-hidden'), 'false'); assert.equal(h.tabs.getAttribute('tabindex'), '0');
+});
+
 test('menu-less visitors retain collapse and a late menu joins the already collapsed state', () => {
   const h = visitorFixture({ menu: false }), stop = h.observeMobileProfileHeader(h.details);
   assert.equal(h.header.dataset.mobileVisitorProfileCollapse, ''); h.scroll(5000); h.flush();
-  assert.equal(h.leading.inert, true); assert.equal(h.tabs.inert, true); assert.equal(h.details.inert, true);
+  assert.equal(h.leading.inert, true); assert.equal(h.tabs.inert, false); assert.equal(h.details.inert, true);
   const menu = h.replaceMenu(); menu.setAttribute('aria-hidden', 'false'); h.flush();
   assert.equal(menu.inert, true); assert.equal(menu.getAttribute('aria-hidden'), 'true'); assert.equal(menu.hasAttribute('data-mobile-profile-controls-hidden'), true);
   assert.equal(h.mutationOptions.childList, true); assert.equal(h.mutationOptions.subtree, true); assert.notEqual(h.mutationOptions.attributes, true);
@@ -393,17 +418,19 @@ test('menu-less visitors retain collapse and a late menu joins the already colla
   assert.equal(menu.inert, false); assert.equal(menu.getAttribute('aria-hidden'), 'false'); assert.equal(menu.hasAttribute('data-mobile-profile-controls-hidden'), false);
 });
 
-test('replaced identity text is reobserved while inactive profiles and superseded keyboard focus do not move the page', () => {
+test('wrapped replacement identity stays pinned while inactive profiles and superseded keyboard focus do not move the page', () => {
   const h = visitorFixture(), stop = h.observeMobileProfileHeader(h.details);
   h.scroll(127); h.flush();
   const newName = h.replaceText('name'); h.layout.identityOffset = 90; const newCity = h.replaceText('city'); h.flush();
   assert.equal(h.observed.has(h.name), false); assert.equal(h.observed.has(h.city), false);
   assert.equal(h.observed.has(newName), true); assert.equal(h.observed.has(newCity), true);
-  assert.equal(h.number('--profile-controls-progress'), 127 / 282);
+  assert.equal(newName.getBoundingClientRect().height, 24); assert.equal(newCity.getBoundingClientRect().height, 66);
+  assert.equal(h.identity.getBoundingClientRect().height, 134); assert.equal(h.tabs.getBoundingClientRect().height, 44);
+  assert.equal(h.number('--profile-controls-progress'), 127 / 238);
   const before = new Map(h.values); h.layout.inactive = true; h.scroll(5000); h.flush(); assert.deepEqual(h.values, before);
   h.layout.inactive = false; h.scroll(127); h.flush();
-  const target = h.focus(h.tabs, { keyboard: true, top: 600, bottom: 644 }); target.keyboard = false; h.flush();
-  assert.deepEqual(h.focusReveals, []); assert.equal(h.number('--profile-controls-progress'), 127 / 282);
+  const target = h.focus(h.details, { keyboard: true, top: 600, bottom: 644 }); target.keyboard = false; h.flush();
+  assert.deepEqual(h.focusReveals, []); assert.equal(h.number('--profile-controls-progress'), 127 / 238);
   stop();
 });
 
@@ -421,7 +448,7 @@ test('visitor cleanup cancels scroll and focus paints and restores pre-existing 
   const stop = h.observeMobileProfileHeader(h.details);
   h.scroll(5000); h.flush(); h.scroll(127); h.flush();
   assert.equal(h.menu.inert, true); assert.equal(h.menu.getAttribute('aria-hidden'), 'false'); assert.equal(h.menu.getAttribute('data-mobile-profile-controls-hidden'), 'existing');
-  h.scroll(120); h.focus(h.tabs, { keyboard: true, top: 500, bottom: 544 }); assert.equal(h.frames.size, 2);
+  h.scroll(120); h.focus(h.details, { keyboard: true, top: 500, bottom: 544 }); assert.equal(h.frames.size, 2);
   const stale = [...h.frames.values()]; stop(); stale.forEach(callback => callback());
   assert.equal(h.frames.size, 0); assert.equal(h.windowListeners.size, 0); assert.equal(h.header.listeners.size, 0); assert.equal(h.disconnected, 2);
   assert.deepEqual(h.focusReveals, []); assert.deepEqual(h.scrollWrites, []);

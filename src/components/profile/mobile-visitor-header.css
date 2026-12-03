@@ -162,7 +162,7 @@
   padding-bottom: calc(var(--mobile-control-group-gap) + 8px);
 }
 
-/* All controls contract with scroll; the identity itself remains visible. */
+/* Secondary controls contract; identity and navigation tabs remain visible. */
 #root .codex-shell[data-presentation='mobile'] [data-mobile-visitor-header] > .profile-header-region[data-mobile-visitor-profile-collapse] {
   margin-bottom: var(--profile-controls-collapse, 0px);
 }
@@ -181,14 +181,7 @@
   display: flow-root;
   padding-top: 1px;
 }
-#root .codex-shell[data-presentation='mobile'] [data-mobile-visitor-header] > .profile-header-region[data-mobile-visitor-profile-collapse] [data-mobile-profile-tabs-viewport] {
-  height: max(0px, calc(var(--profile-tabs-height) - var(--profile-tabs-collapse)));
-}
-#root .codex-shell[data-presentation='mobile'] [data-mobile-visitor-header] > .profile-header-region[data-mobile-visitor-profile-collapse] [data-mobile-profile-tabs-content] {
-  transform: translateY(calc(0px - var(--profile-tabs-collapse)));
-}
-#root .codex-shell[data-presentation='mobile'] [data-mobile-visitor-header] > .profile-header-region[data-mobile-profile-contracting] > [data-mobile-profile-leading-controls],
-#root .codex-shell[data-presentation='mobile'] [data-mobile-visitor-header] > .profile-header-region[data-mobile-profile-contracting] [data-mobile-profile-tabs-viewport] {
+#root .codex-shell[data-presentation='mobile'] [data-mobile-visitor-header] > .profile-header-region[data-mobile-profile-contracting] > [data-mobile-profile-leading-controls] {
   overflow: clip;
 }
 #root .codex-shell[data-presentation='mobile'] [data-mobile-visitor-header] > .profile-header-region[data-mobile-visitor-profile-collapse] [data-inline-screen-actions] {

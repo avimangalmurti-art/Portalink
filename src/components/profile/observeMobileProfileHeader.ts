@@ -8,12 +8,9 @@ export function observeMobileProfileHeader(viewport: HTMLElement): () => void {
   if (profile.hasAttribute('data-mobile-visitor-header')) {
     const leading = header.querySelector<HTMLElement>('[data-mobile-profile-leading-controls]');
     const leadingContent = leading?.firstElementChild as HTMLElement | null;
-    const tabs = header.querySelector<HTMLElement>('[data-mobile-profile-tabs-viewport]');
-    const tabsContent = tabs?.firstElementChild as HTMLElement | null;
     const identity = header.querySelector<HTMLElement>('.profile-identity-main');
-    const avatar = identity?.querySelector<HTMLElement>('.profile-identity-avatar');
-    if (leading && leadingContent && tabs && tabsContent && identity && avatar) {
-      const stopVisitor = observeMobileVisitorProfileHeader(viewport, content, header, profile, leading, leadingContent, tabs, tabsContent, identity, avatar);
+    if (leading && leadingContent && identity) {
+      const stopVisitor = observeMobileVisitorProfileHeader(viewport, content, header, profile, leading, leadingContent, identity);
       return () => { stopTopBoundary(); stopVisitor(); };
     }
   }
@@ -91,7 +88,7 @@ function observeMobileProfileTopBoundary(profile: HTMLElement, header: HTMLEleme
   return () => { stopped = true; document.removeEventListener('scrollend', repair); };
 }
 
-/** Collapse the visitor's controls around one persistent identity footprint. */
+/** Collapse secondary controls while the identity and navigation tabs stay pinned. */
 function observeMobileVisitorProfileHeader(
   viewport: HTMLElement,
   content: HTMLElement,
@@ -99,10 +96,7 @@ function observeMobileVisitorProfileHeader(
   profile: HTMLElement,
   leading: HTMLElement,
   leadingContent: HTMLElement,
-  tabs: HTMLElement,
-  tabsContent: HTMLElement,
   identity: HTMLElement,
-  avatar: HTMLElement,
 ): () => void {
   let frame = 0;
   let focusFrame = 0;
@@ -115,7 +109,6 @@ function observeMobileVisitorProfileHeader(
   };
   const properties = [
     '--profile-leading-height', '--profile-leading-collapse',
-    '--profile-tabs-height', '--profile-tabs-collapse',
     '--profile-details-height', '--profile-details-collapse', '--profile-details-opacity',
     '--profile-controls-collapse', '--profile-controls-progress',
   ];
@@ -141,13 +134,13 @@ function observeMobileVisitorProfileHeader(
   };
   const regions = () => {
     const menu = identity.querySelector<HTMLElement>('[data-inline-screen-actions]');
-    return menu ? [leading, tabs, viewport, menu] : [leading, tabs, viewport];
+    return menu ? [leading, viewport, menu] : [leading, viewport];
   };
   const inactive = () => Boolean(profile.closest('[hidden], [inert], [aria-hidden="true"], .screen-exit'));
   const observed = new Set<HTMLElement>();
   const observer = new ResizeObserver(() => schedule());
   const observeNaturalContent = () => {
-    const natural = new Set([leadingContent, content, tabsContent, avatar]);
+    const natural = new Set([leadingContent, content]);
     const heading = identity.querySelector<HTMLElement>('h1');
     const location = identity.querySelector<HTMLElement>('.profile-identity-copy > p');
     if (heading) natural.add(heading);
@@ -167,27 +160,18 @@ function observeMobileVisitorProfileHeader(
     observeNaturalContent();
     const leadingHeight = leadingContent.offsetHeight;
     const detailsHeight = content.offsetHeight;
-    const tabsHeight = tabsContent.offsetHeight;
-    const nameCityHeight = Math.max(0, tabs.getBoundingClientRect().top - identity.getBoundingClientRect().top);
-    const avatarHeight = avatar.offsetHeight;
-    const expandedIdentityHeight = Math.max(avatarHeight, nameCityHeight + tabsHeight);
-    const compactIdentityHeight = Math.max(avatarHeight, nameCityHeight);
-    const distance = leadingHeight + detailsHeight + expandedIdentityHeight - compactIdentityHeight;
+    const distance = leadingHeight + detailsHeight;
     const top = parseFloat(getComputedStyle(header).top) || 0;
     const scroll = Math.max(0, top - profile.getBoundingClientRect().top);
     const progress = distance > 0 ? Math.min(1, scroll / distance) : 0;
     const leadingCollapse = leadingHeight * progress;
-    const tabsCollapse = tabsHeight * progress;
     const detailsCollapse = detailsHeight * progress;
-    const identityCollapse = expandedIdentityHeight - Math.max(avatarHeight, nameCityHeight + tabsHeight - tabsCollapse);
     const values: Record<string, number> = {
       '--profile-leading-height': leadingHeight,
       '--profile-leading-collapse': leadingCollapse,
-      '--profile-tabs-height': tabsHeight,
-      '--profile-tabs-collapse': tabsCollapse,
       '--profile-details-height': detailsHeight,
       '--profile-details-collapse': detailsCollapse,
-      '--profile-controls-collapse': leadingCollapse + detailsCollapse + identityCollapse,
+      '--profile-controls-collapse': leadingCollapse + detailsCollapse,
     };
     for (const [property, value] of Object.entries(values)) header.style.setProperty(property, `${value}px`);
     header.style.setProperty('--profile-controls-progress', `${progress}`);
