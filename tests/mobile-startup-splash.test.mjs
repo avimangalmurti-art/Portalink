@@ -6,6 +6,7 @@ import { sourceModule } from './helpers/source-module.mjs';
 const motion = sourceModule('src/components/ui/mobileSplashMotion.ts');
 const { MOBILE_SPLASH_HANDOFF_MS: HANDOFF, MOBILE_SPLASH_LAND_MS: LAND,
   MOBILE_SPLASH_MORPH_MS: MORPH, MOBILE_SPLASH_END_MS: END,
+  MOBILE_SPLASH_HOLD_MS: HOLD, MOBILE_SPLASH_SPIN_MS: SPIN, MOBILE_SPLASH_THROW_MS: THROW,
   MOBILE_SPLASH_ASSET_TIMEOUT_MS: DEADLINE, mobileSplashStage, mobileSplashScene, mobileSplashPoint } = motion;
 const nodes = tree => React.isValidElement(tree) ? [tree, ...React.Children.toArray(tree.props.children).flatMap(nodes)] : [];
 const byClass = (tree, name) => nodes(tree).find(node => node.props.className?.split(' ').includes(name));
@@ -60,7 +61,7 @@ function harness({ theme = 'light', reduced: initialReduced = false,
   const button = { closest: () => target?.unsafe ? {} : null };
   let nativeFrame = { closest: () => button,
     getBoundingClientRect: () => ({ ...target, right: target.left + target.width, bottom: target.top + target.height }) };
-  document.getElementById = name => name === 'portalink-preboot' ? { remove() { removed++; } }
+  document.getElementById = name => name === 'portalink-preboot' ? removed ? null : { remove() { removed++; } }
     : name === 'portalink-preboot-video' ? { dispatchEvent() {}, pause() { videoStopped++; } } : null;
   document.querySelector = selector => {
     assert.match(selector, /data-presentation="mobile"/);
@@ -115,17 +116,26 @@ const assertRestored = h => {
   assert.equal(h.document.documentElement.dataset.mobileSplashFlight, undefined);
   assert.equal(h.properties.has('--mobile-splash-morph'), false);
 };
+const atlasFrame = tree => {
+  const art = byClass(tree, 'mobile-startup-character');
+  assert.match(art.props.style.backgroundImage, /atlas-/);
+  const [x, y] = art.props.style.backgroundPosition.split(' ').map(Number.parseFloat);
+  return Math.round(x * 3 / 100) + Math.round(y * 6 / 100) * 4;
+};
 
 test('the automatic mobile throw ignores Escape, lands on Explore’s glyph, then releases focus and startup', () => {
   const h = harness(); let tree = h.render();
   assert.equal(tree.props['data-presentation'], 'mobile'); assert.equal(tree.props['data-phase'], 'hold');
-  assert.equal(tree.props.role, 'dialog'); assert.equal(h.focus.at(-1).enabled, true);
+  assert.equal(tree.props.role, 'dialog'); assert.equal(h.focus.at(-1).enabled, false);
+  assert.equal(tree.props.style.visibility, 'hidden', 'The preboot frame remains the visible owner while the atlas downloads');
   assert.equal(nodes(tree).some(node => node.type === 'button'), false, 'The opening has no manual skip control');
   h.focus.at(-1).dismiss(); assert.equal(h.completed, 0, 'Escape cannot complete the intro while artwork loads');
-  assert.equal(h.removed, 1); assert.equal(h.videoStopped, 1, 'A cached legacy clip is stopped rather than adopted');
+  assert.equal(h.removed, 0); assert.equal(h.videoStopped, 1, 'A cached legacy clip is stopped rather than adopted');
   assert.match(byClass(tree, 'mobile-startup-character').props.style.backgroundImage, /poster-light/);
   assert.equal(h.images[0].src, '/desktop-splash/atlas-light.webp');
-  h.load(); h.frameAt(HANDOFF); tree = h.render();
+  h.load(); tree = h.render();
+  assert.equal(h.removed, 1); assert.equal(tree.props.style.visibility, undefined); assert.equal(h.focus.at(-1).enabled, true);
+  h.frameAt(HANDOFF); tree = h.render();
   assert.equal(tree.props['data-phase'], 'flight'); assert.ok(byClass(tree, 'mobile-startup-earth'));
   assert.equal(nodes(tree).some(node => node.type === 'button'), false);
   h.focus.at(-1).dismiss(); assert.equal(h.completed, 0, 'Escape cannot short-circuit the flight');
@@ -175,17 +185,71 @@ test('a removed/replaced destination or failed globe restores the native icon an
   }
 });
 
-test('asset loading and playback share one four-second visible opening budget and ignore stale callbacks', () => {
+test('unavailable artwork has a four-second visible download deadline and ignores callbacks after completion', () => {
   assert.equal(DEADLINE, 4000);
-  for (const mode of ['error', 'missing', 'late']) {
+  for (const mode of ['error', 'missing']) {
     const h = harness(); h.render(); const image = h.images[0], load = image.onload, error = image.onerror;
     if (mode === 'error') h.fail();
-    else if (mode === 'late') { h.advance(3000); h.load(); h.frameAt(3016); h.advance(984); }
     else { h.advance(DEADLINE - 1); assert.equal(h.completed, 0); h.advance(1); }
     assert.equal(h.completed, 1, mode); assert.equal(h.frames.size, 0); assert.equal(h.timers.size, 0);
     load(); error(); h.render(); assert.equal(h.completed, 1); assertRestored(h);
     assert.equal(h.document.listeners.size, 0); assert.equal(h.window.listeners.size, 0); h.cleanup();
   }
+});
+
+test('late loaded artwork cancels the download deadline and can spin beyond it until the destination settles', () => {
+  const h = harness({ loading: true }); h.render(); h.advance(3000); h.load(); let tree = h.render();
+  assert.equal(h.removed, 1); assert.equal(h.timers.size, 0); assert.equal(h.frames.size, 1);
+  h.advance(10_000); assert.equal(h.completed, 0);
+  h.frameAt(13_000); tree = h.render();
+  assert.equal(h.completed, 0); assert.equal(tree.props['data-phase'], 'spinning');
+  assert.ok(atlasFrame(tree) < 16); assert.equal(h.images.length, 1); assert.equal(h.timers.size, 0);
+  assert.equal(byClass(tree, 'mobile-startup-earth'), undefined); assertRestored(h); h.cleanup();
+});
+
+test('the matching preboot frame remains until asynchronous atlas decoding can paint the whole stage', async () => {
+  const h = harness({ loading: true, theme: 'dark' }); let tree = h.render();
+  let resolveDecode; h.images[0].decode = () => new Promise(resolve => { resolveDecode = resolve; });
+  h.load(); h.advance(1500); tree = h.render();
+  assert.equal(tree.props.style.visibility, 'hidden'); assert.equal(h.removed, 0);
+  assert.equal(h.frames.size, 0); assert.equal(h.focus.at(-1).enabled, false); assert.equal(h.timers.size, 1);
+  resolveDecode(); await Promise.resolve(); tree = h.render();
+  assert.equal(tree.props.style.visibility, undefined); assert.equal(h.removed, 1); assert.equal(h.focus.at(-1).enabled, true);
+  assert.match(byClass(tree, 'mobile-startup-character').props.style.backgroundImage, /atlas-dark/);
+  assert.equal(h.timers.size, 0); assert.equal(h.frames.size, 1); assert.equal(h.completed, 0);
+  h.frameAt(1500 + HOLD + 120); assert.equal(atlasFrame(h.render()), 3); h.cleanup();
+});
+
+test('a delayed decode cannot revive artwork after its deadline, a hidden handoff or unmount', async () => {
+  for (const mode of ['timeout', 'hidden', 'unmount']) {
+    const h = harness({ loading: true }); h.render();
+    let resolveDecode; h.images[0].decode = () => new Promise(resolve => { resolveDecode = resolve; });
+    h.load();
+    if (mode === 'timeout') { h.advance(DEADLINE); h.render(); }
+    else if (mode === 'hidden') h.render({ hidden: true });
+    else h.cleanup();
+    assert.equal(h.completed, mode === 'unmount' ? 0 : 1);
+    resolveDecode(); await Promise.resolve();
+    if (mode !== 'unmount') {
+      const tree = h.render(); assert.match(byClass(tree, 'mobile-startup-character').props.style.backgroundImage, /poster-light/);
+      assert.equal(byClass(tree, 'mobile-startup-earth'), undefined); h.cleanup();
+    }
+    assert.equal(h.frames.size, 0); assert.equal(h.timers.size, 0); assert.equal(h.images.length, 1);
+    assert.equal(h.completed, mode === 'unmount' ? 0 : 1); assertRestored(h);
+    assert.equal(h.document.listeners.size, 0); assert.equal(h.window.listeners.size, 0);
+  }
+});
+
+test('a decode failure completes once on the retained poster without starting a flight', async () => {
+  const h = harness({ loading: true }); h.render();
+  h.images[0].decode = () => Promise.reject(new Error('fixture decode failure'));
+  h.load(); await Promise.resolve(); let tree = h.render();
+  assert.equal(h.completed, 1); assert.equal(h.removed, 1);
+  assert.match(byClass(tree, 'mobile-startup-character').props.style.backgroundImage, /poster-light/);
+  assert.equal(byClass(tree, 'mobile-startup-stage').props.style.opacity, 1);
+  assert.equal(byClass(tree, 'mobile-startup-earth'), undefined); assertRestored(h);
+  tree = h.render({ loading: false }); assert.equal(tree.props['aria-hidden'], true);
+  assert.equal(h.frames.size, 0); assert.equal(h.timers.size, 0); assert.equal(h.completed, 1); h.cleanup();
 });
 
 test('background time consumes neither the animation nor its asset-loading deadline', () => {
@@ -212,32 +276,72 @@ test('hidden auth handoff and reduced/completed motion finish once without retai
   }
 });
 
-test('a completed opening holds visible PN artwork while Auth is pending without restarting its clock or atlas', () => {
-  const h = harness({ loading: true }); const initial = h.render(); h.load();
-  h.frameAt(HANDOFF); let tree = h.render();
-  assert.equal(byClass(tree, 'mobile-startup-earth'), undefined, 'An unresolved account has no underlying destination for the Earth');
-  h.frameAt(END); tree = h.render();
-  assert.equal(tree.type, initial.type); assert.equal(h.completed, 1);
-  assert.notEqual(tree.props['aria-hidden'], true); assert.equal(tree.props.role, 'dialog');
-  assert.equal(h.focus.at(-1).enabled, true);
-  for (const name of ['mobile-startup-canvas', 'mobile-startup-wordmark', 'mobile-startup-character']) {
-    assert.equal(byClass(tree, name).props.style.opacity, 1, `${name} cannot fade into a blank pending screen`);
+test('slow Auth and Home readiness keep frames zero through fifteen rotating beyond four seconds before one throw', () => {
+  const h = harness({ loading: true }); const initial = h.render(); h.load(); let tree = h.render();
+  assert.equal(h.removed, 1); assert.equal(h.focus.at(-1).enabled, true);
+  for (const rotations of [0, 1, 8, 20]) {
+    h.frameAt(HOLD + rotations * SPIN + 120); tree = h.render({ loading: true });
+    assert.equal(tree.type, initial.type); assert.equal(tree.props['data-phase'], 'spinning');
+    assert.equal(atlasFrame(tree), 3, 'Both a slow Auth result and later Home loading retain the same rotating frames');
+    assert.equal(byClass(tree, 'mobile-startup-earth'), undefined);
+    assert.equal(byClass(tree, 'mobile-startup-stage').props.style.opacity, 1);
+    assert.equal(byClass(tree, 'mobile-startup-canvas').props.style.opacity, 1);
+    assert.equal(h.completed, 0); assert.equal(h.images.length, 1); assert.equal(h.timers.size, 0); assertRestored(h);
   }
-  assert.match(byClass(tree, 'mobile-startup-character').props.style.backgroundImage, /poster-light/);
-  assert.equal(h.frames.size, 0); assert.equal(h.timers.size, 0); assert.equal(h.images.length, 1);
-  h.resize(912, 420); h.setHidden(true); h.advance(20_000); h.setHidden(false); h.render();
-  assert.equal(h.completed, 1); assert.equal(h.images.length, 1); assert.equal(h.frames.size, 0);
-  tree = h.render({ loading: false });
+  h.render({ loading: false });
+  const release = HOLD + 21 * SPIN;
+  h.frameAt(release - 1); tree = h.render(); assert.equal(atlasFrame(tree), 15); assert.equal(h.completed, 0);
+  h.frameAt(release); tree = h.render(); assert.equal(atlasFrame(tree), 16); assert.equal(tree.props['data-phase'], 'throw');
+  h.frameAt(release + HANDOFF - THROW); tree = h.render(); assert.ok(byClass(tree, 'mobile-startup-earth'));
+  h.frameAt(release + END - THROW); tree = h.render(); assert.equal(h.completed, 1);
   assert.equal(tree.props['aria-hidden'], true); assert.equal(h.focus.at(-1).enabled, false);
-  assert.equal(h.completed, 1); assertRestored(h); h.cleanup();
+  assert.equal(h.frames.size, 0); assert.equal(h.timers.size, 0); assert.equal(h.images.length, 1); assertRestored(h); h.cleanup();
 });
 
-test('Auth resolution during playback preserves elapsed time and a single completion', () => {
-  const h = harness({ loading: true }); h.render(); h.load(); h.frameAt(500); h.render();
-  h.render({ loading: false }); assert.equal(h.images.length, 1); assert.equal(h.completed, 0);
-  h.frameAt(END - 1); assert.equal(h.completed, 0);
-  h.frameAt(END); const tree = h.render(); assert.equal(h.completed, 1);
-  assert.equal(tree.props['aria-hidden'], true); assert.equal(h.images.length, 1); h.cleanup();
+test('each pending rotation visits all sixteen held-Earth frames and wraps without entering the throw frames', () => {
+  const h = harness({ loading: true }); h.render(); h.load();
+  for (let rotation = 0; rotation < 2; rotation++) for (let frame = 0; frame < 16; frame++) {
+    h.frameAt(HOLD + rotation * SPIN + (frame + .5) * 1000 / 30); const tree = h.render();
+    assert.equal(atlasFrame(tree), frame); assert.equal(tree.props['data-phase'], 'spinning');
+    assert.equal(byClass(tree, 'mobile-startup-earth'), undefined); assert.equal(h.completed, 0);
+  }
+  assert.equal(h.frames.size, 1); assert.equal(h.timers.size, 0); assert.equal(h.images.length, 1); h.cleanup();
+});
+
+test('backgrounding pauses the same pending rotation without spending a deadline or replaying loaded artwork', () => {
+  const h = harness({ loading: true }); h.render(); h.load(); h.frameAt(HOLD + 120);
+  assert.equal(atlasFrame(h.render()), 3); const staleFrame = [...h.frames.values()][0];
+  h.setHidden(true); h.advance(100_000); staleFrame(100_000 + HOLD + 120);
+  assert.equal(atlasFrame(h.render()), 3); assert.equal(h.frames.size, 0); assert.equal(h.timers.size, 0);
+  h.setHidden(false); h.frameAt(100_000 + HOLD + 136);
+  assert.equal(atlasFrame(h.render()), 4); assert.equal(h.images.length, 1); assert.equal(h.completed, 0);
+  h.render({ loading: false });
+  h.frameAt(100_000 + THROW - .001); assert.equal(h.render().props['data-phase'], 'spinning');
+  h.frameAt(100_000 + THROW + .001); assert.equal(h.render().props['data-phase'], 'throw');
+  h.frameAt(100_000 + END + .001); assert.equal(h.completed, 1); assertRestored(h); h.cleanup();
+});
+
+test('readiness between frames finishes the displayed rotation instead of jumping directly to the wind-up', () => {
+  for (const readyAt of [HOLD - 1, THROW - 1, THROW, THROW + 1, HOLD + 4 * SPIN + 120]) {
+    const h = harness({ loading: true }); h.render(); h.load(); h.frameAt(readyAt); const before = h.render();
+    const frame = atlasFrame(before); h.advance(.25); h.render({ loading: false });
+    assert.equal(atlasFrame(h.render()), frame, 'Updating readiness alone cannot reset or advance artwork');
+    const release = HOLD + (Math.floor(Math.max(0, readyAt - HOLD) / SPIN) + 1) * SPIN;
+    h.frameAt(release - .001); const spinning = h.render();
+    assert.equal(spinning.props['data-phase'], 'spinning'); assert.equal(atlasFrame(spinning), 15); assert.equal(h.completed, 0);
+    h.frameAt(release + .001); const throwing = h.render();
+    assert.equal(throwing.props['data-phase'], 'throw'); assert.equal(atlasFrame(throwing), 16);
+    h.frameAt(release + END - THROW); assert.equal(h.completed, 1); assert.equal(h.images.length, 1); h.cleanup();
+  }
+});
+
+test('title and character fade together through their common stage while the Earth retains its own flight opacity', () => {
+  const h = harness(); h.render(); h.load(); h.frameAt(1500); const tree = h.render();
+  const opacity = byClass(tree, 'mobile-startup-stage').props.style.opacity;
+  assert.ok(opacity > 0 && opacity < 1);
+  assert.equal(byClass(tree, 'mobile-startup-wordmark').props.style?.opacity, undefined);
+  assert.equal(byClass(tree, 'mobile-startup-character').props.style.opacity, undefined);
+  assert.equal(byClass(tree, 'mobile-startup-earth').props.style.opacity, 1); h.cleanup();
 });
 
 test('session revalidation during the flight restores the native glyph without restarting the PN opening', () => {
@@ -246,7 +350,8 @@ test('session revalidation during the flight restores the native glyph without r
   assert.equal(byClass(pending, 'mobile-startup-earth'), undefined); assertRestored(h);
   assert.equal(h.images.length, 1); assert.equal(h.completed, 0);
   h.frameAt(END); assert.equal(h.completed, 1); assert.notEqual(h.render().props['aria-hidden'], true);
-  h.render({ loading: false }); assert.equal(h.images.length, 1); assert.equal(h.completed, 1); h.cleanup();
+  assert.equal(byClass(h.render({ loading: false }), 'mobile-startup-earth'), undefined);
+  h.frameAt(END + 10_000); assert.equal(h.frames.size, 0); assert.equal(h.images.length, 1); assert.equal(h.completed, 1); h.cleanup();
 });
 
 test('reduced motion, failed assets and completed revalidation retain pending artwork without a replay or deadlock', () => {
@@ -257,7 +362,8 @@ test('reduced motion, failed assets and completed revalidation retain pending ar
     if (mode === 'deadline') h.advance(DEADLINE);
     tree = h.render();
     assert.notEqual(tree.props['aria-hidden'], true, mode); assert.equal(h.focus.at(-1).enabled, true);
-    assert.equal(byClass(tree, 'mobile-startup-character').props.style.opacity, 1);
+    assert.equal(byClass(tree, 'mobile-startup-stage').props.style.opacity, 1);
+    assert.equal(byClass(tree, 'mobile-startup-character').props.style.opacity, undefined);
     assert.equal(byClass(tree, 'mobile-startup-earth'), undefined);
     assert.equal(h.frames.size, 0); assert.equal(h.timers.size, 0);
     assert.equal(h.completed, mode === 'completed' ? 0 : 1);
@@ -296,6 +402,6 @@ test('mobile artwork fits representative phones and source release/arc/morph lan
   const baseline = mobileSplashStage(420, 912); assert.equal(baseline.width, 344); assert.ok(Math.abs(baseline.height - 508.8333333333333) < 1e-9);
   for (const time of [-10_000, 0, HANDOFF, LAND, END, 1e12]) {
     const scene = mobileSplashScene(time); assert.ok(Number.isInteger(scene.frame) && scene.frame >= 0 && scene.frame < 28);
-    for (const opacity of [scene.fade, scene.brand, scene.art, scene.morph]) assert.ok(opacity >= 0 && opacity <= 1);
+    for (const opacity of [scene.fade, scene.opacity, scene.morph]) assert.ok(opacity >= 0 && opacity <= 1);
   }
 });
