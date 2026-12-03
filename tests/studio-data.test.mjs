@@ -16,6 +16,7 @@ function load(path, imports = {}) {
   return exports;
 }
 const routes = load('../src/app/routes.ts', { '../components/navigation': { navigationDestinations: [] } });
+const profileTypes = load('../src/types/profile.ts');
 const savedPageKey = target => JSON.stringify([target.projectId, target.attachmentId, target.pageIndex]);
 const model = load('../src/features/studio/studioModel.ts', {
   '../../app/routes': routes, '../library/savedPages': { savedPageKey },
@@ -105,7 +106,7 @@ function savedPagesQueries(mediaInteractionRequest) {
     '../../app/routes': routes, '../media-interactions/mediaInteractionRequest': { mediaInteractionRequest },
   });
   return load('../src/features/library/collectionQueries.ts', {
-    '../../types/profile': {}, './savedPages': savedPages,
+    '../../types/profile': profileTypes, './savedPages': savedPages,
   });
 }
 
@@ -167,15 +168,61 @@ test('shared saved pages surface a real project lookup error rather than hiding 
 });
 
 test('shared creator loader only treats canonical not-found as unavailable', async () => {
-  class ProfileServiceError extends Error { constructor(code) { super(code); this.code = code; } }
+  const { ProfileServiceError } = profileTypes;
   const queries = load('../src/features/library/collectionQueries.ts', { '../../types/profile': { ProfileServiceError }, './savedPages': {} });
   const list = await queries.loadSavedCreators({ listSavedCreatorIds: async () => ['creator', 'gone'] }, {
     getProfile: async id => { if (id === 'gone') throw new ProfileServiceError('not_found'); return creator; },
   });
   assert.equal(list[0].profile, creator); assert.equal(list[1].profile, null);
   await assert.rejects(queries.loadSavedCreators({ listSavedCreatorIds: async () => ['creator'] }, {
-    getProfile: async () => { throw new ProfileServiceError('network'); },
+      getProfile: async () => { throw new ProfileServiceError('network', 'network'); },
   }), /network/);
+});
+
+test('saved creators omit blocked rows while preserving not-found placeholders, saved IDs and unrelated failures', async () => {
+  const { ProfileServiceError } = profileTypes;
+  const queries = load('../src/features/library/collectionQueries.ts', { '../../types/profile': profileTypes, './savedPages': {} });
+  const saved = ['creator', 'blocked', 'gone'];
+  const service = { listSavedCreatorIds: async () => saved };
+  let blocked = true;
+  const profiles = { async getProfile(id) {
+    if (id === 'blocked' && blocked) throw new ProfileServiceError('blocked', 'Hidden by your block');
+    if (id === 'gone') throw new ProfileServiceError('not_found', 'Missing creator');
+    return { ...creator, id };
+  } };
+  const visible = await queries.loadSavedCreators(service, profiles);
+  assert.deepEqual(Array.from(visible, entry => entry.id), ['creator', 'gone']);
+  assert.equal(visible[1].profile, null, 'Missing creators retain the existing unavailable/unsave representation');
+  assert.deepEqual(saved, ['creator', 'blocked', 'gone']);
+  blocked = false;
+  assert.deepEqual(Array.from(await queries.loadSavedCreators(service, profiles), entry => entry.id), saved, 'Unblocking restores visibility from the same unchanged saved IDs');
+  for (const code of ['network', 'permission_denied']) {
+    const failure = new ProfileServiceError(code, code);
+    await assert.rejects(queries.loadSavedCreators(service, { getProfile: async () => { throw failure; } }), error => error === failure);
+  }
+});
+
+test('saved pages omit blocked project reads without changing stored targets/cursors and recover after unblock', async () => {
+  const { ProfileServiceError } = profileTypes;
+  const stored = [target], writes = [];
+  const queries = savedPagesQueries(async (_path, init) => {
+    if (init?.method) writes.push(init.method);
+    return { items: stored, nextCursor: 'next' };
+  });
+  let blocked = true;
+  const projects = { async getProjectView() {
+    if (blocked) throw new ProfileServiceError('blocked', 'Hidden by your block');
+    return bookmarkedView;
+  } };
+  const hidden = await queries.loadSavedPageBatch(projects, 'current');
+  assert.equal(hidden.items.length, 0); assert.equal(hidden.nextCursor, 'next');
+  assert.deepEqual(stored, [target]); assert.deepEqual(writes, []);
+  blocked = false;
+  assert.deepEqual(Array.from((await queries.loadSavedPageBatch(projects, 'current')).items, entry => entry.target), [target]);
+  for (const code of ['network', 'permission_denied']) {
+    const failure = new ProfileServiceError(code, code);
+    await assert.rejects(queries.loadSavedPageBatch({ getProjectView: async () => { throw failure; } }, null), error => error === failure);
+  }
 });
 
 test('account query timestamps successful responses and hides a prior account while the new read waits', async () => {
@@ -250,6 +297,7 @@ test('a pending notification acknowledgement cannot start a foreground refresh t
 
 function studioHarness({ category = 'bookmarks', tab = 'projects', mobileActivity, prioritizeActiveCollection, activityOverrides = {}, more = async () => ({ items: [], nextCursor: null }), remove = async () => {}, unsave = async () => ({}) } = {}) {
   const auth = { user: { id: 'one' }, viewerProfileId: creator.id, isAuthenticated: true };
+  const profileData = { revision: 0, scope: {} };
   const queries = [{ data: creator, loading: false, fetchedAt: 100, retry() {} },
     { data: [{ id: creator.id, profile: creator }], loading: false, fetchedAt: 150, retry() {} },
     { data: { items: [pageEntry], nextCursor: 'cursor-one' }, loading: false, fetchedAt: 200, retry() {} }];
@@ -260,7 +308,7 @@ function studioHarness({ category = 'bookmarks', tab = 'projects', mobileActivit
   queries.forEach((query, index) => { query.retry = () => queryRetries.push(index); });
   const activity = { status: 'success', notifications: [notification], updatedAt: 175, pendingIds: new Set(), markRead: async () => true, retry() { queryRetries.push('activity-retry'); }, refresh: async () => true, isRefreshing: false, ...activityOverrides };
   const services = { profiles: { getProfile: async () => { reads.push('published'); return creator; } }, projects: {}, creatorSaves: { setCreatorSave: async () => true }, engagement: { setEngagement: unsave } };
-  const hook = hookHarness(new URL('../src/features/studio/useStudioData.ts', import.meta.url), 'useStudioData', services, auth, [category, tab, { mobileActivity, prioritizeActiveCollection }], { revision: 0 }, {
+  const hook = hookHarness(new URL('../src/features/studio/useStudioData.ts', import.meta.url), 'useStudioData', services, auth, [category, tab, { mobileActivity, prioritizeActiveCollection }], profileData, {
     '../../contexts/EngagementContext': { useEngagementStore: () => ({ refresh: id => refreshed.push(id) }) },
     '../engagement/useActivityCollection': { useActivityCollection: (_kind, enabled) => { savedProjectsEnabled = enabled; return { phase: 'ready', items: [{ project: oldProject, creator }], updatedAt: 125, retry() { queryRetries.push('saved-projects'); } }; } },
     '../library/useAccountQuery': { useAccountQuery: callback => { const index = queryIndex++ % 3; queryCallbacks[index] = callback; return queries[index]; } },
@@ -269,8 +317,54 @@ function studioHarness({ category = 'bookmarks', tab = 'projects', mobileActivit
     '../messages/useNotifications': { useNotifications: options => { notificationOptions.push(options); return activity; } },
     './studioModel': model,
   });
-  return { hook, auth, queries, refreshed, queryRetries, notificationOptions, activity, queryCallbacks, reads, isSavedProjectsEnabled: () => savedProjectsEnabled };
+  return { hook, auth, profileData, services, queries, refreshed, queryRetries, notificationOptions, activity, queryCallbacks, reads, isSavedProjectsEnabled: () => savedProjectsEnabled };
 }
+
+test('Studio rejects retained bookmark mutations and refreshes after a block acknowledgement without deleting save IDs', async () => {
+  const writes = [];
+  const { hook, profileData, services, queryRetries } = studioHarness({ unsave: async input => { writes.push(['project', input.projectId]); }, remove: async input => { writes.push(['page', input.projectId]); } });
+  services.creatorSaves.setCreatorSave = async id => { writes.push(['creator', id]); return true; };
+  try {
+    await hook.flush();
+    const projectRow = hook.value.rows[0], oldUnsave = hook.value.unsave, oldRefresh = hook.value.refresh;
+    hook.options(['bookmarks', 'pages']); await hook.flush(); const pageRow = hook.value.rows[0];
+    hook.options(['bookmarks', 'creators']); await hook.flush(); const creatorRow = hook.value.rows[0];
+    profileData.scope = {}; profileData.revision++; hook.rerender(); void hook.value;
+    for (const row of [projectRow, pageRow, creatorRow]) assert.equal(await oldUnsave(row), false);
+    oldRefresh(); assert.deepEqual(writes, []); assert.deepEqual(queryRetries, []);
+    assert.equal(await hook.value.unsave(hook.value.rows[0]), true, 'Only a current, explicit unsave can remove a bookmark.');
+    assert.deepEqual(writes, [['creator', creator.id]]);
+  } finally { hook.dispose(); }
+});
+
+test('Studio drops retained appended page snapshots on the first visibility render and revalidates pagination', async () => {
+  const nextTarget = { ...target, pageIndex: 1 };
+  const nextEntry = { target: nextTarget, presentation: savedPagePresentation(nextTarget, bookmarkedView) };
+  const cursors = [];
+  const { hook, profileData } = studioHarness({ tab: 'pages', more: async cursor => { cursors.push(cursor); return { items: [nextEntry], nextCursor: null }; } });
+  try {
+    await hook.flush(); await hook.value.loadMore(); await hook.flush();
+    assert.equal(hook.value.rows.length, 2); const retainedLoad = hook.value.loadMore;
+    profileData.scope = {}; hook.rerender();
+    assert.equal(hook.value.rows.length, 1, 'Even a reused base-query object cannot retain appended pre-block page views.');
+    await retainedLoad(); assert.equal(cursors.length, 1);
+    await hook.value.loadMore(); await hook.flush(); assert.equal(cursors.length, 2); assert.equal(hook.value.rows.length, 2);
+  } finally { hook.dispose(); }
+});
+
+test('a stale Studio pagination flight cannot block or overwrite current visibility pagination', async () => {
+  const obsolete = deferred(), current = deferred(), cursors = [];
+  const { hook, profileData } = studioHarness({ tab: 'pages', more: cursor => { cursors.push(cursor); return cursors.length === 1 ? obsolete.promise : current.promise; } });
+  try {
+    await hook.flush(); const oldFlight = hook.value.loadMore(); await hook.flush(); assert.equal(hook.value.loadingMore, true);
+    profileData.scope = {}; hook.rerender(); assert.equal(hook.value.loadingMore, false);
+    const newFlight = hook.value.loadMore(); assert.equal(cursors.length, 2);
+    obsolete.resolve({ items: [], nextCursor: null }); await oldFlight; await hook.flush();
+    assert.equal(hook.value.loadingMore, true); assert.equal(hook.value.hasMore, true);
+    current.resolve({ items: [], nextCursor: null }); await newFlight; await hook.flush();
+    assert.equal(hook.value.loadingMore, false); assert.equal(hook.value.hasMore, false);
+  } finally { hook.dispose(); }
+});
 
 test('desktop Studio starts collection reads on first visit and retains already opened collections for this account', async () => {
   const { hook, auth, queryCallbacks, reads, isSavedProjectsEnabled } = studioHarness({ category: 'published', prioritizeActiveCollection: true });

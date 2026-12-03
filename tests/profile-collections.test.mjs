@@ -280,6 +280,7 @@ function profileHarness(search = '', options = {}) {
     if (name.endsWith('/employer')) return employer;
     if (name.endsWith('/journey')) return journeyHelpers;
     if (name.endsWith('/useProfileVisibility')) return { useProfileVisibility: (profile) => ({ isPrivate: profile.isPrivate === true }) };
+    if (name.endsWith('/useProfileModeration')) return { useProfileModeration: ({ enabled }) => ({ blocked: false, canBlock: enabled, canReport: enabled, dialog: null, openBlock() {}, openReport() {} }) };
     if (name.endsWith('/useFollowRequests')) return { useFollowRequests: () => ({ count: 0, requests: [] }) };
     if (name.endsWith('/useProfileConnections')) return { useProfileConnections: () => ({ items: [{ profileId: 'person', name: 'Person Name', avatar: '' }], counts: {}, loading: false, error: null, nextOffset: null }) };
     if (name.endsWith('/MobileContextActions')) return { MobileContextButton: 'MobileContextButton', useMobileScreenActions(model) { mobileActions = model; }, useMobileContextPress: model => { mobilePressModel = model; return {}; } };
@@ -295,7 +296,7 @@ function profileHarness(search = '', options = {}) {
   const profile = { id: 'owner', name: 'Owner', projects, categories: [{ id: 'photos', label: 'Photography', iconName: 'camera' }], stats: [], showJourney: options.showJourney, isPrivate: options.isPrivate ?? false };
   return { navigation, projectOrder, density, densityCalls, surfaceOwner, profile, isMobile: options.presentation === 'mobile', isOwner: (options.viewerRole ?? 'owner') === 'owner' && !options.isSharedView, get mobileActions() { return mobileActions; }, get mobilePressModel() { return mobilePressModel; }, action: id => [...(mobileActions?.primary ?? []), ...(mobileActions?.groups.flat() ?? [])].find(action => action.id === id), flushEffects: () => { while (pendingEffects.length) pendingEffects.shift()(); }, outside: () => outside, search: () => params.toString(), render: (updates = {}) => {
     cursor = 0;
-    return UserProfilePage({ profile, viewerRole: options.viewerRole ?? 'owner', isSharedView: options.isSharedView, onBack() {}, onOpenProject() {}, ...options.props, ...updates });
+    return UserProfilePage({ profile, viewerRole: options.viewerRole ?? 'owner', isSharedView: options.isSharedView, onBack() {}, onOpenProject() {}, onSignInRequest: () => navigation.push({ auth: 'signIn' }), ...options.props, ...updates });
   } };
 }
 
@@ -869,6 +870,35 @@ test('Profile card secondary metadata follows authenticated creator identity in 
       assert.equal(card.props.showMobileMetadata, true);
       assert.equal(card.props.metadataSecondary, viewerProfileId === h.profile.id ? 'date' : 'none');
       assert.equal(card.props.creator, h.profile);
+    }
+  }
+});
+
+test('WEB profile metadata consolidates owner commands without a second hover trigger while MOBILE retains its menu', () => {
+  for (const presentation of ['web', 'mobile']) {
+    const h = profileHarness('', { presentation, viewerRole: 'owner', viewerProfileId: 'owner', projects: reorderProjects });
+    const tile = wall(h.render()).props.items.flatMap(item => nodes(item.content)).find(node => node.type?.name === 'ProfileProjectTile');
+    assert.ok(tile);
+    const calls = [];
+    const commands = {
+      onReads: () => calls.push('Reads'), onUseAsStartHere: () => calls.push('Use as Start here'),
+      onUseInThenNow: () => calls.push('Use in Then/Now'), onRepositionPreview: () => calls.push('Reposition preview…'),
+      onEditDescription: () => calls.push('Edit description…'), onEditProject: () => calls.push('Edit project'),
+    };
+    const card = tile.type({...tile.props,...commands});
+    if (presentation === 'web') {
+      assert.equal(card.props.footerEnd,undefined,'Hover cannot reveal the legacy owner ellipsis.');
+      const expected = ['Reads','Use as Start here','Use in Then/Now','Reposition preview…','Edit description…'];
+      assert.deepEqual(Array.from(card.props.desktopOwnerActions,action=>action.label),expected);
+      card.props.desktopOwnerActions.forEach(action=>action.onAction());
+      card.props.contextHandlers.edit();
+      assert.deepEqual(calls,[...expected,'Edit project']);
+      const withoutMetadata = tile.type({...tile.props,...commands,showMobileMetadata:false});
+      assert.equal(withoutMetadata.props.desktopOwnerActions,undefined);
+      assert.equal(nodes(withoutMetadata.props.footerEnd).filter(node=>node.type==='button'&&node.props['aria-haspopup']==='menu').length,1);
+    } else {
+      assert.equal(card.props.desktopOwnerActions,undefined);
+      assert.equal(nodes(card.props.footerEnd).filter(node=>node.type==='button'&&node.props['aria-haspopup']==='menu').length,1);
     }
   }
 });

@@ -4,6 +4,7 @@ import { ChevronLeftIcon, SearchIcon } from 'lucide-react';
 import { buildPath } from '../../app/routes';
 import { useAuth } from '../../contexts/AuthContext';
 import { useServices } from '../../contexts/ServicesContext';
+import { useProfileData } from '../../contexts/ProfileDataContext';
 import { DensitySeparator } from '../../components/ui/DensitySeparator';
 import { InterfaceIcon } from '../../components/ui/InterfaceIcon';
 import { ResponsiveImage } from '../../components/ui/ResponsiveImage';
@@ -21,13 +22,13 @@ function uniquePortals(items: PublicPortalSummary[]) {
 }
 
 /** Search and pagination share an account/query identity; old reads never repaint a new search. */
-function usePublicPortalDirectory(query: string) {
+function usePublicPortalDirectory(query: string, visibilityScope: object) {
   const auth = useAuth();
   const { discovery } = useServices();
   const transitioning = auth.isInitializing || auth.phase === 'authenticating' || auth.phase === 'signing-out';
   const account = auth.isAuthenticated && !transitioning ? auth.user?.id ?? null : null;
   const normalized = query.trim().slice(0, 80);
-  const scope = useMemo(() => ({ account, login: auth.loginSession, discovery, query: normalized }), [account, auth.loginSession, discovery, normalized]);
+  const scope = useMemo(() => ({ account, login: auth.loginSession, discovery, query: normalized, visibilityScope }), [account, auth.loginSession, discovery, normalized, visibilityScope]);
   const currentScope = useRef(scope);
   currentScope.current = scope;
   const version = useRef(0);
@@ -101,12 +102,13 @@ export function PublicPortalSearchPage({ onBack }: { onBack: () => void }) {
   const [columns, setColumns] = useState(3);
   const [webColumns, setWebColumns] = useState(6);
   const auth = useAuth();
+  const { scope: visibilityScope } = useProfileData();
   const location = useLocation();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const query = params.get('q') ?? '';
-  const directory = usePublicPortalDirectory(query);
-  const webPopupScope = useMemo(() => ({ account: auth.user?.id ?? null, login: auth.loginSession, query, isMobile }), [auth.user?.id, auth.loginSession, query, isMobile]);
+  const directory = usePublicPortalDirectory(query, visibilityScope);
+  const webPopupScope = useMemo(() => ({ account: auth.user?.id ?? null, login: auth.loginSession, query, isMobile, visibilityScope }), [auth.user?.id, auth.loginSession, query, isMobile, visibilityScope]);
   const [webSelection, setWebSelection] = useState<{ scope: typeof webPopupScope; portal: PublicPortalSummary } | null>(null);
   const currentPopup = useRef({ scope: webPopupScope, selection: webSelection, enabled: directory.enabled });
   currentPopup.current = { scope: webPopupScope, selection: webSelection, enabled: directory.enabled };

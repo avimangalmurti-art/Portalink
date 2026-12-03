@@ -227,6 +227,14 @@
   margin-inline: auto;
 }
 
+/* Both Timeline entries share the profile header's 12px content axis. */
+#root .codex-shell[data-presentation='web'] [data-profile-page][data-profile-journey] > #profile-content {
+  padding-inline: 12px;
+}
+#root .codex-shell[data-presentation='web'] [data-profile-page][data-profile-journey] > #profile-content > .journey-view {
+  padding-inline: 0;
+}
+
 /* Profile information uses an attached desktop panel over the existing page.
    Its own portal scope retains the shared sheet's reading/editing lifecycle. */
 #root .codex-shell[data-presentation='web'] [data-presentation='web'][data-desktop-side-panel] {
