@@ -136,7 +136,7 @@ export function ProfessionalEntry({ ready = true, embedded = false, onCreate, on
             onHighContrastChange={value => appearance.chooseAppearance({ highContrast: value })} reduceTranslucency={reduceTranslucency}
             onReduceTranslucencyChange={value => {
               appearance.chooseAppearance({ reduceTranslucency: value });
-              translucencyPreview.current?.scrollIntoView({ block: 'nearest' });
+              if (presentation === 'mobile') translucencyPreview.current?.scrollIntoView({ block: 'nearest' });
             }} />
           <figure ref={translucencyPreview} className="professional-entry-translucency-preview" aria-label="Translucency preview">
             <div className="professional-entry-translucency-scene" aria-hidden="true">
