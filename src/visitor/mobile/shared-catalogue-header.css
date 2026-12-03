@@ -1,70 +1,74 @@
-/* Public MOBILE identity: one Appearance entry and full-width catalogue tabs.
+/* Public MOBILE uses the platform's compact identity and pinned text tabs.
    The entry/presentation markers exclude desktop and authenticated profiles. */
+#root .codex-shell[data-public-portfolio][data-presentation='mobile'] [data-profile-page][data-mobile-shared-header] > .profile-header-region {
+  padding-top: calc(var(--mobile-content-safe-top, 0px) + 8px);
+}
 #root .codex-shell[data-public-portfolio][data-presentation='mobile'] [data-profile-page][data-mobile-shared-header] > .profile-header-region .profile-compact-header {
-  padding: 0 var(--mobile-navigation-inset-end) 8px var(--mobile-navigation-inset-start);
+  padding: 0 var(--mobile-navigation-inset-end) 12px var(--mobile-navigation-inset-start);
 }
 #root .codex-shell[data-public-portfolio][data-presentation='mobile'] [data-profile-page][data-mobile-shared-header] > .profile-header-region .profile-identity-main {
-  display: flex;
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
   align-items: flex-start;
-  gap: 16px;
+  column-gap: 10px;
+  row-gap: 0;
   width: 100%;
 }
 #root .codex-shell[data-public-portfolio][data-presentation='mobile'] [data-profile-page][data-mobile-shared-header] > .profile-header-region .profile-identity-avatar {
-  width: 88px;
-  height: 88px;
-  min-width: 88px;
-  min-height: 88px;
+  grid-column: 1;
+  grid-row: 1 / 4;
+  width: 76px;
+  height: 76px;
+  min-width: 76px;
+  min-height: 76px;
 }
 #root .codex-shell[data-public-portfolio][data-presentation='mobile'] [data-profile-page][data-mobile-shared-header] > .profile-header-region .profile-identity-copy {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  min-height: 88px;
-  padding-inline-end: 0;
+  display: contents;
 }
 #root .codex-shell[data-public-portfolio][data-presentation='mobile'] [data-profile-page][data-mobile-shared-header] > .profile-header-region .mobile-shared-profile-name {
-  display: flex;
-  align-items: center;
-  gap: 4px;
+  position: relative;
+  grid-column: 2;
+  grid-row: 1;
   min-width: 0;
+  padding-inline-end: 44px;
 }
 #root .codex-shell[data-public-portfolio][data-presentation='mobile'] [data-profile-page][data-mobile-shared-header] > .profile-header-region .mobile-shared-profile-name h1 {
-  flex: 1;
   min-width: 0;
-  min-height: 44px;
-  display: flex;
-  align-items: center;
-  margin: 0;
+  margin: 4px 0 0;
   padding: 0;
-  font-size: 22px;
-  line-height: 1.25;
+  font-size: 16px;
+  line-height: 20px;
   white-space: normal;
   overflow: visible;
   text-overflow: clip;
   overflow-wrap: anywhere;
 }
 #root .codex-shell[data-public-portfolio][data-presentation='mobile'] [data-profile-page][data-mobile-shared-header] > .profile-header-region .mobile-catalogue-appearance-trigger {
-  flex: 0 0 44px;
-  align-self: flex-start;
+  position: absolute;
+  top: -8px;
+  inset-inline-end: 0;
 }
 #root .codex-shell[data-public-portfolio][data-presentation='mobile'] [data-profile-page][data-mobile-shared-header] > .profile-header-region .profile-identity-copy > p {
-  margin-top: 0;
-  padding-inline-end: 0;
-  font-size: 15px;
-  line-height: 1.4;
+  grid-column: 2;
+  grid-row: 2;
+  margin-top: 2px;
+  padding-inline-end: 44px;
+  font-size: 13px;
+  line-height: 17px;
   white-space: normal;
   overflow: visible;
   text-overflow: clip;
   overflow-wrap: anywhere;
 }
 #root .codex-shell[data-public-portfolio][data-presentation='mobile'] [data-profile-page][data-mobile-shared-header] > .profile-header-region #profile-navigation-tools.profile-navigation-header {
-  padding: 4px var(--mobile-navigation-inset-end) 4px var(--mobile-navigation-inset-start);
+  padding: 0 var(--mobile-navigation-inset-end) calc(var(--mobile-control-group-gap) + 8px) var(--mobile-navigation-inset-start);
 }
 #root .codex-shell[data-public-portfolio][data-presentation='mobile'] [data-profile-page][data-mobile-shared-header] > .profile-header-region #profile-navigation-tools.profile-navigation-header .profile-link-icons {
   width: fit-content;
   max-width: 100%;
   margin: 0;
-  gap: 8px;
+  gap: 0;
 }
 #root .codex-shell[data-public-portfolio][data-presentation='mobile'] [data-profile-page][data-mobile-shared-header] > .profile-header-region #profile-navigation-tools.profile-navigation-header .profile-link-icons :is(button, a) {
   width: 44px;
@@ -73,17 +77,21 @@
   min-height: 44px;
 }
 #root .codex-shell[data-public-portfolio][data-presentation='mobile'] [data-profile-page][data-mobile-shared-header] > .profile-header-region .mobile-shared-profile-navigation {
-  padding: 0 var(--mobile-navigation-inset-end) 16px var(--mobile-navigation-inset-start);
+  grid-column: 2;
+  grid-row: 3;
+  min-width: 0;
+  margin: 1px 0 0;
+  padding: 0;
 }
 #root .codex-shell[data-public-portfolio][data-presentation='mobile'] [data-profile-page][data-mobile-shared-header] > .profile-header-region .mobile-shared-profile-navigation .journey-toggle {
-  width: 100%;
+  width: fit-content;
   min-width: 0;
   max-width: 100%;
   margin: 0;
   padding: 0;
   justify-content: flex-start;
   flex-wrap: nowrap;
-  gap: 8px;
+  gap: 4px;
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -92,14 +100,14 @@
   position: relative;
   flex: 0 0 auto;
   min-width: 0;
-  min-height: 44px;
-  padding: 8px 0;
+  min-height: 30px;
+  padding: 6px 4px 8px;
   border-radius: 0;
   background: transparent !important;
   color: var(--text-secondary);
   box-shadow: none;
-  font-size: 15px;
-  line-height: 20px;
+  font-size: 12px;
+  line-height: 16px;
   white-space: nowrap;
   font-weight: 400;
 }
@@ -111,13 +119,9 @@
 #root .codex-shell[data-public-portfolio][data-presentation='mobile'] [data-profile-page][data-mobile-shared-header] > .profile-header-region .mobile-shared-profile-navigation .journey-toggle button:is([aria-pressed='true'], [aria-expanded='true'])::after {
   content: '';
   position: absolute;
-  inset-inline: 0;
+  inset-inline: 4px;
   bottom: 0;
   height: 2px;
   border-radius: 1px;
   background: var(--accent-primary);
-}
-@media (max-width: 360px) {
-  #root .codex-shell[data-public-portfolio][data-presentation='mobile'] [data-profile-page][data-mobile-shared-header] > .profile-header-region .profile-identity-main { gap: 12px; }
-  #root .codex-shell[data-public-portfolio][data-presentation='mobile'] [data-profile-page][data-mobile-shared-header] > .profile-header-region .mobile-shared-profile-name h1 { font-size: 20px; }
 }
