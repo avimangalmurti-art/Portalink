@@ -874,6 +874,35 @@ test('Profile card secondary metadata follows authenticated creator identity in 
   }
 });
 
+test('WEB profile metadata consolidates owner commands without a second hover trigger while MOBILE retains its menu', () => {
+  for (const presentation of ['web', 'mobile']) {
+    const h = profileHarness('', { presentation, viewerRole: 'owner', viewerProfileId: 'owner', projects: reorderProjects });
+    const tile = wall(h.render()).props.items.flatMap(item => nodes(item.content)).find(node => node.type?.name === 'ProfileProjectTile');
+    assert.ok(tile);
+    const calls = [];
+    const commands = {
+      onReads: () => calls.push('Reads'), onUseAsStartHere: () => calls.push('Use as Start here'),
+      onUseInThenNow: () => calls.push('Use in Then/Now'), onRepositionPreview: () => calls.push('Reposition preview…'),
+      onEditDescription: () => calls.push('Edit description…'), onEditProject: () => calls.push('Edit project'),
+    };
+    const card = tile.type({...tile.props,...commands});
+    if (presentation === 'web') {
+      assert.equal(card.props.footerEnd,undefined,'Hover cannot reveal the legacy owner ellipsis.');
+      const expected = ['Reads','Use as Start here','Use in Then/Now','Reposition preview…','Edit description…'];
+      assert.deepEqual(Array.from(card.props.desktopOwnerActions,action=>action.label),expected);
+      card.props.desktopOwnerActions.forEach(action=>action.onAction());
+      card.props.contextHandlers.edit();
+      assert.deepEqual(calls,[...expected,'Edit project']);
+      const withoutMetadata = tile.type({...tile.props,...commands,showMobileMetadata:false});
+      assert.equal(withoutMetadata.props.desktopOwnerActions,undefined);
+      assert.equal(nodes(withoutMetadata.props.footerEnd).filter(node=>node.type==='button'&&node.props['aria-haspopup']==='menu').length,1);
+    } else {
+      assert.equal(card.props.desktopOwnerActions,undefined);
+      assert.equal(nodes(card.props.footerEnd).filter(node=>node.type==='button'&&node.props['aria-haspopup']==='menu').length,1);
+    }
+  }
+});
+
 test('mobile profile keeps links and visitor controls visible without duplicate owner actions', () => {
   const links = [{ label: 'Website', href: 'https://example.com', iconName: 'globe' }];
   for (const viewerRole of ['owner', 'visitor', 'guest']) {
