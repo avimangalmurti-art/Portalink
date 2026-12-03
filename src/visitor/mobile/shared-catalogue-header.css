@@ -76,12 +76,13 @@
   padding: 0 var(--mobile-navigation-inset-end) 8px var(--mobile-navigation-inset-start);
 }
 #root .codex-shell[data-public-portfolio][data-presentation='mobile'] [data-profile-page][data-mobile-shared-header] > .profile-header-region .mobile-shared-profile-navigation .journey-toggle {
-  width: fit-content;
+  width: 100%;
+  min-width: 0;
   max-width: 100%;
   margin: 0;
   padding: 0;
   justify-content: flex-start;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 8px;
   border: 0;
   border-radius: 0;
@@ -99,6 +100,7 @@
   box-shadow: none;
   font-size: 15px;
   line-height: 20px;
+  white-space: nowrap;
   font-weight: 400;
 }
 #root .codex-shell[data-public-portfolio][data-presentation='mobile'] [data-profile-page][data-mobile-shared-header] > .profile-header-region .mobile-shared-profile-navigation .journey-toggle button:is([aria-pressed='true'], [aria-expanded='true']) {
