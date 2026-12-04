@@ -62,6 +62,8 @@ import { ProfileBioSheet } from '../features/profile/ProfileBioSheet';
 import './profile/profile-header.css';
 import { MobileProfileHeaderDetails } from './profile/MobileProfileHeaderDetails';
 import './profile/mobile-visitor-header.css';
+import { useProfileModeration } from '../features/profile/useProfileModeration';
+import { ProfileModerationDialog } from './profile/ProfileModerationDialog';
 const JourneyView = lazyWithMobileRecovery(() => import('../features/journey/JourneyView').then(m => ({ default: m.JourneyView })));
 const ThenNowDialog = lazyWithMobileRecovery(() => import('../features/journey/ThenNowDialog').then(m => ({ default: m.ThenNowDialog })));
 const StartHereDialog = lazyWithMobileRecovery(() => import('../features/employer/StartHereDialog').then(m => ({default:m.StartHereDialog})));
@@ -280,9 +282,13 @@ function ProfileProjectTile({
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
   const menuFocus = useMenuFocus({ open: isMenuOpen, menuRef, triggerRef: menuTriggerRef, onOpen: () => setIsMenuOpen(true), onClose: () => setIsMenuOpen(false) });
   const hasOwnerActions = Boolean(onEditDescription || onEditProject || onRepositionPreview);
-
-
-
+  const desktopOwnerActions = showCreator && showMobileMetadata ? [
+    { id: 'reads', label: 'Reads', onAction: onReads },
+    { id: 'start-here', label: 'Use as Start here', onAction: onUseAsStartHere },
+    { id: 'then-now', label: 'Use in Then/Now', onAction: onUseInThenNow },
+    { id: 'reposition', label: 'Reposition preview…', onAction: onRepositionPreview },
+    { id: 'description', label: 'Edit description…', onAction: onEditDescription },
+  ].flatMap(action => action.onAction ? [{ ...action, onAction: action.onAction }] : []) : undefined;
   const runAction = (action: (() => void) | undefined) => {
     setIsMenuOpen(false);
     action?.();
@@ -297,13 +303,14 @@ function ProfileProjectTile({
       priority={isSharedView ? 'viewport' : undefined}
       showCreator={showCreator}
       showMobileMetadata={showMobileMetadata}
+      desktopOwnerActions={desktopOwnerActions}
       metadataSecondary={metadataSecondary}
       onCollapse={() => setIsMenuOpen(false)}
       disabled={disabled || Boolean(descriptionEditor)} showEngagementMetrics={showEngagementMetrics}
       creatorHref={isSharedView ? buildPath('sharedProfile', { profileId: creator.id }) : buildPath('profile', { profileId: creator.id })}
       sizes="(min-width: 1100px) 24vw, (min-width: 700px) 33vw, 92vw"
       editor={descriptionEditor ? <ProfileDescriptionEditor projectTitle={project.title} editor={descriptionEditor} /> : undefined}
-        footerEnd={hasOwnerActions && !descriptionEditor ? <span className="relative inline-flex items-center">
+        footerEnd={hasOwnerActions && !descriptionEditor && (!showCreator || !showMobileMetadata) ? <span className="relative inline-flex items-center">
             <button ref={menuTriggerRef} onKeyDown={menuFocus.onTriggerKeyDown} type="button" data-borderless-control="" aria-label={`Edit ${project.title}`} title="Project options" aria-haspopup="menu" aria-expanded={isMenuOpen} onClick={() => setIsMenuOpen((open) => !open)} className="shape-compact inline-flex h-5 w-6 items-center justify-center border-0 bg-transparent p-0 text-[var(--accent-text)] shadow-none focus:outline-none">
               <InterfaceIcon icon={MoreHorizontalIcon} size="sm" weight="medium" />
             </button>
@@ -338,6 +345,7 @@ function ProfileIdentityAndLinks({
   profileView,
   summaryCounts,
   nameActions,
+  collapseControls = false,
 }: {
   profile: Profile;
   displayName: string;
@@ -347,6 +355,7 @@ function ProfileIdentityAndLinks({
   onOpenBio?: () => void;
   profileView?: React.ReactNode;
   nameActions?: React.ReactNode;
+  collapseControls?: boolean;
   summaryCounts?: { projectCount: number; portalCount: number; showPortalCount: boolean; followers: string | null; following: string | null; expanded: boolean; canViewConnections: boolean; activeView: ProfileContentView; onSelect: (view: ProfileContentView) => void; disabled: boolean };
 }) {
   const heading = <h1 className="cdx-panel-title min-w-0 truncate font-semibold text-[var(--text-primary)]" title={displayName}>{displayName}</h1>;
@@ -356,7 +365,9 @@ function ProfileIdentityAndLinks({
         <div className="profile-identity-copy flex min-w-0 flex-col justify-center">
           {nameActions ? <div className="profile-identity-name-row">{heading}{nameActions}</div> : heading}
           {profile.location && <p className="mt-0.5 truncate text-[12px] font-medium leading-[1.2] text-[var(--text-secondary)]" title={profile.location}>{profile.location}</p>}
-          {profileView && <div className="profile-identity-view">{profileView}</div>}
+          {profileView && <div className="profile-identity-view" data-mobile-profile-tabs-viewport={collapseControls ? '' : undefined}>
+            {collapseControls ? <div data-mobile-profile-tabs-content="">{profileView}</div> : profileView}
+          </div>}
           {summaryCounts && <ProfileStats {...summaryCounts} compact={!summaryCounts.expanded} />}
         </div>
       </div>
@@ -535,8 +546,9 @@ export function UserProfilePage({
   useEffect(() => { setWebProfileActionsOpen(false); setWebProfileActionError(''); }, [profile.id, isMobile, showsOwnerTools, webProfileHeader, screenActive]);
   // A creator does not follow themselves, and a guest is told an account is
   // needed rather than shown a control that quietly fails.
-  const showsFollow = !isJourney && !isSharedView && viewerRole === 'visitor';
-  const showsSignInToFollow = !isJourney && !isSharedView && needsAccount(viewerRole);
+  const showsVisitorRelationships = !isJourney || mobileVisitorHeader;
+  const showsFollow = showsVisitorRelationships && !isSharedView && viewerRole === 'visitor';
+  const showsSignInToFollow = showsVisitorRelationships && !isSharedView && needsAccount(viewerRole);
   const displayName = profile.name;
   const profileLinks = useMemo(() => resolveProfileLinks(profile.links, profile.socialLinks)
     .filter(link => !(showsOwnerTools && link.action === 'message')),
@@ -590,8 +602,9 @@ export function UserProfilePage({
   const [shareOpen, setShareOpen] = useState(false);
   const [shareAuto, setShareAuto] = useState(false);
   const shareReturn = useRef(false);
-  const mobileShareOpen = isMobile && (shareOpen || searchParams.get('share') === 'portfolio');
+  const mobileShareOpen = isMobile && !mobileVisitorHeader && (shareOpen || searchParams.get('share') === 'portfolio');
   const openShare = () => {
+    if (mobileVisitorHeader) return;
     if (!isMobile) { setShareOpen(true); return; }
     shareReturn.current = true;
     setSearchParams(previous => { const next = new URLSearchParams(previous); next.set('share', 'portfolio'); return next; });
@@ -611,7 +624,13 @@ export function UserProfilePage({
   }, [isMobile, showsOwnerTools, profile.id, profile.isPrivate, publishedProjectId, revealPublishedProjectId]);
   const publicProfileLocation = new URL(shareUrl ?? buildPath('sharedProfile', { profileId: profile.id }), PUBLIC_ORIGIN);
   const publicProfileUrl = `${PUBLIC_ORIGIN}${publicProfileLocation.pathname}${publicProfileLocation.search}${publicProfileLocation.hash}`;
-  const { profiles: profileServices } = useServices();
+  const { profiles: profileServices, messaging: profileMessaging } = useServices();
+  const nestedMobileContent = mobileContent ?? (isMobile && !isSharedView && activeView === 'portals' ? mobilePortalsView : undefined);
+  const moderation = useProfileModeration({
+    enabled: mobileVisitorHeader && screenActive && !mobileProjectSelected && !nestedMobileContent && !needsAccount(viewerRole),
+    profileId: profile.id, accountId: auth.user?.id ?? null, viewerProfileId: auth.viewerProfileId ?? null,
+    profiles: profileServices, messaging: profileMessaging,
+  });
   const readsNavigate = useNavigate();
   const prepareProfileLink = async () => {
     await onBeforeShare?.();
@@ -622,13 +641,17 @@ export function UserProfilePage({
   const profileActions = contextActions('profile', { signedIn: !needsAccount(viewerRole), owner: showsOwnerTools }, { title: showsOwnerTools ? 'Your profile' : profile.name, handlers: {
     editProfile: onEditProfile, newProject: onPublishProject,
     thenNow: showsOwnerTools && isJourney ? () => setPairSelection('') : undefined,
-    share: !profile.isPrivate ? openShare : undefined,
-    copy: !profile.isPrivate ? async () => copyPublicLink(await prepareProfileLink()) : undefined,
+    share: !mobileVisitorHeader && !profile.isPrivate ? openShare : undefined,
+    copy: !mobileVisitorHeader && !profile.isPrivate ? async () => copyPublicLink(await prepareProfileLink()) : undefined,
+    block: moderation.canBlock ? moderation.openBlock : undefined,
+    report: moderation.canReport ? moderation.openReport : undefined,
+    signIn: mobileVisitorHeader && needsAccount(viewerRole) ? onSignInRequest : undefined,
     reorder: showsMobileReorder && canReorderProjects ? startReordering : undefined,
     insights: () => navigate(buildPath('insights')), settings: () => navigate(buildPath('controlCenter')),
-    follow: showsFollow && follow && !follow.isResolving && !follow.isPending && !follow.resolveError ? follow.onToggle : undefined,
+    follow: !isJourney && showsFollow && follow && !follow.isResolving && !follow.isPending && !follow.resolveError ? follow.onToggle : undefined,
     message: (isMobile || webVisitorHeader) && !showsOwnerTools ? undefined : onMessage,
-  }, labels: { thenNow: 'Choose a Then/Now pair', share: showsOwnerTools ? 'Share link' : 'Share', follow: follow?.isFollowing ? 'Unfollow' : follow?.isRequested ? 'Cancel request' : 'Follow' } });
+  }, labels: { thenNow: 'Choose a Then/Now pair', share: showsOwnerTools ? 'Share link' : 'Share', follow: follow?.isFollowing ? 'Unfollow' : follow?.isRequested ? 'Cancel request' : 'Follow',
+    block: moderation.blocked ? 'Unblock user' : 'Block user', report: 'Report user', signIn: 'Sign in to block or report' } });
   const runWebProfileAction = async (selected: ContextAction) => {
     const action = [...profileActions.primary, ...profileActions.groups.flat()].find(item => item.id === selected.id);
     if (selected.id === 'copy') {
@@ -718,7 +741,6 @@ export function UserProfilePage({
   // whatever width the shell currently has.
   const fitsInOneRow = imageryCells.length < columnsPerRow;
   const gridWidth = fitsInOneRow ? columnsPerRow * MAX_CARD_WIDTH + (columnsPerRow - 1) * GRID_GAP : undefined;
-  const nestedMobileContent = mobileContent ?? (isMobile && !isSharedView && activeView === 'portals' ? mobilePortalsView : undefined);
   const mobilePortalOverlay = isMobile && activeView === 'portals' ? nestedMobileContent : undefined;
   const portalOverlayRef = useDialogViewport(Boolean(mobilePortalOverlay));
   const closePortalsRef = useRef(() => setActiveView('projects'));
@@ -820,7 +842,7 @@ export function UserProfilePage({
   const profileView = mobilePortalTab || (isMobile && canSeeJourney) ? <JourneyToggle view={isJourney ? 'journey' : 'portfolio'} disabled={profileControlsDisabled} showTimeline={canSeeJourney} portalsOpen={mobilePortalsOpen}
     portalsButton={mobilePortalTab && <button type="button" aria-haspopup="dialog" aria-expanded={mobilePortalsOpen} disabled={profileControlsDisabled} onClick={() => selectProfileContent('portals')}>Portals</button>}
     onChange={view => { selectJourneyView(view); setActiveView('projects'); }} /> : undefined;
-  const visitorActions = !isJourney && !isSharedView && !showsOwnerTools ? <div data-profile-visitor-actions="" style={{ display: isMobileToolsOpen ? undefined : 'none' }} className="side-panel-control-row ml-auto min-w-0 max-w-full flex-wrap justify-end">
+  const visitorActions = showsVisitorRelationships && !isSharedView && !showsOwnerTools ? <div data-profile-visitor-actions="" style={{ display: isMobileToolsOpen ? undefined : 'none' }} className="side-panel-control-row ml-auto min-w-0 max-w-full flex-wrap justify-end">
     {/* A signed-in visitor can follow. A guest is told plainly that this
        needs an account rather than being shown a control that silently
        fails, and reading the work stays open either way. */}
@@ -853,7 +875,7 @@ export function UserProfilePage({
     {showsSignInToFollow && onSignInRequest && <button type="button" onClick={onSignInRequest} className="side-panel-primary-control flex items-center border border-[var(--hairline-strong)] px-3.5 text-[11px] font-semibold text-[var(--text-primary)] transition-colors duration-[var(--m-fast)] hover:bg-[var(--surface-hover)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">
         Sign in to follow
       </button>}
-    {!isJourney && !showsOwnerTools && !isSharedView && <CreatorSaveButton profileId={profile.id} name={profile.name} registerScreenActions={!isMobile && !webVisitorHeader} />}
+    {showsVisitorRelationships && !showsOwnerTools && !isSharedView && <CreatorSaveButton profileId={profile.id} name={profile.name} registerScreenActions={!isMobile && !webVisitorHeader} />}
   </div> : undefined;
   const desktopProfileActions = webVisitorHeader ? <button type="button" className="profile-header-options" aria-label="Back to previous screen" title="Back" onClick={dismissProfile}><InterfaceIcon icon={ArrowLeftIcon} mirroredInRtl /></button>
     : (!isJourney || showsOwnerTools) ? <button type="button" ref={profileOptionsRef} className="profile-header-options" aria-label="Profile options"
@@ -878,24 +900,26 @@ export function UserProfilePage({
   // the display-contents wrapper preserves the desktop document flow.
   if (mobileShareOpen && !profile.isPrivate) return <DeferredSurfaceOwnerContext.Provider value={{ active: true, onClose: closeShare }}><Suspense fallback={<PortfolioShareLoading profile={profile} counts={{followers, following}} onClose={closeShare}/>}><ProfileShareDialog profile={profile} counts={{ followers, following }} owner={showsOwnerTools} automatic={shareAuto} onBeforeShare={onBeforeShare} onClose={closeShare} /></Suspense></DeferredSurfaceOwnerContext.Provider>;
   return <div ref={profilePageRef} data-mobile-visitor-header={mobileVisitorHeader ? '' : undefined} data-web-profile-header={webProfileHeader ? '' : undefined} data-mobile-catalogue-spacing={mobileCatalogueSpacing ? '' : undefined} data-profile-reordering={isMobile && isReorderingProjects ? "" : undefined} data-profile-journey={isJourney ? '' : undefined} data-saved-change-scope="" data-profile-page={isWebWorkspace ? undefined : ''} data-profile-nested={isMobile && (nestedMobileContent || isMobileWall) ? '' : undefined} className={isWebWorkspace ? 'contents' : 'user-profile-canvas flex min-h-full w-full flex-col text-[var(--text-primary)]'}>
+      {moderation.dialog && <ProfileModerationDialog name={profile.name} moderation={moderation} />}
       {profileMenuOpen && <ProfileActionsMenu key={profile.id} id={profileMenuId} menuRef={profileMenuRef} triggerRef={profileOptionsRef}
         model={profileActions} onClose={closeProfileMenu} onAction={runWebProfileAction} />}
       {usesWebProfileActions && webProfileActionError && <p role="alert" className="px-3 py-2 text-sm text-[var(--text-secondary)]">{webProfileActionError}</p>}
       {canDismissMobileProfile && <ScreenBack action={dismissProfile}><span /></ScreenBack>}
       {startHereSelection && <DeferredSurfaceOwnerContext.Provider value={{ active: true, onClose: closeStartHere }}><Suspense fallback={null}><StartHereDialog profile={profile} project={startHereSelection} onClose={closeStartHere} /></Suspense></DeferredSurfaceOwnerContext.Provider>}
-      {shareOpen && <DeferredSurfaceOwnerContext.Provider value={{ active: true, onClose: closeShare }}><Suspense fallback={null}><ProfileShareDialog profile={profile} counts={{ followers, following }} owner={showsOwnerTools} automatic={shareAuto} onBeforeShare={onBeforeShare} onClose={closeShare} /></Suspense></DeferredSurfaceOwnerContext.Provider>}
+      {shareOpen && !mobileVisitorHeader && <DeferredSurfaceOwnerContext.Provider value={{ active: true, onClose: closeShare }}><Suspense fallback={null}><ProfileShareDialog profile={profile} counts={{ followers, following }} owner={showsOwnerTools} automatic={shareAuto} onBeforeShare={onBeforeShare} onClose={closeShare} /></Suspense></DeferredSurfaceOwnerContext.Provider>}
       {!isMobile && !webVisitorHeader && searchReturn && !isSharedView && <ScreenBack visibleOnMobile action={() => navigate(searchReturn)}><button type="button" data-search-back="" onClick={() => navigate(searchReturn)} aria-label="Back to search" className="flex min-h-11 items-center gap-2 px-4 py-2 text-[14px] text-[var(--text-primary)] focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"><InterfaceIcon icon={ArrowLeftIcon} mirroredInRtl /><span className="hidden sm:inline">Back</span></button></ScreenBack>}
       <div {...profilePress} data-profile-header="" data-mobile-project-header-preview={isMobileProject && mobileProjectIndexOpen ? '' : undefined} className={isWebWorkspace || (isMobileProject && !mobileProjectIndexOpen) ? 'hidden' : 'profile-header-region contents'}>
       {isMobile && showConnectionBack && !canDismissMobileProfile && <ScreenBack visibleOnMobile action={backToConnections}><button type="button" data-connections-back="" onClick={backToConnections} aria-label={`Back to ${connectionList}`} className="flex min-h-11 items-center gap-2 px-4 py-2 text-[14px] text-[var(--text-primary)] focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"><InterfaceIcon icon={ArrowLeftIcon} mirroredInRtl /><span className="hidden sm:inline">Back</span></button></ScreenBack>}
       {canDismissMobileProfile && !mobileVisitorHeader && <div className="profile-return-navigation"><button type="button" className="profile-return-back" aria-label="Back to previous screen" onClick={dismissProfile}><InterfaceIcon icon={ArrowLeftIcon} mirroredInRtl /></button></div>}
-      {mobileVisitorHeader && <div className="mobile-profile-action-bar">
+      {mobileVisitorHeader && <div data-mobile-profile-leading-controls=""><div className="mobile-profile-action-bar">
         {canDismissMobileProfile && <button type="button" className="mobile-profile-action-back" aria-label="Back to previous screen" onClick={dismissProfile}><InterfaceIcon icon={ArrowLeftIcon} mirroredInRtl /></button>}
         {visitorActions}
-      </div>}
+      </div></div>}
       <header className="profile-compact-header" data-expanded={isMobileToolsOpen || undefined}>
         <ProfileIdentityAndLinks profile={profile} displayName={displayName} links={profileLinks} showLinks={false} avatarPriority={isSharedView}
           nameActions={mobileVisitorHeader && screenActive && !mobileProjectSelected && canOpenProfileActions ? <div data-inline-screen-actions=""><MobileContextButton /></div> : undefined}
-          profileView={mobileVisitorHeader ? undefined : profileView}
+          profileView={profileView}
+          collapseControls={mobileVisitorHeader}
           summaryCounts={isMobile ? undefined : summaryCounts} />
         {isReorderingProjects && isMobile && <div data-profile-reorder-controls="" className="mobile-profile-reorder-actions" aria-label="Project order">
           <Button variant="secondary" disabled={projectOrder.isSaving} onClick={cancelReordering}>Cancel</Button>
@@ -955,7 +979,6 @@ export function UserProfilePage({
         </div>
       </header>}
 
-      {mobileVisitorHeader && profileView && <div className="mobile-profile-view-navigation">{profileView}</div>}
       {isMobile && isJourney && <div className="timeline-header-controls" ref={setTimelineToolbarHost} />}
       {isMobileWall && !isSharedView && !isReorderingProjects && <DensitySeparator columns={columnsPerRow} onChange={density.setColumns} onPreview={density.previewColumns} label="Profile content per row" />}
       </MobileProfileHeaderDetails>

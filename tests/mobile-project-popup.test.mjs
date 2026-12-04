@@ -66,6 +66,29 @@ test('owner actions invoke the existing editor and confirmation callbacks after 
  assert.equal(nodes(unavailable).filter(n=>n.type==='button').length,0);
 });
 
+test('consolidated desktop owner commands dismiss the information popup before running their original callback', () => {
+ const labels = ['Reads','Use as Start here','Use in Then/Now','Reposition preview…','Edit description…'];
+ const calls = [];
+ const actions = labels.map((label, index) => ({id:String(index),label,onAction:()=>calls.push(label)}));
+ const {tree,OwnerActions} = render(false,true,{additionalOwnerActions:actions});
+ assert.equal(tree.props.optionsContent.props.additionalActions,actions);
+ const menu = OwnerActions({...tree.props.optionsContent.props,onClose:()=>calls.push('close')});
+ const buttons = nodes(menu).filter(node=>node.type==='button');
+ assert.deepEqual(buttons.map(node=>node.props.children),labels);
+ for(const button of buttons) {
+  button.props.onClick();
+  assert.deepEqual(calls.splice(0),['close',button.props.children]);
+ }
+});
+
+test('consolidated desktop callbacks cannot expose owner commands to public, guest or nonowner readers', () => {
+ const additionalOwnerActions = [{id:'reads',label:'Reads',onAction:()=>assert.fail('Unauthorized owner command')}];
+ for(const [shared,owner,authenticated] of [[true,true,true],[true,true,false],[false,false,true],[false,true,false]]) {
+  const {tree} = render(shared,owner,{additionalOwnerActions},authenticated);
+  assert.equal(tree.props.optionsContent,undefined);
+ }
+});
+
 test('cover details retain their description card without a generic project-options opener', () => {
  for (const shared of [false,true]) {
   const {tree,calls}=render(shared,false,{contextHandlers:{share(){},copy(){},saveProject(){}}});

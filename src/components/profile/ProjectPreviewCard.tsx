@@ -1,4 +1,4 @@
-import { MobileProjectPopup } from '../media/MobileProjectPopup';
+import { MobileProjectPopup, type ProjectPopupAction } from '../media/MobileProjectPopup';
 import type { ContextTarget } from '../../presentation/mobile/contextActions';
 import React, { lazy, Suspense, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -61,6 +61,8 @@ type Props = {
   metadataSecondary?: 'date' | 'creator' | 'none';
   metrics?: React.ReactNode;
   footerEnd?: React.ReactNode;
+  /** Consolidated WEB owner commands belong to the existing metadata popup. */
+  desktopOwnerActions?: ProjectPopupAction[];
   editor?: React.ReactNode;
   cover?: React.ReactNode;
   aspectRatio?: number;
@@ -70,7 +72,7 @@ type Props = {
 /** Packed artwork and compact metadata share a frame; hover details stay outside row sizing. */
 export function ProjectPreviewCard({ active = true, contextHandlers, onEditDescription, project, creator, onOpen, onOpenComments, onOpenCreator, onWarmCreator, creatorHref,
   label = `Open ${project.title}`, contentTypeLabel, href, onCollapse, className = '', sizes, priority = false, showCoverLoading, preferCatalogueThumbnail, videoCoverAutoplay, deferDesktopDetails = false, disabled = false,
-  showEngagementMetrics = true, showCreator = true, showMobileMetadata = false, metadataSecondary = 'date', metrics, footerEnd, editor, cover, aspectRatio, sharedCoverFallback = false, allowPdfFallback = true, allowVideoFallback = true }: Props) {
+  showEngagementMetrics = true, showCreator = true, showMobileMetadata = false, metadataSecondary = 'date', metrics, footerEnd, desktopOwnerActions, editor, cover, aspectRatio, sharedCoverFallback = false, allowPdfFallback = true, allowVideoFallback = true }: Props) {
   const [popupOpen, setPopupOpen] = useState(false);
   const [selection, setSelection] = useState({ projectId: project.id, position: getCataloguePagePosition(project.id) });
   useEffect(() => { if (!active) setPopupOpen(false); }, [active]);
@@ -165,7 +167,7 @@ export function ProjectPreviewCard({ active = true, contextHandlers, onEditDescr
       </div>
       {detailsButton}
     </div>}
-    {active && popupOpen && <MobileProjectPopup project={project} creator={creator} onEditDescription={onEditDescription} contextHandlers={contextHandlers} onClose={() => setPopupOpen(false)} onOpenComments={onOpenComments} />}
+    {active && popupOpen && <MobileProjectPopup project={project} creator={creator} onEditDescription={onEditDescription} contextHandlers={contextHandlers} additionalOwnerActions={!isMobile ? desktopOwnerActions : undefined} onClose={() => setPopupOpen(false)} onOpenComments={onOpenComments} />}
     {!isMobile && !inlinePages && hasExtension && <Suspense fallback={null}><ProjectPreviewExtension expanded={preview.expanded} creator={creator}
       projectId={project.id} creatorHref={creatorHref} onOpenCreator={onOpenCreator} onWarmCreator={onWarmCreator}
       onOpenComments={onOpenComments} showCreator={showExtensionCreator} showEngagementMetrics={showEngagementMetrics}
