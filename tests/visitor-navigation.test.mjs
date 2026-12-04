@@ -956,9 +956,15 @@ test('shared mobile Journey switch stays in every profile header and exits porta
   assert.ok(one(render(),'JourneyToggle'));
   assert.equal(render().props['data-web-profile-header'],undefined);
   const identity=nodes(render()).find(node=>node.props?.className?.includes('profile-identity-copy'));
-  assert.equal(one(identity,'JourneyToggle'),undefined,'The full name and city keep their identity column');
-  const navigation=nodes(render()).find(node=>node.props?.className==='mobile-shared-profile-navigation');
-  assert.ok(one(navigation,'JourneyToggle'),'The existing MOBILE tabs remain together below the profile links');
+  assert.equal(one(identity,'h1').props.children,'Creator','The full name remains in the identity column');
+  assert.equal(one(identity,'p').props.children,'London','The full city remains above the navigation');
+  const navigation=nodes(identity).find(node=>node.props?.className?.split(' ').includes('mobile-shared-profile-navigation'));
+  assert.ok(navigation.props.className.split(' ').includes('profile-identity-view'));
+  assert.ok(one(navigation,'JourneyToggle'),'The MOBILE tabs remain together inside the pinned identity');
+  const identityChildren=React.Children.toArray(identity.props.children);
+  assert.equal(identityChildren.findIndex(node=>node.props?.className?.split(' ').includes('mobile-shared-profile-navigation')),
+    identityChildren.findIndex(node=>node.type==='p')+1,'The navigation immediately follows the city');
+  assert.equal(one(one(render(),'MobileProfileHeaderDetails'),'JourneyToggle'),undefined,'The collapsing details do not contain the pinned tabs');
   assert.equal(nodes(render()).filter(node=>node.type==='JourneyToggle').length,1);
   assert.equal(button(render(), 'Profile options'), undefined);
   const tools=nodes(render()).find(node=>node.props?.id==='profile-navigation-tools');
