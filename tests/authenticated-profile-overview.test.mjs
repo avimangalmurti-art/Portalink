@@ -87,6 +87,7 @@ function harness({ projects = [project('bitmap', { cover_thumbnail: manifest('bi
     compilerOptions: { target: ts.ScriptTarget.ES2022 },
   }).outputText, {
     exports, requireSupabase: () => client,
+    readBlockedProfileIds: async () => new Set(), assertProfileBlockReadCurrent() {},
     ...sourceModule('src/features/publishing/firstProject.ts'), ...sourceModule('src/features/journey/journey.ts'),
     ...sourceModule('src/features/employer/employer.ts'), ...covers, ...hierarchy,
     PROJECT_MEDIA_BUCKET: 'project-media', MAX_PAGES_PER_ROW: 8, MIN_PAGES_PER_ROW: 1,
