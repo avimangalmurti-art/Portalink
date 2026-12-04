@@ -2,6 +2,7 @@ import type { MessagingService } from '../interfaces';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import type { ConversationPage, DirectMessage, MessageAttachment, MessageCursor, MessagePage, MessageParticipant, MessageReaction, MessagingPreferences } from '../../types/messages';
 import { requireSupabase } from './client';
+import { notifyProfileBlockChanged } from '../../features/profile/profileBlockEvents';
 
 type ConversationRow = {
   id: string;
@@ -66,6 +67,13 @@ async function viewerProfileId(): Promise<string> {
   const { data, error } = await requireSupabase().from('profiles').select('id').eq('account_id', authData.session.user.id).single();
   if (error || !data) throw new Error('Create your profile before using messages.');
   return (data as { id: string }).id;
+}
+
+function profileBlockTarget(value: string): string {
+  if (typeof value !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value.trim())) {
+    throw new Error('Choose a valid creator.');
+  }
+  return value.trim().toLowerCase();
 }
 
 function publicMessageError(error: { code?: string; message?: string } | null | undefined, fallback: string): Error {
@@ -205,6 +213,36 @@ async function readConversationSummaries(options: { conversationId?: string; con
 }
 
 export const supabaseMessagingService: MessagingService = {
+  async isProfileBlocked(otherProfileId) {
+    const targetId = profileBlockTarget(otherProfileId);
+    const viewerId = await viewerProfileId();
+    if (targetId === viewerId.toLowerCase()) throw new Error('You cannot block your own profile.');
+    try {
+      const { data, error } = await requireSupabase().from('direct_message_blocks')
+        .select('blocked_profile_id').eq('blocker_profile_id', viewerId).eq('blocked_profile_id', targetId).maybeSingle();
+      if (error) throw error;
+      return Boolean(data);
+    } catch {
+      throw new Error('Block status could not be loaded. Try again.');
+    }
+  },
+
+  async blockProfile(otherProfileId) {
+    const targetId = profileBlockTarget(otherProfileId);
+    const viewerId = await viewerProfileId();
+    if (targetId === viewerId.toLowerCase()) throw new Error('You cannot block your own profile.');
+    try {
+      const { error } = await requireSupabase().from('direct_message_blocks').upsert(
+        { blocker_profile_id: viewerId, blocked_profile_id: targetId },
+        { onConflict: 'blocker_profile_id,blocked_profile_id', ignoreDuplicates: true },
+      );
+      if (error) throw error;
+    } catch {
+      throw new Error('This creator could not be blocked. Try again.');
+    }
+    notifyProfileBlockChanged({ viewerProfileId: viewerId, targetProfileId: targetId, blocked: true });
+  },
+
   async listBlockedPeople() {
     const viewerId = await viewerProfileId();
     const { data, error } = await requireSupabase().from('direct_message_blocks')
@@ -223,6 +261,7 @@ export const supabaseMessagingService: MessagingService = {
     const { error } = await requireSupabase().from('direct_message_blocks').delete()
       .eq('blocker_profile_id', viewerId).eq('blocked_profile_id', otherProfileId);
     if (error) throw publicMessageError(error, 'This person could not be unblocked. Try again.');
+    notifyProfileBlockChanged({ viewerProfileId: viewerId, targetProfileId: otherProfileId, blocked: false });
   },
 
   async listConversations(options = {}) {
@@ -567,6 +606,7 @@ export const supabaseMessagingService: MessagingService = {
     const client = requireSupabase();
     const { error } = await client.from('direct_message_blocks').upsert({ blocker_profile_id: profileId, blocked_profile_id: conversation.participant.id }, { onConflict: 'blocker_profile_id,blocked_profile_id' });
     if (error) throw publicMessageError(error, 'This creator could not be blocked.');
+    if (conversation.participant.id) notifyProfileBlockChanged({ viewerProfileId: profileId, targetProfileId: conversation.participant.id, blocked: true });
     const archived = await client.from('direct_conversation_states').upsert({ conversation_id: conversationId, profile_id: profileId, archived_at: new Date().toISOString() }, { onConflict: 'conversation_id,profile_id' });
     if (archived.error && !isMissingMessagingUpgrade(archived.error)) throw publicMessageError(archived.error, 'This creator was blocked, but the conversation could not be hidden.');
   },

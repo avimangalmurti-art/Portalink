@@ -2005,6 +2005,13 @@
   padding-top: 0;
 }
 
+/* Stop profile overviews at the document edge without removing their safe inset.
+   Retained screens, shared catalogues and project previews do not own this rule. */
+html:has(#root .codex-shell[data-presentation='mobile']:not([data-public-portfolio], .shared-portalink-shell) .app-screen-layer.screen-active:not([aria-hidden='true'], [data-mobile-screen-retained]) [data-profile-page] > .profile-header-region:not(.hidden, [data-mobile-project-header-preview])),
+body:has(#root .codex-shell[data-presentation='mobile']:not([data-public-portfolio], .shared-portalink-shell) .app-screen-layer.screen-active:not([aria-hidden='true'], [data-mobile-screen-retained]) [data-profile-page] > .profile-header-region:not(.hidden, [data-mobile-project-header-preview])) {
+  overscroll-behavior-y: none;
+}
+
 #root .codex-shell[data-presentation='mobile'] :is(.profile-header-region, .mobile-home-search-header) {
   display: block;
   position: sticky;
@@ -5946,16 +5953,16 @@ body:has(#root .codex-shell[data-presentation='mobile'] .app-screen-layer.screen
   padding-block: 0;
 }
 
-/* Profile return shares the identity band without reserving a separate row. */
+/* Own-profile return controls share one row above the unobstructed identity. */
 #root .codex-shell[data-presentation='mobile'] .profile-return-navigation {
   flex: none;
-  height: 0;
+  height: 52px;
 }
 #root .codex-shell[data-presentation='mobile'] .profile-return-back {
   position: fixed;
-  top: var(--safe-area-top, env(safe-area-inset-top, 0px));
-  inset-inline-start: auto;
-  inset-inline-end: var(--mobile-navigation-inset-end);
+  top: var(--mobile-screen-action-top);
+  inset-inline-start: var(--mobile-navigation-inset-start);
+  inset-inline-end: auto;
   z-index: 55;
   display: grid;
   place-items: center;
