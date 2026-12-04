@@ -2,6 +2,7 @@ import type { PublicPortalPage } from '../../types/portals';
 import { requireSupabase } from './client';
 import { requireDirectoryAccount } from './requireDirectoryAccount';
 import { normalizePublicAppearance } from '../../utils/publicAppearance';
+import { readBlockedProfileIds, assertProfileBlockReadCurrent } from './profileBlockVisibility';
 
 const PAGE_SIZE = 48;
 
@@ -16,6 +17,7 @@ type PublicPortalRow = {
 /** Discover public portals without loading projects, drafts, attachments or private arrangements. */
 export async function listPublicPortals(query = '', offset = 0): Promise<PublicPortalPage> {
   await requireDirectoryAccount();
+  const blocked = await readBlockedProfileIds();
   const start = Number.isFinite(offset)
     ? Math.min(Number.MAX_SAFE_INTEGER - PAGE_SIZE, Math.max(0, Math.floor(offset))) : 0;
   const term = query.trim().slice(0, 80);
@@ -25,9 +27,11 @@ export async function listPublicPortals(query = '', offset = 0): Promise<PublicP
     // RLS also permits owners/followers to see private work. Discovery is stricter.
     .eq('profiles.is_private', false);
   if (term) request = request.ilike('label', `%${term.replace(/[\\%_]/g, char => `\\${char}`)}%`);
+  if (blocked.size) request = request.not('profile_id', 'in', `(${[...blocked].join(',')})`);
   const { data, error } = await request.order('label').order('id').range(start, start + PAGE_SIZE);
   if (error) throw new Error('Portals could not be loaded. Please try again.');
   const rows = (data ?? []) as unknown as PublicPortalRow[];
+  assertProfileBlockReadCurrent(blocked);
   return {
     items: rows.slice(0, PAGE_SIZE).map(row => ({
       id: row.id, profileId: row.profile_id, label: row.label, iconName: row.icon_name || undefined,
