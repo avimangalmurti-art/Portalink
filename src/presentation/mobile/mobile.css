@@ -5547,12 +5547,18 @@ html:has(.codex-shell[data-presentation='mobile'] :is([role='dialog'], [role='al
 }
 
 /* Messages paints its grey action surface in the ellipsis button's own frame. */
+#root .codex-shell[data-presentation='mobile'] [data-inbox-controls] .mobile-screen-action-row {
+  grid-template-columns: minmax(0, 1fr) 44px;
+}
 #root .codex-shell[data-presentation='mobile'] [data-inbox-controls] [data-inline-screen-actions] {
   display: grid;
   place-items: center;
+  width: 44px;
+  min-width: 44px;
+  flex-basis: 44px;
   height: 44px;
   min-height: 44px;
-  border-radius: 14px;
+  border-radius: var(--ui-icon-radius, 50%);
   -webkit-tap-highlight-color: transparent;
 }
 #root .codex-shell[data-presentation='mobile'] [data-inbox-controls] [data-inline-screen-actions] .mobile-context-slot {
