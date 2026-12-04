@@ -282,9 +282,13 @@ function ProfileProjectTile({
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
   const menuFocus = useMenuFocus({ open: isMenuOpen, menuRef, triggerRef: menuTriggerRef, onOpen: () => setIsMenuOpen(true), onClose: () => setIsMenuOpen(false) });
   const hasOwnerActions = Boolean(onEditDescription || onEditProject || onRepositionPreview);
-
-
-
+  const desktopOwnerActions = showCreator && showMobileMetadata ? [
+    { id: 'reads', label: 'Reads', onAction: onReads },
+    { id: 'start-here', label: 'Use as Start here', onAction: onUseAsStartHere },
+    { id: 'then-now', label: 'Use in Then/Now', onAction: onUseInThenNow },
+    { id: 'reposition', label: 'Reposition preview…', onAction: onRepositionPreview },
+    { id: 'description', label: 'Edit description…', onAction: onEditDescription },
+  ].flatMap(action => action.onAction ? [{ ...action, onAction: action.onAction }] : []) : undefined;
   const runAction = (action: (() => void) | undefined) => {
     setIsMenuOpen(false);
     action?.();
@@ -299,13 +303,14 @@ function ProfileProjectTile({
       priority={isSharedView ? 'viewport' : undefined}
       showCreator={showCreator}
       showMobileMetadata={showMobileMetadata}
+      desktopOwnerActions={desktopOwnerActions}
       metadataSecondary={metadataSecondary}
       onCollapse={() => setIsMenuOpen(false)}
       disabled={disabled || Boolean(descriptionEditor)} showEngagementMetrics={showEngagementMetrics}
       creatorHref={isSharedView ? buildPath('sharedProfile', { profileId: creator.id }) : buildPath('profile', { profileId: creator.id })}
       sizes="(min-width: 1100px) 24vw, (min-width: 700px) 33vw, 92vw"
       editor={descriptionEditor ? <ProfileDescriptionEditor projectTitle={project.title} editor={descriptionEditor} /> : undefined}
-        footerEnd={hasOwnerActions && !descriptionEditor ? <span className="relative inline-flex items-center">
+        footerEnd={hasOwnerActions && !descriptionEditor && (!showCreator || !showMobileMetadata) ? <span className="relative inline-flex items-center">
             <button ref={menuTriggerRef} onKeyDown={menuFocus.onTriggerKeyDown} type="button" data-borderless-control="" aria-label={`Edit ${project.title}`} title="Project options" aria-haspopup="menu" aria-expanded={isMenuOpen} onClick={() => setIsMenuOpen((open) => !open)} className="shape-compact inline-flex h-5 w-6 items-center justify-center border-0 bg-transparent p-0 text-[var(--accent-text)] shadow-none focus:outline-none">
               <InterfaceIcon icon={MoreHorizontalIcon} size="sm" weight="medium" />
             </button>
