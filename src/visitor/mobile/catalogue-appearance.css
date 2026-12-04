@@ -1,5 +1,18 @@
 /* The portal stays inside the public app-shell so its current appearance tokens
    and the existing public preference state apply without a separate theme. */
+/* The root retains the modal scroll lock. Clipping the body without creating a
+   scroll container keeps the pinned identity and its menu anchor in place.
+   Reserve any existing scrollbar gutter so the artwork cannot reflow on open. */
+html:has(#root .codex-shell[data-public-portfolio][data-presentation='mobile'] .mobile-catalogue-appearance) {
+  scrollbar-width: auto;
+  scrollbar-gutter: stable;
+}
+html:has(#root .codex-shell[data-public-portfolio][data-presentation='mobile'] .mobile-catalogue-appearance)::-webkit-scrollbar {
+  display: block;
+}
+html:has(#root .codex-shell[data-public-portfolio][data-presentation='mobile'] .mobile-catalogue-appearance) body {
+  overflow: clip;
+}
 .codex-shell[data-public-portfolio][data-presentation='mobile'] .mobile-catalogue-appearance-trigger {
   display: grid;
   place-items: center;
