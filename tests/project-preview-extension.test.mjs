@@ -30,7 +30,7 @@ const allColumns = Array.from({ length: 13 }, (_, index) => index + 1);
 function cardHarness(presentation = 'mobile', inlineContent = {}) {
   const imports = [];
   const contentRequests = [];
-  let expanded = false, lazyFactory, opened = 0, details = 0;
+  let expanded = false, lazyFactory, opened = 0, details = 0, popupOpen = false;
   let inline = false;
   let columns = 13;
   const positions = new Map();
@@ -38,7 +38,7 @@ function cardHarness(presentation = 'mobile', inlineContent = {}) {
   const { ProjectPreviewCard } = load('ProjectPreviewCard', name => {
     imports.push(name);
     if (name === 'framer-motion' || name === './PreviewCreatorName') assert.fail('A bitmap card must not import animated attribution');
-    if (name === 'react') return { ...React, useState: initial => [initial, next => { if (next === true) details++; }], lazy: factory => { lazyFactory = factory; return LazyExtension; }, useEffect: () => undefined };
+    if (name === 'react') return { ...React, useState: initial => [typeof initial === 'boolean' ? popupOpen : initial, next => { if (typeof initial === 'boolean') popupOpen = next; if (next === true) details++; }], lazy: factory => { lazyFactory = factory; return LazyExtension; }, useEffect: () => undefined };
     if (name === 'react-router-dom') return { Link: 'link' };
     if (name === 'lucide-react') return { MoreHorizontalIcon: 'horizontal-dots', InfoIcon: 'info-circle' };
     if (name === './ProjectPageBrowsingContext') return { useInlineProjectPages: () => inline, useProjectPreviewColumns: () => inline ? 1 : columns };
@@ -56,6 +56,7 @@ function cardHarness(presentation = 'mobile', inlineContent = {}) {
     if (name.endsWith('/projectPresentation')) return { getProjectAspectRatio: () => 0.75, getProjectCoverPreview: () => undefined };
     if (name.endsWith('/projectContinuity')) return { projectContinuityStyle: () => ({}), getProjectContinuityArtwork: () => project.cover, beginProjectContinuity() {} };
     if (name.endsWith('/ProjectCover')) return { ProjectCover: 'cover' };
+    if (name.endsWith('/MobileProjectPopup')) return { MobileProjectPopup: 'project-popup' };
     if (name === './CreatorAvatar') return { CreatorAvatar: 'creator-avatar' };
     if (name === './ProjectHoverDetails') return { ProjectHoverDetails: 'details' };
     if (name === './ProjectPreviewExtension') return { ProjectPreviewExtension: 'loaded-extension' };
@@ -367,6 +368,25 @@ test('every WEB density keeps opted-in title/date and one footer details control
       assert.equal(textContent(undated).includes('·'), false);
       assert.equal(nodes(undated).some(node => node.props.className === 'mobile-project-info-meta'), false);
     }
+  }
+});
+
+test('the retained card details control isolates its click and forwards consolidated owner commands only on WEB', () => {
+  const actions = [{ id: 'reads', label: 'Reads', onAction() {} }];
+  for (const presentation of ['web', 'mobile']) {
+    const h = cardHarness(presentation); h.setColumns(3);
+    const props = { showMobileMetadata: true, showCreator: false, showEngagementMetrics: false, desktopOwnerActions: actions };
+    const tree = h.render(props), control = nodes(tree).find(detailsButton);
+    let prevented = 0, stopped = 0;
+    control.props.onClick({ preventDefault() { prevented++; }, stopPropagation() { stopped++; } });
+    assert.equal(prevented, 1); assert.equal(stopped, 1); assert.equal(h.openCount(), 0);
+    const opened = h.render(props);
+    assert.equal(nodes(opened).filter(detailsButton).length, 1);
+    assert.equal(nodes(opened).find(detailsButton).props['aria-expanded'], true);
+    const popup = nodes(opened).find(node => node.type === 'project-popup');
+    assert.ok(popup); assert.equal(popup.props.additionalOwnerActions, presentation === 'web' ? actions : undefined);
+    popup.props.onClose();
+    assert.equal(nodes(h.render(props)).some(node => node.type === 'project-popup'), false);
   }
 });
 
