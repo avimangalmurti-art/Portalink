@@ -78,7 +78,7 @@ export function VisitorProfileGrid({ profile, categoryId, onOpen, onMessage, onB
       onToggle={() => appearanceControls.onReduceTranslucencyChange(!appearanceControls.reduceTranslucency)} />
   </div>;
   const name = <h1 tabIndex={isMobile ? -1 : undefined} className="cdx-panel-title min-w-0 truncate font-semibold" title={profile.name}>{profile.name}</h1>;
-  const mobileNavigation = isMobile && (showTimeline || openPortals) && <div className="mobile-shared-profile-navigation" data-shared-portal-tabs={openPortals ? '' : undefined}><JourneyToggle view={isJourney ? 'journey' : 'portfolio'} showTimeline={showTimeline}
+  const mobileNavigation = isMobile && (showTimeline || openPortals) && <div className="profile-identity-view mobile-shared-profile-navigation" data-shared-portal-tabs={openPortals ? '' : undefined}><JourneyToggle view={isJourney ? 'journey' : 'portfolio'} showTimeline={showTimeline}
     portalsButton={openPortals && <button type="button" data-shared-drawer-opener="" aria-haspopup="dialog" aria-controls="mobile-shared-profile-navigation" onClick={openPortals}>Portals</button>}
     onChange={view => {
       if (view === 'portfolio') onLeaveTimeline?.();
@@ -106,6 +106,7 @@ export function VisitorProfileGrid({ profile, categoryId, onOpen, onMessage, onB
                 highContrast={appearanceControls.highContrast} onHighContrastChange={appearanceControls.onHighContrastChange}
                 active={active} scope={profile.id} />}</div> : name}
               {profile.location && <p className="mt-0.5 truncate text-[12px] font-medium leading-[1.2] text-[var(--text-secondary)]">{profile.location}</p>}
+              {mobileNavigation}
             </div>
           </div>
         </div>
@@ -118,7 +119,6 @@ export function VisitorProfileGrid({ profile, categoryId, onOpen, onMessage, onB
             onMessage={onMessage} profileAudio={{ profileId: profile.id, accountId: auth.user?.id ?? null, profileAvatar: profile.avatar, editable: false, active: active && !auth.isInitializing && !categoryId && !portalsView }} /></div>
         </div>
       </header>}
-      {mobileNavigation}
       {isMobile && isJourney && <div className="timeline-header-controls" ref={setTimelineToolbarHost} />}
       {isMobile && imageCatalogue && <DensitySeparator columns={density.columns} onChange={density.setColumns} onPreview={density.previewColumns} label="Projects per row" />}
       </MobileProfileHeaderDetails>

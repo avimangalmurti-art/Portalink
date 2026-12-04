@@ -19,29 +19,18 @@ import { ResponsiveImage } from '../ui/ResponsiveImage';
 export function CommentThreadView({
   comments,
   projectTitle,
-  isOwner = false
+  isOwner = false,
+  mobileSheet = false
 
 
 
-}: {comments: ProjectCommentsLifecycle;projectTitle: string;isOwner?: boolean;}) {
+}: {comments: ProjectCommentsLifecycle;projectTitle: string;isOwner?: boolean;mobileSheet?: boolean;}) {
   const topLevelPending = comments.pending.filter((item) => item.parentId === null);
   // One rhythm throughout: heading to field, field to button, comment to
   // comment all sit on the same 10px step, so no gap reads as a section break
   // that is not one.
-  return <section aria-label={`Comments on ${projectTitle}`} className="flex w-full flex-col gap-2.5">
-      {/* A section label, not a control: no glyph, flush to the leading edge. The
-         count is only appended once the read has actually returned one. */}
-      <header>
-        <h3 className="text-left text-[13px] font-semibold text-[var(--text-primary)]">
-          Comment section{comments.phase === 'ready' && comments.totalCount > 0 ? ` (${comments.totalCount})` : ''}
-        </h3>
-      </header>
-
-      {/* Writing is offered to everyone: a guest's press opens the sign-in gate,
-         which is more useful than an inert box with no explanation. */}
-      <Composer state={comments.composer} label={`Add a comment on ${projectTitle}`} placeholder="Add a comment" submitLabel="Post" onChange={comments.setBody} onSubmit={comments.submit} />
-
-      {comments.phase === 'loading' ? <p role="status" className="flex items-center gap-2 text-[12px] text-[var(--text-secondary)]">
+  const composer = <Composer state={comments.composer} label={`Add a comment on ${projectTitle}`} placeholder="Add a comment" submitLabel="Post" onChange={comments.setBody} onSubmit={comments.submit} />;
+  const thread = comments.phase === 'loading' ? <p role="status" className="flex items-center gap-2 text-[12px] text-[var(--text-secondary)]">
           <Loader2Icon className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
           Loading comments…
         </p> : comments.phase === 'error' ? <p role="alert" className="flex items-center gap-1.5 text-[12px] leading-relaxed text-[var(--text-primary)]">
@@ -67,7 +56,20 @@ export function CommentThreadView({
                 </ul>}
             </li>)}
           {topLevelPending.map((item) => <li key={item.localId}><PendingRow body={item.body} /></li>)}
-        </ul>}
+        </ul>;
+  return <section aria-label={`Comments on ${projectTitle}`} data-comments-thread-sheet={mobileSheet || undefined} className="flex w-full flex-col gap-2.5">
+      {/* The desktop/inline conversation retains its heading and composer order. */}
+      <header>
+        <h3 className="text-left text-[13px] font-semibold text-[var(--text-primary)]">
+          Comment section{comments.phase === 'ready' && comments.totalCount > 0 ? ` (${comments.totalCount})` : ''}
+        </h3>
+      </header>
+      {/* The same composer keeps its lifecycle and draft; only the mobile sheet
+         places it below an independently scrolling conversation. */}
+      {mobileSheet ? <>
+        <div data-comments-thread-scroll="">{thread}</div>
+        <div data-comments-thread-composer="">{composer}</div>
+      </> : <>{composer}{thread}</>}
     </section>;
 }
 function CommentRow({
