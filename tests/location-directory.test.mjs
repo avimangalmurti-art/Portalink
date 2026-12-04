@@ -324,16 +324,17 @@ function productionFeedHarness({ errorTable, user = { id: 'reader' } } = {}) {
   const { requireDirectoryAccount } = sourceModule('src/services/supabase/requireDirectoryAccount.ts', {
     './client': { requireSupabase: () => client },
   });
-  const exports = {};
+  const exports = {}, blockedSnapshot = new Set();
   const helpers = ['visibleCategoryIdsForProfiles', 'projectIdsForProfiles', 'projectViewsForIds'].map(serviceFunction).join('\n');
   vm.runInNewContext(ts.transpileModule(`${helpers}\nexports.service={${serviceMethod(serviceSource, 'supabaseDiscoveryService', 'listLocationProjects')}}`, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText, {
     exports, requireDirectoryAccount, requireSupabase: () => client, locationDirectory: directoryRequests.client,
+    readBlockedProfileIds: async () => blockedSnapshot, assertProfileBlockReadCurrent: snapshot => assert.equal(snapshot, blockedSnapshot),
     profileMatchesPlace: directory.profileMatchesPlace, creatorLocationMatches: placement.creatorLocationMatches,
     supabaseProjectService: { async listProjectViews(ids) {
       hydrated.push(...ids);
-      return [...ids].reverse().map(id => ({ project: { id } }));
+      return [...ids].reverse().map(id => ({ project: { id }, creator: { id: rows.projects.find(row => row.id === id).profile_id } }));
     } },
   });
   return { service: exports.service, queries, hydrated, directoryRequests: directoryRequests.calls };

@@ -1628,6 +1628,21 @@ export const mockNotificationService: NotificationService = {
     return () => undefined;
   }
 };
+/** Prototype-only profile block edges, scoped to the real prototype viewer.
+ * Reloading clears them; no conversation or durable backend is simulated. */
+const prototypeProfileBlocks = new Map<Id, Set<Id>>();
+function prototypeMessagingViewer(): Id {
+  const session = readPrototypeSession();
+  if (!session?.user.id) throw new Error('Sign in to use messages.');
+  if (!session.user.profileId) throw new Error('Create your profile before using messages.');
+  return session.user.profileId;
+}
+function prototypeBlockTarget(value: string, viewerId: Id): Id {
+  if (typeof value !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,127}$/i.test(value.trim())) throw new Error('Choose a valid creator.');
+  const targetId = value.trim();
+  if (targetId === viewerId) throw new Error('You cannot block your own profile.');
+  return targetId;
+}
 export const mockMessagingService: MessagingService = {
   async listConversations() {
     return resolve({ conversations: [], nextOffset: null });
@@ -1690,8 +1705,33 @@ export const mockMessagingService: MessagingService = {
   async archiveConversation() {
     return resolve(undefined);
   },
-  async listBlockedPeople() { return resolve([]); },
-  async unblockParticipant() { return resolve(undefined); },
+  async isProfileBlocked(otherProfileId) {
+    const viewerId = prototypeMessagingViewer();
+    const targetId = prototypeBlockTarget(otherProfileId, viewerId);
+    return resolve(prototypeProfileBlocks.get(viewerId)?.has(targetId) ?? false);
+  },
+  async blockProfile(otherProfileId) {
+    const viewerId = prototypeMessagingViewer();
+    const targetId = prototypeBlockTarget(otherProfileId, viewerId);
+    if (!findProfileById(targetId)) throw new Error('This creator could not be blocked. Try again.');
+    const blocked = prototypeProfileBlocks.get(viewerId) ?? new Set<Id>();
+    blocked.add(targetId);
+    prototypeProfileBlocks.set(viewerId, blocked);
+    return resolve(undefined);
+  },
+  async listBlockedPeople() {
+    const viewerId = prototypeMessagingViewer();
+    return resolve([...(prototypeProfileBlocks.get(viewerId) ?? [])].map(id => {
+      const person = findProfileById(id);
+      return { id, name: person?.name ?? 'Blocked person', handle: person?.handle ?? '', avatar: person?.avatar ?? '' };
+    }));
+  },
+  async unblockParticipant(otherProfileId) {
+    const viewerId = prototypeMessagingViewer();
+    const targetId = prototypeBlockTarget(otherProfileId, viewerId);
+    prototypeProfileBlocks.get(viewerId)?.delete(targetId);
+    return resolve(undefined);
+  },
   async blockParticipant() {
     return resolve(undefined);
   },

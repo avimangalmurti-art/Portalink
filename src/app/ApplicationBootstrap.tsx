@@ -49,8 +49,8 @@ function readSharedViewerProfileId(): string | null {
 /**
  * Restore the session alongside startup. Each presentation owns its opening;
  * signed-out visitors then see the existing account choices.
- * Both platform openings prepare Home beneath the animation. MOBILE also waits
- * for its visible artwork; WEB retains its existing feed-and-shell boundary.
+ * Both platform openings prepare Home beneath the animation. MOBILE releases
+ * once the feed and shell are usable; media continues loading progressively.
  */
 export function ApplicationBootstrap() {
   const auth = useAuth();
@@ -286,8 +286,7 @@ export function ApplicationBootstrap() {
           } : undefined} /> : null}
       </AnimatePresence>
       {!showMobileStartup && (selectingIntro || (isSharedView || timedIntroEnded) && auth.isInitializing) && (selectingIntro && openingPresentation === 'mobile'
-        ? <div data-mobile-startup-pending="" data-presentation="mobile" className="portalink-startup-wait fixed inset-0 z-[1000] min-h-[100dvh] w-full" role="status" aria-label="Loading Portalink"
-            style={{ backgroundColor: document.documentElement?.dataset.appearance === 'dark' ? '#000' : '#fff' }} />
+        ? <StartupArtwork data-mobile-startup-pending="" presentation="mobile" personOnly />
         : <StartupArtwork presentation={presentation} />)}
       {showHomeRetry && <div data-home-startup-retry="" data-presentation={presentation} className="portalink-startup-wait fixed inset-0 z-[1000] grid min-h-[100dvh] place-items-center bg-[var(--surface-canvas)]"><ErrorState title="Home could not finish loading" description="Check your connection and try again." onRetry={retryHome} /></div>}
       {canReopenHome && !plainHome && foregroundOpening !== null && foregroundOpening.from === locationKey && <Navigate replace to={routes.home.path} />}

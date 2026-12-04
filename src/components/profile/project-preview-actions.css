@@ -144,6 +144,18 @@
 
 /* Follow each packed card's width as density changes, without JS measurement.
    Readability and click-target limits keep the extremes usable. */
+#root .codex-shell[data-presentation='web'] .project-preview-card .mobile-project-info-menu {
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+#root .codex-shell[data-presentation='web'] .project-preview-card .mobile-project-info-copy {
+  margin-inline-end: 0;
+  padding-inline-end: min(32px, 50%);
+}
+#root .codex-shell[data-presentation='web'] .project-preview-card .mobile-project-info-copy :is(.mobile-project-info-title, .mobile-project-info-meta) {
+  padding-inline-end: 0;
+}
 #root .codex-shell[data-presentation='web'] .project-preview-card {
   container-type: inline-size;
 }
