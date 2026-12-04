@@ -279,6 +279,8 @@
           aspect-ratio: 576 / 852;
           container-type: inline-size;
           pointer-events: none;
+          /* Centre the visible person, not the heading's empty atlas area. */
+          transform: translate(1.4756944444%, -22.4765258216%);
         }
         #portalink-preboot .portalink-mobile-preboot-poster { z-index: 2; background: transparent; }
         #portalink-preboot .portalink-mobile-preboot-poster[data-mobile-startup-theme='dark'],
@@ -353,6 +355,9 @@
       html:root[data-appearance='dark'] :is(#portalink-preboot, .portalink-startup-poster) > .portalink-startup-artwork > img[data-mobile-startup-theme='dark'] { display: block; }
       @media (max-width: 639px) {
         .portalink-startup-artwork { width: min(calc(100vw - 76px), 344px, calc(86svh * .676)); }
+        .portalink-startup-poster[data-mobile-startup-pending] > .portalink-startup-artwork {
+          transform: translate(1.4756944444%, -22.4765258216%);
+        }
       }
       html:root #portalink-preboot[data-startup-selecting] .portalink-preboot-media,
       html:root #portalink-preboot[data-startup-selecting] .portalink-mobile-preboot,

@@ -9,6 +9,7 @@ const { MOBILE_SPLASH_HANDOFF_MS: HANDOFF, MOBILE_SPLASH_LAND_MS: LAND,
   MOBILE_SPLASH_MORPH_MS: MORPH, MOBILE_SPLASH_END_MS: END,
   MOBILE_SPLASH_HOLD_MS: HOLD, MOBILE_SPLASH_SPIN_MS: SPIN, MOBILE_SPLASH_THROW_MS: THROW,
   MOBILE_SPLASH_FLIGHT_MS: FLIGHT,
+  MOBILE_SPLASH_SETTLE_MS: SETTLE, MOBILE_SPLASH_SETTLE_DEGREES: SETTLE_DEGREES,
   MOBILE_SPLASH_ASSET_TIMEOUT_MS: DEADLINE, mobileSplashStage, mobileSplashScene, mobileSplashPoint } = motion;
 const FRAME = SPIN / 16;
 const PENDING_FRAME_THREE = 3.5 * FRAME;
@@ -27,16 +28,17 @@ function events() {
 
 // Execute the production component against controlled frames and native control
 // geometry. No real services, timers, browser requests or account data are used.
-function harness({ theme = 'light', reduced: initialReduced = false,
+function harness({ theme = 'light', reduced: initialReduced = false, nativeAnimation = false,
   target: initialTarget = { left: 67.46, top: 22, width: 16, height: 16 }, ...initialProps } = {}) {
-  const slots = [], images = [], frames = new Map(), timers = new Map(), focus = [], properties = new Map();
+  const slots = [], images = [], frames = new Map(), timers = new Map(), focus = [], properties = new Map(), animations = [];
+  const preference = { ...events(), matches: false };
   const document = { ...events(), hidden: false, documentElement: { dataset: { appearance: theme }, style: {
     setProperty: (name, value) => properties.set(name, value), removeProperty: name => properties.delete(name),
   } } };
-  const window = { ...events(), innerWidth: 420, innerHeight: 912 };
+  const window = { ...events(), innerWidth: 420, innerHeight: 912, matchMedia: () => preference };
   let now = 0, id = 0, cursor = 0, dirty = false, reduced = initialReduced, target = initialTarget;
   let effects = [], layouts = [], mounted = true, completed = 0, removed = 0, videoStopped = 0;
-  let stage = { left: 38, top: (912 - 508.8333333333333) / 2, width: 344, height: 508.8333333333333 };
+  let stage = mobileSplashStage(420, 912);
   const props = { onComplete: () => completed++, ...initialProps };
   const same = (a, b) => a && b && a.length === b.length && a.every((value, index) => Object.is(value, b[index]));
   const effect = (queue, callback, dependencies) => {
@@ -67,6 +69,16 @@ function harness({ theme = 'light', reduced: initialReduced = false,
   const button = { closest: () => target?.unsafe ? {} : null };
   let nativeFrame = { closest: () => button,
     getBoundingClientRect: () => ({ ...target, right: target.left + target.width, bottom: target.top + target.height }) };
+  Object.defineProperty(nativeFrame, 'offsetWidth', { get: () => target?.layoutWidth ?? target?.width });
+  if (nativeAnimation) nativeFrame.animate = (keyframes, options) => {
+    if (nativeAnimation === 'throw') throw new Error('Unsupported animation');
+    let resolve;
+    const animation = { keyframes, options, currentTime: 0, cancelled: false, paused: false,
+      finished: new Promise(done => { resolve = done; }),
+      cancel() { this.cancelled = true; resolve(); }, pause() { this.paused = true; }, play() { this.paused = false; },
+      finish() { resolve(); } };
+    animations.push(animation); return animation;
+  };
   document.getElementById = name => name === 'portalink-preboot' ? removed ? null : { remove() { removed++; } }
     : name === 'portalink-preboot-video' ? { dispatchEvent() {}, pause() { videoStopped++; } } : null;
   document.querySelector = selector => {
@@ -85,7 +97,7 @@ function harness({ theme = 'light', reduced: initialReduced = false,
     './mobileSplashMotion': motion, './mobileStartupPoster': startupPoster, './mobile-startup-splash.css': {},
   }, { document, window, Image: ImageFixture, Event: class { constructor(type) { this.type = type; } }, performance: { now: () => now } });
   const api = {
-    images, frames, timers, focus, properties, document, window,
+    images, frames, timers, focus, properties, document, window, animations, preference,
     get completed() { return completed; }, get removed() { return removed; }, get videoStopped() { return videoStopped; },
     render(changes = {}) {
       Object.assign(props, changes);
@@ -524,7 +536,11 @@ test('the latest completion callback wins and unmount retires even queued native
 test('mobile artwork fits representative phones and source release/arc/morph land on the measured glyph', () => {
   for (const [width, height] of [[390, 844], [420, 912], [430, 932], [912, 420]]) {
     const stage = mobileSplashStage(width, height);
-    assert.ok(stage.left >= 0 && stage.top >= 0); assert.ok(stage.left + stage.width <= width && stage.top + stage.height <= height);
+    const unit = stage.width / 576;
+    assert.ok(stage.left + 142 * unit >= 0 && stage.top + 452 * unit >= 0);
+    assert.ok(stage.left + 417 * unit <= width && stage.top + 783 * unit <= height);
+    assert.ok(Math.abs(stage.left + 279.5 * unit - width / 2) < 1e-9);
+    assert.ok(Math.abs(stage.top + 617.5 * unit - height / 2) < 1e-9);
     assert.ok(Math.abs(stage.width / stage.height - 576 / 852) < 1e-12);
     const target = { x: 75.46, y: 30, size: 16 }, start = mobileSplashPoint(HANDOFF, stage, target);
     assert.equal(start.x, stage.left + stage.width * .4507); assert.equal(start.y, stage.top + stage.height * .3228);
@@ -539,4 +555,63 @@ test('mobile artwork fits representative phones and source release/arc/morph lan
     const scene = mobileSplashScene(time); assert.ok(Number.isInteger(scene.frame) && scene.frame >= 0 && scene.frame < 28);
     for (const opacity of [scene.fade, scene.opacity, scene.morph]) assert.ok(opacity >= 0 && opacity <= 1);
   }
+});
+
+test('landing adds exactly 1.5 progressively slower turns without moving the measured centre or extending startup', async () => {
+  assert.equal(SETTLE_DEGREES, 540);
+  const stage = mobileSplashStage(420, 912), target = { x: 75.46, y: 30, size: 16 };
+  const samples = Array.from({ length: 5 }, (_, i) => mobileSplashPoint(LAND + SETTLE * i / 4, stage, target));
+  assert.equal(samples.at(-1).angle - samples[0].angle, 540);
+  const increments = samples.slice(1).map((p, i) => p.angle - samples[i].angle);
+  assert.ok(increments.every((n, i) => i === 0 || n < increments[i - 1]));
+  for (const p of samples) { assert.equal(p.x, target.x); assert.equal(p.y, target.y); assert.equal(p.size, target.size); }
+  for (const theme of ['light', 'dark']) {
+    const h = harness({ theme, nativeAnimation: true }); h.render(); h.load(); h.frameAt(HANDOFF);
+    h.frameAt(LAND + 16); const tree = h.render(), animation = h.animations[0];
+    assert.equal(h.animations.length, 1); assert.equal(animation.currentTime, 16);
+    assert.equal(animation.keyframes[0].rotate, '-540deg'); assert.equal(animation.keyframes[1].rotate, '0deg');
+    assert.equal(animation.options.duration, SETTLE); assert.match(animation.options.easing, /cubic-bezier/);
+    const expected = mobileSplashPoint(LAND + 16, stage, target);
+    assert.ok(byClass(tree, 'mobile-startup-earth').props.style.transform.includes(`rotate(${expected.angle}deg)`));
+    h.frameAt(END); h.render(); assert.equal(h.completed, 1); assert.equal(h.focus.at(-1).enabled, false);
+    assert.equal(h.animations.length, 1); assert.equal(animation.cancelled, false);
+    h.cleanup(); assert.equal(animation.cancelled, false, 'Only the finite native flourish survives successful unmount');
+    h.setHidden(true); assert.equal(animation.paused, true); h.setHidden(false); assert.equal(animation.paused, false);
+    animation.finish(); await Promise.resolve();
+    assert.equal(h.document.listeners.size, 0); assert.equal(h.preference.listeners.size, 0);
+  }
+});
+
+test('skipped landing frames start the native spin at its real phase, and rotation cannot enlarge the landing glyph', () => {
+  const delayed = harness({ nativeAnimation: true }); delayed.render(); delayed.load(); delayed.frameAt(HANDOFF);
+  delayed.frameAt(END); delayed.render(); assert.equal(delayed.animations.length, 1);
+  assert.equal(delayed.animations[0].currentTime, MORPH); assert.equal(delayed.completed, 1);
+  delayed.animations[0].finish(); delayed.cleanup();
+  const h = harness({ nativeAnimation: true }); h.render(); h.load(); h.frameAt(HANDOFF); h.frameAt(LAND); h.render();
+  // A rotated 16px square has a larger bounding box, but its centre/layout size are unchanged.
+  h.setTarget({ left: 64.1463, top: 18.6863, width: 22.6274, height: 22.6274, layoutWidth: 16 });
+  h.frameAt(LAND + 50); const earth = byClass(h.render(), 'mobile-startup-earth');
+  assert.equal(earth.props.style.width, 16); assert.match(earth.props.style.transform, /^translate3d\(67\.46px,22px,0\)/);
+  h.cleanup(); assert.equal(h.animations[0].cancelled, true);
+});
+
+test('interrupted landing cancels its own spin and unsupported animation never blocks the normal completion', async () => {
+  for (const mode of ['unmount', 'loading', 'hidden', 'reduced', 'removed', 'replaced', 'error']) {
+    const h = harness({ nativeAnimation: true }); h.render(); h.load(); h.frameAt(HANDOFF); h.frameAt(LAND); const tree = h.render();
+    if (mode === 'unmount') h.cleanup();
+    else if (mode === 'loading') { h.render({ loading: true }); h.frameAt(LAND + 16); }
+    else if (mode === 'hidden') h.render({ hidden: true });
+    else if (mode === 'reduced') { h.setReduced(true); h.render(); }
+    else if (mode === 'error') byClass(tree, 'mobile-startup-earth').props.onError();
+    else { if (mode === 'removed') h.setTarget(null); else h.replaceTarget({ left: 60, top: 20, width: 16, height: 16 }); h.frameAt(LAND + 16); }
+    assert.equal(h.animations[0].cancelled, true, mode); h.cleanup(); await Promise.resolve();
+    assert.equal(h.document.listeners.size, 0); assert.equal(h.preference.listeners.size, 0);
+  }
+  for (const nativeAnimation of [false, 'throw']) {
+    const h = harness({ nativeAnimation }); h.render(); h.load(); h.frameAt(HANDOFF); h.frameAt(LAND); h.render();
+    h.frameAt(END); assert.equal(h.completed, 1); h.cleanup(); assertRestored(h);
+  }
+  const h = harness({ nativeAnimation: true }); h.render(); h.load(); h.frameAt(HANDOFF); h.frameAt(END); h.render(); h.cleanup();
+  h.preference.matches = true; h.preference.emit('change'); assert.equal(h.animations[0].cancelled, true);
+  await Promise.resolve(); assert.equal(h.document.listeners.size, 0); assert.equal(h.preference.listeners.size, 0);
 });

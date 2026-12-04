@@ -6,12 +6,41 @@ import {
   MOBILE_SPLASH_ASSET_TIMEOUT_MS, MOBILE_SPLASH_END_MS, MOBILE_SPLASH_HANDOFF_MS, MOBILE_SPLASH_HOLD_MS,
   MOBILE_SPLASH_LAND_MS, MOBILE_SPLASH_MORPH_MS, mobileSplashPoint, mobileSplashScene,
   MOBILE_SPLASH_SPIN_MS, MOBILE_SPLASH_THROW_MS,
+  MOBILE_SPLASH_SETTLE_MS, MOBILE_SPLASH_SETTLE_DEGREES, MOBILE_SPLASH_SETTLE_EASING,
   type MobileSplashTarget,
 } from './mobileSplashMotion';
 import './mobile-startup-splash.css';
 
 type Props = { onComplete: () => void; hidden?: boolean; introCompleted?: boolean; loading?: boolean };
 type MeasuredTarget = { node: HTMLElement; target: MobileSplashTarget };
+
+/** A finite native-control flourish owns its cleanup after the splash unmounts. */
+function settleGlobe(node: HTMLElement, elapsed: number) {
+  const preference = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+  if (preference?.matches || typeof node.animate !== 'function') return null;
+  let owned: Animation | null = null;
+  try {
+    owned = node.animate([{ rotate: `${-MOBILE_SPLASH_SETTLE_DEGREES}deg` }, { rotate: '0deg' }],
+      { duration: MOBILE_SPLASH_SETTLE_MS, easing: MOBILE_SPLASH_SETTLE_EASING });
+    owned.currentTime = Math.min(MOBILE_SPLASH_SETTLE_MS, elapsed - MOBILE_SPLASH_LAND_MS);
+  } catch { owned?.cancel(); return null; }
+  const animation = owned;
+  const visibility = () => {
+    if (document.hidden) animation.pause();
+    else if (node.isConnected === false) cancel();
+    else animation.play();
+  };
+  const reducedMotion = () => { if (preference?.matches) cancel(); };
+  const cleanup = () => {
+    document.removeEventListener('visibilitychange', visibility);
+    preference?.removeEventListener('change', reducedMotion);
+  };
+  const cancel = () => { animation.cancel(); cleanup(); };
+  document.addEventListener('visibilitychange', visibility);
+  preference?.addEventListener('change', reducedMotion);
+  void animation.finished.then(cleanup, cleanup);
+  return { cancel };
+}
 
 function restoreNativeGlobe() {
   delete document.documentElement.dataset.mobileSplashFlight;
@@ -33,14 +62,17 @@ export function MobileStartupSplash({ onComplete, hidden = false, introCompleted
   const reported = useRef(introCompleted), skipped = useRef(introCompleted);
   const flightCancelled = useRef(false);
   const cleanupRef = useRef<(() => void) | null>(null);
+  const landing = useRef<ReturnType<typeof settleGlobe>>(null);
 
   const cancelFlight = useCallback(() => {
     flightCancelled.current = true;
+    landing.current?.cancel(); landing.current = null;
     restoreNativeGlobe();
     setPoint(null);
   }, []);
-  const finish = useCallback(() => {
+  const finish = useCallback((preserveLanding = false) => {
     skipped.current = true;
+    if (!preserveLanding) { landing.current?.cancel(); landing.current = null; }
     cleanupRef.current?.();
     restoreNativeGlobe();
     setTime(MOBILE_SPLASH_END_MS);
@@ -74,6 +106,8 @@ export function MobileStartupSplash({ onComplete, hidden = false, introCompleted
     const pendingArtwork = new Set([image, globe]);
     flightCancelled.current = false;
 
+    const cancelLanding = () => { landing.current?.cancel(); landing.current = null; };
+
     const findTarget = (): MeasuredTarget | null => {
       const node = document.querySelector<HTMLElement>('.codex-shell[data-presentation="mobile"] .app-screen-layer.screen-active [data-mobile-splash-target] [data-mobile-splash-glyph]');
       const button = node?.closest<HTMLElement>('[data-mobile-splash-target]');
@@ -83,7 +117,9 @@ export function MobileStartupSplash({ onComplete, hidden = false, introCompleted
       if (![rect.left, rect.top, rect.right, rect.bottom, rect.width, rect.height].every(Number.isFinite)
         || rect.width <= 0 || rect.height <= 0 || rect.left < 0 || rect.top < 0
         || rect.right > window.innerWidth || rect.bottom > window.innerHeight) return null;
-      return { node, target: { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, size: rect.width } };
+      // Rotation changes the bounding box, but not the glyph's layout size.
+      const size = landing.current ? node.offsetWidth || destination?.target.size || rect.width : rect.width;
+      return { node, target: { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, size } };
     };
     const stopFrame = () => {
       if (frame !== undefined) window.cancelAnimationFrame(frame);
@@ -106,30 +142,39 @@ export function MobileStartupSplash({ onComplete, hidden = false, introCompleted
     };
     const updateFlight = () => {
       if (loadingRef.current) {
-        if (handoffStarted) { handoffStarted = false; destination = null; cancelFlight(); }
+        if (handoffStarted) { handoffStarted = false; destination = null; cancelLanding(); cancelFlight(); }
         return;
       }
       if (!released || elapsed < MOBILE_SPLASH_HANDOFF_MS || flightCancelled.current) return;
-      if (elapsed >= MOBILE_SPLASH_LAND_MS + MOBILE_SPLASH_MORPH_MS) {
-        restoreNativeGlobe();
-        setPoint(null);
-        return;
-      }
       const measured = findTarget();
       if (!handoffStarted) { handoffStarted = true; destination = measured; }
       // A missing or replaced native control ends this handoff permanently.
       if (!destination || !measured || measured.node !== destination.node || !stage.current) {
         destination = null;
+        cancelLanding();
         cancelFlight();
         return;
       }
       destination = measured;
+      if (elapsed >= MOBILE_SPLASH_LAND_MS && !landing.current) {
+        // -540deg matches the flying Earth's 180deg landing orientation and
+        // finishes upright after 1.5 extra turns. Both layers share cubic-out
+        // rotation during their crossfade, so ownership changes without a snap.
+        landing.current = settleGlobe(measured.node, elapsed);
+      }
+      if (elapsed >= MOBILE_SPLASH_LAND_MS + MOBILE_SPLASH_MORPH_MS) {
+        restoreNativeGlobe();
+        setPoint(null);
+        return;
+      }
       const scene = mobileSplashScene(elapsed);
       const rect = stage.current.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) { cancelFlight(); return; }
       document.documentElement.dataset.mobileSplashFlight = '';
       document.documentElement.style.setProperty('--mobile-splash-morph', String(scene.morph));
-      setPoint(mobileSplashPoint(elapsed, rect, destination.target));
+      const nextPoint = mobileSplashPoint(elapsed, rect, destination.target);
+      if (elapsed >= MOBILE_SPLASH_LAND_MS && !landing.current) nextPoint.angle = 180;
+      setPoint(nextPoint);
     };
     const tick = (now: number) => {
       frame = undefined;
@@ -152,7 +197,7 @@ export function MobileStartupSplash({ onComplete, hidden = false, introCompleted
       }
       updateFlight();
       setTime(elapsed);
-      if (elapsed >= MOBILE_SPLASH_END_MS) { finish(); return; }
+      if (elapsed >= MOBILE_SPLASH_END_MS) { finish(!loadingRef.current && !flightCancelled.current); return; }
       frame = window.requestAnimationFrame(tick);
     };
     const resume = () => {
@@ -169,6 +214,9 @@ export function MobileStartupSplash({ onComplete, hidden = false, introCompleted
     const cleanup = () => {
       if (!active) return;
       active = false;
+      // A successful finite native animation can finish after the 1200ms
+      // overlay unmount. Interrupted openings must release the glyph at once.
+      if (elapsed < MOBILE_SPLASH_END_MS || loadingRef.current || flightCancelled.current) cancelLanding();
       stopFrame();
       if (deadline !== undefined) window.clearTimeout(deadline);
       deadline = undefined;

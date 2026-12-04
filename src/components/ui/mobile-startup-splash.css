@@ -1,6 +1,6 @@
 .mobile-startup-splash{--mobile-splash-bg:#fff;--mobile-splash-ink:#101012;position:fixed;inset:0;z-index:1000;display:grid;place-items:center;overflow:hidden;color:var(--mobile-splash-ink);outline:none;isolation:isolate}
 .mobile-startup-splash[data-theme='dark']{--mobile-splash-bg:#000;--mobile-splash-ink:#f6f6f4}
 .mobile-startup-canvas{position:absolute;inset:0;background:var(--mobile-splash-bg);pointer-events:none}
-.mobile-startup-stage{position:relative;z-index:1;width:min(calc(100vw - 76px),344px,calc(86svh * .676));aspect-ratio:576/852;container-type:inline-size;pointer-events:none}
+.mobile-startup-stage{position:relative;z-index:1;width:min(calc(100vw - 76px),344px,calc(86svh * .676));aspect-ratio:576/852;container-type:inline-size;pointer-events:none;transform:translate(1.4756944444%,-22.4765258216%)}
 .mobile-startup-character{position:absolute;inset:0;z-index:2;background-repeat:no-repeat}
 .mobile-startup-earth{position:fixed;left:0;top:0;z-index:3;pointer-events:none;will-change:transform;transform-origin:50% 50%}

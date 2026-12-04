@@ -234,6 +234,24 @@ test('first paint remains safe without matchMedia and its phone geometry matches
   assert.match(html, /@media \(max-width: 639px\)/);
 });
 
+test('MOBILE first paint centers the visible person and shares its exact translation with the React placeholder', () => {
+  const transform = 'translate(1.4756944444%, -22.4765258216%)';
+  const mobileRule = html.match(/#portalink-preboot \.portalink-mobile-preboot\s*\{([^}]*)\}/)?.[1];
+  const placeholderRule = html.match(/\.portalink-startup-poster\[data-mobile-startup-pending\] > \.portalink-startup-artwork\s*\{([^}]*)\}/)?.[1];
+  const desktopRule = html.match(/#portalink-preboot \.portalink-desktop-preboot\s*\{([^}]*)\}/)?.[1];
+  assert.ok(mobileRule); assert.ok(placeholderRule); assert.ok(desktopRule);
+  assert.equal(mobileRule.match(/transform:\s*([^;]+);/)?.[1], transform);
+  assert.equal(placeholderRule.match(/transform:\s*([^;]+);/)?.[1], transform);
+  assert.doesNotMatch(desktopRule, /transform:/, 'The heading-based WEB stage keeps its original geometry');
+  const genericRule = html.match(/(?:^|\n)\s*\.portalink-startup-artwork\s*\{([^}]*)\}/)?.[1];
+  assert.ok(genericRule); assert.doesNotMatch(genericRule, /transform:/, 'Default HQ guest/public artwork is not shifted');
+  const [dx, dy] = transform.match(/-?\d+(?:\.\d+)?/g).map(Number);
+  const paintedCenter = { x: (142 + 417) / 2, y: (452 + 783) / 2 };
+  assert.ok(Math.abs(paintedCenter.x + mobileWidth * dx / 100 - mobileWidth / 2) < 1e-9);
+  assert.ok(Math.abs(paintedCenter.y + mobileHeight * dy / 100 - mobileHeight / 2) < 1e-9,
+    'The translated visible figure, rather than the empty title area, is centered at every responsive scale');
+});
+
 function bootFixture({ shared = false } = {}) {
   const windowEvents = new Map(), documentEvents = new Map(), timers = new Map();
   let reloads = 0;

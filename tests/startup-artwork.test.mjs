@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import React from 'react';
 import { sourceModule } from './helpers/source-module.mjs';
@@ -67,5 +68,20 @@ test('personOnly never changes the WEB or default MOBILE shared/account loading 
       assert.ok(image); assert.ok(image.props.src === media.MOBILE_SPLASH_MEDIA[theme].poster);
       assert.equal(image.props.width, media.MOBILE_SPLASH_WIDTH); assert.equal(image.props.height, media.MOBILE_SPLASH_HEIGHT);
     }
+  }
+});
+
+test('only the MOBILE personOnly stage uses the approved visible-person centering adjustment', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const rule = html.match(/\.portalink-startup-poster\[data-mobile-startup-pending\] > \.portalink-startup-artwork\s*\{([^}]*)\}/);
+  assert.ok(rule, 'The adjustment belongs to the unbranded MOBILE loading stage');
+  assert.match(rule[1], /transform:\s*translate\(1\.4756944444%,\s*-22\.4765258216%\)/);
+  const common = StartupArtwork({ presentation: 'mobile', personOnly: true });
+  assert.equal(common.props['data-mobile-startup-pending'], '');
+  assert.ok(common.props.className.split(' ').includes('portalink-startup-poster'));
+  assert.equal(common.props.children.props.className, 'portalink-startup-artwork');
+  for (const options of [{ presentation: 'mobile' }, { presentation: 'web' }, { presentation: 'web', personOnly: true }]) {
+    assert.equal(StartupArtwork(options).props['data-mobile-startup-pending'], undefined,
+      'Generic HQ/account/public and WEB artwork must not match the figure-only centering rule');
   }
 });
