@@ -660,7 +660,7 @@
   text-overflow: ellipsis;
 }
 
-/* The arriving Earth keeps the existing desktop Portal search link and hit area. */
+/* The arriving Earth keeps its desktop Globe search hit area and splash target. */
 #root [data-presentation='web'] .desktop-portal-search-globe {
   display:block;
   width:20px;
