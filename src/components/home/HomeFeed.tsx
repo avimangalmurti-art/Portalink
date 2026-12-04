@@ -185,10 +185,10 @@ export function HomeFeed({
   }, [startupPending, startupAttempt, locationId, retryFeed, retryLayout]);
   useHomeStartupReadiness({
     enabled: startupPending && !locationId,
-    waitForArtwork: isMobile,
+    waitForArtwork: false,
     attempt: startupAttempt,
     ref: autoScrollRef,
-    settled: (firstProjectHome && feed.status === 'success') || (feed.status === 'success' && layoutReady && scrollRestored && noteReadiness?.account === account && noteReadiness.attempt === startupAttempt && noteReadiness.settled),
+    settled: (firstProjectHome && feed.status === 'success') || (feed.status === 'success' && layoutReady && scrollRestored && (isMobile || noteReadiness?.account === account && noteReadiness.attempt === startupAttempt && noteReadiness.settled)),
     terminalError: feed.status === 'error' || (!firstProjectHome && layoutFailed),
     projectCount: firstProjectHome ? 0 : projects.length,
     documentProjects,

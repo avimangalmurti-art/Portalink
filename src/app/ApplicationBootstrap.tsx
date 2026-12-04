@@ -49,8 +49,8 @@ function readSharedViewerProfileId(): string | null {
 /**
  * Restore the session alongside startup. Each presentation owns its opening;
  * signed-out visitors then see the existing account choices.
- * Both platform openings prepare Home beneath the animation. MOBILE also waits
- * for its visible artwork; WEB retains its existing feed-and-shell boundary.
+ * Both platform openings prepare Home beneath the animation. MOBILE releases
+ * once the feed and shell are usable; media continues loading progressively.
  */
 export function ApplicationBootstrap() {
   const auth = useAuth();

@@ -1,13 +1,13 @@
-export const MOBILE_SPLASH_HOLD_MS = 350;
+export const MOBILE_SPLASH_HOLD_MS = 75;
 // Atlas frames 0–15 keep the Earth in the character's hands. Frames 16–27
 // contain the wind-up, release and follow-through, and must only run once ready.
-export const MOBILE_SPLASH_SPIN_MS = 16 * 1000 / 30;
+export const MOBILE_SPLASH_SPIN_MS = 400;
 export const MOBILE_SPLASH_THROW_MS = MOBILE_SPLASH_HOLD_MS + MOBILE_SPLASH_SPIN_MS;
-export const MOBILE_SPLASH_HANDOFF_MS = 1050;
-export const MOBILE_SPLASH_FLIGHT_MS = 620;
-export const MOBILE_SPLASH_LAND_MS = 1670;
-export const MOBILE_SPLASH_MORPH_MS = 180;
-export const MOBILE_SPLASH_END_MS = 2200;
+export const MOBILE_SPLASH_HANDOFF_MS = 600;
+export const MOBILE_SPLASH_FLIGHT_MS = 500;
+export const MOBILE_SPLASH_LAND_MS = MOBILE_SPLASH_HANDOFF_MS + MOBILE_SPLASH_FLIGHT_MS;
+export const MOBILE_SPLASH_MORPH_MS = 100;
+export const MOBILE_SPLASH_END_MS = MOBILE_SPLASH_LAND_MS + MOBILE_SPLASH_MORPH_MS;
 export const MOBILE_SPLASH_ASSET_TIMEOUT_MS = 4000;
 
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
@@ -25,9 +25,11 @@ export function mobileSplashStage(viewportWidth: number, viewportHeight: number)
 
 export function mobileSplashScene(time: number) {
   return {
-    frame: Math.min(27, Math.floor(Math.max(0, time - MOBILE_SPLASH_HOLD_MS) * 30 / 1000)),
-    fade: clamp((time - 1320) / 560),
-    opacity: 1 - clamp((time - 1300) / 580),
+    frame: Math.min(27, Math.floor(Math.max(0, time - MOBILE_SPLASH_HOLD_MS) * 16 / MOBILE_SPLASH_SPIN_MS)),
+    // Keep the destination hidden until the Earth arrives. The shared figure
+    // and wordmark leave together at release, independently of the canvas.
+    fade: time >= MOBILE_SPLASH_LAND_MS ? 1 : 0,
+    opacity: time >= MOBILE_SPLASH_HANDOFF_MS ? 0 : 1,
     flight: time >= MOBILE_SPLASH_HANDOFF_MS,
     morph: clamp((time - MOBILE_SPLASH_LAND_MS) / MOBILE_SPLASH_MORPH_MS),
   };
