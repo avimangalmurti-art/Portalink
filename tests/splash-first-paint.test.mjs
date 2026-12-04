@@ -3,19 +3,35 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 import { createHash } from 'node:crypto';
+import { sourceModule } from './helpers/source-module.mjs';
 
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const poster = readFileSync(new URL('../src/components/ui/splashPoster.ts', import.meta.url), 'utf8').match(/SPLASH_POSTER_DATA_URL = '([^']+)'/)[1];
+const { MOBILE_STARTUP_POSTER: mobilePoster, MOBILE_STARTUP_POSTER_WIDTH: mobileWidth,
+  MOBILE_STARTUP_POSTER_HEIGHT: mobileHeight } = sourceModule('src/components/ui/mobileStartupPoster.ts');
+const prebootMobileArtwork = () => html.match(/<div class="portalink-mobile-preboot"[^>]*>([\s\S]*?)<\/div>/)?.[1];
+const assertPreloads = (fixture, theme, expected) => {
+  assert.deepEqual(fixture.preloads.map(node => [node.rel, node.as, node.href, node.fetchPriority]), expected
+    ? [['preload', 'image', `/desktop-splash/atlas-${theme}.webp`, 'low'], ['preload', 'image', `/desktop-splash/globe-${theme}.svg`, 'low']]
+    : []);
+};
 
 test('main startup retains the approved WEB and explicit-account static artwork while audience media stays unselected', () => {
   const preboot = html.slice(html.indexOf('id="portalink-preboot"'), html.indexOf('<script type="module" src="/src/index.tsx"'));
   assert.ok(preboot.includes(`src="${poster}"`));
   assert.doesNotMatch(preboot, /<video[^>]*\ssrc=/, 'No old video request is issued while parsing startup');
-  assert.match(preboot, /id="portalink-mobile-preboot-poster"[^>]*data-light-src="\/desktop-splash\/poster-light\.webp"[^>]*data-dark-src="\/desktop-splash\/poster-dark\.webp"/);
-  const workspacePoster = preboot.match(/<img[^>]*id="portalink-mobile-preboot-poster"[^>]*>/)?.[0];
-  assert.doesNotMatch(workspacePoster, /\ssrc=/, 'Parsing must not request PN before the authenticated audience is known');
+  const mobileArtwork = prebootMobileArtwork();
+  assert.ok(mobileArtwork, 'MOBILE first paint contains a real common figure before any application script runs');
+  assert.doesNotMatch(mobileArtwork, /<h1|wordmark/);
+  assert.equal(mobileArtwork.replace(/<[^>]*>/g, '').trim(), '', 'The common MOBILE figure has no visible heading');
+  for (const theme of ['light', 'dark']) {
+    const image = mobileArtwork.match(new RegExp(`<img[^>]*data-mobile-startup-theme="${theme}"[^>]*>`))?.[0];
+    assert.ok(image?.includes(`src="${mobilePoster[theme]}"`));
+    assert.match(image, /width="576" height="852"/);
+  }
   assert.doesNotMatch(html, /<link\b[^>]*href="\/desktop-splash\/atlas-[^"]+"/, 'The head must not preload a speculative PN atlas');
-  assert.match(preboot, /class="portalink-mobile-preboot-wordmark"><span>Portalink<\/span><span>Networks<\/span>/);
+  assert.doesNotMatch(preboot, /class="portalink-mobile-preboot-wordmark"/);
+  assert.match(preboot, /class="portalink-desktop-preboot-wordmark"><span>Portalink<\/span><span>Networks<\/span>/);
   assert.match(preboot, /id="portalink-desktop-preboot-poster"/);
   const bytes = Buffer.from(poster.split(',')[1], 'base64');
   assert.deepEqual(bytes, readFileSync(new URL('../public/portalink-splash-first-frame.webp', import.meta.url)));
@@ -49,6 +65,25 @@ test('retained HQ account-entry poster data still matches both supplied mobile a
   }
   const loader = readFileSync(new URL('../src/components/ui/PortalinkSplashLoader.tsx', import.meta.url), 'utf8');
   assert.match(loader, /MOBILE_SPLASH_MEDIA/);
+});
+
+test('the inline MOBILE figure preserves the original unbranded poster bytes and canvas proportions in both themes', () => {
+  assert.equal(mobileWidth, 576); assert.equal(mobileHeight, 852);
+  const artwork = prebootMobileArtwork();
+  assert.equal((artwork.match(/<img\b/g) ?? []).length, 2);
+  for (const theme of ['light', 'dark']) {
+    const image = artwork.match(new RegExp(`<img[^>]*data-mobile-startup-theme="${theme}"[^>]*>`))?.[0];
+    const inline = image?.match(/\ssrc="([^"]+)"/)?.[1];
+    assert.ok(inline === mobilePoster[theme], `${theme} HTML and React share the same inline figure`);
+    assert.match(inline, /^data:image\/webp;base64,/);
+    assert.deepEqual(Buffer.from(inline.split(',')[1], 'base64'), readFileSync(new URL(`../public/desktop-splash/poster-${theme}.webp`, import.meta.url)));
+    assert.match(image, /decoding="sync"/);
+  }
+  const themeRules = html.slice(0, html.indexOf('</style>'));
+  assert.match(themeRules, /data-mobile-startup-theme=['"]dark['"]/);
+  assert.match(themeRules, /data-mobile-startup-theme=['"]light['"]/);
+  assert.match(themeRules, /html[^{}]*\[data-appearance=['"]dark['"]\][^{}]*\[data-mobile-startup-theme=['"]dark['"]\][^{}]*\{[^}]*display:\s*block/);
+  assert.match(themeRules, /\[data-mobile-startup-theme=['"]dark['"]\][^{}]*\{[^}]*display:\s*none/);
 });
 
 function firstPaint({ shared = false, mobile = true, appearance = 'light', installed = false, mediaQueryAvailable = true,
@@ -94,11 +129,11 @@ function firstPaint({ shared = false, mobile = true, appearance = 'light', insta
   };
 }
 
-test('ordinary MOBILE first paint stays neutral without requesting either audience while WEB retains its owner', () => {
+test('ordinary MOBILE warms only the common figure animation images while WEB retains its owner', () => {
   for (const mobile of [true, false]) for (const appearance of ['light', 'dark']) {
     const f = firstPaint({ mobile, appearance });
     assert.equal(f.mobilePoster.src, undefined); assert.equal(f.desktopPoster.src, undefined);
-    assert.deepEqual(f.preloads, [], 'Auth must select the family before its animation is requested');
+    assertPreloads(f, appearance, mobile);
     assert.equal(f.mobilePoster.handlers.size, 0);
     assert.equal(f.video.dataset.portalinkPresentation, mobile ? 'mobile' : 'web');
     assert.equal(f.picture.dataset.portalinkPresentation, mobile ? 'mobile' : 'web');
@@ -109,43 +144,45 @@ test('ordinary MOBILE first paint stays neutral without requesting either audien
   }
 });
 
-test('normal MOBILE preboot keeps both audience families hidden until the application selects its destination', () => {
+test('normal MOBILE preboot shows the unbranded figure immediately without waiting for Auth, an artwork event or React', () => {
   const hiddenArtwork = html.match(/html\[data-mobile-platform-launch\] #portalink-preboot\[data-startup-selecting\] > \.portalink-startup-artwork \{[^}]*\}/)?.[0];
   assert.match(hiddenArtwork, /display:\s*none/);
   const scopedRule = html.match(/html\[data-mobile-platform-launch\] #portalink-preboot\[data-startup-selecting\] \.portalink-mobile-preboot \{[^}]*\}/)?.[0];
-  assert.match(scopedRule, /visibility:\s*hidden/);
+  assert.match(scopedRule, /display:\s*block/);
+  assert.doesNotMatch(scopedRule, /visibility:\s*hidden/);
+  assert.doesNotMatch(html, /\.portalink-mobile-preboot\[data-art-ready=/, 'Figure visibility cannot depend on network lifecycle callbacks');
   for (const appearance of ['light', 'dark']) {
     const f = firstPaint({ appearance }), stage = f.mobilePoster.parentElement;
     assert.equal(f.attributes.has('data-mobile-platform-launch'), true);
-    assert.equal(f.mobilePoster.sourceHadHandlers, false, 'Preboot has no authority to load the PN family');
+    assert.equal(f.mobilePoster.sourceHadHandlers, false, 'The real figure is inline instead of selected by an asset callback');
     assert.equal(stage.dataset.artReady, undefined);
     f.mobilePoster.complete = true; f.mobilePoster.naturalWidth = 576; f.mobilePoster.emit('load');
     assert.equal(stage.dataset.artReady, undefined, 'A cached artwork event cannot select the guest or workspace family');
     assert.equal(f.mobilePoster.src, undefined); assert.equal(f.mobilePoster.handlers.size, 0);
-    assert.deepEqual(f.preloads, []);
+    assertPreloads(f, appearance, true);
     assert.equal(f.video.src, undefined); assert.equal(f.plays, 0);
   }
 });
 
-test('a cached MOBILE PN poster cannot flash before a guest Hello World opening is selected', () => {
+test('a cached obsolete MOBILE PN poster cannot replace the common inline figure before audience selection', () => {
   for (const appearance of ['light', 'dark']) {
     const f = firstPaint({ appearance, posterCached: true });
     assert.equal(f.mobilePoster.complete, true); assert.equal(f.mobilePoster.naturalWidth, 576);
     assert.equal(f.mobilePoster.sourceHadHandlers, false);
-    assert.equal(f.mobilePoster.src, undefined); assert.deepEqual(f.preloads, []);
+    assert.equal(f.mobilePoster.src, undefined); assertPreloads(f, appearance, true);
     assert.equal(f.mobilePoster.parentElement.dataset.artReady, undefined);
     assert.equal(f.mobilePoster.handlers.size, 0);
   }
 });
 
-test('failed, replaced or detached MOBILE artwork cannot change neutral first paint', () => {
+test('failed, replaced or detached obsolete MOBILE image nodes cannot select an audience or replace the inline figure', () => {
   const failed = firstPaint(), failedStage = failed.mobilePoster.parentElement;
   assert.equal(failed.mobilePoster.handlers.size, 0, 'No speculative poster lifecycle owns this opening');
   failed.mobilePoster.complete = true; failed.mobilePoster.emit('error');
   assert.equal(failedStage.dataset.artReady, undefined); assert.equal(failed.mobilePoster.handlers.size, 0);
   failed.mobilePoster.naturalWidth = 576; failed.mobilePoster.emit('load');
   assert.equal(failedStage.dataset.artReady, undefined, 'A failed poster cannot later claim readiness');
-  assert.equal(failed.preloads.length, 0); assert.equal(failed.mobilePoster.src, undefined);
+  assertPreloads(failed, 'light', true); assert.equal(failed.mobilePoster.src, undefined);
   for (const change of ['replace', 'detach']) {
     const f = firstPaint(), stage = f.mobilePoster.parentElement;
     let replacement;
@@ -162,9 +199,10 @@ test('public entries retain their own loading owner and an obsolete installed ma
     const shared = firstPaint({ mobile, shared: true });
     assert.equal(shared.mobilePoster.src, undefined); assert.equal(shared.desktopPoster.src, undefined);
     assert.equal(shared.video.src, undefined); assert.equal(shared.plays, 0);
+    assertPreloads(shared, 'light', false);
   }
   const installed = firstPaint({ installed: true, appearance: 'dark' });
-  assert.equal(installed.mobilePoster.src, undefined); assert.equal(installed.desktopPoster.src, undefined); assert.equal(installed.preloads.length, 0);
+  assert.equal(installed.mobilePoster.src, undefined); assert.equal(installed.desktopPoster.src, undefined); assertPreloads(installed, 'dark', true);
   assert.equal(installed.video.src, undefined); assert.equal(installed.loads, 0);
   assert.equal(installed.plays, 0); assert.equal(installed.video.dataset.portalinkPresentation, 'mobile');
   assert.doesNotMatch(html, /<script[^>]+src="\/portalink-mobile-launch\.js/);
@@ -180,13 +218,14 @@ test('explicit invitation, public, Settings and authentication entries retain th
   }
   for (const path of ['/', '/messages', '/p/creator/c/work/project']) {
     const f = firstPaint({ path }); assert.equal(f.attributes.has('data-mobile-platform-launch'), true);
-    assert.equal(f.mobilePoster.src, undefined); assert.equal(f.preloads.length, 0, 'An ordinary route still waits for authenticated audience selection');
+    assert.equal(f.mobilePoster.src, undefined); assertPreloads(f, 'light', true);
   }
 });
 
 test('first paint remains safe without matchMedia and its phone geometry matches the responsive runtime stage', () => {
   const f = firstPaint({ mediaQueryAvailable: false });
   assert.equal(f.desktopPoster.src, undefined); assert.equal(f.mobilePoster.src, undefined); assert.equal(f.video.src, undefined);
+  assertPreloads(f, 'light', false);
   assert.equal(f.video.width, 512); assert.equal(f.video.height, 720); assert.equal(f.plays, 0);
   const compact = text => text.replace(/\s+/g, '');
   const width = 'width:min(calc(100vw-76px),344px,calc(86svh*.676))';

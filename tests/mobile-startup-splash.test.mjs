@@ -4,6 +4,7 @@ import React from 'react';
 import { sourceModule } from './helpers/source-module.mjs';
 
 const motion = sourceModule('src/components/ui/mobileSplashMotion.ts');
+const startupPoster = sourceModule('src/components/ui/mobileStartupPoster.ts');
 const { MOBILE_SPLASH_HANDOFF_MS: HANDOFF, MOBILE_SPLASH_LAND_MS: LAND,
   MOBILE_SPLASH_MORPH_MS: MORPH, MOBILE_SPLASH_END_MS: END,
   MOBILE_SPLASH_HOLD_MS: HOLD, MOBILE_SPLASH_SPIN_MS: SPIN, MOBILE_SPLASH_THROW_MS: THROW,
@@ -13,6 +14,8 @@ const FRAME = SPIN / 16;
 const PENDING_FRAME_THREE = 3.5 * FRAME;
 const nodes = tree => React.isValidElement(tree) ? [tree, ...React.Children.toArray(tree.props.children).flatMap(nodes)] : [];
 const byClass = (tree, name) => nodes(tree).find(node => node.props.className?.split(' ').includes(name));
+const assertPoster = (tree, theme) => assert.ok(byClass(tree, 'mobile-startup-character').props.style.backgroundImage === `url('${startupPoster.MOBILE_STARTUP_POSTER[theme]}')`,
+  `The ${theme} figure-only inline poster must remain visible before playback is ready`);
 function events() {
   const listeners = new Map();
   return { listeners,
@@ -79,7 +82,7 @@ function harness({ theme = 'light', reduced: initialReduced = false,
   const { MobileStartupSplash } = sourceModule('src/components/ui/MobileStartupSplash.tsx', {
     react, 'framer-motion': { motion: { div: 'motion-div' }, useReducedMotion: () => reduced },
     '../../hooks/useModalFocus': { useModalFocus(enabled, ref, dismiss) { focus.push({ enabled, ref, dismiss }); } },
-    './mobileSplashMotion': motion, './mobile-startup-splash.css': {},
+    './mobileSplashMotion': motion, './mobileStartupPoster': startupPoster, './mobile-startup-splash.css': {},
   }, { document, window, Image: ImageFixture, Event: class { constructor(type) { this.type = type; } }, performance: { now: () => now } });
   const api = {
     images, frames, timers, focus, properties, document, window,
@@ -130,11 +133,13 @@ test('the automatic mobile throw ignores Escape, lands on Explore’s glyph, the
   const h = harness(); let tree = h.render();
   assert.equal(tree.props['data-presentation'], 'mobile'); assert.equal(tree.props['data-phase'], 'hold');
   assert.equal(tree.props.role, 'dialog'); assert.equal(h.focus.at(-1).enabled, false);
-  assert.equal(tree.props.style.visibility, 'hidden', 'The preboot frame remains the visible owner while the atlas downloads');
+  assert.equal(tree.props.style.visibility, undefined, 'The same inline figure stays visible while playback assets download');
+  assert.equal(byClass(tree, 'mobile-startup-stage').props.style.opacity, 1);
+  assert.equal(nodes(tree).some(node => node.type === 'h1'), false, 'The MOBILE opening has no Portalink Networks heading');
   assert.equal(nodes(tree).some(node => node.type === 'button'), false, 'The opening has no manual skip control');
   h.focus.at(-1).dismiss(); assert.equal(h.completed, 0, 'Escape cannot complete the intro while artwork loads');
   assert.equal(h.removed, 0); assert.equal(h.videoStopped, 1, 'A cached legacy clip is stopped rather than adopted');
-  assert.match(byClass(tree, 'mobile-startup-character').props.style.backgroundImage, /poster-light/);
+  assertPoster(tree, 'light');
   assert.equal(h.images[0].src, '/desktop-splash/atlas-light.webp');
   assert.equal(h.images[1].src, '/desktop-splash/globe-light.svg');
   h.load(); tree = h.render();
@@ -216,7 +221,7 @@ test('the matching preboot frame remains until asynchronous atlas decoding can p
   const h = harness({ loading: true, theme: 'dark' }); let tree = h.render();
   let resolveDecode; h.images[0].decode = () => new Promise(resolve => { resolveDecode = resolve; });
   h.load(); h.advance(1500); tree = h.render();
-  assert.equal(tree.props.style.visibility, 'hidden'); assert.equal(h.removed, 0);
+  assert.equal(tree.props.style.visibility, undefined); assert.equal(h.removed, 0); assertPoster(tree, 'dark');
   assert.equal(h.frames.size, 0); assert.equal(h.focus.at(-1).enabled, false); assert.equal(h.timers.size, 1);
   resolveDecode(); await Promise.resolve(); tree = h.render();
   assert.equal(tree.props.style.visibility, undefined); assert.equal(h.removed, 1); assert.equal(h.focus.at(-1).enabled, true);
@@ -231,7 +236,7 @@ test('both themes preload the atlas and flight Earth in parallel and retain preb
     assert.deepEqual(h.images.map(image => image.src), [`/desktop-splash/atlas-${theme}.webp`, `/desktop-splash/globe-${theme}.svg`]);
     assert.equal(h.timers.size, 1, 'The two required assets share one visible download deadline');
     h.load(h.images[first]); h.advance(3000); h.frameAt(3000); let tree = h.render();
-    assert.equal(tree.props.style.visibility, 'hidden'); assert.equal(h.removed, 0);
+    assert.equal(tree.props.style.visibility, undefined); assert.equal(h.removed, 0); assertPoster(tree, theme);
     assert.equal(h.frames.size, 0); assert.equal(h.timers.size, 1); assert.equal(h.completed, 0);
     assert.equal(byClass(tree, 'mobile-startup-earth'), undefined); assertRestored(h);
     h.load(h.images[1 - first]); tree = h.render();
@@ -250,7 +255,7 @@ test('a decoded atlas cannot start the clock or hide the stage until the flight 
   const h = harness(); h.render(); let resolveDecode;
   h.images[1].decode = () => new Promise(resolve => { resolveDecode = resolve; });
   h.load(); h.advance(2000); h.frameAt(2000); let tree = h.render();
-  assert.equal(tree.props.style.visibility, 'hidden'); assert.equal(h.removed, 0);
+  assert.equal(tree.props.style.visibility, undefined); assert.equal(h.removed, 0); assertPoster(tree, 'light');
   assert.equal(h.frames.size, 0); assert.equal(h.timers.size, 1); assert.equal(h.completed, 0);
   assert.equal(byClass(tree, 'mobile-startup-earth'), undefined); assertRestored(h);
   resolveDecode(); await Promise.resolve(); tree = h.render();
@@ -274,7 +279,7 @@ test('flight Earth load and decode failures complete once on the retained poster
     }
     let tree = h.render();
     assert.equal(h.completed, 1); assert.equal(h.removed, 1);
-    assert.match(byClass(tree, 'mobile-startup-character').props.style.backgroundImage, /poster-dark/);
+    assertPoster(tree, 'dark');
     assert.equal(byClass(tree, 'mobile-startup-stage').props.style.opacity, 1);
     assert.equal(byClass(tree, 'mobile-startup-earth'), undefined);
     assert.equal(h.frames.size, 0); assert.equal(h.timers.size, 0); assertRestored(h);
@@ -301,7 +306,7 @@ test('unresolved flight Earth load or decode uses the shared deadline and stale 
     resolveDecode?.(); await Promise.resolve(); staleLoad(); staleError(); await Promise.resolve();
     if (mode !== 'unmount') {
       const tree = h.render();
-      assert.match(byClass(tree, 'mobile-startup-character').props.style.backgroundImage, /poster-light/);
+      assertPoster(tree, 'light');
       assert.equal(byClass(tree, 'mobile-startup-earth'), undefined); h.cleanup();
     }
     assert.equal(h.completed, mode === 'unmount' ? 0 : 1);
@@ -322,7 +327,7 @@ test('a delayed decode cannot revive artwork after its deadline, a hidden handof
     assert.equal(h.completed, mode === 'unmount' ? 0 : 1);
     resolveDecode(); await Promise.resolve();
     if (mode !== 'unmount') {
-      const tree = h.render(); assert.match(byClass(tree, 'mobile-startup-character').props.style.backgroundImage, /poster-light/);
+      const tree = h.render(); assertPoster(tree, 'light');
       assert.equal(byClass(tree, 'mobile-startup-earth'), undefined); h.cleanup();
     }
     assert.equal(h.frames.size, 0); assert.equal(h.timers.size, 0); assert.equal(h.images.length, 2);
@@ -336,7 +341,7 @@ test('a decode failure completes once on the retained poster without starting a 
   h.images[0].decode = () => Promise.reject(new Error('fixture decode failure'));
   h.load(); await Promise.resolve(); let tree = h.render();
   assert.equal(h.completed, 1); assert.equal(h.removed, 1);
-  assert.match(byClass(tree, 'mobile-startup-character').props.style.backgroundImage, /poster-light/);
+  assertPoster(tree, 'light');
   assert.equal(byClass(tree, 'mobile-startup-stage').props.style.opacity, 1);
   assert.equal(byClass(tree, 'mobile-startup-earth'), undefined); assertRestored(h);
   tree = h.render({ loading: false }); assert.equal(tree.props['aria-hidden'], true);
@@ -426,7 +431,7 @@ test('readiness between frames finishes the displayed rotation instead of jumpin
   }
 });
 
-for (const theme of ['light', 'dark']) test(`${theme} release removes the title and character together, keeps a solid flight canvas and reveals Home only at landing`, () => {
+for (const theme of ['light', 'dark']) test(`${theme} release removes the figure-only stage, keeps a solid flight canvas and reveals Home only at landing`, () => {
   const h = harness({ theme }); h.render(); h.load();
   h.frameAt(HANDOFF - 1); let tree = h.render();
   assert.equal(tree.props['data-theme'], theme);
@@ -438,8 +443,9 @@ for (const theme of ['light', 'dark']) test(`${theme} release removes the title 
   for (const time of [HANDOFF, HANDOFF + FLIGHT / 2, LAND - 1]) {
     h.frameAt(time); tree = h.render();
     assert.equal(atlasFrame(tree), Math.min(27, Math.floor((time - HOLD) / FRAME)));
-    assert.equal(byClass(tree, 'mobile-startup-stage').props.style.opacity, 0, 'The shared title/character stage exits at release');
-    assert.equal(byClass(tree, 'mobile-startup-wordmark').props.style?.opacity, undefined);
+    assert.equal(byClass(tree, 'mobile-startup-stage').props.style.opacity, 0, 'The figure stage exits at release');
+    assert.equal(byClass(tree, 'mobile-startup-wordmark'), undefined);
+    assert.equal(nodes(tree).some(node => node.type === 'h1'), false);
     assert.equal(byClass(tree, 'mobile-startup-character').props.style.opacity, undefined);
     assert.equal(byClass(tree, 'mobile-startup-canvas').props.style.opacity, 1, 'Home must not show through before the Earth arrives');
     const earth = byClass(tree, 'mobile-startup-earth');

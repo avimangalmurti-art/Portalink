@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { useModalFocus } from '../../hooks/useModalFocus';
+import { MOBILE_STARTUP_POSTER } from './mobileStartupPoster';
 import {
   MOBILE_SPLASH_ASSET_TIMEOUT_MS, MOBILE_SPLASH_END_MS, MOBILE_SPLASH_HANDOFF_MS, MOBILE_SPLASH_HOLD_MS,
   MOBILE_SPLASH_LAND_MS, MOBILE_SPLASH_MORPH_MS, mobileSplashPoint, mobileSplashScene,
@@ -19,7 +20,7 @@ function restoreNativeGlobe() {
 
 /** Bootstrap owns destination readiness; this opening spins until it can throw. */
 export function MobileStartupSplash({ onComplete, hidden = false, introCompleted = false, loading = false }: Props) {
-  const [theme] = useState(() => document.documentElement.dataset.appearance === 'dark' ? 'dark' : 'light');
+  const [theme] = useState<'light' | 'dark'>(() => document.documentElement.dataset.appearance === 'dark' ? 'dark' : 'light');
   const reduced = useReducedMotion();
   const [time, setTime] = useState(introCompleted ? MOBILE_SPLASH_END_MS : 0);
   const [artReady, setArtReady] = useState(false);
@@ -58,8 +59,8 @@ export function MobileStartupSplash({ onComplete, hidden = false, introCompleted
     unusedVideo?.pause();
   }, []);
   useLayoutEffect(() => {
-    // Keep the matching first frame until the atlas is ready to paint. Neither
-    // the wordmark nor the character should appear on its own during download.
+    // Keep the same text-free first frame visible until the moving artwork can
+    // take over, including during a slow session or image decode.
     if (readyToPresent) document.getElementById('portalink-preboot')?.remove();
   }, [readyToPresent]);
 
@@ -219,12 +220,11 @@ export function MobileStartupSplash({ onComplete, hidden = false, introCompleted
   return <motion.div ref={overlay} data-mobile-startup-splash="" data-presentation="mobile" data-theme={theme}
     data-phase={phase} className="mobile-startup-splash" role="dialog" aria-modal={!closed || undefined}
     aria-label="Opening Portalink Networks" aria-hidden={closed || undefined} tabIndex={-1}
-    style={{ display: closed ? 'none' : undefined, visibility: readyToPresent ? undefined : 'hidden' }} initial={false} exit={{ opacity: 0 }} transition={{ duration: 0 }}>
+    style={{ display: closed ? 'none' : undefined }} initial={false} exit={{ opacity: 0 }} transition={{ duration: 0 }}>
     <div className="mobile-startup-canvas" style={{ opacity: holdArtwork ? 1 : 1 - scene.fade }} />
     <div ref={stage} className="mobile-startup-stage" aria-hidden="true" style={{ opacity: holdArtwork ? 1 : scene.opacity }}>
-      <h1 className="mobile-startup-wordmark"><span>Portalink</span><span>Networks</span></h1>
       <div className="mobile-startup-character" style={{
-        backgroundImage: `url('/desktop-splash/${showAtlas ? 'atlas' : 'poster'}-${theme}.webp')`,
+        backgroundImage: `url('${showAtlas ? `/desktop-splash/atlas-${theme}.webp` : MOBILE_STARTUP_POSTER[theme]}')`,
         backgroundSize: showAtlas ? '400% 700%' : '100% 100%',
         backgroundPosition: showAtlas ? `${scene.frame % 4 / 3 * 100}% ${Math.floor(scene.frame / 4) / 6 * 100}%` : '0 0',
       }} />
