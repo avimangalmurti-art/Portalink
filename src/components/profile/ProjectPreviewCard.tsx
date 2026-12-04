@@ -85,8 +85,8 @@ export function ProjectPreviewCard({ active = true, contextHandlers, onEditDescr
   const showInfoCreator = metadataSecondary === 'creator';
   const publishedDate = showMobileInfo && metadataSecondary === 'date' && project.publishedAt ? new Date(project.publishedAt) : null;
   const publishedLabel = publishedDate && Number.isFinite(publishedDate.getTime()) ? publishedDateFormat.format(publishedDate) : null;
-  // On phones artwork opens the work on its first tap. Details have a separate
-  // control at every mobile grid density.
+  // On phones artwork opens the work on its first tap. Catalogue details have
+  // a separate control through seven columns; denser grids keep artwork clear.
   const preview = useContentPreview(disabled, isMobile || inlinePages ? 0 : 80, isMobile || inlinePages);
   // An explicit preview opt-in is separate from original-video fallback policy.
   const previewVideo = videoCoverAutoplay && !cover && !disabled && project.coverKind === 'video';
@@ -138,7 +138,7 @@ export function ProjectPreviewCard({ active = true, contextHandlers, onEditDescr
     onFocus: onWarmCreator,
     onClick: (event: React.MouseEvent<HTMLElement>) => preview.open(event, () => onOpenCreator?.()),
   };
-  const detailsButton = !disabled && <button type="button" data-ui-shape={showMobileInfo ? 'icon' : inlinePages ? 'capsule' : undefined} data-keep-color=""
+  const detailsButton = !disabled && (!isMobile || !showMobileMetadata || columns <= 7) && <button type="button" data-ui-shape={showMobileInfo ? 'icon' : inlinePages ? 'capsule' : undefined} data-keep-color=""
     className={showMobileInfo ? 'mobile-project-info-menu' : 'mobile-preview-details focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]'}
     aria-label={`Show details for ${project.title}`} aria-haspopup="dialog" aria-expanded={popupOpen}
     onClick={event => { event.preventDefault(); event.stopPropagation(); setPopupOpen(true); }}><InterfaceIcon icon={MoreHorizontalIcon} size="sm" weight="medium" keepColor /></button>;

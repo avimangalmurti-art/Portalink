@@ -405,9 +405,17 @@ test('Home opt-out and MOBILE dense cards retain their original artwork and meta
     phone.setColumns(columns);
     const tree = phone.render({ showMobileMetadata: true });
     assert.equal(nodes(tree).some(mobileInfo), false, `${columns}-column MOBILE cards retain their artwork-only presentation.`);
-    assert.equal(nodes(nodes(tree).find(artworkFrame)).filter(detailsButton).length, 1);
+    assert.equal(nodes(nodes(tree).find(artworkFrame)).filter(detailsButton).length, columns <= 7 ? 1 : 0,
+      `${columns}-column MOBILE grids retain details only through seven projects per row`);
     assert.equal(phone.contentRequests.at(-1).enabled, false);
+    nodes(tree).find(node => node.props['data-preview-open'] !== undefined).props.onClick({});
+    assert.equal(phone.openCount(), columns - 3, 'Dense artwork still opens the project on its first tap');
   }
+  phone.setColumns(7);
+  assert.equal(nodes(phone.render({ showMobileMetadata: true })).filter(detailsButton).length, 1, 'Reducing density restores the existing menu');
+  phone.setColumns(13);
+  assert.equal(nodes(phone.render({ showMobileMetadata: false })).filter(detailsButton).length, 1,
+    'Standalone Activity/Saved previews keep their menu despite the default thirteen-column context');
   h.setColumns(3);
   for (const props of [{ cover: React.createElement('span', {}, 'Saved page') }, { disabled: true }]) {
     const tree = h.render({ showMobileMetadata: true, ...props });
