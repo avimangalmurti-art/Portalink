@@ -28,7 +28,7 @@ function harness() {
     },
   };
   const exports={};vm.runInNewContext(ts.transpileModule(readFileSync('src/services/supabase/messagingService.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,
-    {exports,require:name=>{assert.equal(name,'./client');return {requireSupabase:()=>client};}});
+    {exports,require:name=>{if(name==='../../features/profile/profileBlockEvents')return {notifyProfileBlockChanged(){}};assert.equal(name,'./client');return {requireSupabase:()=>client};}});
   return {service:exports.supabaseMessagingService,calls,signOut(){signedIn=false;},failWrites(){writeError={message:'offline'};}};
 }
 
