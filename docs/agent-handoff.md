@@ -1,3 +1,13 @@
+## 2026-12-04 — ALL Explore and Studio icons implemented locally
+
+User approved the previewed compass for Explore and workspace (PanelsTopLeft) for Studio on both WEB and MOBILE. Isolated worktree `logs/explore-studio-icons-20261204`, branch `codex/explore-studio-icons-20261204`, starts from freshly fetched GitHub main `55582b3832e27b2114d9ae3959383f9d0b86345d`. The outer checkout and its existing changes are preserved.
+
+`Sidebar.tsx` and `MobileNavigation.tsx` use the new glyphs in their existing navigation entries, including the compact and unavailable Studio presentations. The same destination glyphs are aligned in the MOBILE `HomeFeed.tsx` header and `FeatureInDesignPage.tsx` Studio emblem. Existing `sidebar-destinations.test.mjs` Studio expectation is updated. Routes, labels, handlers, selected/disabled states, icon frames, sizes, styling, account search and Portal search remain as before.
+
+All 31 existing focused sidebar/mobile-navigation/mobile-home-search checks pass, with zero skips. Typecheck passes. Targeted lint has zero errors and 20 existing Sidebar unused-variable warnings. Independent read-only source review is GO and diff whitespace checks pass. Local browser access is unavailable in this chat, so rendered navigation and physical-phone verification are not claimed. No build or broad suite was required for these glyph substitutions.
+
+Implementation is local only, with no GitHub push/PR/merge or Sites/native publication. No SQL, backend, authentication, account, dependency or configuration changes were made. Remaining release work requires the appropriate explicit publication instruction; verify the actual WEB/MOBILE navigation when browser access is available. Source write ownership is released after saving this scoped work.
+
 ## 2026-12-02 — Mobile splash release fixture repair before publication
 
 Full GitHub Quality on source67c found exactly three failures on each OS, all in the navigation integration fixture: its explicit dependency map lacked the new MobileAboutOpening import. Added that single dependency stub in tests/mobile-resume-integration.test.mjs; existing production execution, route, account and resume assertions remain unchanged. All26 focused integration checks pass with zero skips; no production fix was required. Configured build and49 relevant entry/avatar/emitted-style checks also pass after integrating current main9830. The next ordinary source commit supersedes4af for fresh full Quality, final artifact audit and publication. Sites692 remains live; neither earlier candidate was published. Physical iPhone/Safari/Instagram motion remains unverified.
