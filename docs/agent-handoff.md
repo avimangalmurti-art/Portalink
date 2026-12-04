@@ -1,3 +1,9 @@
+## 2026-12-03 — Splash publication approved; full-suite expectation corrected
+
+User explicitly requested Publish. Fresh Sites metadata still identifies LIVE699/2f9e00d0 with the existing public audience. Source139256e8 is open in PR235; supported Site opening synchronized that exact source without building/packaging/deploying. Full Quality47290163350 passed WEB typecheck/lint/build and both media workers, but Windows and Linux each had4474passing checks and the same one failure: mobile-home-search.test.mjs still expected the old MOBILE artwork/weekly-note loading gate. Root updated only that executed component test to assert progressive artwork, immediate MOBILE readiness after essential scroll/layout/feed, and preserved WEB weekly-note readiness. No product behavior changed after the reviewed implementation.
+
+All30 mobile Home/readiness checks now pass with0fail/skip. Root retains source/Git/build/Sites ownership for this authorized publication. New exact-source full CI and a fresh configured helper build/archive/preservation audit are required before saving/deploying. Existing211 focused/emitted and browser evidence remain valid for unchanged product code. Native, SQL/backend/Auth/data and separate-worker operations remain outside scope. Prior unpublished notes below are historical until a successful deployment receipt is recorded.
+
 ## 2026-12-03 — MOBILE workspace splash shortened to1.2s; verified, unpublished
 
 Saved runtime source is `7eafc7c42a408385ad864cb06de5387ef94ce00c` in open draft [PR235](https://github.com/avimangalmurti-art/Portalink/pull/235), against main. The owned hidden preview120576 was identity-checked and stopped. Root releases source ownership after this receipt-only follow-up; GitHub CI may still be running, and no publication or main merge was performed.
