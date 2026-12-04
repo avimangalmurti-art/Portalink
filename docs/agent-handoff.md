@@ -1,3 +1,11 @@
+## 2026-12-04 — ALL Explore and Studio icon publication authorized
+
+User explicitly requested deploying and publishing the saved icon change. Root owns the isolated `codex/explore-studio-icons-20261204` worktree, Git, configured build and Sites publication. Fresh native Sites state is public version702, source `bb4785ddb63c4ef44d0334464d9967744606323b` in PR241, with runtime revision2. Normal merge `24ccb20d5872b228d0b7d522a4c6e3b87a4d3778` preserves that complete live history alongside icon commit `8047ec7344859315e4abf599d93641f3f35d9535` from current GitHub main55582b38. Both complete handoffs are retained.
+
+Compared directly with live702, the change remains four glyph-only components, one existing Studio test expectation and this handoff. Current live Portal search satellite, Globe search Earth/order, Home readiness behavior, public/native assets, worker/D1, backend and configuration are retained. The existing ignored environment file and installed dependencies are linked without reading, copying or overwriting credential values. A sandboxed Sites source-opening attempt could not resolve the Git host; the supported helper is being retried with authorized network access, not a replacement service.
+
+Next release checks are the integrated focused checks/typecheck, exact configured build and both main/visitor configuration guards, GitHub source PR, strict702-baseline archive verification, native save/deploy and live asset verification. Publication and those fresh results are pending at this checkpoint. Prior browser access is unavailable; do not claim rendered or physical-phone QA. No new SQL, backend, account, runtime-access or native release is authorized by this icon publication.
+
 ## 2026-12-04 — ALL Explore and Studio icons implemented locally
 
 User approved the previewed compass for Explore and workspace (PanelsTopLeft) for Studio on both WEB and MOBILE. Isolated worktree `logs/explore-studio-icons-20261204`, branch `codex/explore-studio-icons-20261204`, starts from freshly fetched GitHub main `55582b3832e27b2114d9ae3959383f9d0b86345d`. The outer checkout and its existing changes are preserved.
