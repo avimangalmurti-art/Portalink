@@ -262,6 +262,112 @@ test('profile close releases stale account ownership and leaves WEB and the owne
   }
 });
 
+test('MOBILE Portal Search dismissal restores the exact observed search entry for own and other creators', () => {
+  for (const owner of [true, false]) {
+    const search = '/portal-search?q=graphic%20design&sort=recent#portal-card-42';
+    const state = { origin: 'discover', returnFocus: 'portal-card-42', extra: { preserved: true } };
+    const h = harness({ owner, initial: search, initialState: state });
+    const searchKey = h.location.key;
+    h.push(category); h.close();
+    assert.equal(h.path, search);
+    assert.equal(h.index, 0);
+    assert.equal(h.location.key, searchKey, 'Native POP reveals the original retained screen rather than a reconstructed search');
+    assert.equal(h.location.state, state);
+    assert.equal(h.browser.state.usr, state);
+    assert.deepEqual(h.traversals, [-1]);
+    assert.deepEqual(h.replacements, []);
+    assert.equal(h.entries.length, 2, 'Dismissal adds no profile or chooser alias that could reopen later');
+  }
+});
+
+test('a child portal opened directly from Portal Search returns to search rather than inventing its parent', () => {
+  const h = harness({ owner: false, initial: '/portal-search?q=application#results' });
+  h.context.activeCategory = { parentId: 'design' };
+  h.push(category); h.close();
+  assert.equal(h.path, '/portal-search?q=application#results');
+  assert.deepEqual(h.traversals, [-1]);
+  assert.deepEqual(h.replacements, []);
+});
+
+test('a searched portal keeps child-to-parent drilldown before the root chooser returns to search', () => {
+  const search = '/portal-search?q=design#portals';
+  const parent = `${category}?layout=grid#parent-card`;
+  const state = { selectedPortal: 'art', returnFocus: 'child-card' };
+  const h = harness({ owner: false, initial: search });
+  h.push(parent, state);
+  const parentKey = h.location.key;
+  h.push('/p/creator/c/icons');
+  h.context.activeCategoryId = 'icons'; h.context.activeCategory = { parentId: 'art' };
+  h.close();
+  assert.equal(h.path, parent); assert.equal(h.location.key, parentKey); assert.equal(h.location.state, state);
+  h.context.activeCategoryId = 'art'; h.context.activeCategory = null;
+  h.close();
+  assert.equal(h.path, search); assert.equal(h.index, 0);
+  assert.deepEqual(h.traversals, [-1, -1]); assert.deepEqual(h.replacements, []);
+});
+
+test('reader Back reveals its searched category and category dismissal returns to the original search', () => {
+  const search = '/portal-search?q=photography#portal-12';
+  const h = harness({ owner: false, initial: '/?feed=recent' });
+  h.push(search);
+  const searchKey = h.location.key;
+  h.push(category, { fromPortalSearch: true });
+  const categoryKey = h.location.key;
+  h.push(`${category}/pdf`);
+  h.back(); assert.equal(h.path, category); assert.equal(h.location.key, categoryKey);
+  h.close(); assert.equal(h.path, search); assert.equal(h.location.key, searchKey);
+  assert.deepEqual(h.traversals, [-1, -1]); assert.deepEqual(h.replacements, []);
+  h.go(-1);
+  assert.equal(h.path, '/?feed=recent', 'The directory Back reaches its own predecessor without reopening a dismissed chooser');
+  assert.deepEqual(h.traversals, [-1, -1, -1]);
+});
+
+test('category query and sort entries return to their observed Portal Search origin in one bounded traversal', () => {
+  const search = '/portal-search?q=design&layout=cards#saved-position';
+  const h = harness({ owner: false, initial: search });
+  h.push(category); h.replace(`${category}?sort=title`); h.push(`${category}?sort=newest`);
+  h.close();
+  assert.equal(h.path, search); assert.equal(h.location.key, 'initial');
+  assert.deepEqual(h.traversals, [-2]);
+  assert.deepEqual(h.replacements, [`${category}?sort=title`], 'Only the deliberate sort replacement rewrites an entry');
+});
+
+test('double dismissal and native movement before React commit consume a searched chooser only once', () => {
+  const h = harness({ owner: false, initial: '/?feed=recent' });
+  h.push('/portal-search?q=design'); h.push(category); h.delay(); h.close(); h.close();
+  assert.deepEqual(h.traversals, [-1]); assert.deepEqual(h.replacements, []);
+  h.native({ pathname: '/portal-search', search: '?q=design', hash: '', state: { idx: 1, key: 'entry:1' } });
+  h.close();
+  assert.deepEqual(h.traversals, [-1], 'A retained close callback cannot consume the search or its predecessor');
+  assert.deepEqual(h.replacements, []);
+});
+
+test('Portal Search return never borrows stale account, missing, overwritten or unrelated predecessors', () => {
+  for (const nextScope of [null, 'another-account:false', 'guest:false']) {
+    const h = harness({ owner: false, initial: '/portal-search?q=design' });
+    h.push(category); h.switchScope(nextScope); h.close();
+    assert.equal(h.path, '/p/creator?view=portals'); assert.deepEqual(h.traversals, []);
+  }
+  const missing = harness({ owner: false, initial: '/portal-search?q=design', record: false });
+  missing.push(category); missing.close();
+  assert.equal(missing.path, '/p/creator?view=portals'); assert.deepEqual(missing.traversals, []);
+  for (const previous of ['/portal-search-other?q=design', '/search?q=design&from=%2Fportal-search', '/messages?returnTo=%2Fportal-search']) {
+    const h = harness({ owner: false, initial: '/portal-search?q=old' });
+    h.push(previous); h.push(category); h.close();
+    assert.equal(h.path, '/p/creator?view=portals'); assert.deepEqual(h.traversals, []);
+  }
+  const overwritten = harness({ owner: false, initial: '/portal-search?q=old' });
+  overwritten.push(category); overwritten.go(-1); overwritten.push('/messages'); overwritten.push(category); overwritten.close();
+  assert.equal(overwritten.path, '/p/creator?view=portals'); assert.deepEqual(overwritten.traversals, [-1]);
+});
+
+test('WEB category dismissal does not opt into the MOBILE Portal Search return path', () => {
+  const h = harness({ mobile: false, owner: false, initial: '/portal-search?q=design' });
+  h.push(category); h.close();
+  assert.equal(h.path, '/p/creator?view=portals');
+  assert.deepEqual(h.traversals, []); assert.deepEqual(h.replacements, ['/p/creator?view=portals']);
+});
+
 test('the real hook records only committed native entries and releases its history when MOBILE ownership ends', () => {
   let saved, pending, location, native, scope = 'owner:false';
   const navigations = [];

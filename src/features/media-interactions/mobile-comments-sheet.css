@@ -1,0 +1,103 @@
+/* One attached Comments sheet for platform and visitor readers. Feedback and
+   the WEB anchored popover keep their existing presentation. */
+[data-presentation='mobile'][data-mobile-comments-motion] > [data-mobile-media-comments] {
+  box-sizing: border-box;
+  justify-content: center;
+  padding: 0 !important;
+  overflow: hidden;
+  background: var(--scrim, rgb(0 0 0 / 46%));
+  -webkit-backdrop-filter: blur(18px) saturate(115%);
+  backdrop-filter: blur(18px) saturate(115%);
+}
+[data-presentation='mobile'][data-mobile-comments-motion] .mobile-media-comments-sheet {
+  box-sizing: border-box;
+  flex: none;
+  width: min(100%, 480px);
+  height: min(75dvh, calc(100% - max(16px, var(--safe-area-top, 0px))));
+  max-height: calc(100% - max(16px, var(--safe-area-top, 0px)));
+  overflow: hidden;
+  padding-bottom: var(--comments-bottom-inset, max(12px, env(safe-area-inset-bottom)));
+  border-color: var(--hairline) !important;
+  background: color-mix(in srgb, var(--surface-raised) var(--interface-glass-opacity, 78%), transparent) !important;
+  box-shadow: 0 -8px 40px rgb(0 0 0 / 18%);
+}
+[data-presentation='mobile'][data-mobile-comments-motion] .mobile-media-comments-sheet [data-comments-handle] {
+  display: grid;
+  place-items: center;
+  flex: none;
+  height: 44px;
+}
+[data-presentation='mobile'][data-mobile-comments-motion] .mobile-media-comments-sheet [data-comments-handle] > span {
+  width: 36px;
+  height: 4px;
+  border-radius: 8px;
+  background: var(--text-tertiary);
+}
+[data-presentation='mobile'][data-mobile-comments-motion] .mobile-media-comments-sheet [data-comments-header] {
+  flex: none;
+  gap: 12px;
+  padding: 0 20px 16px;
+  border: 0;
+  background: transparent !important;
+}
+[data-presentation='mobile'][data-mobile-comments-motion] .mobile-media-comments-sheet [data-comments-header] h3 {
+  font-size: 19px;
+  font-weight: 650;
+  line-height: 1.25;
+}
+[data-presentation='mobile'][data-mobile-comments-motion] .mobile-media-comments-sheet [data-comments-close] {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  background: var(--surface-sunken);
+}
+[data-presentation='mobile'][data-mobile-comments-motion] .mobile-media-comments-sheet [data-comments-list],
+[data-presentation='mobile'][data-mobile-comments-motion] .mobile-media-comments-sheet [data-comments-thread-scroll] {
+  /* Long conversations take the remaining space, never the footer's height. */
+  flex: 1 1 0px;
+  min-height: 0;
+  max-height: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 16px 16px;
+}
+[data-presentation='mobile'][data-mobile-comments-motion] .mobile-media-comments-sheet [data-comments-composer],
+[data-presentation='mobile'][data-mobile-comments-motion] .mobile-media-comments-sheet [data-comments-thread-composer] {
+  /* Keep the footer separate; a short keyboard viewport or a long submission
+     error may still need its own scroll rather than clipping the Post action. */
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 60%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px 16px;
+  border-top: 1px solid var(--hairline);
+}
+[data-presentation='mobile'][data-mobile-comments-motion] .mobile-media-comments-sheet [data-mobile-project-popup-content],
+[data-presentation='mobile'][data-mobile-comments-motion] .mobile-media-comments-sheet [data-mobile-project-comment-thread],
+[data-presentation='mobile'][data-mobile-comments-motion] .mobile-media-comments-sheet [data-comments-thread-sheet] {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+}
+[data-presentation='mobile'][data-mobile-comments-motion] .mobile-media-comments-sheet [data-comments-thread-composer] textarea {
+  resize: none;
+}
+@media (prefers-reduced-transparency: reduce) {
+  [data-presentation='mobile'][data-mobile-comments-motion] .mobile-media-comments-sheet {
+    background: var(--surface-raised) !important;
+  }
+}
+/* These titles sit above the scroll region, so they need no separate header
+   tint or blur. Override the common header recipe in its own priority layer. */
+@layer portalink-header-material {
+  #root .codex-shell [data-presentation='mobile'][data-mobile-comments-motion] [data-comments-header][data-mobile-header-underlap]::before {
+    background: transparent !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+}
