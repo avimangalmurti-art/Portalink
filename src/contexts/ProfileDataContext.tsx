@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { useServices } from './ServicesContext';
 import { useAuth } from './AuthContext';
 import type { Id, Profile } from '../types/domain';
+import { PROFILE_BLOCK_CHANGED_EVENT } from '../features/profile/profileBlockEvents';
 
 /**
  * The one read boundary for profile records.
@@ -54,24 +55,50 @@ export function ProfileDataProvider({
   const {
     profiles: profileService
   } = useServices();
-  const accountId = useAuth().user?.id ?? null;
+  const { user, viewerProfileId } = useAuth();
+  const accountId = user?.id ?? null;
   const [revision, setRevision] = useState(0);
+  const [visibilityRevision, setVisibilityRevision] = useState(0);
   // A new identity gets an empty cache during render, before any child can peek
   // at the previous owner's record. Returning to an account creates a new scope
   // too: an old response cannot become current again after A -> B -> A.
   const scope = useMemo(() => ({
     accountId,
+    viewerProfileId,
+    visibilityRevision,
     profileService,
     cache: new Map<Id, Profile>(),
     inFlight: new Map<Id, Promise<Profile>>(),
     generation: 0,
-  }), [accountId, profileService]);
+  }), [accountId, viewerProfileId, profileService, visibilityRevision]);
   const currentScope = useRef<typeof scope | null>(scope);
   currentScope.current = scope;
   useEffect(() => {
     currentScope.current = scope;
     return () => { if (currentScope.current === scope) currentScope.current = null; };
   }, [scope]);
+  useEffect(() => {
+    if (!accountId || !viewerProfileId || typeof window === 'undefined') return;
+    const changed = (event: Event) => {
+      if (currentScope.current !== scope) return;
+      const detail: unknown = (event as CustomEvent<unknown>).detail;
+      if (!detail || typeof detail !== 'object') return;
+      const value = detail as Record<string, unknown>;
+      if (value.viewerProfileId !== viewerProfileId || typeof value.targetProfileId !== 'string'
+        || !value.targetProfileId.trim() || value.targetProfileId !== value.targetProfileId.trim()
+        || value.targetProfileId === viewerProfileId || typeof value.blocked !== 'boolean') return;
+      scope.generation += 1;
+      scope.cache.clear();
+      scope.inFlight.clear();
+      // Fence old callbacks immediately. A new scope also replaces discovery's
+      // placement identity, so a retained feed cannot keep newly blocked work.
+      currentScope.current = null;
+      setVisibilityRevision(current => current + 1);
+      setRevision(current => current + 1);
+    };
+    window.addEventListener(PROFILE_BLOCK_CHANGED_EVENT, changed);
+    return () => window.removeEventListener(PROFILE_BLOCK_CHANGED_EVENT, changed);
+  }, [accountId, viewerProfileId, scope]);
   const invalidateProfiles = useCallback(() => {
     if (currentScope.current !== scope) return;
     // Emptied rather than patched: after a write, every cached record is suspect,

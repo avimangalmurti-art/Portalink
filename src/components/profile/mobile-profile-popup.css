@@ -70,6 +70,10 @@
   #root .codex-shell[data-presentation='mobile'] .mobile-profile-popup-close svg { width: 32px !important; height: 32px !important; }
   #root .codex-shell[data-presentation='mobile'] .mobile-profile-popup-close:active { background: var(--surface-pressed) !important; }
   #root .codex-shell[data-presentation='mobile'] .mobile-profile-popup-close:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
+  /* The project toolbar's full hit box sits at 30, including its empty corner. */
+  #root .codex-shell[data-presentation='mobile'] :is([data-project-index-panel][data-mobile-profile-popup], .portal-project-popup-layer > [data-mobile-profile-popup]) > .mobile-profile-popup-close {
+    z-index: 31;
+  }
   /* Public Portals keeps dismissal above the fixed header material (z-index: 30). */
   #root .codex-shell[data-public-portfolio][data-presentation='mobile'] .mobile-shared-drawer-panel > [data-shared-drawer-close] {
     z-index: 31;

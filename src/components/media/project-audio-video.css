@@ -273,6 +273,11 @@ body:has([data-project-audio-video-player][data-project-audio-expanded='true']) 
   backdrop-filter: blur(16px);
   touch-action: manipulation;
 }
+[data-project-audio-video-player][data-presentation='mobile'] button.project-audio-video-toggle:active:not(:disabled) {
+  /* The viewer's generic pressed scale must not replace centering or move the
+     60px touch target away from the finger. Its existing colour feedback stays. */
+  transform: translate(-50%, -50%);
+}
 [data-project-audio-video-player][data-presentation='mobile'] .project-audio-video-toggle > svg { width: 28px; height: 28px; fill: currentColor; }
 [data-project-audio-video-player][data-presentation='mobile'] .project-audio-video-timeline {
   position: absolute;

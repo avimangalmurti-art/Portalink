@@ -9,6 +9,12 @@ html[data-appearance='dark'] .profile-editor-page {
   --profile-settings-background:#000; --profile-settings-surface:#1c1c1e; --profile-settings-primary:#fff;
   --profile-settings-muted:#aeaeb2; --profile-settings-separator:#48484a; --profile-settings-action-color:#ff648c; --profile-settings-danger:#ff6961;
 }
+/* Mobile ancestors scroll with the document and have automatic height. Cover
+   the viewport even when the loading or personal-details content is short. */
+.profile-editor-page[data-presentation='mobile'] {
+  height:auto;
+  min-height:100dvh;
+}
 .profile-editor-page :is(button,input,select) { font:inherit; }
 .profile-editor-page button { -webkit-tap-highlight-color:transparent; }
 .profile-editor-page button:disabled { opacity:.45; cursor:default; }

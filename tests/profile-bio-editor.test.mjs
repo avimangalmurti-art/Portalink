@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import React from 'react';
 import { hookHarness, deferred } from './helpers/hook-harness.mjs';
+import { sourceModule } from './helpers/source-module.mjs';
 
 function setup(options = {}) {
   const records = { owner: { headline: 'Saved bio', name: 'Original name' }, other: { headline: 'Other bio' } };
@@ -106,4 +108,33 @@ test('failed reads can retry and a cancelled or obsolete load cannot open editin
   const gate = deferred(), delayed = setup({ read: () => gate.promise }); await delayed.open();
   assert.equal(delayed.h.value.phase, 'loading'); await delayed.h.value.close();
   gate.resolve(); await delayed.h.flush(); assert.equal(delayed.h.value.isEditing, false);
+});
+
+test('ProfileBioSheet forwards supplied statistics only to MOBILE reading and preserves editor permissions', () => {
+  let presentation = 'mobile';
+  const calls = [], editor = { savedValue: 'Confirmed bio' };
+  const { ProfileBioSheet } = sourceModule('src/features/profile/ProfileBioSheet.tsx', {
+    react: React,
+    '../../components/media/MobileProjectDescriptionSheet': { MobileProjectDescriptionSheet: 'description-sheet' },
+    './useProfileBioEditor': { useProfileBioEditor: (profileId, canEdit) => { calls.push([profileId, canEdit]); return editor; } },
+    '../../presentation/usePresentation': { usePresentation: () => presentation },
+  });
+  const profileStats = React.createElement('div', { 'data-test-profile-stats': '' }, '33 projects · 5 followers · 10 following');
+  const onClose = () => calls.push('close');
+  for (presentation of ['mobile', 'web']) for (const canEdit of [false, true]) {
+    const tree = ProfileBioSheet({ profileId: 'creator', bio: 'Older snapshot', canEdit, profileStats, onClose });
+    assert.equal(tree.type, 'description-sheet');
+    assert.deepEqual(calls.at(-1), ['creator', canEdit]);
+    assert.equal(tree.props.projectId, 'creator');
+    assert.equal(tree.props.description, 'Confirmed bio');
+    assert.equal(tree.props.intro, presentation === 'mobile' ? profileStats : undefined);
+    assert.equal(tree.props.textEditor, canEdit ? editor : undefined);
+    assert.equal(tree.props.contentLabel, presentation === 'mobile' ? 'About' : 'Bio');
+    assert.equal(tree.props.desktopSidePanel, presentation === 'web');
+    assert.equal(tree.props.fullScreenEditor, presentation === 'mobile');
+    assert.equal(tree.props.directEditAction, presentation === 'mobile');
+    assert.equal(tree.props.onClose, onClose);
+    assert.equal(ProfileBioSheet({ profileId: 'creator', bio: 'Snapshot', canEdit, onClose }).props.intro, undefined,
+      'Callers without profile statistics must not acquire another section');
+  }
 });

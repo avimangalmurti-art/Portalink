@@ -1,3 +1,11 @@
+## Applied — Profile reporting (2026-12-03)
+
+The user explicitly approved the exact reviewed reporting SQL. One authenticated Supabase MCP migration application to the existing Portalink project recorded [`20261203205116_profile_reports.sql`](../supabase/migrations/20261203205116_profile_reports.sql). The hosted ledger contains one 6,277-character statement exactly equal to the reviewed SQL; its SHA256 is `8b9c6896ccf69e8f20f1a4ad6c1ac80c065280abbbcb11e4a778fa6b4c722094`. The CLI initially generated `20261203204807_profile_reports.sql`; only the filename is reconciled to the actual hosted version. The SQL's original pending-proposal comments are preserved as historical text, not its current application status.
+
+Production catalog checks confirmed row-level security, the reporter's own SELECT/INSERT policies, column grants, the target index, and the four-argument `submit_profile_report` RPC with `SECURITY INVOKER` and an empty search path. Authenticated callers have RPC execution; anonymous callers have neither RPC execution nor table/column access, and authenticated callers cannot UPDATE or DELETE reports. The RPC binds the initiating reporter to the authenticated profile before any receipt lookup or write. Existing visibility and active-session helpers remain unchanged. Deleted profiles clear their report references while retaining the submitted case, reason and receipt.
+
+No user rows, Auth settings or sessions were changed. No other migration or historical ledger repair ran. Before filename reconciliation, all 65 numbered migrations replayed successfully in a disposable database and all 11 reporting role/RLS/receipt checks passed. The final rerun against the hosted filename passed all 12 checks with zero failures or skips, including the full 65-migration replay. Source review, the applied database migration and Sites publication remain separate release states; see the current [handoff](agent-handoff.md).
+
 ## Rebuilding the Supabase schema from Git
 
 The numbered migrations include eight previously applied SQL files that were stored under `supabase/pending/`. Each move preserves the original SQL, including its historical comments. The September files follow the recorded application order. Journey creates `profiles.show_journey` and `profiles.then_now` before the citation and Then/Now migrations use them.

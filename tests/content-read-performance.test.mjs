@@ -10,8 +10,9 @@ const source = ts.createSourceFile('content.ts', text, ts.ScriptTarget.Latest, t
 const fn = name => source.statements.find(n => ts.isFunctionDeclaration(n) && n.name?.text === name).getText(source);
 const methods = (service, names) => source.statements.flatMap(n => ts.isVariableStatement(n) ? [...n.declarationList.declarations] : []).filter(n => [service, service.replace('Service', 'ReadService')].includes(n.name.getText(source))).flatMap(n => n.initializer.properties).filter(n => names.includes(n.name?.getText(source))).map(n => n.getText(source)).join(',\n');
 const plain = value => JSON.parse(JSON.stringify(value));
-function contentFixture({ hiddenCategory = false, owner = false } = {}) {
+function contentFixture({ hiddenCategory = false, owner = false, blocked = [] } = {}) {
   const queries = [], hydration = [], signals = [];
+  let current = true, blockedReads = 0, hydrationWait = null, featuredWait = null;
   const rows = {
     projects: ['a', 'b'].map(id => ({ published_at: '2026-09-01T00:00:00Z', id, profile_id: 'creator', category_id: id === 'a' ? 'category' : 'other', title: id, summary: 'Design', topic_keys: ['design'], design: { typefaceId: id } })),
     profiles: [{ id: 'creator', name: 'Creator', headline: 'Bio', location: 'City', avatar_url: 'avatar' }],
@@ -40,16 +41,20 @@ function contentFixture({ hiddenCategory = false, owner = false } = {}) {
   const exports = {};
   const publicReaders = source.statements.flatMap(n => ts.isVariableStatement(n) ? [...n.declarationList.declarations] : [])
     .find(n => n.name.getText(source) === 'supabasePublicProjectReadService').initializer.getText(source);
-  const program = `${fn('loadRequestedProjectViews')}\n${fn('loadProjectView')}\nconst projects={${methods('supabaseProjectService', ['getProject', 'getProjectView', 'listProjectViews', 'getProjectDesign', 'listProjectDesigns'])}}; const supabaseProjectReadService=projects; const publicProjects=${publicReaders}; const discovery={${methods('supabaseDiscoveryService', ['recordProjectSignal'])}}; exports.projects=projects;exports.publicProjects=publicProjects;exports.discovery=discovery;`;
+  const program = `${fn('loadRequestedProjectViews')}\n${fn('loadProjectView')}\n${fn('loadProjectDesigns')}\nconst projects={${methods('supabaseProjectService', ['getProject', 'getProjectView', 'listProjectViews', 'getProjectDesign', 'listProjectDesigns'])}}; const supabaseProjectReadService=projects; const publicProjects=${publicReaders}; const discovery={${methods('supabaseDiscoveryService', ['recordProjectSignal'])}}; exports.projects=projects;exports.publicProjects=publicProjects;exports.discovery=discovery;`;
   vm.runInNewContext(ts.transpileModule(program, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, {
     exports, requireSupabase: () => client, ProjectMutationError: class extends Error { constructor(code, message) { super(message); this.code = code; } },
+    ProfileServiceError: class extends Error { constructor(code, message) { super(message); this.code = code; } },
+    readBlockedProfileIds: async () => { blockedReads++; return new Set(blocked); },
+    assertProfileBlockReadCurrent() { if (!current) throw new Error('Your account or block settings changed. Try again.'); },
     throwProfileError: error => { throw new Error(error.message); }, asDesign: value => value,
-    readFeaturedPortals: async () => new Map(),
-    hydrateProjects: async (projects, categories, attachments, mode, featured, publicAudio) => { hydration.push(plain({ projects, attachments, publicAudio })); return new Map(projects.map(row => [row.id, { id: row.id, design: row.design }])); },
+    readFeaturedPortals: async () => { await featuredWait; return new Map(); },
+    hydrateProjects: async (projects, categories, attachments, mode, featured, publicAudio) => { hydration.push(plain({ projects, attachments, publicAudio })); await hydrationWait; return new Map(projects.map(row => [row.id, { id: row.id, design: row.design }])); },
     deriveProjectRelevance: input => ({ topicKeys: [...input.stored.topicKeys, input.categoryLabel.toLowerCase()] }),
     isMissingDiscoveryTable: () => false,
   });
-  return { ...exports, queries, hydration, signals };
+  return { ...exports, queries, hydration, signals, rows, get blockedReads() { return blockedReads; },
+    invalidate() { current = false; }, holdHydration(promise) { hydrationWait = promise; }, holdFeatured(promise) { featuredWait = promise; } };
 }
 
 test('Portal placement availability probes one column and treats only the missing feature table as unsupported', async () => {
@@ -128,6 +133,62 @@ test('minimal design and signal reads retain the readable category boundary', as
   await assert.rejects(h.projects.getProjectDesign('a'), /could not be found/);
   await assert.rejects(h.discovery.recordProjectSignal('a', 'interest'), /could not be found/);
   assert.equal(h.signals.length, 0);
+});
+
+test('blocked direct projects and designs reject with a typed recovery path before creator/media hydration', async () => {
+  for (const method of ['getProject', 'getProjectView', 'getProjectDesign']) {
+    const h = contentFixture({ blocked: ['creator'] });
+    await assert.rejects(h.projects[method]('a'), error => error.code === 'blocked' && /Messages → Blocked people/.test(error.message));
+    assert.deepEqual(h.queries.map(query => query.table), ['projects']);
+    assert.equal(h.hydration.length, 0);
+  }
+});
+
+test('bulk platform project/design reads omit blocked creators before attachments are prepared and preserve other work', async () => {
+  const h = contentFixture({ blocked: ['creator'] });
+  h.rows.projects[1].profile_id = 'visible';
+  h.rows.profiles.push({ ...h.rows.profiles[0], id: 'visible', name: 'Visible creator' });
+  assert.deepEqual(Array.from(await h.projects.listProjectViews(['a', 'b']), view => view.project.id), ['b']);
+  assert.deepEqual(h.hydration[0].projects.map(row => row.id), ['b']);
+  assert.deepEqual(h.hydration[0].attachments.map(row => row.id), ['attachment-b']);
+  assert.deepEqual(plain(await h.projects.listProjectDesigns(['a', 'b'])), { b: { typefaceId: 'b' } });
+  const hidden = contentFixture({ blocked: ['creator'] });
+  assert.deepEqual(Array.from(await hidden.projects.listProjectViews(['a'])), []);
+  assert.deepEqual(plain(await hidden.projects.listProjectDesigns(['a'])), {});
+  assert.equal(hidden.queries.some(query => query.table !== 'projects'), false);
+});
+
+test('explicit public project/design readers bypass viewer blocks and keep their public audio path', async () => {
+  const h = contentFixture({ blocked: ['creator'] });
+  assert.equal((await h.publicProjects.getProject('a')).id, 'a');
+  assert.deepEqual(Array.from(await h.publicProjects.listProjectViews(['a', 'b']), view => view.project.id), ['a', 'b']);
+  assert.deepEqual(plain(await h.publicProjects.getProjectDesign('a')), { typefaceId: 'a' });
+  assert.deepEqual(plain(await h.publicProjects.listProjectDesigns(['a'])), { a: { typefaceId: 'a' } });
+  assert.equal(h.blockedReads, 0);
+  assert.ok(h.hydration.every(read => read.publicAudio === true));
+});
+
+test('a direct project already hydrating cannot return work after its visibility snapshot changes', async () => {
+  const h = contentFixture();
+  let release;
+  h.holdHydration(new Promise(resolve => { release = resolve; }));
+  const pending = h.projects.getProjectView('a');
+  for (let index = 0; index < 12; index++) await Promise.resolve();
+  assert.equal(h.hydration.length, 1);
+  h.invalidate(); release();
+  await assert.rejects(pending, /account or block settings changed/);
+});
+
+test('late featured-Portal metadata cannot let a completed project read return across a block change', async () => {
+  const h = contentFixture();
+  let release;
+  h.holdFeatured(new Promise(resolve => { release = resolve; }));
+  const pending = h.projects.getProjectView('a');
+  for (let index = 0; index < 20; index++) await Promise.resolve();
+  assert.equal(h.hydration.length, 1);
+  h.invalidate(); release();
+  await assert.rejects(pending, /account or block settings changed/);
+  assert.equal(h.blockedReads, 1, 'The outer and inner checks share one fresh visibility request');
 });
 
 function mediaFixture() {

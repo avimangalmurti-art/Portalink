@@ -85,13 +85,34 @@ test('shared appearance delegates current values without a profile write or navi
   assert.equal(h.profile.publicAppearance, undefined);
 });
 
-test('Catalogue, Portals and Timeline appear once below links and retain their navigation semantics', () => {
+test('MOBILE tabs follow the city inside identity and stay outside collapsing details in Catalogue, Timeline and category views', () => {
+  for (const theme of ['light', 'dark']) for (const view of ['portfolio', 'journey']) for (const categoryId of [null, 'work']) {
+    const h = fixture({ controls: { theme }, view, categoryId }), tree = h.render();
+    const copy = withClass(tree, 'profile-identity-copy'), navigation = withClass(copy, 'mobile-shared-profile-navigation');
+    assert.ok(navigation);
+    assert.ok(navigation.props.className.split(' ').includes('profile-identity-view'));
+    const children = React.Children.toArray(copy.props.children);
+    const cityIndex = children.findIndex(node => node.type === 'p');
+    const navigationIndex = children.findIndex(node => node.props.className?.split(' ').includes('mobile-shared-profile-navigation'));
+    assert.equal(children[cityIndex].props.children, h.profile.location);
+    assert.equal(navigationIndex, cityIndex + 1, 'Navigation immediately follows the city in the shared identity');
+    const details = nodes(tree).find(node => node.type === 'header-details');
+    assert.equal(nodes(details).some(node => node.type === 'journey-toggle'), false, 'Detail collapse cannot hide or make the tabs inert');
+    assert.equal(nodes(tree).filter(node => node.type === 'journey-toggle').length, 1);
+    const buttons = nodes(JourneyToggle(nodes(navigation).find(node => node.type === 'journey-toggle').props)).filter(node => node.type === 'button');
+    assert.deepEqual(buttons.map(button => button.props.children), ['Catalogue', 'Portals', 'Timeline']);
+    assert.equal(buttons[0].props['aria-pressed'], view !== 'journey' || categoryId !== null);
+    assert.equal(buttons[2].props['aria-pressed'], view === 'journey' && categoryId === null);
+    assert.equal(Boolean(nodes(details).find(node => node.props.id === 'profile-navigation-tools')), view !== 'journey' || categoryId !== null);
+    h.dispose();
+  }
+});
+
+test('pinned Catalogue, Portals and Timeline keep their existing navigation semantics', () => {
   const h = fixture(), tree = h.render(), details = nodes(tree).find(node => node.type === 'header-details');
   const children = React.Children.toArray(details.props.children);
   const navigation = withClass(tree, 'mobile-shared-profile-navigation');
-  assert.equal(nodes(withClass(tree, 'profile-identity-copy')).some(node => node.type === 'journey-toggle'), false);
-  assert.ok(children.findIndex(node => node.props.id === 'profile-navigation-tools') < children.findIndex(node => node.props.className === 'mobile-shared-profile-navigation'));
-  assert.ok(children.findIndex(node => node.props.className === 'mobile-shared-profile-navigation') < children.findIndex(node => node.type === 'density'));
+  assert.ok(children.findIndex(node => node.props.id === 'profile-navigation-tools') < children.findIndex(node => node.type === 'density'));
   const toggles = nodes(tree).filter(node => node.type === 'journey-toggle'); assert.equal(toggles.length, 1);
   assert.equal(nodes(navigation).find(node => node.type === 'journey-toggle').props, toggles[0].props);
   const buttons = nodes(JourneyToggle(toggles[0].props)).filter(node => node.type === 'button');
@@ -102,6 +123,7 @@ test('Catalogue, Portals and Timeline appear once below links and retain their n
   buttons[2].props.onClick(); assert.equal(h.state.view, 'journey');
   const next = nodes(JourneyToggle(nodes(h.render()).find(node => node.type === 'journey-toggle').props)).filter(node => node.type === 'button');
   next[0].props.onClick(); assert.equal(h.state.view, 'portfolio'); assert.deepEqual(h.calls.at(-1), ['leave-timeline']);
+  h.dispose();
 });
 
 test('category and Portals return still clear their existing view instead of introducing routes', () => {
@@ -138,10 +160,16 @@ test('inactive retained catalogues gate appearance and audio while WEB keeps its
   assert.equal(tree.props.hidden, true); assert.equal(h.root.inert, true);
   assert.equal(nodes(tree).find(node => node.type === 'catalogue-appearance').props.active, false);
   assert.equal(nodes(tree).find(node => node.type === 'links').props.profileAudio.active, false);
+  assert.ok(withClass(withClass(tree, 'profile-identity-copy'), 'mobile-shared-profile-navigation'), 'Retained catalogues keep the same identity composition');
+  const inactiveDetails = nodes(tree).find(node => node.type === 'header-details');
+  assert.equal(inactiveDetails.props.active, false);
+  assert.equal(nodes(inactiveDetails).some(node => node.type === 'journey-toggle'), false);
   h.state.active = true; h.state.presentation = 'web'; tree = h.render();
   assert.equal(tree.props['data-mobile-shared-header'], undefined);
   assert.equal(nodes(tree).some(node => node.type === 'catalogue-appearance'), false);
   assert.equal(withClass(tree, 'mobile-shared-profile-name'), undefined);
+  assert.equal(withClass(tree, 'mobile-shared-profile-navigation'), undefined);
+  assert.equal(withClass(tree, 'profile-identity-view'), undefined, 'WEB keeps its separate desktop navigation');
   assert.equal(React.Children.toArray(withClass(tree, 'profile-identity-copy').props.children)[0].type, 'h1');
   assert.deepEqual(nodes(tree).filter(node => node.type === 'appearance-switch').map(node => node.props.label), ['High Contrast', 'Translucency']);
   assert.equal(nodes(tree).filter(node => node.type === 'desktop-header').length, 1);
@@ -151,11 +179,20 @@ test('inactive retained catalogues gate appearance and audio while WEB keeps its
 });
 
 test('missing appearance settings add no placeholder control and no Timeline preference is invented', () => {
-  const h = fixture(); h.profile.showJourney = false;
-  let tree = h.render({ appearanceControls: undefined });
-  assert.equal(nodes(tree).some(node => node.type === 'catalogue-appearance' || node.type === 'appearance-switch'), false);
-  const toggle = nodes(tree).find(node => node.type === 'journey-toggle');
-  assert.deepEqual(nodes(JourneyToggle(toggle.props)).filter(node => node.type === 'button').map(node => node.props.children), ['Catalogue', 'Portals']);
-  tree = h.render({ onOpenPortals: undefined });
-  assert.equal(nodes(tree).some(node => node.type === 'journey-toggle'), false);
+  for (const theme of ['light', 'dark']) {
+    const h = fixture({ controls: { theme } }); h.profile.showJourney = false;
+    let tree = h.render({ appearanceControls: undefined });
+    assert.equal(nodes(tree).some(node => node.type === 'catalogue-appearance' || node.type === 'appearance-switch'), false);
+    const navigation = withClass(withClass(tree, 'profile-identity-copy'), 'mobile-shared-profile-navigation');
+    assert.ok(navigation, 'Tabs keep their identity position without an Appearance control');
+    const toggle = nodes(navigation).find(node => node.type === 'journey-toggle');
+    assert.deepEqual(nodes(JourneyToggle(toggle.props)).filter(node => node.type === 'button').map(node => node.props.children), ['Catalogue', 'Portals']);
+    tree = h.render({ onOpenPortals: undefined });
+    assert.equal(nodes(tree).some(node => node.type === 'journey-toggle'), false);
+    h.profile.showJourney = true;
+    tree = h.render({ onOpenPortals: undefined });
+    const withoutPortals = nodes(withClass(tree, 'profile-identity-copy')).find(node => node.type === 'journey-toggle');
+    assert.deepEqual(nodes(JourneyToggle(withoutPortals.props)).filter(node => node.type === 'button').map(node => node.props.children), ['Catalogue', 'Timeline']);
+    h.dispose();
+  }
 });
