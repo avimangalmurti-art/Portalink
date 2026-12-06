@@ -990,6 +990,13 @@ export function UserProfilePage({
         {showsWebDensity && !isSharedView && !isReorderingProjects && <DensitySeparator columns={columnsPerRow} onChange={density.setColumns} onPreview={density.previewColumns} label="Profile content per row" />}
       </DesktopProfileHeader>}
       {isBioOpen && <ProfileBioSheet key={profile.id} profileId={profile.id} bio={profile.headline}
+        profileStats={isMobile ? <div className="profile-about-counts"><ProfileStats projectCount={projectCount} portalCount={profile.categories.length}
+          showPortalCount={false} compact={false} followers={followers} following={following} activeView={activeView}
+          canViewConnections={canViewConnections} disabled={profileControlsDisabled} onSelect={view => {
+            setIsBioOpen(false);
+            if (view === 'projects') selectJourneyView('portfolio');
+            selectProfileContent(view);
+          }} /></div> : undefined}
         canEdit={showsOwnerTools && !isSharedView} onClose={() => setIsBioOpen(false)} />}
       {!isMobile && isReorderingProjects && showsOwnerTools && !isSharedView ? <section aria-label="Reorder projects" className="mx-2 mt-3 flex flex-wrap items-center gap-3 rounded-[12px] bg-[var(--surface-raised)] px-3 py-2.5 shadow-[var(--shadow-pop)] ring-1 ring-inset ring-[var(--hairline)]">
           <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] bg-[var(--accent-soft)] text-[var(--accent-text)]">

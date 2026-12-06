@@ -64,7 +64,7 @@ function fixture(options = {}) {
     '../features/journey/useJourneySelection': { useJourneySelection: () => journey },
     '../features/profile/useProfileVisibility': { useProfileVisibility: () => ({ isPrivate: profile.isPrivate }) },
     '../features/follows/useFollowRequests': { useFollowRequests: () => ({ count: 0, requests: [] }) },
-    '../features/follows/useProfileConnections': { useProfileConnections: () => ({ items: [], counts: { followers: 1, following: 1 }, loading: false, error: null, nextOffset: null }) },
+    '../features/follows/useProfileConnections': { useProfileConnections: () => ({ items: [], counts: options.connectionCounts ?? { followers: 1, following: 1 }, loading: false, error: null, nextOffset: null }) },
     '../features/profile/useProjectGridDensity': { useProjectGridDensity: () => density },
     '../features/profile/useProfileProjectOrder': { useProfileProjectOrder: () => ({ order: [], isSaving: false }) },
     '../features/projects/useProjectManagement': { useProjectManagement: () => management },
@@ -331,6 +331,70 @@ test('contact, Bio, statistics and density retain their existing callbacks outsi
   counts[0].props.onClick();
   const restored = h.all().find(node => node.type === 'DensitySeparator');
   restored.props.onChange(2); assert.deepEqual(h.densityCalls, [2]);
+});
+
+test('mobile About shows canonical totals, dismisses for existing destinations and resets retained Timeline selection for Projects', () => {
+  for (const viewerRole of ['owner', 'visitor']) for (const destination of ['projects', 'followers', 'following']) {
+    const leftTimeline = [];
+    const h = fixture({ viewerRole, journeyView: 'journey', search: 'view=following', connectionCounts: { followers: 7, following: 11 },
+      props: { onLeaveTimeline: () => leftTimeline.push(true) } });
+    // Both canonical projects lack covers: neither appears in the artwork wall.
+    h.profile.projects = [{ id: 'published-one' }, { id: 'published-two' }];
+    h.profile.categories = [{ id: 'work', label: 'Work' }];
+    h.all().find(node => node.type === 'PlatformGrid').props.onOpenBio();
+    const bio = h.all().find(node => node.type === 'ProfileBioSheet');
+    assert.equal(bio.props.canEdit, viewerRole === 'owner');
+    assert.equal(bio.props.bio, h.profile.headline);
+    assert.ok(bio.props.profileStats, 'About receives the real summary component');
+    assert.equal(hasClass(bio.props.profileStats, 'profile-about-counts'), true);
+    const stats = h.nodes(bio.props.profileStats);
+    const controls = stats.filter(node => hasClass(node, 'profile-count-control'));
+    assert.deepEqual(controls.map(text), ['2 projects', '7 followers', '11 following']);
+    assert.ok(controls.every(node => node.type === 'button' && node.props.disabled === false));
+    const button = controls[['projects', 'followers', 'following'].indexOf(destination)];
+    button.props.onClick();
+    assert.equal(h.all().some(node => node.type === 'ProfileBioSheet'), false, 'Navigation dismisses the About sheet');
+    assert.equal(h.calls.at(-1).search, destination === 'projects' ? '' : `view=${destination}`);
+    assert.equal(h.journey.view, destination === 'projects' ? 'portfolio' : 'journey');
+    assert.equal(leftTimeline.length, destination === 'projects' ? 1 : 0);
+  }
+});
+
+test('mobile About preserves private and guest connection gates and distinguishes unavailable counts from confirmed zero', () => {
+  for (const entry of [
+    { viewerRole: 'guest', connectionCounts: {}, available: false, labels: ['— followers', '— following'] },
+    { viewerRole: 'visitor', isPrivate: true, connectionCounts: {}, available: false, labels: ['— followers', '— following'] },
+    { viewerRole: 'visitor', isPrivate: true, connectionCounts: { followers: 0, following: 0, canViewConnections: true }, available: true, labels: ['0 followers', '0 following'] },
+    { viewerRole: 'owner', isPrivate: true, connectionCounts: {}, available: true, labels: ['— followers', '— following'] },
+  ]) {
+    const h = fixture(entry);
+    h.profile.projects = [{ id: 'without-cover' }];
+    h.all().find(node => node.type === 'PlatformGrid').props.onOpenBio();
+    const bio = h.all().find(node => node.type === 'ProfileBioSheet');
+    assert.equal(bio.props.canEdit, entry.viewerRole === 'owner');
+    assert.ok(bio.props.profileStats);
+    const controls = h.nodes(bio.props.profileStats).filter(node => hasClass(node, 'profile-count-control'));
+    assert.deepEqual(controls.map(text), ['1 project', ...entry.labels]);
+    assert.equal(controls[0].type, 'button');
+    for (const control of controls.slice(1)) {
+      assert.equal(control.type, entry.available ? 'button' : 'span');
+      if (!entry.available) assert.equal(control.props.onClick, undefined, 'No new guest/private list-navigation capability');
+    }
+    if (!entry.available) assert.equal(h.all().some(node => node.type === 'ProfileBioSheet'), true);
+  }
+});
+
+test('WEB About keeps its existing owner editing gate and receives no mobile count introduction', () => {
+  for (const viewerRole of ['owner', 'visitor', 'guest']) {
+    const h = fixture({ presentation: 'web', viewerRole });
+    h.all().find(node => node.type === 'PlatformGrid').props.onOpenBio();
+    const bio = h.all().find(node => node.type === 'ProfileBioSheet');
+    assert.ok(bio);
+    assert.equal(bio.props.canEdit, viewerRole === 'owner');
+    assert.equal(bio.props.profileStats, undefined);
+    bio.props.onClose();
+    assert.equal(h.all().some(node => node.type === 'ProfileBioSheet'), false);
+  }
 });
 
 test('owner, public catalogue and desktop do not acquire the new visitor toolbar or name actions', () => {
