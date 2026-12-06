@@ -201,11 +201,12 @@ export interface ProjectService {
    */
   listProjectViews(projectIds: Id[]): Promise<ProjectView[]>;
   listProjects(profileId: Id, categoryId?: Id): Promise<Project[]>;
-  /** Whether the deployed database supports additional Portal placements. */
+  /** Whether the deployed database supports complete Portal reassignment. */
   isPortalMembershipAvailable?(): Promise<boolean>;
-  /** Owner-only. Extra placements are replaced atomically. */
+  /** Owner-only. Reads all placements, including the current primary Portal. */
   getPortalMemberships?(projectId: Id): Promise<ProjectPortalMemberships>;
-  setPortalMemberships?(projectId: Id, additionalPortalIds: Id[]): Promise<Id[]>;
+  /** Atomically replaces all placements; at least one owned Portal must remain. */
+  setPortalMemberships?(projectId: Id, selectedPortalIds: Id[]): Promise<Id[]>;
   /* ── Project design settings ─────────────────────────────────────────── */
   /**
    * The presentation settings a project carries. Typography is a property of the

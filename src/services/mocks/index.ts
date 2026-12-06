@@ -498,24 +498,37 @@ function designFor(projectId: Id): ProjectDesign {
   };
 }
 export const mockProjectService: ProjectService = {
+  async isPortalMembershipAvailable() {
+    requireOwnProfile();
+    return true;
+  },
   async getPortalMemberships(projectId) {
     const owner = findProjectOwner(projectId);
     if (!owner || requireOwnProfile().profileId !== owner.profile.id) throw new Error('You can only feature projects you own.');
     const portals = owner.profile.categories;
     return { primaryPortalId: owner.project.categoryId,
-      selectedPortalIds: (owner.project.additionalPortalIds ?? []).filter(id => portals.some(portal => portal.id === id)), portals };
+      selectedPortalIds: [...new Set([owner.project.categoryId, ...(owner.project.additionalPortalIds ?? [])])].filter(id => portals.some(portal => portal.id === id)), portals };
   },
-  async setPortalMemberships(projectId, additionalPortalIds) {
+  async setPortalMemberships(projectId, selectedPortalIds) {
     const owner = findProjectOwner(projectId);
     if (!owner || requireOwnProfile().profileId !== owner.profile.id) throw new Error('You can only feature projects you own.');
-    if (additionalPortalIds.some(id => !owner.profile.categories.some(portal => portal.id === id))) throw new Error('One of these Portals is no longer available.');
-    const selected = [...new Set(additionalPortalIds)].filter(id => id !== owner.project.categoryId);
-    for (const portalId of owner.project.additionalPortalIds ?? []) {
+    if (!Array.isArray(selectedPortalIds) || !selectedPortalIds.length || selectedPortalIds.some(id => typeof id !== 'string' || !id.trim())) {
+      throw new Error('Select at least one Portal for this project.');
+    }
+    if (selectedPortalIds.some(id => !owner.profile.categories.some(portal => portal.id === id))) throw new Error('One of these Portals is no longer available.');
+    const selected = [...new Set(selectedPortalIds)];
+    const primaryPortalId = selected.includes(owner.project.categoryId) ? owner.project.categoryId : selected[0];
+    const previous = new Set([owner.project.categoryId, ...(owner.project.additionalPortalIds ?? [])]);
+    updatePrototypeProject(owner.profile.id, { ...owner.project, categoryId: primaryPortalId, additionalPortalIds: selected.filter(id => id !== primaryPortalId) });
+    for (const portalId of previous) {
       if (selected.includes(portalId)) continue;
       const arrangement = savedProjectArrangements.get(projectArrangementKey(owner.profile.id, portalId));
-      if (arrangement) arrangement.projectOrder = arrangement.projectOrder.filter(id => id !== projectId);
+      if (arrangement) {
+        arrangement.projectOrder = arrangement.projectOrder.filter(id => id !== projectId);
+        arrangement.hiddenProjectIds = arrangement.hiddenProjectIds.filter(id => id !== projectId);
+        arrangement.pinnedProjectIds = (arrangement.pinnedProjectIds ?? []).filter(id => id !== projectId);
+      }
     }
-    updatePrototypeProject(owner.profile.id, { ...owner.project, additionalPortalIds: selected });
     return selected;
   },
   async getProject(projectId) {

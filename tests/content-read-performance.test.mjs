@@ -57,38 +57,153 @@ function contentFixture({ hiddenCategory = false, owner = false, blocked = [] } 
     invalidate() { current = false; }, holdHydration(promise) { hydrationWait = promise; }, holdFeatured(promise) { featuredWait = promise; } };
 }
 
-test('Portal placement availability probes one column and treats only the missing feature table as unsupported', async () => {
-  const requests = [];
-  let error = null;
+function portalMembershipFixture({ session = { user: { id: 'owner-account' } }, project = { id: 'work', profile_id: 'owner', category_id: 'primary' }, featured = ['second', 'primary', 'second'] } = {}) {
+  const requests = [], calls = [];
+  let reply = { data: true, error: null };
+  const client = {
+    auth: { getSession: async () => ({ data: { session } }) },
+    rpc: async (name, args) => { calls.push(plain({ name, ...(args ? { args } : {}) })); return reply; },
+    from(table) {
+      const request = { table, filters: [] }; requests.push(request);
+      const builder = {
+        select(columns) { request.columns = columns; return builder; },
+        eq(...filter) { request.filters.push(filter); return builder; },
+        in(...filter) { request.filters.push(filter); return builder; },
+        order() { return builder; }, range() { return builder; },
+        maybeSingle: async () => ({ data: project, error: null }),
+        then(done, reject) { return Promise.resolve({ error: null, data: table === 'project_portal_features'
+          ? featured.map(category_id => ({ project_id: 'work', category_id }))
+          : ['primary', 'second', 'third'].map(id => ({ id, label: id, format: 'mixed' })) }).then(done, reject); },
+      };
+      return builder;
+    },
+  };
   const { supabaseProjectPortalService } = sourceModule('src/services/supabase/projectPortalFeatures.ts', {
-    './client': { requireSupabase: () => ({
-      from: table => ({
-        select: columns => ({
-          limit: async limit => {
-            requests.push({ table, columns, limit });
-            return { data: [], error };
-          },
-        }),
-      }),
-    }) },
+    './client': { requireSupabase: () => client },
   });
-  const probe = supabaseProjectPortalService.isPortalMembershipAvailable;
-  assert.equal(await probe(), true, 'An empty table still supports placements');
-  assert.deepEqual(requests, [{ table: 'project_portal_features', columns: 'project_id', limit: 1 }]);
-  for (const code of ['42P01', 'PGRST205']) {
-    error = { code, message: 'public.project_portal_features is missing' };
+  return { service: supabaseProjectPortalService, requests, calls, reply: next => { reply = next; } };
+}
+
+test('Portal reassignment availability requires its additive RPC, not merely the existing placement table', async () => {
+  const h = portalMembershipFixture(), probe = h.service.isPortalMembershipAvailable;
+  assert.equal(await probe(), true);
+  assert.deepEqual(h.calls, [{ name: 'project_portal_memberships_available' }]);
+  assert.deepEqual(h.requests, [], 'An older installation can have the table without the reassignment RPC');
+  for (const code of ['42883', 'PGRST202']) {
+    h.reply({ error: { code, message: 'public.project_portal_memberships_available is missing' } });
     assert.equal(await probe(), false);
   }
   for (const failure of [
-    { code: 'PGRST205', message: 'public.other_table is missing' },
-    { code: '42501', message: 'Permission denied for project_portal_features' },
+    { code: 'PGRST202', message: 'public.other_function is missing' },
+    { code: '42501', message: 'Permission denied for project_portal_memberships_available' },
     { code: '57014', message: 'Request timed out' },
   ]) {
-    error = failure;
+    h.reply({ error: failure });
     await assert.rejects(probe(), { message: failure.message });
   }
-  error = null;
+  for (const data of [null, false, [], 'true', { available: true }]) {
+    h.reply({ data, error: null }); assert.equal(await probe(), false);
+  }
+  h.reply({ data: true, error: null });
   assert.equal(await probe(), true, 'A later call detects newly deployed schema');
+});
+
+test('Portal memberships read the complete primary-plus-featured union behind the existing account ownership query', async () => {
+  const h = portalMembershipFixture(), result = await h.service.getPortalMemberships('work');
+  assert.equal(result.primaryPortalId, 'primary');
+  assert.deepEqual(plain(result.selectedPortalIds), ['primary', 'second']);
+  assert.deepEqual(h.requests[0].filters, [['id', 'work'], ['profiles.account_id', 'owner-account']]);
+  assert.deepEqual(h.requests.filter(request => request.table === 'portfolio_categories')[0].filters, [['profile_id', 'owner']]);
+  const signedOut = portalMembershipFixture({ session: null });
+  await assert.rejects(signedOut.service.getPortalMemberships('work'), /Sign in/);
+  assert.deepEqual(signedOut.requests, []);
+  await assert.rejects(portalMembershipFixture({ project: null }).service.getPortalMemberships('work'), /projects you own/);
+});
+
+test('Portal reassignment sends one complete deduplicated selection and accepts only its confirmed full receipt', async () => {
+  const h = portalMembershipFixture();
+  h.reply({ data: ['second', 'primary'], error: null });
+  assert.deepEqual(plain(await h.service.setPortalMemberships('work', ['second', 'primary', 'second'])), ['second', 'primary']);
+  assert.deepEqual(h.calls, [{ name: 'set_project_portal_memberships', args: { p_project_id: 'work', p_category_ids: ['second', 'primary'] } }]);
+  assert.deepEqual(h.requests, [], 'The atomic write does not separately change the primary or feature rows');
+  for (const data of [null, [], ['second'], ['second', 'foreign'], ['second', null], ['second', 'primary', 'primary']]) {
+    h.reply({ data, error: null });
+    await assert.rejects(h.service.setPortalMemberships('work', ['second', 'primary']), /could not be saved/);
+  }
+  for (const [code, message] of [['42501', /projects you own/], ['22023', /no longer available/], ['23503', /no longer available/], ['XX000', /could not be saved/], ['PGRST202', /could not be saved/]]) {
+    h.reply({ data: ['second', 'primary'], error: { code, message: 'rejected' } });
+    await assert.rejects(h.service.setPortalMemberships('work', ['second', 'primary']), message);
+  }
+  const before = h.calls.length;
+  for (const ids of [[], null, undefined, [''], ['primary', null], ['   ']]) {
+    await assert.rejects(h.service.setPortalMemberships('work', ids), /Select at least one Portal/);
+  }
+  assert.equal(h.calls.length, before, 'Invalid empty or malformed selections cannot invoke either write RPC');
+});
+
+test('Portal reassignment explains the existing public-cover privacy refusal without falling back to partial writes', async () => {
+  const h = portalMembershipFixture();
+  h.reply({ data: ['hidden'], error: { code: '23514', message: 'Remove public cover thumbnails before changing visibility or deleting this content.' } });
+  await assert.rejects(h.service.setPortalMemberships('work', ['hidden']), {
+    message: 'Remove public cover thumbnails from this project before moving it into a hidden Portal.',
+  });
+  h.reply({ data: ['hidden'], error: { code: '23514', message: 'Another constraint rejected the request.' } });
+  await assert.rejects(h.service.setPortalMemberships('work', ['hidden']), /Portal selections could not be saved/);
+  assert.deepEqual(h.calls, Array.from({ length: 2 }, () => ({ name: 'set_project_portal_memberships', args: { p_project_id: 'work', p_category_ids: ['hidden'] } })));
+  assert.deepEqual(h.requests, [], 'Neither error triggers a table write or legacy placement retry');
+});
+
+function prototypeMembershipFixture() {
+  const content = readFileSync(new URL('../src/services/mocks/index.ts', import.meta.url), 'utf8');
+  const file = ts.createSourceFile('mocks.ts', content, ts.ScriptTarget.Latest, true);
+  const service = file.statements.flatMap(node => ts.isVariableStatement(node) ? [...node.declarationList.declarations] : [])
+    .find(node => node.name.getText(file) === 'mockProjectService');
+  const methods = service.initializer.properties.filter(node => ['isPortalMembershipAvailable', 'getPortalMemberships', 'setPortalMemberships'].includes(node.name?.getText(file))).map(node => node.getText(file));
+  const helpers = ['currentFollower', 'requireOwnProfile', 'findProjectOwner', 'projectArrangementKey'].map(name => file.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === name).getText(file));
+  let session = { user: { id: 'owner-account', profileId: 'owner' } }, failUpdate = false;
+  const project = { id: 'work', categoryId: 'primary', additionalPortalIds: ['second'], title: 'Keep title', attachments: ['keep media'] };
+  const profiles = [{ id: 'owner', categories: ['primary', 'second', 'third'].map(id => ({ id })), projects: [project] }];
+  const arrangements = new Map(['primary', 'second', 'third', 'unrelated'].map(id => [`owner:${id}`, { projectOrder: ['before', 'work'], hiddenProjectIds: ['work'], pinnedProjectIds: ['work'] }]));
+  const updates = [], exports = {};
+  vm.runInNewContext(ts.transpileModule(`${helpers.join('\n')}\nexports.service={${methods.join(',')}}`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, {
+    exports, profiles, savedProjectArrangements: arrangements, readPrototypeSession: () => session,
+    SocialServiceError: class extends Error { constructor(code, message) { super(message); this.code = code; } },
+    updatePrototypeProject(profileId, next) { if (failUpdate) throw new Error('Prototype update failed'); updates.push(plain({ profileId, next })); profiles[0].projects[0] = next; },
+  });
+  return { ...exports, profiles, arrangements, updates, session: next => { session = next; }, fail: () => { failUpdate = true; } };
+}
+
+test('prototype Portal reassignment atomically preserves or promotes the primary and cleans only removed memberships', async () => {
+  const h = prototypeMembershipFixture();
+  assert.equal(await h.service.isPortalMembershipAvailable(), true);
+  assert.deepEqual(plain((await h.service.getPortalMemberships('work')).selectedPortalIds), ['primary', 'second']);
+  const before = plain([...h.arrangements]);
+  assert.deepEqual(plain(await h.service.setPortalMemberships('work', ['third', 'primary', 'third'])), ['third', 'primary']);
+  assert.equal(h.updates.length, 1);
+  assert.deepEqual(h.updates[0].next, { id: 'work', categoryId: 'primary', additionalPortalIds: ['third'], title: 'Keep title', attachments: ['keep media'] });
+  assert.deepEqual(plain(h.arrangements.get('owner:second')), { projectOrder: ['before'], hiddenProjectIds: [], pinnedProjectIds: [] });
+  for (const id of ['primary', 'third', 'unrelated']) assert.deepEqual(plain(h.arrangements.get(`owner:${id}`)), before.find(([key]) => key === `owner:${id}`)[1]);
+  await h.service.setPortalMemberships('work', ['third']);
+  assert.equal(h.updates.length, 2);
+  assert.equal(h.profiles[0].projects[0].categoryId, 'third');
+  assert.deepEqual(plain(h.profiles[0].projects[0].additionalPortalIds), []);
+  assert.deepEqual(plain((await h.service.getPortalMemberships('work')).selectedPortalIds), ['third']);
+  assert.deepEqual(plain(h.arrangements.get('owner:primary')), { projectOrder: ['before'], hiddenProjectIds: [], pinnedProjectIds: [] });
+  assert.deepEqual(plain(h.arrangements.get('owner:third')), before.find(([key]) => key === 'owner:third')[1]);
+});
+
+test('prototype invalid, unauthenticated and failed reassignment never partially changes a project or its arrangements', async () => {
+  const h = prototypeMembershipFixture(), before = plain({ profiles: h.profiles, arrangements: [...h.arrangements] });
+  for (const ids of [[], null, [''], ['primary', null], ['primary', 'foreign']]) await assert.rejects(h.service.setPortalMemberships('work', ids));
+  h.session(null); await assert.rejects(h.service.isPortalMembershipAvailable(), /Sign in/);
+  await assert.rejects(h.service.getPortalMemberships('work'), /Sign in/);
+  await assert.rejects(h.service.setPortalMemberships('work', ['third']), /Sign in/);
+  h.session({ user: { id: 'other-account', profileId: 'other' } });
+  await assert.rejects(h.service.setPortalMemberships('work', ['third']), /projects you own/);
+  h.session({ user: { id: 'owner-account', profileId: 'owner' } }); h.fail();
+  await assert.rejects(h.service.setPortalMemberships('work', ['third']), /Prototype update failed/);
+  assert.deepEqual(plain({ profiles: h.profiles, arrangements: [...h.arrangements] }), before);
+  assert.equal(h.updates.length, 0);
 });
 
 test('opening one project reads only that project and its attachments, not the creator portfolio', async () => {
