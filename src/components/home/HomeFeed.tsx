@@ -1,7 +1,7 @@
 import { DensitySeparator } from '../ui/DensitySeparator';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { buildPath } from '../../app/routes';
-import { HomeIcon, UserSearchIcon } from 'lucide-react';
+import { CompassIcon, UserSearchIcon } from 'lucide-react';
 import { InterfaceIcon } from '../ui/InterfaceIcon';
 import { useHomePullRefresh } from './useHomePullRefresh';
 import { useHomeRefreshMotion } from './useHomeRefreshMotion';
@@ -325,7 +325,7 @@ export function HomeFeed({
           {isMobile && locationId && <div data-city-project-density=""><DensitySeparator columns={locationColumns} onPreview={chooseLocationColumns} onChange={chooseLocationColumns} label="City projects per row" /></div>}
           {showMobileSearch && <header className="mobile-home-search-header"><div className="mobile-screen-action-row">
               {onExploreWorld && <button type="button" onClick={onExploreWorld} aria-label="Open globe search" data-mobile-splash-target="" className="mobile-home-header-button"><span data-mobile-splash-glyph="" className="mobile-explore-globe" aria-hidden="true" /></button>}
-              <button type="button" aria-label="Home" aria-current="page" data-selected="true" className="mobile-home-header-button" onClick={() => { navigate(buildPath('home')); window.scrollTo({top: 0}); autoScrollRef.current?.scrollTo({top: 0}); }}><InterfaceIcon icon={HomeIcon} weight="medium" /></button>
+              <button type="button" aria-label="Home" aria-current="page" data-selected="true" className="mobile-home-header-button" onClick={() => { navigate(buildPath('home')); window.scrollTo({top: 0}); autoScrollRef.current?.scrollTo({top: 0}); }}><InterfaceIcon icon={CompassIcon} weight="medium" /></button>
               {onSearchUsers && <button type="button" aria-label="Search accounts" title="Search accounts" className="mobile-home-header-button" onClick={onSearchUsers}><InterfaceIcon icon={UserSearchIcon} weight="medium" /></button>}
             </div>
             <p role="status" className={hasReloaded && !feed.isRefreshing && feed.refreshError ? 'py-2 text-[13px] text-[var(--text-secondary)]' : 'sr-only'}>

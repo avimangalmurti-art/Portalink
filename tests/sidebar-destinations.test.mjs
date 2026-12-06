@@ -126,7 +126,7 @@ test('authenticated WEB tools retain their native links and preferences in both 
   for (const collapsed of [false, true]) for (const theme of ['light', 'dark']) {
     const h = harness({ collapsed, theme }), tree = h.render(), preferences = controls(group(tree, 'Preferences'));
     assert.deepEqual(preferences.map(label), ['Open settings', `Switch to ${theme === 'light' ? 'dark' : 'light'} appearance`]);
-    for (const [name, href, title, icon] of [['Open Studio', '/studio', 'Studio', icons.WarehouseIcon], ['Open Activity', '/notifications', 'Activity', icons.BellIcon]]) {
+    for (const [name, href, title, icon] of [['Open Studio', '/studio', 'Studio', icons.PanelsTopLeftIcon], ['Open Activity', '/notifications', 'Activity', icons.BellIcon]]) {
       const destination = named(main(tree), name);
       assert.equal(destination.type, 'a'); assert.equal(destination.props.disabled, undefined);
       assert.equal(destination.props.href, href); assert.equal(destination.props.title, title);
