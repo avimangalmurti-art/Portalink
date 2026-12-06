@@ -1,4 +1,4 @@
-/* Other creators on the mobile platform: actions, identity, then catalogue controls.
+/* Other creators on the mobile platform: Back, identity, then relationship actions.
    The role/entry marker keeps WEB, own profiles and public catalogues unchanged. */
 #root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-action-bar {
   display: flex;
@@ -20,70 +20,87 @@
   color: var(--text-primary);
   touch-action: manipulation;
 }
-#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-action-bar > [data-profile-visitor-actions] {
-  flex: 1;
-  gap: 8px;
-  min-height: 44px;
-  margin-inline-start: auto;
+#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-relationship-row {
+  padding: 12px var(--mobile-screen-action-right) 12px var(--mobile-navigation-inset-start);
 }
-#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-action-bar [data-profile-follow],
-#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-action-bar > [data-profile-visitor-actions] > button {
-  width: auto;
-  min-width: 104px;
-  min-height: 44px;
-  height: 44px;
-  padding: 0 16px;
-  font-size: 14px;
-  line-height: 1.2;
+#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-relationship-row > [data-profile-visitor-actions] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 48px;
+  align-items: start;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  margin: 0;
 }
-#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-action-bar [data-profile-bookmark] > button {
-  width: 44px;
-  min-width: 44px;
-  height: 44px;
-  min-height: 44px;
+/* Flatten only the control wrappers so errors can span the row underneath. */
+#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-relationship-row > [data-profile-visitor-actions] > .side-panel-control-row,
+#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-relationship-row [data-profile-bookmark] {
+  display: contents;
   padding: 0;
-  border: 0;
+}
+#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-relationship-row [data-profile-follow],
+#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-relationship-row > [data-profile-visitor-actions] > button {
+  grid-column: 1;
+  grid-row: 1;
+  justify-content: center;
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  height: 48px;
+  padding: 0 16px;
+  border: 1px solid var(--text-primary);
+  background: transparent !important;
+  color: var(--text-primary) !important;
+  font-size: 15px;
+  line-height: 1.2;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-relationship-row [data-profile-follow='following'] {
+  border-color: transparent;
+  background: var(--accent-primary) !important;
+  color: var(--accent-foreground) !important;
+}
+#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-relationship-row [data-profile-bookmark] > button {
+  display: grid;
+  place-items: center;
+  grid-column: 2;
+  grid-row: 1;
+  width: 48px;
+  min-width: 48px;
+  height: 48px;
+  min-height: 48px;
+  padding: 0;
+  border: 1px solid var(--text-primary);
   background: transparent;
   color: var(--text-primary);
   box-shadow: none;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
-#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-action-bar [data-profile-bookmark] svg { width: 24px; height: 24px; }
-#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-action-bar [role='alert'] {
+#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-relationship-row [data-profile-bookmark]::before,
+#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-relationship-row :is([data-profile-follow], [data-profile-bookmark] > button)::after {
+  content: none;
+}
+#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-relationship-row :is([data-profile-follow], [data-profile-bookmark] > button, [data-profile-visitor-actions] > button):not(:disabled):active {
+  opacity: 0.72;
+}
+#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-relationship-row [data-profile-bookmark] svg { width: 24px; height: 24px; }
+#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-relationship-row [role='alert'] {
   max-width: 100%;
   white-space: normal;
   overflow-wrap: anywhere;
   line-height: 1.4;
-}
-#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-action-bar :is([data-profile-visitor-actions], .side-panel-control-row):has([role='alert']) {
-  flex-wrap: wrap;
-}
-/* Keep both actions together; failures get their own row beneath them. */
-#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-action-bar > [data-profile-visitor-actions]:has([role='alert']) {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 44px;
-}
-#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-action-bar > [data-profile-visitor-actions]:has([role='alert']) > .side-panel-control-row,
-#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-action-bar [data-profile-bookmark]:has([role='alert']) {
-  display: contents;
-}
-#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-action-bar [data-profile-follow] {
-  grid-column: 1;
-  grid-row: 1;
-  justify-self: end;
-}
-#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-action-bar [data-profile-bookmark],
-#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-action-bar [data-profile-bookmark] > button {
-  grid-column: 2;
-  grid-row: 1;
-}
-#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-action-bar [role='alert'] {
   grid-column: 1 / -1;
   grid-row: 2;
 }
-#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-action-bar [data-profile-bookmark] > [role='alert'] { grid-row: 3; }
+#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-relationship-row [data-profile-bookmark] > [role='alert'] { grid-row: 3; }
 @layer portalink-interface-shapes {
-  #root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-action-bar :is([data-profile-follow], [data-profile-visitor-actions] > button) {
-    border-radius: 12px !important;
+  #root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-relationship-row :is([data-profile-follow], [data-profile-visitor-actions] > button) {
+    border-radius: 999px !important;
+  }
+  #root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-relationship-row [data-profile-bookmark] > button {
+    border-radius: 50% !important;
   }
 }
 

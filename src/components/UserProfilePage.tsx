@@ -913,7 +913,6 @@ export function UserProfilePage({
       {canDismissMobileProfile && !mobileVisitorHeader && <div className="profile-return-navigation"><button type="button" className="profile-return-back" aria-label="Back to previous screen" onClick={dismissProfile}><InterfaceIcon icon={ArrowLeftIcon} mirroredInRtl /></button></div>}
       {mobileVisitorHeader && <div data-mobile-profile-leading-controls=""><div className="mobile-profile-action-bar">
         {canDismissMobileProfile && <button type="button" className="mobile-profile-action-back" aria-label="Back to previous screen" onClick={dismissProfile}><InterfaceIcon icon={ArrowLeftIcon} mirroredInRtl /></button>}
-        {visitorActions}
       </div></div>}
       <header className="profile-compact-header" data-expanded={isMobileToolsOpen || undefined}>
         <ProfileIdentityAndLinks profile={profile} displayName={displayName} links={profileLinks} showLinks={false} avatarPriority={isSharedView}
@@ -927,7 +926,8 @@ export function UserProfilePage({
         </div>}
       </header>
       <MobileProfileHeaderDetails scope={profile.id} active={screenActive && !isReorderingProjects && !isRequestsOpen && !isMobileProject && !nestedMobileContent}>
-      {isMobile && summaryCounts && <div className="mobile-profile-summary"><ProfileStats {...summaryCounts} compact={!summaryCounts.expanded} />{!mobileVisitorHeader && visitorActions}</div>}
+      {mobileVisitorHeader && visitorActions && <div className="mobile-profile-relationship-row">{visitorActions}</div>}
+      {isMobile && summaryCounts && !mobileVisitorHeader && <div className="mobile-profile-summary"><ProfileStats {...summaryCounts} compact={!summaryCounts.expanded} />{visitorActions}</div>}
       {showsOwnerTools && !isReorderingProjects && <SavedChangeNotice history={projectOrder.history} />}
       {showsFollow && isMobile && !isMobileToolsOpen && follow?.mutationError && <p role="alert" className="px-2 py-2 text-sm text-[var(--status-danger)]">{follow.mutationError}{follow.onRetry && <button type="button" onClick={follow.onRetry} className="ml-2 underline">Try again</button>}</p>}
       {density.saveError && <p role="status" className="px-2 py-2 text-[13px] text-[var(--text-secondary)]">{density.saveError} <button type="button" onClick={() => { void density.retry(); }} className="text-[var(--accent-text)] underline">Retry layout save</button></p>}

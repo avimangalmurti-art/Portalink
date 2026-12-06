@@ -95,15 +95,21 @@ function fixture(options = {}) {
   };
 }
 
-test('ordinary mobile visitor gets one top relationship bar, full identity and one inline screen-actions opener', () => {
+test('ordinary mobile visitor gets Back above identity, one collapsible relationship row and one inline screen-actions opener', () => {
   const h = fixture(), tree = h.render(), all = h.nodes(tree);
   assert.equal(tree.props['data-mobile-visitor-header'], '');
   const top = all.find(node => hasClass(node, 'mobile-profile-action-bar'));
   assert.ok(top);
   const leading = all.find(node => node.props['data-mobile-profile-leading-controls'] !== undefined);
   assert.equal(plainNodes(leading).find(node => hasClass(node, 'mobile-profile-action-bar')).props, top.props);
-  assert.equal(plainNodes(top).filter(node => node.props['data-profile-follow'] !== undefined).length, 1);
-  const bookmark = plainNodes(top).find(node => node.type === 'CreatorSaveButton');
+  assert.equal(plainNodes(top).filter(node => node.type === 'button').length, 1);
+  assert.equal(plainNodes(top).find(node => node.type === 'button').props['aria-label'], 'Back to previous screen');
+  assert.equal(plainNodes(top).some(node => node.props['data-profile-follow'] !== undefined || node.type === 'CreatorSaveButton'), false);
+  const details = all.find(node => node.type === 'MobileProfileHeaderDetails');
+  const row = React.Children.toArray(details.props.children)[0];
+  assert.equal(hasClass(row, 'mobile-profile-relationship-row'), true, 'The relationship row collapses with the existing details region');
+  assert.equal(plainNodes(row).filter(node => node.props['data-profile-follow'] !== undefined).length, 1);
+  const bookmark = plainNodes(row).find(node => node.type === 'CreatorSaveButton');
   assert.equal(bookmark.props.profileId, h.profile.id);
   assert.equal(bookmark.props.registerScreenActions, false, 'Bookmark must not replace the profile’s screen model');
   const name = all.find(node => hasClass(node, 'profile-identity-name-row'));
@@ -119,8 +125,8 @@ test('ordinary mobile visitor gets one top relationship bar, full identity and o
   assert.equal(h.model.kind, 'profile');
   assert.equal(h.model.title, h.profile.name);
   assert.equal(h.model.viewer.owner, false);
-  const summary = all.find(node => hasClass(node, 'mobile-profile-summary'));
-  assert.equal(plainNodes(summary).some(node => node.props['data-profile-visitor-actions'] !== undefined), false);
+  assert.equal(all.some(node => hasClass(node, 'mobile-profile-summary')), false);
+  assert.equal(all.some(node => node.type?.name === 'ProfileStats'), false, 'Visitor totals live in About rather than the header');
   assert.equal(all.filter(node => node.props['data-profile-visitor-actions'] !== undefined).length, 1);
 });
 
@@ -141,7 +147,7 @@ test('visible Back and registered mobile Back retain the same origin-aware callb
   }
 });
 
-test('top follow keeps confirmed labels, private requests, busy and failure semantics in Catalogue and Timeline', () => {
+test('relationship-row Follow keeps confirmed labels, private requests, busy and failure semantics in Catalogue and Timeline', () => {
   for (const journeyView of ['portfolio', 'journey']) for (const entry of [
     { follow: {}, label: 'Follow', pressed: false },
     { follow: { isFollowing: true }, label: 'Following', pressed: true },
@@ -152,8 +158,9 @@ test('top follow keeps confirmed labels, private requests, busy and failure sema
     { follow: { resolveError: 'Unavailable' } },
     { follow: { mutationError: 'Please retry' }, label: 'Follow', pressed: false },
   ]) {
-    const h = fixture({ ...entry, journeyView }), all = h.all(), top = all.find(node => hasClass(node, 'mobile-profile-action-bar'));
-    const button = plainNodes(top).find(node => node.props['data-profile-follow'] !== undefined);
+    const h = fixture({ ...entry, journeyView }), all = h.all(), row = all.find(node => hasClass(node, 'mobile-profile-relationship-row'));
+    assert.ok(row);
+    const button = plainNodes(row).find(node => node.props['data-profile-follow'] !== undefined);
     assert.equal(Boolean(button), !entry.follow.resolveError);
     if (button) {
       assert.equal(text(button), entry.label);
@@ -163,7 +170,7 @@ test('top follow keeps confirmed labels, private requests, busy and failure sema
       assert.equal(button.props.onClick, h.follow.onToggle);
       if (!button.props.disabled) { button.props.onClick(); assert.equal(h.calls.at(-1), 'follow'); }
     }
-    const retry = all.find(node => node.type === 'button' && text(node) === 'Try again');
+    const retry = plainNodes(row).find(node => node.type === 'button' && text(node) === 'Try again');
     assert.equal(Boolean(retry), Boolean(entry.follow.mutationError));
     if (retry) { assert.equal(retry.props.onClick, h.follow.onRetry); retry.props.onClick(); assert.equal(h.calls.at(-1), 'retry'); }
     assert.equal(all.filter(node => node.type === 'CreatorSaveButton').length, 1);
@@ -175,8 +182,8 @@ test('top follow keeps confirmed labels, private requests, busy and failure sema
 test('guest follows still invite sign-in and never offer account-only profile menu actions', () => {
   for (const journeyView of ['portfolio', 'journey']) {
   const h = fixture({ viewerRole: 'guest', journeyView }), all = h.all();
-  const top = all.find(node => hasClass(node, 'mobile-profile-action-bar'));
-  const signIn = plainNodes(top).find(node => node.type === 'button' && text(node) === 'Sign in to follow');
+  const row = all.find(node => hasClass(node, 'mobile-profile-relationship-row'));
+  const signIn = plainNodes(row).find(node => node.type === 'button' && text(node) === 'Sign in to follow');
   assert.ok(signIn); signIn.props.onClick(); assert.deepEqual(h.calls, ['sign-in']);
   assert.equal(all.some(node => node.props['data-profile-follow'] !== undefined), false);
   assert.equal(h.model.viewer.signedIn, false);
@@ -187,23 +194,26 @@ test('guest follows still invite sign-in and never offer account-only profile me
   }
 });
 
-test('switching Catalogue and Timeline retains one Follow and Bookmark row inside the scroll-away leading controls', () => {
+test('switching Catalogue and Timeline retains one Follow and Bookmark row inside the scroll-away details', () => {
   const h = fixture({ follow: { isFollowing: true } });
   for (const view of ['journey', 'portfolio', 'journey']) {
     const toggle = h.all().find(node => node.type === 'JourneyToggle');
     const tabs = plainNodes(JourneyToggle(toggle.props));
     tabs.find(node => node.type === 'button' && text(node) === (view === 'journey' ? 'Timeline' : 'Catalogue')).props.onClick();
     const all = h.all(), leading = all.find(node => node.props['data-mobile-profile-leading-controls'] !== undefined);
-    const leadingNodes = plainNodes(leading), row = leadingNodes.find(node => hasClass(node, 'mobile-profile-action-bar'));
+    const leadingNodes = plainNodes(leading), details = all.find(node => node.type === 'MobileProfileHeaderDetails');
+    const row = React.Children.toArray(details.props.children)[0], rowNodes = plainNodes(row);
     assert.ok(row); assert.equal(h.journey.view, view);
+    assert.equal(hasClass(row, 'mobile-profile-relationship-row'), true);
+    assert.equal(leadingNodes.some(node => node.props['data-profile-follow'] !== undefined || node.type === 'CreatorSaveButton'), false);
     assert.equal(all.filter(node => node.props['data-profile-visitor-actions'] !== undefined).length, 1);
-    const follow = leadingNodes.filter(node => node.props['data-profile-follow'] !== undefined);
+    const follow = rowNodes.filter(node => node.props['data-profile-follow'] !== undefined);
     assert.equal(follow.length, 1); assert.equal(text(follow[0]), 'Following');
     assert.equal(follow[0].props['aria-pressed'], true); assert.equal(follow[0].props.onClick, h.follow.onToggle);
-    const bookmarks = leadingNodes.filter(node => node.type === 'CreatorSaveButton');
+    const bookmarks = rowNodes.filter(node => node.type === 'CreatorSaveButton');
     assert.equal(bookmarks.length, 1); assert.equal(bookmarks[0].props.profileId, h.profile.id);
     assert.equal(bookmarks[0].props.registerScreenActions, false);
-    assert.ok(all.findIndex(node => node === row) < all.findIndex(node => hasClass(node, 'profile-identity-main')));
+    assert.ok(all.findIndex(node => hasClass(node, 'mobile-profile-relationship-row')) > all.findIndex(node => hasClass(node, 'profile-identity-main')));
   }
 });
 
@@ -273,22 +283,22 @@ test('tabs sit once beneath the city inside identity, keep Portals navigation an
   assert.equal(h.all().filter(node => node.type === 'JourneyToggle').length, 1);
 });
 
-test('visitor tabs stay above statistics, links and density while the relationship bar remains first', () => {
+test('visitor identity and tabs precede relationship controls, links and density without header totals', () => {
   const h = fixture(), all = h.all();
   const order = [
     node => hasClass(node, 'mobile-profile-action-bar'),
     node => hasClass(node, 'profile-identity-main'),
     node => hasClass(node, 'profile-identity-view'),
-    node => hasClass(node, 'mobile-profile-summary'),
+    node => hasClass(node, 'mobile-profile-relationship-row'),
     node => node.type === 'PlatformGrid',
     node => node.type === 'DensitySeparator',
   ].map(find => all.findIndex(find));
   assert.ok(order.every(index => index >= 0));
   assert.ok(order.every((index, position) => position === 0 || index > order[position - 1]));
   const top = all[order[0]];
-  assert.equal(plainNodes(top).filter(node => node.props['data-profile-follow'] !== undefined).length, 1);
-  assert.equal(plainNodes(top).filter(node => node.type === 'CreatorSaveButton').length, 1);
+  assert.equal(plainNodes(top).some(node => node.props['data-profile-follow'] !== undefined || node.type === 'CreatorSaveButton'), false);
   assert.equal(plainNodes(top).some(node => node.type === 'JourneyToggle'), false);
+  assert.equal(all.some(node => node.type?.name === 'ProfileStats'), false);
 });
 
 test('owner, visitor and guest use the same identity tab slot and preserve real toggle roles and selected states', () => {
@@ -315,17 +325,17 @@ test('owner, visitor and guest use the same identity tab slot and preserve real 
   }
 });
 
-test('contact, Bio, statistics and density retain their existing callbacks outside the top actions', () => {
+test('contact, About counts and density retain their existing callbacks below the relationship row', () => {
   const h = fixture(), all = h.all();
   const grid = all.find(node => node.type === 'PlatformGrid');
   grid.props.onMessage(); assert.equal(h.calls.at(-1), 'message');
   grid.props.onOpenBio();
   const bio = h.all().find(node => node.type === 'ProfileBioSheet');
   assert.ok(bio); assert.equal(bio.props.profileId, h.profile.id); assert.equal(bio.props.canEdit, false);
-  bio.props.onClose(); assert.equal(h.all().some(node => node.type === 'ProfileBioSheet'), false);
-  const counts = h.all().filter(node => node.type === 'button' && hasClass(node, 'profile-count-control'));
+  const counts = h.nodes(bio.props.profileStats).filter(node => node.type === 'button' && hasClass(node, 'profile-count-control'));
   assert.deepEqual(counts.map(text), ['0 projects', '1 followers', '1 following']);
   counts[1].props.onClick(); assert.equal(h.calls.at(-1).search, 'view=followers');
+  assert.equal(h.all().some(node => node.type === 'ProfileBioSheet'), false);
   const density = h.all({}).find(node => node.type === 'DensitySeparator');
   assert.equal(density, undefined, 'Connection lists keep their existing absence of project density controls');
   counts[0].props.onClick();
@@ -405,6 +415,7 @@ test('owner, public catalogue and desktop do not acquire the new visitor toolbar
     const h = fixture({ ...options, journeyView }), tree = h.render(), all = h.nodes(tree);
     assert.equal(tree.props['data-mobile-visitor-header'], undefined);
     assert.equal(all.some(node => hasClass(node, 'mobile-profile-action-bar')), false);
+    assert.equal(all.some(node => hasClass(node, 'mobile-profile-relationship-row')), false);
     assert.equal(all.some(node => node.props['data-inline-screen-actions'] !== undefined), false);
     const identity = all.find(node => node.type?.name === 'ProfileIdentityAndLinks');
     assert.equal(identity.props.nameActions, undefined);
