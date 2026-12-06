@@ -192,7 +192,7 @@ function DesktopPortalSearchIcon() {
 
 function PersonalNavigationTile({ destination, active }: {destination: 'notifications' | 'insights' | 'studio' | 'portalSearch';active: boolean;}) {
   const label = destination === 'notifications' ? 'Activity' : destination === 'insights' ? 'Insights' : destination === 'studio' ? 'Studio' : 'Portal search';
-  const Icon = destination === 'notifications' ? BellIcon : destination === 'insights' ? ChartNoAxesColumnIcon : destination === 'studio' ? WarehouseIcon : DesktopPortalSearchIcon;
+  const Icon = destination === 'notifications' ? BellIcon : destination === 'insights' ? ChartNoAxesColumnIcon : destination === 'studio' ? WarehouseIcon : SatelliteDishIcon;
   const href = destination === 'portalSearch' ? '/portal-search' : buildPath(destination);
   return <NavTile label={label} icon={Icon} isActive={active} activeClassName="" href={href} ariaLabel={`Open ${label}`} title={label} />;
 }
@@ -641,8 +641,8 @@ export function Sidebar({
     <div className="sidebar-rail-destinations scrollbar-hidden">
       <div role="group" aria-label="Explore" className="sidebar-rail-category">
         {primaryNav.map((item) => <NavTile key={item.label} label={item.displayLabel} icon={item.icon} isActive={activeTarget === 'home'} activeClassName="" onSelect={() => handleNavigate(item.label)} ariaLabel={`Open ${item.displayLabel}`} />)}
-        <NavTile label="Portalink connection" icon={SatelliteDishIcon} isActive={activeTarget === 'portalink'} activeClassName="" onSelect={onPortalinkOpen} ariaLabel="Open Portalink world view" />
         {isAuthenticated ? <PersonalNavigationTile destination="portalSearch" active={isPortalSearchActive} /> : <NavTile label="Studio" icon={WarehouseIcon} isActive={false} activeClassName="" ariaLabel="Studio unavailable" title="Studio is not available yet" disabled />}
+        <NavTile label="Globe search" icon={DesktopPortalSearchIcon} isActive={activeTarget === 'portalink'} activeClassName="" onSelect={onPortalinkOpen} ariaLabel="Open Globe search" />
         <NavTile label="Search" icon={UserSearchIcon} isActive={activeTarget === 'search'} activeClassName="" ariaLabel="Search accounts" onSelect={onSearchOpen} />
       </div>
       <div role="group" aria-label="Work" className="sidebar-rail-category">
