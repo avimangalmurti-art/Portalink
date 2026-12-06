@@ -855,7 +855,7 @@ export function ProjectMediaViewer({
           <button type="button" data-comments-close="" data-ui-shape="icon" aria-label="Close project popup" onClick={dismiss}><InterfaceIcon icon={XIcon} size="md" weight="medium" /></button>
         </header>
         <div data-mobile-project-popup-content="" className="min-h-0 overflow-y-auto overscroll-contain">
-          {mobilePopup === 'engagement' ? <EngagementFeedback engagement={engagement} /> : <div data-mobile-project-comment-thread=""><CommentThreadView comments={comments} projectTitle={projectTitle} isOwner={isOwner && !readOnlyShare} /></div>}
+          {mobilePopup === 'engagement' ? <EngagementFeedback engagement={engagement} /> : <div data-mobile-project-comment-thread=""><CommentThreadView comments={comments} projectTitle={projectTitle} isOwner={isOwner && !readOnlyShare} mobileSheet /></div>}
         </div>
       </>}</MediaCommentsPopover>}
     </div></MobilePageContext.Provider></ProjectSharePathContext.Provider>;
