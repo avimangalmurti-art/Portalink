@@ -621,7 +621,8 @@ test('invalid shared URLs render not-found without reads, retries or an HTML rel
 
 function readerHarness(presentation = 'mobile', width = 390) {
   const h = hooks(), selected = [], statuses = {};
-  const state = { project: { ...profile.projects[0], attachments: [] }, width, presentation };
+  const state = { profile, project: { ...profile.projects[0], attachments: [] }, width, presentation };
+  const openProfile = () => selected.push('profile');
   const { VisitorProjectPage } = load('visitor/VisitorProjectPage.tsx', name => {
     if (name.endsWith('/projectPortals')) return projectPortals;
     if (name.endsWith('/portalHierarchy')) return portalHierarchy;
@@ -641,6 +642,7 @@ function readerHarness(presentation = 'mobile', width = 390) {
     if (name === '../components/media/ProjectPagesPerRowControl') return named('ProjectPagesPerRowControl');
     if (name === '../components/ui/InterfaceIcon') return named('InterfaceIcon');
     if (name === '../components/profile/ProjectIndexList') return named('ProjectIndexList');
+    if (name === '../components/profile/CreatorAvatar') return named('CreatorAvatar');
     if (name === '../components/profile/MobilePortalProjectToolbar') return named('MobilePortalProjectToolbar');
     if (name === '../components/profile/PortalLinkCopyButton') return named('PortalLinkCopyButton');
     if (name === '../components/profile/portalProjectBrowsing') return portalBrowsing;
@@ -649,7 +651,7 @@ function readerHarness(presentation = 'mobile', width = 390) {
     if (name === '../components/ui/StateViews') return { LoadingSkeleton: 'LoadingSkeleton' };
     throw new Error(name);
   }, { requestAnimationFrame: fn => fn() });
-  return { state, statuses, selected, render: () => h.render(() => VisitorProjectPage({ profile, project: state.project, onBack: () => selected.push('back'), onBackToProfile: () => selected.push('profile'), onSelect: id => selected.push(id) })) };
+  return { state, statuses, selected, openProfile, render: () => h.render(() => VisitorProjectPage({ profile: state.profile, project: state.project, onBack: () => selected.push('back'), onBackToProfile: openProfile, onSelect: id => selected.push(id) })) };
 }
 
 test('mobile reader exposes Back and a framed, dismissible, scrollable project list', () => {
@@ -661,6 +663,7 @@ test('mobile reader exposes Back and a framed, dismissible, scrollable project l
   assert.equal(navigation.isIndexOpen, true);
   assert.equal(navigation.index.props['data-project-index-panel'], '');
   assert.ok(one(navigation.index, 'nav').props.className.includes('overflow-y-auto'));
+  assert.equal(nodes(navigation.index).some(node => 'data-project-owner-profile' in node.props), false, 'MOBILE keeps its existing profile-return toolbar');
   const list = one(navigation.index, 'ProjectIndexList');
   assert.equal(list.props.isOwner, false); assert.equal(list.props.sharedReadOnly, true);
   assert.deepEqual(Array.from(list.props.projects, item => item.id), ['work', 'next']);
@@ -688,6 +691,37 @@ test('desktop collapsed details use a 52px rail and narrow layouts allocate one 
   assert.equal(one(tree, 'section').props.style.display, 'none');
   one(tree, 'input').props.onChange({ target: { value: 'NEXT' } }); tree = h.render();
   assert.deepEqual(one(tree, 'ProjectIndexList').props.projects.map(item => item.id), ['next']);
+});
+
+test('desktop public reader shows the viewed creator beside density and uses the public profile return', () => {
+  const h = readerHarness('web', 1200);
+  h.state.profile = { ...profile, name: 'Project owner', avatar: 'project-owner-avatar.jpg' };
+  let tree = h.render();
+  button(tree, 'Close project list').props.onClick();
+  tree = h.render();
+  assert.equal(nodes(tree).some(node => 'data-project-owner-profile' in node.props), false, 'The collapsed index retains its existing rail');
+  button(tree, 'Project list').props.onClick();
+  tree = h.render();
+  const shortcut = nodes(tree).find(node => 'data-project-owner-profile' in node.props);
+  assert.equal(shortcut.type, 'button');
+  assert.equal(shortcut.props['aria-label'], "Open Project owner's profile");
+  assert.equal(shortcut.props.onClick, h.openProfile, 'The public reader preserves its handle-aware profile-return boundary');
+  const avatar = one(shortcut, 'CreatorAvatar');
+  assert.equal(avatar.props.name, h.state.profile.name);
+  assert.equal(avatar.props.avatar, h.state.profile.avatar);
+  const toolbar = nodes(tree).find(node => 'data-project-index-toolbar' in node.props);
+  assert.ok(nodes(toolbar).indexOf(one(toolbar, 'ProjectPagesPerRowControl')) < nodes(toolbar).indexOf(shortcut), 'The creator occupies the toolbar end after density');
+  assert.equal(one(tree, 'ProjectIndexList').props.isOwner, false);
+  shortcut.props.onClick();
+  assert.deepEqual(h.selected, ['profile'], 'The shortcut opens the creator without invoking project Back or project selection');
+  h.state.profile = { ...h.state.profile, avatar: null };
+  assert.equal(one(nodes(h.render()).find(node => 'data-project-owner-profile' in node.props), 'CreatorAvatar').props.avatar, null, 'Profiles without artwork use the existing avatar fallback');
+  h.state.project = null;
+  h.state.profile = { ...h.state.profile, projects: [] };
+  tree = h.render();
+  assert.equal(nodes(tree).some(node => 'data-project-owner-profile' in node.props), false, 'An empty Portal without a selected or pending project cannot expose the reader-only owner shortcut');
+  assert.equal(one(tree, 'ProjectPagesPerRowControl'), undefined);
+  assert.deepEqual(h.selected, ['profile'], 'Clearing the reader does not navigate through its project-profile callback');
 });
 
 test('document catalog callbacks resolve truthful aggregate page counts without enabling owner density writes', () => {

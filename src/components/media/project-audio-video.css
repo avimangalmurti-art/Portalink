@@ -193,6 +193,40 @@ body:has([data-project-audio-video-player][data-project-audio-expanded='true']) 
   }
 }
 
+/* WEB fullscreen gives the visual all space above the title and transport. */
+[data-project-audio-video-player][data-presentation='web']:is([data-project-audio-expanded='true'], :fullscreen) {
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+}
+[data-project-audio-video-player][data-presentation='web']:is([data-project-audio-expanded='true'], :fullscreen) .project-audio-video-content {
+  flex: 1 1 auto;
+  height: 100%;
+  max-width: none;
+  min-height: 0;
+  margin: 0;
+}
+[data-project-audio-video-player][data-presentation='web']:is([data-project-audio-expanded='true'], :fullscreen) .project-audio-video-visual {
+  flex: 1 1 0;
+  width: 100%;
+  max-height: none;
+  aspect-ratio: auto;
+  border: 0;
+  border-radius: 0;
+}
+[data-project-audio-video-player][data-presentation='web']:is([data-project-audio-expanded='true'], :fullscreen) .project-audio-video-expand {
+  position: absolute;
+  top: max(12px, env(safe-area-inset-top, 0px));
+  right: max(16px, env(safe-area-inset-right, 0px));
+  margin: 0;
+}
+[data-project-audio-video-player][data-presentation='web']:is([data-project-audio-expanded='true'], :fullscreen) .project-audio-video-copy {
+  flex: none;
+  margin: 16px 16px 0;
+}
+[data-project-audio-video-player][data-presentation='web']:is([data-project-audio-expanded='true'], :fullscreen) .project-audio-video-transport {
+  width: auto;
+  margin: 8px 16px 16px;
+}
+
 /* MOBILE keeps the cover and its video-style controls in one artwork surface.
    The wrapper is display:contents on WEB, retaining its existing geometry. */
 [data-project-audio-video-player][data-presentation='mobile'] .project-audio-video-artwork {

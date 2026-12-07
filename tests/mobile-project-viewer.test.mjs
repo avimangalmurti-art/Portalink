@@ -1363,13 +1363,14 @@ test('project workspace handles mobile projects, nested Portals and Back', async
     const control = nodes(tree).find(node => node.type === MobilePortalProjectToolbar);
     return control && control.type(control.props);
   };
-  let presentation = 'mobile', workspaceWidth = 390, back = 0, portalReturns = 0, cursor = 0, effectCursor = 0;
+  let presentation = 'mobile', workspaceWidth = 390, back = 0, portalReturns = 0, ownerProfileReturns = 0, cursor = 0, effectCursor = 0;
   let currentRoute = { kind: 'project', profileId: 'owner', categoryId: 'portal', projectId: 'work' };
   const slots = [], effects = [], pendingEffects = [], selections = [], indexVisibility = [];
   const Viewer = () => null;
   const Index = () => null;
   const IndexPortal = () => null;
   const PageDensity = () => null;
+  const CreatorAvatar = () => null;
   let arrangementRead = {}, typographyRead = {};
   const reorderWrites = [];
   const react = { ...React, useState(initial) {
@@ -1405,6 +1406,7 @@ test('project workspace handles mobile projects, nested Portals and Back', async
     if (name.endsWith('/ResizablePanelHandle')) return { ResizablePanelHandle: () => null, useResizablePanelWidth: () => ({ preferredWidth: 315 }) };
     if (name.endsWith('/ProjectMediaViewer')) return { ProjectMediaViewer: Viewer };
     if (name.endsWith('/ProjectPagesPerRowControl')) return { ProjectPagesPerRowControl: PageDensity };
+    if (name.endsWith('/CreatorAvatar')) return { CreatorAvatar };
     if (name.endsWith('/MobileProjectIndexPortal')) return { MobileProjectIndexPortal: IndexPortal };
     if (name.endsWith('/ProjectIndexList')) return { ProjectIndexList: Index };
     if (name.endsWith('/MobilePortalProjectToolbar')) return { MobilePortalProjectToolbar };
@@ -1434,7 +1436,7 @@ test('project workspace handles mobile projects, nested Portals and Back', async
         attachments: [{ id: 'second-video', kind: 'video' }, { id: 'second-audio', kind: 'audio' }] },
     ]) },
     category: { id: 'portal', label: 'Portal', iconName: 'camera' }, viewerRole: 'visitor', activeProjectId: 'work',
-    onBack: () => back++, onBackToPortals: () => portalReturns++, onSelectProject(id, replace) { selections.push([id, replace]); props.activeProjectId = id; },
+    onBack: () => back++, onBackToPortals: () => portalReturns++, onOpenOwnerProfile: () => ownerProfileReturns++, onSelectProject(id, replace) { selections.push([id, replace]); props.activeProjectId = id; },
     isIndexCollapsed: true, isEngagementOpen: false,
     onCreateProject: () => {}, onMobileIndexOpenChange: open => indexVisibility.push(open),
     onIndexCollapsedChange: () => assert.fail('Mobile must not write WEB panel preferences'),
@@ -1448,6 +1450,7 @@ test('project workspace handles mobile projects, nested Portals and Back', async
   let tree = render(props);
   assert.equal(indexVisibility.at(-1), false);
   assert.equal(withProp(tree, 'data-project-index-panel'), undefined);
+  assert.equal(withProp(tree, 'data-project-owner-profile'), undefined, 'MOBILE retains its existing navigation instead of adding a WEB owner shortcut');
   assert.ok(nodes(tree).find(node => node.type === Viewer).props.mobileNavigation);
   assert.equal(nodes(tree).find(node => node.type === Viewer).props.creator.name, props.profile.name,
     'A visitor sees the viewed profile creator, independent of their own account identity');
@@ -1493,6 +1496,7 @@ test('project workspace handles mobile projects, nested Portals and Back', async
   assert.equal(button(tree, 'Go back'), undefined, 'The open project list already has Back to portals beside its title');
   const projectList = nodes(tree).find(node => node.type === Viewer).props.mobileNavigation.index;
   const currentList = () => nodes(tree).find(node => node.type === Viewer).props.mobileNavigation.index;
+  assert.equal(withProp(projectList, 'data-project-owner-profile'), undefined, 'Opening the MOBILE project list does not introduce the desktop shortcut');
   const index = () => nodes(currentList()).find(node => node.type === Index).props;
   const toolbarProps = () => nodes(currentList()).find(node => node.type === MobilePortalProjectToolbar).props;
   assert.deepEqual(Array.from(index().projects, project => project.id), ['second', 'work']);
@@ -1679,6 +1683,31 @@ test('project workspace handles mobile projects, nested Portals and Back', async
   assert.deepEqual(Array.from(webIndex.projects, project => project.id), ['work', 'second']);
   assert.equal(webIndex.mobileReorderDisabled, false);
   const webProps = { ...props, isIndexCollapsed: false };
+  await t.test('desktop readers open the viewed creator directly while owner creation and MOBILE stay separate', () => {
+    const ownerLabel = `Open ${props.profile.name}'s profile`;
+    for (const viewerRole of ['visitor', 'guest']) for (const sharedReadOnly of [false, true]) {
+      const otherWork = render({ ...webProps, viewerRole, sharedReadOnly });
+      const shortcut = withProp(otherWork, 'data-project-owner-profile');
+      assert.equal(shortcut.type, 'button');
+      assert.equal(shortcut.props['aria-label'], ownerLabel);
+      assert.equal(shortcut.props.title, ownerLabel);
+      assert.equal(shortcut.props.onClick, props.onOpenOwnerProfile);
+      const avatar = nodes(shortcut).find(node => node.type === CreatorAvatar);
+      assert.equal(avatar.props.name, props.profile.name);
+      assert.equal(avatar.props.avatar, props.profile.avatar, 'The avatar belongs to the viewed creator rather than the signed-in viewer');
+      assert.equal(button(otherWork, 'Add to Portal'), undefined);
+      assert.equal(button(otherWork, 'Add a new project to Portal'), undefined);
+      const previousProfileReturns = ownerProfileReturns, previousPortalReturns = portalReturns;
+      shortcut.props.onClick();
+      assert.equal(ownerProfileReturns, previousProfileReturns + 1);
+      assert.equal(portalReturns, previousPortalReturns, 'The creator shortcut cannot invoke hierarchical Portal Back');
+    }
+    const ownWork = render({ ...webProps, viewerRole: 'owner' });
+    assert.equal(withProp(ownWork, 'data-project-owner-profile'), undefined);
+    assert.equal(button(ownWork, 'Add a new project to Portal').props.onClick, props.onCreateProject, 'Owners retain their existing creation action');
+    assert.equal(withProp(render({ ...webProps, onOpenOwnerProfile: undefined }), 'data-project-owner-profile'), undefined, 'An unwired embed cannot expose a dead profile control');
+    tree = render(webProps);
+  });
   const slider = () => nodes(tree).find(node => node.type === PageDensity);
   const viewer = () => nodes(tree).find(node => node.type === Viewer);
   typographyRead = { savingProjectId: 'work', setPagesPerRow: () => assert.fail('A viewer cannot save the creator layout') };
