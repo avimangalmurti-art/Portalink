@@ -22,6 +22,7 @@ function componentHarness(file, name, initial, overrides = {}) {
     lazy: loader => loader.toString().includes('PortalProjectPopup') ? 'portal-project-popup' : 'reorder-timeline-pairs',
     useState(initialValue) { const index = cursor++; slots[index] ??= { value: typeof initialValue === 'function' ? initialValue() : initialValue }; return [slots[index].value, value => { const next = typeof value === 'function' ? value(slots[index].value) : value; if (!Object.is(next, slots[index].value)) { slots[index].value = next; dirty = true; } }]; },
     useRef(initialValue) { const index = cursor++; slots[index] ??= { current: initialValue }; return slots[index]; },
+    useId() { const index = cursor++; slots[index] ??= { id: `timeline-${index}` }; return slots[index].id; },
     useMemo(factory, deps) { const index = cursor++; if (!equal(slots[index]?.deps, deps)) slots[index] = { deps, value: factory() }; return slots[index].value; },
     useEffect(callback, deps) { const index = cursor++; if (!equal(slots[index]?.deps, deps)) { const previous = slots[index]; slots[index] = { deps }; effects.push(() => { previous?.cleanup?.(); slots[index].cleanup = callback(); }); } },
   };
@@ -39,6 +40,7 @@ function componentHarness(file, name, initial, overrides = {}) {
     '../../components/media/MobileProjectPopup': { MobileProjectPopup: 'project-popup' },
     '../../components/media/ProjectCover': { ProjectCover: 'project-cover' },
     './TimelinePairCover': { TimelinePairCover: 'timeline-pair-cover' },
+    './MobileTimelineFastScroll': { MobileTimelineFastScroll: 'timeline-fast-scroll' },
     './desktopTimelineReturn': { restoreDesktopTimeline() {} },
     '../../utils/projectPresentation': sourceModule('src/utils/projectPresentation.ts'),
     '../../components/profile/PortalProjectPopup': { PortalProjectPopup: 'portal-project-popup' },
@@ -102,6 +104,29 @@ function componentHarness(file, name, initial, overrides = {}) {
 const text = tree => Array.isArray(tree) ? tree.map(text).join(' ') : React.isValidElement(tree) ? tree.type === 'formatted-text' ? tree.props.text : text(tree.props.children) : typeof tree === 'string' || typeof tree === 'number' ? String(tree) : '';
 
 const viewHarness = initial => componentHarness('src/features/journey/JourneyView.tsx', 'JourneyView', initial);
+test('mobile profile and visitor Timelines share one rail, scope its gutter and pause for local project details', () => {
+  const viewed = { ...profile, showJourney: true, projects: [project('recent', '2026-12-01')] };
+  for (const owner of [true, false]) {
+    const h = viewHarness({ profile: viewed, owner, onOpen() {} });
+    const rail = () => h.nodes.find(node => node.type === 'timeline-fast-scroll');
+    const root = () => h.nodes.find(node => node.props.className === 'journey-view');
+    assert.equal(rail().props.enabled, true);
+    assert.equal(rail().props.paused, false);
+    assert.ok(root().props.id, 'The scrollbar has a unique real content target.');
+    assert.equal(root().props['data-timeline-fast-scroll'], undefined);
+    rail().props.onAvailabilityChange(true);
+    assert.equal(root().props['data-timeline-fast-scroll'], true);
+    h.button('Show details for recent').props.onClick();
+    assert.equal(rail().props.paused, true, 'Opening a project popup suspends the underlying rail.');
+    h.nodes.find(node => node.type === 'project-popup').props.onClose();
+    assert.equal(rail().props.paused, false);
+    h.update({ active: false }); assert.equal(rail().props.enabled, false);
+    h.update({ active: true, presentation: 'web' });
+    assert.equal(rail(), undefined, 'Desktop keeps its current Timeline controls.');
+    assert.equal(root().props['data-timeline-fast-scroll'], undefined);
+    h.dispose();
+  }
+});
 const timelineRows = h => h.nodes.filter(node => node.props.className === 'journey-entry');
 const yearSections = h => h.nodes.filter(node => node.props.className === 'journey-year');
 const sortButton = (h, label) => h.nodes.find(node => node.type === 'button' && (node.props.children === label || node.props.children === ({'Newest first':'Latest','Oldest first':'Oldest'}[label])));

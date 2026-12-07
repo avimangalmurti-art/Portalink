@@ -309,6 +309,7 @@ function hooks() {
       }];
     },
     useRef(initial) { return refs[refIndex++] ??= { current: initial }; },
+    useId() { return (refs[refIndex++] ??= { current: `fixture-id-${refIndex}` }).current; },
     useMemo(fn, deps) {
       const index = memoIndex++;
       if (!equal(memos[index]?.deps, deps)) memos[index] = { deps, value: fn() };
