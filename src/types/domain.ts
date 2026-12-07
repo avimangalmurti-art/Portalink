@@ -368,7 +368,9 @@ export type Project = {
 };
 
 export type ProjectPortalMemberships = {
+  /** Current primary Portal; another selected Portal can replace it. */
   primaryPortalId: Id;
+  /** Every selected Portal, including the primary one. At least one is required. */
   selectedPortalIds: Id[];
   portals: PortfolioCategory[];
 };

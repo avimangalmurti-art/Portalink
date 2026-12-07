@@ -18,7 +18,9 @@ function serviceFunction(name, globals) {
   const file = ts.createSourceFile('content.ts', ['contentServices', 'contentReaders'].map(name => read(`src/services/supabase/${name}.ts`)).join('\n'), ts.ScriptTarget.Latest, true);
   const fn = file.statements.find(n => ts.isFunctionDeclaration(n) && n.name?.text === name);
   assert.ok(fn);
-  return execute(`${fn.getText(file)}\nexports.run = ${name};`, globals).run;
+  return execute(`${fn.getText(file)}\nexports.run = ${name};`, {
+    readBlockedProfileIds: async () => new Set(), assertProfileBlockReadCurrent() {}, ...globals,
+  }).run;
 }
 function query(result, onRead = () => {}) {
   const chain = { then(resolve, reject) { onRead(); return Promise.resolve(result).then(resolve, reject); } };
@@ -34,7 +36,7 @@ test('Home ranking uses existing identity/location without reloading the full po
     profile_follows: [{ target_profile_id: 'followed' }],
     project_engagement: [], discovery_signals: [], discovery_preferences: { home_mode: 'latest' },
   };
-  const projects = [{ project: { id: 'real-project' } }];
+  const projects = [{ creator: { id: 'creator' }, project: { id: 'real-project' } }];
   const run = serviceFunction('discoveryContext', {
     requireSupabase: () => ({ auth: { getSession: async () => { authReads++; return { data: { session: { user: { id: 'account' } } } }; } },
       from: table => query({ data: rows[table], error: null }),
@@ -51,7 +53,9 @@ test('Home ranking uses existing identity/location without reloading the full po
   assert.equal(requested, 'all-public');
   assert.deepEqual(plain(feedRequest), {scope:'global',limit:30});
   assert.deepEqual(plain(ranked.viewerProfile), rows.profiles);
-  assert.equal(result.availableProjects, projects); assert.equal(result.homeMode, 'latest');
+  assert.deepEqual(Array.from(result.availableProjects), projects);
+  assert.equal(result.availableProjects[0], projects[0], 'Visibility filtering retains the already-read project instead of reloading it');
+  assert.equal(result.homeMode, 'latest');
 });
 
 test('Home rejects unauthenticated viewers before fetching and surfaces signed-in request failures', async () => {

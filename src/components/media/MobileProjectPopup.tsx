@@ -30,15 +30,17 @@ import type { Project } from '../../types/domain';
 import type { VideoCreator } from './MobileVideoFrame';
 
 type PortalProject = { id: string; title: string; profileId: string };
+export type ProjectPopupAction = { id: string; label: string; onAction: () => void };
 
 
 /** Mount only on request, so project grids do not fetch engagement per tile. */
 
-export function MobileProjectPopup({ project, creator: suppliedCreator, creatorId, onClose, onOpenComments, onOptions, contextHandlers, onEditDescription }: {
+export function MobileProjectPopup({ project, creator: suppliedCreator, creatorId, onClose, onOpenComments, onOptions, contextHandlers, onEditDescription, additionalOwnerActions }: {
 
  project: Project; creator?: VideoCreator; creatorId?: string; onClose: () => void;
 
  onOpenComments?: () => void; onOptions?: () => void; onEditDescription?: () => void; contextHandlers?: ContextTarget['handlers'];
+ additionalOwnerActions?: ProjectPopupAction[];
 
 }) {
 
@@ -78,9 +80,10 @@ export function MobileProjectPopup({ project, creator: suppliedCreator, creatorI
  const portalProject = owner && auth.isAuthenticated && profileId && services.projects?.getPortalMemberships && services.projects?.setPortalMemberships
   ? { id: project.id, title: project.title, profileId }
   : undefined;
- const hasOwnerActions = owner && Boolean(onOptions || editTitle || editDescription || contextHandlers?.delete || portalProject);
+ const extraActions = owner && auth.isAuthenticated ? additionalOwnerActions : undefined;
+ const hasOwnerActions = owner && Boolean(onOptions || editTitle || editDescription || contextHandlers?.delete || portalProject || extraActions?.length);
 
- return <FollowContentInfoPopup projectId={project.id} title={project.title} description={project.summary} showEngagement={!shared} optionsContent={hasOwnerActions ? <ProjectPopupOwnerActions onOptions={onOptions} onEditTitle={editTitle} onEditDescription={editDescription} portalProject={portalProject} onDelete={contextHandlers?.delete} onClose={onClose} /> : undefined} onComments={() => { onClose(); onOpenComments?.(); }} engagement={engagement} onRequireAccount={requireAccount} onClose={onClose} creatorHeader={creator ? <button type="button" className="project-popup-creator" onClick={() => { if(creator.id) { onClose(); navigate(buildPath(shared ? 'sharedProfile' : 'profile',{profileId:creator.id})); } }} disabled={!creator.id}><CreatorAvatar name={creator.name} avatar={creator.avatar} shape="squircle" className="h-12 w-12" priority /><span>{creator.name}</span></button> : <p role="status">{creatorError ? 'Creator details could not be loaded.' : 'Loading creator…'}</p>} engagementContent={shared ? undefined : <>
+ return <FollowContentInfoPopup projectId={project.id} title={project.title} description={project.summary} showEngagement={!shared} optionsContent={hasOwnerActions ? <ProjectPopupOwnerActions onOptions={onOptions} onEditTitle={editTitle} onEditDescription={editDescription} portalProject={portalProject} onDelete={contextHandlers?.delete} additionalActions={extraActions} onClose={onClose} /> : undefined} onComments={() => { onClose(); onOpenComments?.(); }} engagement={engagement} onRequireAccount={requireAccount} onClose={onClose} creatorHeader={creator ? <button type="button" className="project-popup-creator" onClick={() => { if(creator.id) { onClose(); navigate(buildPath(shared ? 'sharedProfile' : 'profile',{profileId:creator.id})); } }} disabled={!creator.id}><CreatorAvatar name={creator.name} avatar={creator.avatar} shape="squircle" className="h-12 w-12" priority /><span>{creator.name}</span></button> : <p role="status">{creatorError ? 'Creator details could not be loaded.' : 'Loading creator…'}</p>} engagementContent={shared ? undefined : <>
 
   <ProjectPopupEngagement projectId={project.id} projectTitle={project.title} url={url} engagement={engagement} onRequireAccount={requireAccount} onOpenComments={onOpenComments ? () => { onClose(); onOpenComments(); } : undefined} />
 
@@ -96,15 +99,17 @@ export function MobileProjectPopup({ project, creator: suppliedCreator, creatorI
 }
 
 
-export function ProjectPopupOwnerActions({ onOptions, onEditTitle, onEditDescription, portalProject, onDelete, onClose }: {
+export function ProjectPopupOwnerActions({ onOptions, onEditTitle, onEditDescription, portalProject, onDelete, onClose, additionalActions }: {
  onOptions?: () => unknown; onEditTitle?: () => unknown; onEditDescription?: () => unknown;
  portalProject?: PortalProject;
  onDelete?: () => unknown; onClose: () => void;
+ additionalActions?: ProjectPopupAction[];
 }) {
  const editProject = onEditTitle ?? onOptions ?? onEditDescription;
- return <div className="project-popup-owner-actions">
+ return <div className="project-popup-owner-actions" data-extended-owner-actions={additionalActions?.length ? '' : undefined}>
   {editProject && <button type="button" className="project-popup-owner-button" onClick={() => { onClose(); void editProject(); }}>Edit project</button>}
   {portalProject && <ProjectPortalMembershipAction key={`${portalProject.profileId}:${portalProject.id}`} project={portalProject} />}
+  {additionalActions?.map(action => <button key={action.id} type="button" className="project-popup-owner-button" onClick={() => { onClose(); action.onAction(); }}>{action.label}</button>)}
   {onDelete && <button type="button" className="project-popup-owner-button" data-destructive onClick={() => { onClose(); void onDelete(); }}>Delete project</button>}
  </div>;
 }
