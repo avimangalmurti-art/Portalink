@@ -280,6 +280,7 @@ function profileHarness(search = '', options = {}) {
     if (name.endsWith('/employer')) return employer;
     if (name.endsWith('/journey')) return journeyHelpers;
     if (name.endsWith('/useProfileVisibility')) return { useProfileVisibility: (profile) => ({ isPrivate: profile.isPrivate === true }) };
+    if (name.endsWith('/useProfileModeration')) return { useProfileModeration: ({ enabled }) => ({ blocked: false, canBlock: enabled, canReport: enabled, dialog: null, openBlock() {}, openReport() {} }) };
     if (name.endsWith('/useFollowRequests')) return { useFollowRequests: () => ({ count: 0, requests: [] }) };
     if (name.endsWith('/useProfileConnections')) return { useProfileConnections: () => ({ items: [{ profileId: 'person', name: 'Person Name', avatar: '' }], counts: {}, loading: false, error: null, nextOffset: null }) };
     if (name.endsWith('/MobileContextActions')) return { MobileContextButton: 'MobileContextButton', useMobileScreenActions(model) { mobileActions = model; }, useMobileContextPress: model => { mobilePressModel = model; return {}; } };
@@ -295,7 +296,7 @@ function profileHarness(search = '', options = {}) {
   const profile = { id: 'owner', name: 'Owner', projects, categories: [{ id: 'photos', label: 'Photography', iconName: 'camera' }], stats: [], showJourney: options.showJourney, isPrivate: options.isPrivate ?? false };
   return { navigation, projectOrder, density, densityCalls, surfaceOwner, profile, isMobile: options.presentation === 'mobile', isOwner: (options.viewerRole ?? 'owner') === 'owner' && !options.isSharedView, get mobileActions() { return mobileActions; }, get mobilePressModel() { return mobilePressModel; }, action: id => [...(mobileActions?.primary ?? []), ...(mobileActions?.groups.flat() ?? [])].find(action => action.id === id), flushEffects: () => { while (pendingEffects.length) pendingEffects.shift()(); }, outside: () => outside, search: () => params.toString(), render: (updates = {}) => {
     cursor = 0;
-    return UserProfilePage({ profile, viewerRole: options.viewerRole ?? 'owner', isSharedView: options.isSharedView, onBack() {}, onOpenProject() {}, ...options.props, ...updates });
+    return UserProfilePage({ profile, viewerRole: options.viewerRole ?? 'owner', isSharedView: options.isSharedView, onBack() {}, onOpenProject() {}, onSignInRequest: () => navigation.push({ auth: 'signIn' }), ...options.props, ...updates });
   } };
 }
 
@@ -520,7 +521,7 @@ test('mobile Portals header action floats the supplied chooser above the wall an
     for (const reopen of [false, true]) {
       const h = profileHarness('keep=value', { presentation: 'mobile', viewerRole, projects: reorderProjects, props: { mobilePortalsView } });
       let tree = h.render();
-      assert.equal(nodes(tree).some(node => node.type?.name === 'ProfileStats'), true);
+      assert.equal(nodes(tree).some(node => node.type?.name === 'ProfileStats'), h.isOwner, 'Visitor totals are in About; owner header totals remain');
       openProfileOptions(h);
       if (reopen) {
         openProfileOptions(h);
@@ -631,12 +632,19 @@ test('mobile project lists retain profile identity and tools, and count controls
     assert.equal(wall(tree), undefined);
     const identity = nodes(tree).find(node => node.type?.name === 'ProfileIdentityAndLinks');
     assert.equal(identity.props.profile.id, 'owner');
-    nodes(tree).find(node => node.type?.name === 'ProfileStats').props.onSelect('portals');
+    if (h.isOwner) nodes(tree).find(node => node.type?.name === 'ProfileStats').props.onSelect('portals');
+    else nodes(tree).find(node => node.type === 'JourneyToggle').props.portalsButton.props.onClick();
     assert.deepEqual(selectedViews, ['portals']);
     assert.equal(h.navigation.length, 0, 'Nested count must not edit the project URL query');
     openProfileOptions(h);
     tree = h.render();
-    const stats = nodes(tree).find(node => node.type?.name === 'ProfileStats');
+    let stats = nodes(tree).find(node => node.type?.name === 'ProfileStats');
+    if (!h.isOwner) {
+      assert.equal(stats, undefined);
+      nodes(tree).find(node => node.type === 'PlatformGrid').props.onOpenBio();
+      const bio = nodes(h.render()).find(node => node.type === 'ProfileBioSheet');
+      stats = nodes(bio.props.profileStats).find(node => node.type?.name === 'ProfileStats');
+    }
     for (const view of ['projects', 'followers', 'following']) stats.props.onSelect(view);
     assert.deepEqual(selectedViews, ['portals', 'projects', 'followers', 'following']);
     assert.equal(nodes(tree).some(node => node.props?.['aria-label'] === 'Edit profile'), false);
@@ -873,6 +881,35 @@ test('Profile card secondary metadata follows authenticated creator identity in 
   }
 });
 
+test('WEB profile metadata consolidates owner commands without a second hover trigger while MOBILE retains its menu', () => {
+  for (const presentation of ['web', 'mobile']) {
+    const h = profileHarness('', { presentation, viewerRole: 'owner', viewerProfileId: 'owner', projects: reorderProjects });
+    const tile = wall(h.render()).props.items.flatMap(item => nodes(item.content)).find(node => node.type?.name === 'ProfileProjectTile');
+    assert.ok(tile);
+    const calls = [];
+    const commands = {
+      onReads: () => calls.push('Reads'), onUseAsStartHere: () => calls.push('Use as Start here'),
+      onUseInThenNow: () => calls.push('Use in Then/Now'), onRepositionPreview: () => calls.push('Reposition preview…'),
+      onEditDescription: () => calls.push('Edit description…'), onEditProject: () => calls.push('Edit project'),
+    };
+    const card = tile.type({...tile.props,...commands});
+    if (presentation === 'web') {
+      assert.equal(card.props.footerEnd,undefined,'Hover cannot reveal the legacy owner ellipsis.');
+      const expected = ['Reads','Use as Start here','Use in Then/Now','Reposition preview…','Edit description…'];
+      assert.deepEqual(Array.from(card.props.desktopOwnerActions,action=>action.label),expected);
+      card.props.desktopOwnerActions.forEach(action=>action.onAction());
+      card.props.contextHandlers.edit();
+      assert.deepEqual(calls,[...expected,'Edit project']);
+      const withoutMetadata = tile.type({...tile.props,...commands,showMobileMetadata:false});
+      assert.equal(withoutMetadata.props.desktopOwnerActions,undefined);
+      assert.equal(nodes(withoutMetadata.props.footerEnd).filter(node=>node.type==='button'&&node.props['aria-haspopup']==='menu').length,1);
+    } else {
+      assert.equal(card.props.desktopOwnerActions,undefined);
+      assert.equal(nodes(card.props.footerEnd).filter(node=>node.type==='button'&&node.props['aria-haspopup']==='menu').length,1);
+    }
+  }
+});
+
 test('mobile profile keeps links and visitor controls visible without duplicate owner actions', () => {
   const links = [{ label: 'Website', href: 'https://example.com', iconName: 'globe' }];
   for (const viewerRole of ['owner', 'visitor', 'guest']) {
@@ -888,13 +925,14 @@ test('mobile profile keeps links and visitor controls visible without duplicate 
     const visitorActions = nodes(tree).filter(node => node.props?.['data-profile-visitor-actions'] !== undefined);
     assert.equal(visitorActions.length, viewerRole === 'owner' ? 0 : 1);
     const summary = nodes(tree).find(node => node.props?.className === 'mobile-profile-summary');
-    assert.ok(summary);
+    assert.equal(Boolean(summary), viewerRole === 'owner');
     if (viewerRole !== 'owner') {
-      assert.equal(React.Children.toArray(summary.props.children).some(node => node.props?.['data-profile-visitor-actions'] !== undefined), false, 'MOBILE counts keep their full row.');
       const actionBar = nodes(tree).find(node => node.props?.className === 'mobile-profile-action-bar');
-      assert.equal(nodes(actionBar).filter(node => node.props?.['data-profile-visitor-actions'] !== undefined).length, 1, 'Relationship controls appear once in the top action bar.');
+      assert.equal(nodes(actionBar).filter(node => node.props?.['data-profile-visitor-actions'] !== undefined).length, 0, 'The leading action bar contains Back only.');
       const details = nodes(tree).find(node => node.type === 'MobileProfileHeaderDetails');
-      assert.equal(nodes(details).filter(node => node.props?.['data-profile-visitor-actions'] !== undefined).length, 0, 'Relationship actions are separate from the collapsing counts and links.');
+      const relationship = React.Children.toArray(details.props.children)[0];
+      assert.equal(relationship.props.className, 'mobile-profile-relationship-row');
+      assert.equal(nodes(relationship).filter(node => node.props?.['data-profile-visitor-actions'] !== undefined).length, 1, 'The single relationship row collapses with the details beneath identity.');
     }
     const tools = nodes(tree).find(node => node.props?.id === 'profile-navigation-tools');
     assert.equal(nodes(tools).some(node => node.props?.['data-profile-visitor-actions'] !== undefined), false, 'The links row has no duplicate relationship controls.');
@@ -979,7 +1017,7 @@ test('profile relationship controls retain confirmed, pending, unavailable and r
       onToggle: () => calls.push('toggle'), onRetry: () => calls.push('retry'), ...fixture.state };
     const h = profileHarness('', { presentation, viewerRole: 'visitor', isPrivate: fixture.isPrivate, props: { follow } });
     const tree = h.render();
-    const row = nodes(tree).find(node => presentation === 'mobile' ? node.props?.className === 'mobile-profile-action-bar' : node.props?.id === 'profile-navigation-tools');
+    const row = nodes(tree).find(node => presentation === 'mobile' ? node.props?.className === 'mobile-profile-relationship-row' : node.props?.id === 'profile-navigation-tools');
     const actions = nodes(row).filter(node => node.props?.['data-profile-visitor-actions'] !== undefined);
     assert.equal(actions.length, 1);
     assert.equal(nodes(tree).filter(node => node.type === 'CreatorSaveButton').length, 1, 'Follow availability never duplicates or removes bookmark access.');
@@ -1506,8 +1544,15 @@ test('main-platform visitors can open public connection lists and private or sha
     for (const options of [{ viewerRole: 'guest', isSharedView: true }, { viewerRole: 'owner', isSharedView: true }, { viewerRole: 'visitor', isPrivate: true }, { viewerRole: 'visitor' }, { viewerRole: 'guest' }]) {
       const h = profileHarness('view=followers', { ...options, presentation });
       openProfileOptions(h);
-      const stats = nodes(h.render()).find(node => node.type?.name === 'ProfileStats');
+      let stats = nodes(h.render()).find(node => node.type?.name === 'ProfileStats');
       if (options.isSharedView) { assert.equal(stats, undefined); continue; }
+      if (presentation === 'mobile' && !h.isOwner) {
+        assert.equal(stats, undefined, 'Visitor connection totals are absent from the header');
+        nodes(h.render()).find(node => node.type === 'PlatformGrid').props.onOpenBio();
+        const bio = nodes(h.render()).find(node => node.type === 'ProfileBioSheet');
+        assert.equal(bio.props.canEdit, false);
+        stats = nodes(bio.props.profileStats).find(node => node.type?.name === 'ProfileStats');
+      }
       assert.equal(stats.props.activeView, options.viewerRole === 'guest' ? 'projects' : 'followers');
       const controls = nodes(stats.type(stats.props)).filter(node => node.props?.className === 'profile-count-control');
       const people = controls.slice(-2);
@@ -1515,6 +1560,7 @@ test('main-platform visitors can open public connection lists and private or sha
       assert.deepEqual(people.map(node => node.type), allowed ? ['button', 'button'] : ['span', 'span']);
       if (allowed) {
         people[1].props.onClick();
+        assert.equal(nodes(h.render()).some(node => node.type === 'ProfileBioSheet'), false);
         assert.equal(profileContent(h.render()).props.children.props.kind, 'following');
         assert.equal(profileContent(h.render()).props.children.props.people[0].name, 'Person Name');
       }
@@ -1567,7 +1613,7 @@ test('profile headers keep Bio behind its control and use Portals consistently o
     assert.equal(nodes(copy).some(node => node.props?.children === 'Jolly Good'), false);
     assert.equal(nodes(copy).some(node => node.props?.children === profile.headline), false);
     const stats = nodes(tree).find(node => node.type?.name === 'ProfileStats');
-    assert.equal(Boolean(stats), !isSharedView, 'Shared headers omit counts; ordinary profiles retain them');
+    assert.equal(Boolean(stats), !isSharedView && (presentation !== 'mobile' || viewerRole === 'owner'), 'Shared and mobile visitor headers omit counts; owner and WEB totals remain');
     if (stats) {
       const controls = nodes(stats.type(stats.props)).filter(node => node.props?.className === 'profile-count-control');
       assert.equal(controls[1].props.children.at(-1), presentation === 'mobile' ? 'followers' : 'portal');

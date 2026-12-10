@@ -22,6 +22,7 @@ import { projectBelongsToPortal } from '../projects/projectPortals';
 import { portalChildren } from '../profile/portalHierarchy';
 import { restoreDesktopTimeline, type TimelineProjectSource, type TimelineReturn } from './desktopTimelineReturn';
 import { TimelinePairCover } from './TimelinePairCover';
+import { MobileTimelineFastScroll } from './MobileTimelineFastScroll';
 
 const PortalProjectPopup = React.lazy(() => import('../../components/profile/PortalProjectPopup').then(module => ({ default: module.PortalProjectPopup })));
 const ReorderTimelinePairs = React.lazy(() => import('./ThenNowDialog').then(module => ({ default: module.ReorderTimelinePairs })));
@@ -108,6 +109,8 @@ function JourneyContent({ active = true, showPopular = true, toolbarHost, profil
     }} />
   </DeferredDialog>;
   const rootRef = useRef<HTMLElement>(null), toolbarRef = useRef<HTMLElement>(null), pairRef = useRef<HTMLElement>(null);
+  const timelineId = React.useId();
+  const [fastScrollAvailable, setFastScrollAvailable] = useState(false);
   const restoreReady = !timelineReturn?.anchor?.startsWith('pair:') || !pairsLoading;
   useLayoutEffect(() => {
     if (isMobile || !active || !timelineReturn || !restoreReady || !rootRef.current) return;
@@ -155,8 +158,12 @@ function JourneyContent({ active = true, showPopular = true, toolbarHost, profil
       {isMobile && <button type="button" aria-pressed={showingPairs} onClick={() => setPairsOnly(true)}>Then/Now</button>}
     </div>
   </header>;
-  return <section ref={rootRef} className="journey-view" data-timeline-order={order} aria-label={`${profile.name} Timeline`}>
+  return <section id={timelineId} ref={rootRef} className="journey-view" data-timeline-order={order} data-timeline-fast-scroll={isMobile && fastScrollAvailable || undefined} aria-label={`${profile.name} Timeline`}>
     {isMobile&&toolbarHost?createPortal(toolbar,toolbarHost):toolbar}
+    {isMobile && <MobileTimelineFastScroll enabled={active} paused={Boolean(detailsProject || activePortalPopupId || reorderingPairs)}
+      rootRef={rootRef} toolbarRef={toolbarRef}
+      contentKey={`${order}:${showingPairsOnly}:${groups.length}:${pairs.length}:${Boolean(toolbarHost)}`}
+      onAvailabilityChange={setFastScrollAvailable} />}
     {!showingPairsOnly && groups.map(group => <section className="journey-year" key={group.year ?? 'undated'} aria-label={String(group.year ?? 'Date not set')}>
       <h2>{order==='popular'?'Popular':group.year ?? 'Date not set'}<span className="journey-year-count">{group.projectCount} {group.projectCount === 1 ? 'project' : 'projects'}</span></h2>
       <ol className="journey-list">{group.entries.map(entry => {

@@ -18,6 +18,7 @@ function harness(initialQuery = '', account = 'account-a', options = {}) {
   const environment = { presentation: options.presentation ?? 'web' };
   const auth = { isAuthenticated: Boolean(account), isInitializing: false, phase: 'authenticated', user: account ? { id: account } : null, loginSession: {}, requestAuth(view) { navigations.push(view); } };
   const discovery = { listPublicPortals(query, offset) { const response = deferred(); calls.push({ query, offset, response }); return response.promise; } };
+  const profileData = { scope: {} };
   const same = (left, right) => left && right && left.length === right.length && left.every((value, index) => Object.is(value, right[index]));
   const react = {
     ...React,
@@ -53,6 +54,7 @@ function harness(initialQuery = '', account = 'account-a', options = {}) {
     '../../app/routes': routes,
     '../../contexts/AuthContext': { useAuth: () => auth },
     '../../contexts/ServicesContext': { useServices: () => ({ discovery }) },
+    '../../contexts/ProfileDataContext': { useProfileData: () => profileData },
     '../../components/ui/DensitySeparator': { DensitySeparator: 'density-separator' },
     '../../components/ui/InterfaceIcon': { InterfaceIcon: 'interface-icon' },
     '../../components/ui/ResponsiveImage': { ResponsiveImage: 'responsive-image' },
@@ -75,11 +77,40 @@ function harness(initialQuery = '', account = 'account-a', options = {}) {
     get tree() { if (dirty) render(); return tree; },
     get back() { return back; },
     rerender() { dirty = true; return this.tree; },
+    visibility() { profileData.scope = {}; dirty = true; return this.tree; },
     search(query) { nodes(this.tree).find(node => node.type === 'input' && node.props.type === 'search').props.onChange({ currentTarget: { value: query } }); return this.tree; },
     runTimers() { const pending = [...timers.values()]; timers.clear(); for (const task of pending) task.callback(); },
     async flush() { for (let index = 0; index < 20; index++) { if (dirty) render(); await Promise.resolve(); } return tree; },
     dispose() { for (const slot of slots) slot?.cleanup?.(); mounted = false; },
   };
+}
+
+for (const presentation of ['mobile', 'web']) {
+  test(`${presentation} visibility replacement clears portal results and old pagination before a fresh directory read`, async () => {
+    const h = harness('', 'account-a', { presentation });
+    h.tree; h.runTimers();
+    h.calls[0].response.resolve({ items: [portal('blocked')], nextOffset: 30 }); await h.flush();
+    assert.equal(links(h.tree).length, 1);
+    let retainedPopup;
+    if (presentation === 'web') {
+      links(h.tree)[0].props.onClick({ button: 0, preventDefault() {}, defaultPrevented: false });
+      retainedPopup = nodes(h.tree).find(node => node.type === 'web-portal-popup');
+      assert.ok(retainedPopup);
+    }
+    button(h.tree, 'Show more').props.onClick(); await h.flush();
+    assert.equal(h.calls.length, 2);
+    const first = h.visibility();
+    assert.equal(links(first).length, 0);
+    assert.equal(nodes(first).some(node => node.type === 'web-portal-popup'), false);
+    retainedPopup?.props.onSelect('creator-a', 'blocked', 'old-project');
+    assert.equal(h.navigations.length, 0, 'A callback retained from the hidden popup cannot navigate');
+    h.runTimers(); assert.equal(h.calls.length, 3);
+    h.calls[1].response.resolve({ items: [portal('stale')], nextOffset: null }); await h.flush();
+    assert.equal(links(h.tree).length, 0);
+    h.calls[2].response.resolve({ items: [portal('allowed', 'creator-b')], nextOffset: null }); await h.flush();
+    assert.deepEqual(links(h.tree).map(node => node.props.to), ['/p/creator-b/c/allowed']);
+    h.dispose();
+  });
 }
 
 test('the portal directory keeps one visible Back control and registers its action only for the active MOBILE screen', () => {
