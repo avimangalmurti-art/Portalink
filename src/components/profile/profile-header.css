@@ -24,6 +24,7 @@
 #root .codex-shell .profile-summary-counts > .profile-count-separator { display: none; }
 #root .codex-shell .profile-summary-counts .profile-count-control[aria-pressed='true'] { color: var(--accent-text); }
 #root .codex-shell .profile-summary-counts .profile-count-control:disabled { opacity: .45; }
+#root .codex-shell[data-presentation='mobile'] .profile-about-counts .profile-summary-counts { margin: 0 0 12px; }
 #root .codex-shell #profile-navigation-tools { min-height: 0; padding: 0 12px 12px; border: 0; background: transparent; box-shadow: none; }
 #root .codex-shell #profile-navigation-tools > .side-panel-control-row { row-gap: 10px; }
 #root .codex-shell #profile-navigation-tools .profile-link-icons { width: auto; margin: 0; justify-content: flex-start; gap: 10px; }

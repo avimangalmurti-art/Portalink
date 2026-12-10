@@ -1,4 +1,4 @@
-/* Other creators on the mobile platform: actions, identity, then catalogue controls.
+/* Other creators on the mobile platform: Back, identity, then relationship actions.
    The role/entry marker keeps WEB, own profiles and public catalogues unchanged. */
 #root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-action-bar {
   display: flex;
@@ -20,125 +20,144 @@
   color: var(--text-primary);
   touch-action: manipulation;
 }
-#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-action-bar > [data-profile-visitor-actions] {
-  flex: 1;
-  gap: 8px;
-  min-height: 44px;
-  margin-inline-start: auto;
+#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-relationship-row {
+  padding: 12px var(--mobile-screen-action-right) 12px var(--mobile-navigation-inset-start);
 }
-#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-action-bar [data-profile-follow],
-#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-action-bar > [data-profile-visitor-actions] > button {
-  width: auto;
-  min-width: 104px;
-  min-height: 44px;
-  height: 44px;
-  padding: 0 16px;
-  font-size: 14px;
-  line-height: 1.2;
+#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-relationship-row > [data-profile-visitor-actions] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 48px;
+  align-items: start;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  margin: 0;
 }
-#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-action-bar [data-profile-bookmark] > button {
-  width: 44px;
-  min-width: 44px;
-  height: 44px;
-  min-height: 44px;
+/* Flatten only the control wrappers so errors can span the row underneath. */
+#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-relationship-row > [data-profile-visitor-actions] > .side-panel-control-row,
+#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-relationship-row [data-profile-bookmark] {
+  display: contents;
   padding: 0;
-  border: 0;
+}
+#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-relationship-row [data-profile-follow],
+#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-relationship-row > [data-profile-visitor-actions] > button {
+  grid-column: 1;
+  grid-row: 1;
+  justify-content: center;
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  height: 48px;
+  padding: 0 16px;
+  border: 1px solid var(--text-primary);
+  background: transparent !important;
+  color: var(--text-primary) !important;
+  font-size: 15px;
+  line-height: 1.2;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-relationship-row [data-profile-follow='following'] {
+  border-color: transparent;
+  background: var(--accent-primary) !important;
+  color: var(--accent-foreground) !important;
+}
+#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-relationship-row [data-profile-bookmark] > button {
+  display: grid;
+  place-items: center;
+  grid-column: 2;
+  grid-row: 1;
+  width: 48px;
+  min-width: 48px;
+  height: 48px;
+  min-height: 48px;
+  padding: 0;
+  border: 1px solid var(--text-primary);
   background: transparent;
   color: var(--text-primary);
   box-shadow: none;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
-#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-action-bar [data-profile-bookmark] svg { width: 24px; height: 24px; }
-#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-action-bar [role='alert'] {
+#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-relationship-row [data-profile-bookmark]::before,
+#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-relationship-row :is([data-profile-follow], [data-profile-bookmark] > button)::after {
+  content: none;
+}
+#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-relationship-row :is([data-profile-follow], [data-profile-bookmark] > button, [data-profile-visitor-actions] > button):not(:disabled):active {
+  opacity: 0.72;
+}
+#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-relationship-row [data-profile-bookmark] svg { width: 24px; height: 24px; }
+#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-relationship-row [role='alert'] {
   max-width: 100%;
   white-space: normal;
   overflow-wrap: anywhere;
   line-height: 1.4;
-}
-#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-action-bar :is([data-profile-visitor-actions], .side-panel-control-row):has([role='alert']) {
-  flex-wrap: wrap;
-}
-/* Keep both actions together; failures get their own row beneath them. */
-#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-action-bar > [data-profile-visitor-actions]:has([role='alert']) {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 44px;
-}
-#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-action-bar > [data-profile-visitor-actions]:has([role='alert']) > .side-panel-control-row,
-#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-action-bar [data-profile-bookmark]:has([role='alert']) {
-  display: contents;
-}
-#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-action-bar [data-profile-follow] {
-  grid-column: 1;
-  grid-row: 1;
-  justify-self: end;
-}
-#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-action-bar [data-profile-bookmark],
-#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-action-bar [data-profile-bookmark] > button {
-  grid-column: 2;
-  grid-row: 1;
-}
-#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-action-bar [role='alert'] {
   grid-column: 1 / -1;
   grid-row: 2;
 }
-#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-action-bar [data-profile-bookmark] > [role='alert'] { grid-row: 3; }
+#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-relationship-row [data-profile-bookmark] > [role='alert'] { grid-row: 3; }
 @layer portalink-interface-shapes {
-  #root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-action-bar :is([data-profile-follow], [data-profile-visitor-actions] > button) {
-    border-radius: 12px !important;
+  #root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-relationship-row :is([data-profile-follow], [data-profile-visitor-actions] > button) {
+    border-radius: 999px !important;
+  }
+  #root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-relationship-row [data-profile-bookmark] > button {
+    border-radius: 50% !important;
   }
 }
 
-#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .profile-compact-header {
-  padding: 0 var(--mobile-screen-action-right) 6px var(--mobile-navigation-inset-start);
+/* Reuse the own-profile identity, counts and compact tab layout. Only the
+   visitor's name-row menu needs a separate hit area in that shared grid. */
+#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .profile-identity-main:has(.profile-identity-view) {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
+  row-gap: 0;
+  width: 100%;
 }
-#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .profile-identity-main {
-  display: flex;
-  align-items: flex-start;
-  gap: 16px;
+#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .profile-identity-main:has(.profile-identity-view) .profile-identity-avatar {
+  grid-column: 1;
+  grid-row: 1 / 4;
 }
-#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .profile-identity-avatar {
-  width: 88px;
-  height: 88px;
-  min-width: 88px;
-  min-height: 88px;
+/* Timeline has no counts row; keep the same grid without depending on it. */
+#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .profile-identity-copy:has(.profile-identity-view) {
+  display: contents;
 }
-#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .profile-identity-copy {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  min-height: 88px;
-  padding-inline-end: 0;
+#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .profile-identity-copy > :is(h1, p) {
+  grid-column: 2;
+}
+#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .profile-identity-view {
+  grid-column: 2;
+  grid-row: 3;
 }
 #root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .profile-identity-name-row {
-  display: flex;
-  align-items: center;
-  gap: 4px;
+  position: relative;
+  display: block;
+  grid-column: 2;
+  grid-row: 1;
   min-width: 0;
+  padding-inline-end: 44px;
 }
-#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .profile-identity-copy h1 {
-  display: flex;
-  align-items: center;
-  min-height: 44px;
-  margin: 0;
-  padding: 0;
-  font-size: 22px;
-  line-height: 1.25;
+#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .profile-identity-name-row h1 {
+  font-size: 16px;
+  line-height: 20px;
   white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
   overflow-wrap: anywhere;
 }
-#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .profile-identity-name-row h1 { flex: 1; }
+/* Full locations may grow without meeting the menu's 44px touch target. */
 #root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .profile-identity-copy > p {
-  margin-top: 0;
-  padding-inline-end: 0;
-  font-size: 15px;
-  line-height: 1.4;
+  padding-inline-end: 44px;
   white-space: normal;
   overflow: visible;
   text-overflow: clip;
   overflow-wrap: anywhere;
 }
 #root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .profile-identity-name-row [data-inline-screen-actions] {
-  flex: 0 0 44px;
-  align-self: flex-start;
+  position: absolute;
+  top: -8px;
+  inset-inline-end: 0;
+  width: 44px;
+  height: 44px;
 }
 #root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .profile-identity-name-row button.mobile-context-button {
   position: static;
@@ -155,63 +174,36 @@
 #root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .profile-identity-name-row button.mobile-context-button:is(:hover, :active) {
   background: var(--surface-hover) !important;
 }
-#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-summary .profile-summary-counts {
-  flex-wrap: wrap;
-  overflow-x: visible;
-  margin: 0;
-  font-size: 13px;
-}
+/* Keep the pending 8px breathing-room adjustment at the new slider boundary. */
 #root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region #profile-navigation-tools {
-  padding: 0 var(--mobile-screen-action-right) 4px var(--mobile-navigation-inset-start);
+  padding-bottom: calc(var(--mobile-control-group-gap) + 8px);
 }
-#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-view-navigation {
-  padding: 0 var(--mobile-screen-action-right) 8px var(--mobile-navigation-inset-start);
+
+/* Secondary controls contract; identity and navigation tabs remain visible. */
+#root .codex-shell[data-presentation='mobile'] [data-mobile-visitor-header] > .profile-header-region[data-mobile-visitor-profile-collapse] {
+  margin-bottom: var(--profile-controls-collapse, 0px);
 }
-#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-view-navigation .journey-toggle {
-  width: 100%;
+#root .codex-shell[data-presentation='mobile'] [data-mobile-visitor-header] > .profile-header-region[data-mobile-visitor-profile-collapse] > [data-mobile-profile-leading-controls] {
+  height: max(0px, calc(var(--profile-leading-height) - var(--profile-leading-collapse)));
+}
+#root .codex-shell[data-presentation='mobile'] [data-mobile-visitor-header] > .profile-header-region[data-mobile-visitor-profile-collapse] > [data-mobile-profile-leading-controls] > .mobile-profile-action-bar {
+  transform: translateY(calc(0px - var(--profile-leading-collapse)));
+}
+#root .codex-shell[data-presentation='mobile'] [data-mobile-visitor-header] > .profile-header-region [data-mobile-profile-tabs-viewport] {
   min-width: 0;
-  justify-content: flex-start;
-  flex-wrap: nowrap;
-  max-width: 100%;
-  margin: 0;
-  gap: 8px;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
+  min-height: 0;
+  margin-top: 0;
 }
-#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-view-navigation .journey-toggle button {
-  position: relative;
-  flex: 0 0 auto;
-  min-width: 0;
-  min-height: 44px;
-  padding-inline: 0;
-  font-size: 15px;
-  line-height: 20px;
-  white-space: nowrap;
-  font-weight: 400;
-  border-radius: 0;
-  background: transparent !important;
-  color: var(--text-secondary);
-  box-shadow: none;
+#root .codex-shell[data-presentation='mobile'] [data-mobile-visitor-header] > .profile-header-region [data-mobile-profile-tabs-content] {
+  display: flow-root;
+  padding-top: 1px;
 }
-#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-view-navigation .journey-toggle button:is([aria-pressed='true'], [aria-expanded='true']) {
-  color: var(--text-primary) !important;
-  font-weight: 600;
-  box-shadow: none;
+#root .codex-shell[data-presentation='mobile'] [data-mobile-visitor-header] > .profile-header-region[data-mobile-profile-contracting] > [data-mobile-profile-leading-controls] {
+  overflow: clip;
 }
-#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-view-navigation .journey-toggle button:is([aria-pressed='true'], [aria-expanded='true'])::after {
-  content: '';
-  position: absolute;
-  bottom: 0;
-  inset-inline: 0;
-  height: 2px;
-  border-radius: 1px;
-  background: var(--accent-primary);
+#root .codex-shell[data-presentation='mobile'] [data-mobile-visitor-header] > .profile-header-region[data-mobile-visitor-profile-collapse] [data-inline-screen-actions] {
+  opacity: calc(1 - var(--profile-controls-progress, 0));
 }
-#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-action-back:is(:hover, :active) { background: var(--surface-hover); }
-#root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .mobile-profile-action-back:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-@media (max-width: 360px) {
-  #root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .profile-identity-main { gap: 12px; }
-  #root .codex-shell[data-presentation='mobile'] [data-profile-page][data-mobile-visitor-header] > .profile-header-region .profile-identity-copy h1 { font-size: 20px; }
+#root .codex-shell[data-presentation='mobile'] [data-mobile-visitor-header] > .profile-header-region [data-mobile-profile-controls-hidden] {
+  visibility: hidden;
 }
