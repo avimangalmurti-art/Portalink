@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import React, { useEffect, useRef, useState, type RefObject } from 'react';
 import { usePresentation } from '../../presentation/usePresentation';
 import { useMobileScreenActive } from '../../presentation/mobile/MobileBackNavigation';
 import { timelinePointerProgress, timelineScrollProgress, timelineScrollRange, timelineScrollTarget, type TimelineScrollRange } from './timelineFastScrollGeometry';
@@ -34,7 +34,9 @@ export function MobileTimelineFastScroll({ enabled, paused = false, rootRef, too
   const [view, setView] = useState<View | null>(null);
   const [dragging, setDragging] = useState(false);
 
-  useLayoutEffect(() => {
+  // These refs belong to parent host nodes. Wait until the complete commit has
+  // attached them, including when Timeline is opened after MOBILE is ready.
+  useEffect(() => {
     const root = rootRef.current, toolbar = toolbarRef.current;
     if (!availableHere || !root || !toolbar) {
       setView(null);

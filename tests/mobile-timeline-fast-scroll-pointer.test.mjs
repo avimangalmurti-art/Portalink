@@ -23,18 +23,26 @@ test('the complete Timeline touch target stays beyond a nonzero left safe area',
 
 /** The actual component owns handlers/effects; this DOM models only layout,
  * pointer capture and native scroll events. No controller behavior is copied. */
-function fixture({ nested = true, presentation = 'mobile', screenActive = true, ...initial } = {}) {
+function fixture({ nested = true, presentation = 'mobile', screenActive = true, parentRefAttachAfterChildLayout = false, ...initial } = {}) {
   let document, window, scrollOwner;
   const writes = [], captures = [], releases = [], availability = [], observers = [], frames = new Map();
   const slots = [];
-  let cursor = 0, dirty = true, effects = [], tree, nextFrame = 0, disposed = false;
+  let cursor = 0, dirty = true, layoutEffects = [], effects = [], tree, nextFrame = 0, disposed = false;
+  let parentRefsAttached = !parentRefAttachAfterChildLayout;
   const same = (a, b) => a && b && a.length === b.length && a.every((value, index) => Object.is(value, b[index]));
+  const effect = (callback, deps, queue) => {
+    const index = cursor++;
+    if (!same(slots[index]?.deps, deps)) {
+      const previous = slots[index]; slots[index] = { deps };
+      queue.push(() => { previous?.cleanup?.(); slots[index].cleanup = callback(); });
+    }
+  };
   const react = { ...React,
     useState(initial) { const index = cursor++; slots[index] ??= { value: typeof initial === 'function' ? initial() : initial }; return [slots[index].value, next => { const value = typeof next === 'function' ? next(slots[index].value) : next; if (!Object.is(value, slots[index].value)) { slots[index].value = value; dirty = true; } }]; },
     useRef(value) { const index = cursor++; slots[index] ??= { current: value }; return slots[index]; },
-    useEffect(callback, deps) { const index = cursor++; if (!same(slots[index]?.deps, deps)) { const previous = slots[index]; slots[index] = { deps }; effects.push(() => { previous?.cleanup?.(); slots[index].cleanup = callback(); }); } },
+    useEffect(callback, deps) { effect(callback, deps, effects); },
+    useLayoutEffect(callback, deps) { effect(callback, deps, layoutEffects); },
   };
-  react.useLayoutEffect = react.useEffect;
 
   class Element {
     constructor({ parent = null, top = 0, bottom = 912, left = 0, right = 420, moving = false, style = {}, ...attributes } = {}) {
@@ -97,11 +105,18 @@ function fixture({ nested = true, presentation = 'mobile', screenActive = true, 
   }, { window, document, HTMLElement: Element, Element,
     getComputedStyle: node => node.style, ResizeObserver: Observer, MutationObserver: Observer,
     requestAnimationFrame: schedule, cancelAnimationFrame: cancel });
-  let props = { enabled: true, paused: false, rootRef: { current: root }, toolbarRef: { current: toolbar }, contentKey: 'first', onAvailabilityChange: value => availability.push(value), ...initial };
+  let props = { enabled: true, paused: false, rootRef: { current: parentRefsAttached ? root : null }, toolbarRef: { current: parentRefsAttached ? toolbar : null }, contentKey: 'first', onAvailabilityChange: value => availability.push(value), ...initial };
   const render = () => {
     for (let count = 0; dirty && !disposed; count++) {
       assert.ok(count < 20, 'The real component settles without a render loop.');
-      cursor = 0; dirty = false; effects = []; tree = MobileTimelineFastScroll(props); effects.forEach(callback => callback());
+      cursor = 0; dirty = false; layoutEffects = []; effects = []; tree = MobileTimelineFastScroll(props);
+      layoutEffects.forEach(callback => callback());
+      // React commits child layout effects before attaching the parent host
+      // refs supplied to that child. Passive effects run after those refs exist.
+      if (!parentRefsAttached) {
+        props.rootRef.current = root; props.toolbarRef.current = toolbar; parentRefsAttached = true;
+      }
+      effects.forEach(callback => callback());
     }
     return tree;
   };
@@ -134,6 +149,28 @@ function fixture({ nested = true, presentation = 'mobile', screenActive = true, 
     dispose() { if (disposed) return; slots.forEach(slot => slot?.cleanup?.()); disposed = true; },
   };
 }
+
+test('a cold mobile mount waits for parent host refs without needing a rerender or toolbar change', () => {
+  for (const nested of [false, true]) {
+    const f = fixture({ nested, parentRefAttachAfterChildLayout: true });
+    const rail = f.tree;
+    assert.ok(rail, 'The actual rail initializes after parent refs attach in the same commit.');
+    assert.equal(rail.props['aria-controls'], 'fixture-timeline');
+    assert.equal(f.availability.at(-1), true);
+    assert.ok(f.document.count() > 0, 'Native scroll tracking attaches on the first mobile mount.');
+    f.pointer('onPointerDown', rail.props.style.top + 90);
+    f.pointer('onPointerMove', rail.props.style.top + 190);
+    assert.ok(f.top > 0);
+    const writes = f.writes.length;
+    f.dispose();
+    assert.equal(f.target.captured.size, 0);
+    assert.equal(f.document.count() + f.window.count() + f.viewport.count(), 0);
+    assert.ok(f.observers.every(observer => observer.disconnected));
+    assert.equal(f.frames.size, 0);
+    rail.props.onPointerMove(f.event('pointermove', 1800));
+    assert.equal(f.writes.length, writes, 'Old callbacks cannot scroll after passive-effect cleanup.');
+  }
+});
 
 test('captured touch drag writes continuous bounded positions and releases at pointerup', () => {
   for (const nested of [true, false]) {
