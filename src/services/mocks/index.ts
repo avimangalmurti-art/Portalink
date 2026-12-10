@@ -498,24 +498,37 @@ function designFor(projectId: Id): ProjectDesign {
   };
 }
 export const mockProjectService: ProjectService = {
+  async isPortalMembershipAvailable() {
+    requireOwnProfile();
+    return true;
+  },
   async getPortalMemberships(projectId) {
     const owner = findProjectOwner(projectId);
     if (!owner || requireOwnProfile().profileId !== owner.profile.id) throw new Error('You can only feature projects you own.');
     const portals = owner.profile.categories;
     return { primaryPortalId: owner.project.categoryId,
-      selectedPortalIds: (owner.project.additionalPortalIds ?? []).filter(id => portals.some(portal => portal.id === id)), portals };
+      selectedPortalIds: [...new Set([owner.project.categoryId, ...(owner.project.additionalPortalIds ?? [])])].filter(id => portals.some(portal => portal.id === id)), portals };
   },
-  async setPortalMemberships(projectId, additionalPortalIds) {
+  async setPortalMemberships(projectId, selectedPortalIds) {
     const owner = findProjectOwner(projectId);
     if (!owner || requireOwnProfile().profileId !== owner.profile.id) throw new Error('You can only feature projects you own.');
-    if (additionalPortalIds.some(id => !owner.profile.categories.some(portal => portal.id === id))) throw new Error('One of these Portals is no longer available.');
-    const selected = [...new Set(additionalPortalIds)].filter(id => id !== owner.project.categoryId);
-    for (const portalId of owner.project.additionalPortalIds ?? []) {
+    if (!Array.isArray(selectedPortalIds) || !selectedPortalIds.length || selectedPortalIds.some(id => typeof id !== 'string' || !id.trim())) {
+      throw new Error('Select at least one Portal for this project.');
+    }
+    if (selectedPortalIds.some(id => !owner.profile.categories.some(portal => portal.id === id))) throw new Error('One of these Portals is no longer available.');
+    const selected = [...new Set(selectedPortalIds)];
+    const primaryPortalId = selected.includes(owner.project.categoryId) ? owner.project.categoryId : selected[0];
+    const previous = new Set([owner.project.categoryId, ...(owner.project.additionalPortalIds ?? [])]);
+    updatePrototypeProject(owner.profile.id, { ...owner.project, categoryId: primaryPortalId, additionalPortalIds: selected.filter(id => id !== primaryPortalId) });
+    for (const portalId of previous) {
       if (selected.includes(portalId)) continue;
       const arrangement = savedProjectArrangements.get(projectArrangementKey(owner.profile.id, portalId));
-      if (arrangement) arrangement.projectOrder = arrangement.projectOrder.filter(id => id !== projectId);
+      if (arrangement) {
+        arrangement.projectOrder = arrangement.projectOrder.filter(id => id !== projectId);
+        arrangement.hiddenProjectIds = arrangement.hiddenProjectIds.filter(id => id !== projectId);
+        arrangement.pinnedProjectIds = (arrangement.pinnedProjectIds ?? []).filter(id => id !== projectId);
+      }
     }
-    updatePrototypeProject(owner.profile.id, { ...owner.project, additionalPortalIds: selected });
     return selected;
   },
   async getProject(projectId) {
@@ -1628,6 +1641,21 @@ export const mockNotificationService: NotificationService = {
     return () => undefined;
   }
 };
+/** Prototype-only profile block edges, scoped to the real prototype viewer.
+ * Reloading clears them; no conversation or durable backend is simulated. */
+const prototypeProfileBlocks = new Map<Id, Set<Id>>();
+function prototypeMessagingViewer(): Id {
+  const session = readPrototypeSession();
+  if (!session?.user.id) throw new Error('Sign in to use messages.');
+  if (!session.user.profileId) throw new Error('Create your profile before using messages.');
+  return session.user.profileId;
+}
+function prototypeBlockTarget(value: string, viewerId: Id): Id {
+  if (typeof value !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,127}$/i.test(value.trim())) throw new Error('Choose a valid creator.');
+  const targetId = value.trim();
+  if (targetId === viewerId) throw new Error('You cannot block your own profile.');
+  return targetId;
+}
 export const mockMessagingService: MessagingService = {
   async listConversations() {
     return resolve({ conversations: [], nextOffset: null });
@@ -1690,8 +1718,33 @@ export const mockMessagingService: MessagingService = {
   async archiveConversation() {
     return resolve(undefined);
   },
-  async listBlockedPeople() { return resolve([]); },
-  async unblockParticipant() { return resolve(undefined); },
+  async isProfileBlocked(otherProfileId) {
+    const viewerId = prototypeMessagingViewer();
+    const targetId = prototypeBlockTarget(otherProfileId, viewerId);
+    return resolve(prototypeProfileBlocks.get(viewerId)?.has(targetId) ?? false);
+  },
+  async blockProfile(otherProfileId) {
+    const viewerId = prototypeMessagingViewer();
+    const targetId = prototypeBlockTarget(otherProfileId, viewerId);
+    if (!findProfileById(targetId)) throw new Error('This creator could not be blocked. Try again.');
+    const blocked = prototypeProfileBlocks.get(viewerId) ?? new Set<Id>();
+    blocked.add(targetId);
+    prototypeProfileBlocks.set(viewerId, blocked);
+    return resolve(undefined);
+  },
+  async listBlockedPeople() {
+    const viewerId = prototypeMessagingViewer();
+    return resolve([...(prototypeProfileBlocks.get(viewerId) ?? [])].map(id => {
+      const person = findProfileById(id);
+      return { id, name: person?.name ?? 'Blocked person', handle: person?.handle ?? '', avatar: person?.avatar ?? '' };
+    }));
+  },
+  async unblockParticipant(otherProfileId) {
+    const viewerId = prototypeMessagingViewer();
+    const targetId = prototypeBlockTarget(otherProfileId, viewerId);
+    prototypeProfileBlocks.get(viewerId)?.delete(targetId);
+    return resolve(undefined);
+  },
   async blockParticipant() {
     return resolve(undefined);
   },

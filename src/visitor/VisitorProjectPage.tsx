@@ -13,6 +13,7 @@ import { LoadingSkeleton } from '../components/ui/StateViews';
 import { useElementSize } from '../hooks/useElementSize';
 import { allocateProjectPanels, type ProjectPanel } from '../utils/projectPanelLayout';
 import { ProjectIndexList } from '../components/profile/ProjectIndexList';
+import { CreatorAvatar } from '../components/profile/CreatorAvatar';
 import { PortalChildren } from '../components/profile/PortalChildren';
 import { portalChildren } from '../features/profile/portalHierarchy';
 import { MobilePortalProjectToolbar, type MobileProjectSort } from '../components/profile/MobilePortalProjectToolbar';
@@ -111,8 +112,13 @@ export function VisitorProjectPage({ profile, project, categoryId, loading = fal
           aria-label={indexExpanded ? 'Close project list' : 'Project list'} aria-expanded={indexExpanded} onClick={() => changeIndex(!indexExpanded)}>
           <InterfaceIcon icon={indexExpanded ? PanelLeftCloseIcon : PanelLeftOpenIcon} mirroredInRtl />
         </button>
-        {indexExpanded && <span aria-hidden="true" className="min-w-0 flex-1" />}
+        {indexExpanded && !selectedProjectId && <span aria-hidden="true" className="min-w-0 flex-1" />}
         {indexExpanded && selectedProjectId && <ProjectPagesPerRowControl value={pagesPerRow} onChange={setPagesPerRow} />}
+        {indexExpanded && selectedProjectId && <button data-project-owner-profile="" data-ui-control="icon" data-control-size="md" data-control-variant="ghost" type="button"
+          className="side-panel-header-control side-panel-header-icon" onClick={onBackToProfile}
+          aria-label={`Open ${profile.name}'s profile`} title={`Open ${profile.name}'s profile`}>
+          <CreatorAvatar name={profile.name} avatar={profile.avatar} className="h-7 w-7" />
+        </button>}
       </div>
     </header> : indexExpanded && category ? <MobilePortalProjectToolbar category={category} onBack={onBackToProfile} sharedReadOnly browsingControls
       layout={mobileLayout} onLayout={onLayout} sort={mobileSort} onSort={onSort} />

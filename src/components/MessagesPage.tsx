@@ -81,7 +81,7 @@ export function MessagesPage({
   const isMobile = usePresentation() === 'mobile';
   const screenActive = useMobileScreenActive();
   const messaging = useMessaging({
-    initialRecipientId, initialConversationId, mobileContinuity: isMobile,
+    initialRecipientId, initialConversationId, mobileContinuity: isMobile, active: screenActive,
     // Mobile thread selection is a step within Messages. Returning to the list
     // must not leave duplicate list/thread entries in the browser's Back trail.
     onConversationChange: (id, replace) => onConversationChange?.(id, isMobile ? true : replace),

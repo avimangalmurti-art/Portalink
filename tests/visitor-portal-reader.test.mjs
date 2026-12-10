@@ -43,6 +43,7 @@ function fixture(presentation = 'web', { empty = false } = {}) {
     '../features/profile/portalHierarchy': sourceModule('src/features/profile/portalHierarchy.ts'),
     '../features/profile/useSavedPortalOrder': { useSavedPortalOrder: (_profile, _category, enabled) => enabled ? state.savedOrder : undefined },
     '../components/profile/PortalChildren': { PortalChildren: 'child-portals' },
+    '../components/profile/CreatorAvatar': { CreatorAvatar: 'creator-avatar' },
     react,
     'lucide-react': { ChevronLeftIcon: 'back-icon', ListIcon: 'list-icon', PanelLeftCloseIcon: 'collapse-icon', PanelLeftOpenIcon: 'expand-icon', SearchIcon: 'search-icon', XIcon: 'close-icon' },
     '../presentation/usePresentation': { usePresentation: () => state.presentation },
