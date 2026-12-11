@@ -37,10 +37,10 @@ export async function readFeaturedPortals(projectIds: string[], allowMissing = t
 
 export const supabaseProjectPortalService: Required<Pick<ProjectService, 'isPortalMembershipAvailable' | 'getPortalMemberships' | 'setPortalMemberships'>> = {
   async isPortalMembershipAvailable() {
-    const { error } = await requireSupabase().from('project_portal_features').select('project_id').limit(1);
-    if (error && missingPlacementTable(error)) return false;
+    const { data, error } = await requireSupabase().rpc('project_portal_memberships_available');
+    if (error && ['42883', 'PGRST202'].includes(error.code ?? '') && /\bproject_portal_memberships_available\b/.test(error.message)) return false;
     if (error) throw new Error(error.message);
-    return true;
+    return data === true;
   },
   async getPortalMemberships(projectId) {
     const client = requireSupabase();
@@ -57,7 +57,7 @@ export const supabaseProjectPortalService: Required<Pick<ProjectService, 'isPort
     if (categories.error) throw new Error('Portals could not be loaded.');
     return {
       primaryPortalId: project.category_id,
-      selectedPortalIds: featured.get(projectId) ?? [],
+      selectedPortalIds: [...new Set([project.category_id, ...(featured.get(projectId) ?? [])])],
       portals: (categories.data ?? []).map(category => ({
         id: category.id,
         label: category.label,
@@ -67,14 +67,21 @@ export const supabaseProjectPortalService: Required<Pick<ProjectService, 'isPort
       })),
     };
   },
-  async setPortalMemberships(projectId, additionalPortalIds) {
-    const { data, error } = await requireSupabase().rpc('set_project_featured_portals', {
+  async setPortalMemberships(projectId, selectedPortalIds) {
+    if (!Array.isArray(selectedPortalIds) || !selectedPortalIds.length || selectedPortalIds.some(id => typeof id !== 'string' || !id.trim())) {
+      throw new Error('Select at least one Portal for this project.');
+    }
+    const selected = [...new Set(selectedPortalIds)];
+    const { data, error } = await requireSupabase().rpc('set_project_portal_memberships', {
       p_project_id: projectId,
-      p_category_ids: additionalPortalIds,
+      p_category_ids: selected,
     });
     if (error?.code === '42501') throw new Error('You can only feature projects you own.');
     if (error?.code === '22023' || error?.code === '23503') throw new Error('One of these Portals is no longer available. Reopen the menu and try again.');
-    if (error || !Array.isArray(data) || !data.every(id => typeof id === 'string')) throw new Error('Portal selections could not be saved. Try again.');
+    if (error?.code === '23514' && error.message === 'Remove public cover thumbnails before changing visibility or deleting this content.') {
+      throw new Error('Remove public cover thumbnails from this project before moving it into a hidden Portal.');
+    }
+    if (error || !Array.isArray(data) || data.length !== selected.length || !data.every((id, index) => id === selected[index])) throw new Error('Portal selections could not be saved. Try again.');
     return data;
   },
 };

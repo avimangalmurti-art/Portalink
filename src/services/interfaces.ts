@@ -131,7 +131,10 @@ export interface AuthService {
  * one model, one validation vocabulary, and one service boundary.
  */
 export type TimelinePair = { id: string; then: string; now: string } & TimelinePairFraming;
+export type ProfileReportReceipt = { id: Id; createdAt: string; status: 'submitted' };
 export interface ProfileService {
+  /** Authenticated profile report, independent of conversations. Retries reuse requestId. */
+  reportProfile?(profileId: Id, reason: string, requestId: Id, expectedReporterProfileId: Id): Promise<ProfileReportReceipt>;
   listTimelinePairs?(profileId: Id): Promise<TimelinePair[]>;
   listTimelinePairOrder?(profileId: Id): Promise<string[]>;
   reorderTimelinePairs?(profileId: Id, pairIds: string[]): Promise<void>;
@@ -198,11 +201,12 @@ export interface ProjectService {
    */
   listProjectViews(projectIds: Id[]): Promise<ProjectView[]>;
   listProjects(profileId: Id, categoryId?: Id): Promise<Project[]>;
-  /** Whether the deployed database supports additional Portal placements. */
+  /** Whether the deployed database supports complete Portal reassignment. */
   isPortalMembershipAvailable?(): Promise<boolean>;
-  /** Owner-only. Extra placements are replaced atomically. */
+  /** Owner-only. Reads all placements, including the current primary Portal. */
   getPortalMemberships?(projectId: Id): Promise<ProjectPortalMemberships>;
-  setPortalMemberships?(projectId: Id, additionalPortalIds: Id[]): Promise<Id[]>;
+  /** Atomically replaces all placements; at least one owned Portal must remain. */
+  setPortalMemberships?(projectId: Id, selectedPortalIds: Id[]): Promise<Id[]>;
   /* ── Project design settings ─────────────────────────────────────────── */
   /**
    * The presentation settings a project carries. Typography is a property of the
@@ -527,6 +531,9 @@ export interface MessagingService {
   setMuted(conversationId: Id, muted: boolean): Promise<void>;
   archiveConversation(conversationId: Id): Promise<void>;
   blockParticipant(conversationId: Id): Promise<void>;
+  /** The current viewer's block edge; no conversation is created or changed. */
+  isProfileBlocked(profileId: Id): Promise<boolean>;
+  blockProfile(profileId: Id): Promise<void>;
   listBlockedPeople(): Promise<import('../types/messages').BlockedPerson[]>;
   unblockParticipant(profileId: Id): Promise<void>;
   reportConversation(conversationId: Id, reason: string): Promise<void>;

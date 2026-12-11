@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { navigationSwipe } from './useNavigationSwipe';
 import { markMobileBackNavigation } from './backNavigationTransition';
 
-const reserved = 'input, textarea, select, [contenteditable="true"], [role="slider"], [role="menu"], [role="dialog"], [role="alertdialog"], video, audio, canvas, iframe, model-viewer, [draggable="true"], [data-globe-gesture-owner], [data-inline-project-pages], .inline-project-pages, [data-premium-project-viewer], [data-studio-row], [data-mobile-focused-view], [data-focused-page-scroll], [inert], [aria-hidden="true"]';
+const reserved = 'input, textarea, select, [contenteditable="true"], [role="slider"], [role="scrollbar"], [role="menu"], [role="dialog"], [role="alertdialog"], video, audio, canvas, iframe, model-viewer, [draggable="true"], [data-globe-gesture-owner], [data-inline-project-pages], .inline-project-pages, [data-premium-project-viewer], [data-studio-row], [data-mobile-focused-view], [data-focused-page-scroll], [inert], [aria-hidden="true"]';
 
 type Gesture = { id: number; x: number; y: number; time: number; horizontal: boolean; root: HTMLElement; path: string; projectRow: Element | null };
 
