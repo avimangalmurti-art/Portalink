@@ -72,10 +72,13 @@ export function installOverviewPageTaps(surface: HTMLElement, onOpen: (pageNumbe
 
 /** Enter from the page being enlarged, independently of an editable grid layout. */
 export function installPageZoomEntry(surface: HTMLElement, onEnter: (pageNumber: number, zoom: number) => void) {
+  // An ordered MOBILE part has display:contents; its shared grid supplies real
+  // geometry while page selection remains scoped to this attachment's nodes.
+  const motionSurface = surface.closest?.<HTMLElement>('[data-mobile-ordered-page-grid]') ?? surface;
   let gesture: { page: number; origin: Point; distance: number; ratio: number; direction: 'pending' | 'enter' | 'density'; motion: ContentPinchMotion | null } | null = null;
   let entering = false;
   const pageAt = (point: Point) => {
-    const viewport = surface.getBoundingClientRect();
+    const viewport = motionSurface.getBoundingClientRect();
     let nearest: number | null = null, nearestDistance = Infinity;
     for (const page of surface.querySelectorAll<HTMLElement>('[data-project-page-number]')) {
       const box = page.getBoundingClientRect();
@@ -118,7 +121,7 @@ export function installPageZoomEntry(surface: HTMLElement, onEnter: (pageNumber:
     if (gesture.direction === 'density') return;
     consume(event);
     if (gesture.direction === 'enter') {
-      gesture.motion ??= beginContentPinch(surface, gesture.origin);
+      gesture.motion ??= beginContentPinch(motionSurface, gesture.origin, motionSurface === surface ? 'density' : 'overview');
       gesture.motion?.update(clampZoom(gesture.ratio), touchMidpoint(event.touches));
     }
   };

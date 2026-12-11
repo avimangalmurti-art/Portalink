@@ -1228,7 +1228,8 @@ test('main and public mobile documents use the same progress contract and preser
     let tree = h.render(), current = counter(tree);
     assert.equal(current.props.readingMode, true); assert.equal(current.props.showProgress, true);
     assert.equal(current.props.segmentedProgress, undefined, 'Presentation cannot select a different progress design');
-    assert.equal(current.props.density, undefined, 'progress does not require permission to change density');
+    assert.equal(current.props.density.value, 1, 'readers can change their local layout without parent authoring callbacks');
+    assert.equal(current.props.density.onCommit, undefined, 'a reading preference does not save an authored project layout');
     assert.equal(typeof current.props.onSelectPage, 'function', 'Direct document selection survives the shared progress design');
     nodes(tree).find(node => node.type === AttachmentRenderer).props.onFocusModeChange(true);
     tree = h.render(); assert.equal(counter(tree).props.readingMode, false, 'focused zoom retains its own controls');
@@ -1237,35 +1238,42 @@ test('main and public mobile documents use the same progress contract and preser
   }
 });
 
-test('mobile density changes document and image columns immediately without waiting for save', () => {
-  for (const mediaKind of ['document', 'image']) {
-    const h = harness({ mediaKind }), drafts = [], commits = [];
-    const props = { pagesPerRow: 7, onPagesPerRowChange: value => drafts.push(value), onPagesPerRowCommit: value => commits.push(value) };
+test('mobile density updates local image and PDF layouts through thirteen without authoring callbacks or save blocking', () => {
+  for (const mediaKind of ['document', 'image']) for (const readOnlyShare of [false, true]) {
+    const h = harness({ mediaKind, readOnlyShare }), drafts = [], commits = [];
+    const props = { pagesPerRow: 7, isOwner: !readOnlyShare, onPagesPerRowChange: value => drafts.push(value), onPagesPerRowCommit: value => commits.push(value) };
     const media = tree => nodes(tree).find(node => node.type === AttachmentRenderer) ?? { props: readingParts(tree)[0].renderer };
+    const columns = tree => withProp(tree, 'data-project-stage').props.style?.['--ordered-page-columns'] ?? media(tree).props.imageColumns;
     const counter = tree => nodes(tree).find(node => node.type === MobileProjectPageCounter);
     let tree = h.render(props);
-    assert.equal(media(tree).props.imageColumns, 1, 'each newly opened mobile project starts at full width');
+    assert.equal(columns(tree), 1, 'each newly opened mobile project starts at full width');
     assert.equal(media(tree).props.verticalReading, true);
     assert.equal(counter(tree).props.density.value, 1);
     counter(tree).props.density.onChange(2);
     tree = h.render(props);
-    assert.equal(media(tree).props.imageColumns, 2, 'local layout updates before the parent echoes its draft');
+    assert.equal(columns(tree), 2, 'local layout updates without asking a parent to author a draft');
     assert.equal(counter(tree).props.density.value, 2);
-    assert.deepEqual(drafts, [2]);
+    assert.deepEqual(drafts, []);
     assert.deepEqual(commits, []);
-    counter(tree).props.density.onCommit(2);
-    assert.deepEqual(commits, [2]);
+    assert.equal(counter(tree).props.density.onCommit, undefined);
     tree = h.render({ ...props, savingPageLayout: true, pagesPerRow: 9 });
-    assert.equal(counter(tree).props.density.saving, true);
-    assert.equal(media(tree).props.imageColumns, 2, 'a saved design refresh does not reset local reading');
+    assert.equal(counter(tree).props.density.saving, false, 'an unrelated shared design save cannot disable local reading preferences');
+    assert.equal(columns(tree), 2, 'a saved design refresh does not reset local reading');
     counter(tree).props.density.onChange(100);
     tree = h.render(props);
-    assert.equal(media(tree).props.imageColumns, pageLayout.MAX_PAGES_PER_ROW);
+    assert.equal(columns(tree), 13);
+    assert.equal(counter(tree).props.density.value, 13);
     counter(tree).props.density.onChange(-5);
     tree = h.render(props);
-    assert.equal(media(tree).props.imageColumns, pageLayout.MIN_PAGES_PER_ROW);
-    counter(tree).props.density.onCommit(100);
-    assert.equal(commits.at(-1), pageLayout.MAX_PAGES_PER_ROW);
+    assert.equal(columns(tree), 1);
+    counter(tree).props.density.onChange(13);
+    tree = h.render(props);
+    assert.equal(columns(tree), 13);
+    const scope = readOnlyShare ? 'shared' : 'workspace';
+    const key = `${scope}:project:project:density:${mediaKind === 'image' ? 'images' : 'first'}`;
+    assert.equal(h.viewerMemory.get(key).pagesPerRow, 13, 'the device remembers its own density');
+    assert.deepEqual(drafts, [], 'even a creator reader does not modify the authored desktop layout');
+    assert.deepEqual(commits, [], 'the mobile range never sends an out-of-range server design write');
   }
 });
 
@@ -1277,7 +1285,7 @@ test('mobile density is scoped to the open project and attachment and member cha
   const counter = tree => nodes(tree).find(node => node.type === MobileProjectPageCounter);
   let tree = h.render(props);
   counter(tree).props.density.onChange(3);
-  counter(tree).props.density.onCommit(3); // Member has no persistence callback.
+  assert.equal(counter(tree).props.density.onCommit, undefined);
   tree = h.render(props);
   assert.equal(media(tree).props.imageColumns, 3);
   button(tree, 'Document 2, second').props.onClick();
@@ -1288,7 +1296,7 @@ test('mobile density is scoped to the open project and attachment and member cha
   tree = h.render({ ...props, projectId: 'another-project' });
   assert.equal(counter(tree).props.scope, 'another-project:first');
   assert.equal(media(tree).props.imageColumns, 1);
-  assert.deepEqual(drafts, [3, 2]);
+  assert.deepEqual(drafts, [], 'member reading changes do not alter a parent project-design draft');
   media(tree).props.onFocusModeChange(true);
   tree = h.render({ ...props, projectId: 'another-project' });
   assert.equal(counter(tree).props.showControl, false, 'explicit zoom retains ownership of its controls');
@@ -1296,7 +1304,7 @@ test('mobile density is scoped to the open project and attachment and member cha
   assert.equal(counter(h.render(props)), undefined, 'the portal popup does not receive the reading pill');
 });
 
-test('public readers retain a density slider; WEB, non-page media and callback-free readers keep existing controls', () => {
+test('public readers retain local density without parent callbacks while WEB and non-page controls stay unchanged', () => {
   const callbacks = { pagesPerRow: 7, onPagesPerRowChange() { assert.fail('No draft'); }, onPagesPerRowCommit() { assert.fail('No save'); } };
   for (const mediaKind of ['image', 'document']) {
     const shared = harness({ mediaKind, readOnlyShare: true }).render(callbacks);
@@ -1319,11 +1327,53 @@ test('public readers retain a density slider; WEB, non-page media and callback-f
     const web = harness({ mediaKind, mobile: false }).render(callbacks);
     assert.equal(nodes(web).some(node => node.type === DesktopProjectPageCounter), false);
   }
-  const noCallbacks = harness({ mediaKind: 'document' }).render();
-  assert.equal(nodes(noCallbacks).find(node => node.type === MobileProjectPageCounter).props.density, undefined);
+  for (const readOnlyShare of [false, true]) for (const mediaKind of ['document', 'image']) {
+    const h = harness({ mediaKind, readOnlyShare });
+    let tree = h.render();
+    const density = nodes(tree).find(node => node.type === MobileProjectPageCounter).props.density;
+    assert.equal(density.value, 1);
+    assert.equal(density.onCommit, undefined);
+    assert.doesNotThrow(() => density.onChange(13));
+    tree = h.render();
+    assert.equal(nodes(tree).find(node => node.type === MobileProjectPageCounter).props.density.value, 13);
+  }
   const single = harness({ mediaKind: 'image' });
   single.attachments.splice(1);
   assert.equal(nodes(single.render(callbacks)).find(node => node.type === MobileProjectPageCounter).props.density, undefined);
+});
+
+test('mixed mobile page density belongs to the shared stage while each attachment retains one-page rendering', () => {
+  for (const readOnlyShare of [false, true]) {
+    const h = harness({ mediaKind: 'image', readOnlyShare });
+    const attachments = mixedCoverPdf(h.attachments);
+    attachments.push({ id: 'appendix', kind: 'image', displayName: 'Appendix', order: 2 });
+    let tree = h.render({ attachments });
+    const counter = tree => nodes(tree).find(node => node.type === MobileProjectPageCounter);
+    for (const value of [1, 3, 13]) {
+      counter(tree).props.density.onChange(value);
+      tree = h.render({ attachments });
+      assert.equal(withProp(tree, 'data-project-stage').props.style['--ordered-page-columns'], value);
+      const parts = readingParts(tree);
+      assert.deepEqual(parts.map(part => part.renderer.attachment.id), attachments.map(attachment => attachment.id));
+      assert.ok(parts.every(part => part.renderer.imageColumns === 1), 'attachments must not each create another nested density grid');
+      assert.ok(parts.every(part => part.renderer.manageReadingScroll === false), 'one continuous reader owns the mixed sequence');
+    }
+  }
+});
+
+test('WEB keeps its existing one-through-nine density after mobile adds thirteen', () => {
+  for (const mediaKind of ['document', 'image']) for (const readOnlyShare of [false, true]) {
+    const h = harness({ mobile: false, mediaKind, readOnlyShare });
+    for (const [requested, expected] of [[1, 1], [7, 7], [13, 9], [-5, 1]]) {
+      const tree = h.render({ pagesPerRow: requested });
+      assert.equal(nodes(tree).some(node => node.type === MobileProjectPageCounter), false);
+      const parts = readingParts(tree);
+      const columns = withProp(tree, 'data-project-stage').props.style?.['--ordered-page-columns']
+        ?? nodes(tree).find(node => node.type === AttachmentRenderer)?.props.imageColumns
+        ?? parts[0].renderer.imageColumns;
+      assert.equal(columns, expected);
+    }
+  }
 });
 
 test('desktop density sizes standalone media without narrowing a multi-page image grid', () => {
@@ -1363,13 +1413,14 @@ test('project workspace handles mobile projects, nested Portals and Back', async
     const control = nodes(tree).find(node => node.type === MobilePortalProjectToolbar);
     return control && control.type(control.props);
   };
-  let presentation = 'mobile', workspaceWidth = 390, back = 0, portalReturns = 0, cursor = 0, effectCursor = 0;
+  let presentation = 'mobile', workspaceWidth = 390, back = 0, portalReturns = 0, ownerProfileReturns = 0, cursor = 0, effectCursor = 0;
   let currentRoute = { kind: 'project', profileId: 'owner', categoryId: 'portal', projectId: 'work' };
   const slots = [], effects = [], pendingEffects = [], selections = [], indexVisibility = [];
   const Viewer = () => null;
   const Index = () => null;
   const IndexPortal = () => null;
   const PageDensity = () => null;
+  const CreatorAvatar = () => null;
   let arrangementRead = {}, typographyRead = {};
   const reorderWrites = [];
   const react = { ...React, useState(initial) {
@@ -1405,6 +1456,7 @@ test('project workspace handles mobile projects, nested Portals and Back', async
     if (name.endsWith('/ResizablePanelHandle')) return { ResizablePanelHandle: () => null, useResizablePanelWidth: () => ({ preferredWidth: 315 }) };
     if (name.endsWith('/ProjectMediaViewer')) return { ProjectMediaViewer: Viewer };
     if (name.endsWith('/ProjectPagesPerRowControl')) return { ProjectPagesPerRowControl: PageDensity };
+    if (name.endsWith('/CreatorAvatar')) return { CreatorAvatar };
     if (name.endsWith('/MobileProjectIndexPortal')) return { MobileProjectIndexPortal: IndexPortal };
     if (name.endsWith('/ProjectIndexList')) return { ProjectIndexList: Index };
     if (name.endsWith('/MobilePortalProjectToolbar')) return { MobilePortalProjectToolbar };
@@ -1434,7 +1486,7 @@ test('project workspace handles mobile projects, nested Portals and Back', async
         attachments: [{ id: 'second-video', kind: 'video' }, { id: 'second-audio', kind: 'audio' }] },
     ]) },
     category: { id: 'portal', label: 'Portal', iconName: 'camera' }, viewerRole: 'visitor', activeProjectId: 'work',
-    onBack: () => back++, onBackToPortals: () => portalReturns++, onSelectProject(id, replace) { selections.push([id, replace]); props.activeProjectId = id; },
+    onBack: () => back++, onBackToPortals: () => portalReturns++, onOpenOwnerProfile: () => ownerProfileReturns++, onSelectProject(id, replace) { selections.push([id, replace]); props.activeProjectId = id; },
     isIndexCollapsed: true, isEngagementOpen: false,
     onCreateProject: () => {}, onMobileIndexOpenChange: open => indexVisibility.push(open),
     onIndexCollapsedChange: () => assert.fail('Mobile must not write WEB panel preferences'),
@@ -1448,6 +1500,7 @@ test('project workspace handles mobile projects, nested Portals and Back', async
   let tree = render(props);
   assert.equal(indexVisibility.at(-1), false);
   assert.equal(withProp(tree, 'data-project-index-panel'), undefined);
+  assert.equal(withProp(tree, 'data-project-owner-profile'), undefined, 'MOBILE retains its existing navigation instead of adding a WEB owner shortcut');
   assert.ok(nodes(tree).find(node => node.type === Viewer).props.mobileNavigation);
   assert.equal(nodes(tree).find(node => node.type === Viewer).props.creator.name, props.profile.name,
     'A visitor sees the viewed profile creator, independent of their own account identity');
@@ -1474,7 +1527,7 @@ test('project workspace handles mobile projects, nested Portals and Back', async
   arrangementRead = {};
   props.activeProjectId = 'work';
   tree = render({ ...props, sharedReadOnly: true });
-  assert.equal(nodes(tree).find(node => node.type === Viewer).props.onPagesPerRowChange, undefined, 'public shares retain their read-only density');
+  assert.equal(nodes(tree).find(node => node.type === Viewer).props.onPagesPerRowChange, undefined, 'public workspaces supply no authored-layout callback');
   assert.equal(videoSequence().scope, 'shared:owner:portal', 'Public browsing has its own sequence identity');
   assert.equal(nodes(tree).find(node => node.type === Viewer).props.creator.name, props.profile.name);
   assert.equal(nodes(tree).find(node => node.type === Viewer).props.creator.avatar, props.profile.avatar);
@@ -1493,6 +1546,7 @@ test('project workspace handles mobile projects, nested Portals and Back', async
   assert.equal(button(tree, 'Go back'), undefined, 'The open project list already has Back to portals beside its title');
   const projectList = nodes(tree).find(node => node.type === Viewer).props.mobileNavigation.index;
   const currentList = () => nodes(tree).find(node => node.type === Viewer).props.mobileNavigation.index;
+  assert.equal(withProp(projectList, 'data-project-owner-profile'), undefined, 'Opening the MOBILE project list does not introduce the desktop shortcut');
   const index = () => nodes(currentList()).find(node => node.type === Index).props;
   const toolbarProps = () => nodes(currentList()).find(node => node.type === MobilePortalProjectToolbar).props;
   assert.deepEqual(Array.from(index().projects, project => project.id), ['second', 'work']);
@@ -1679,6 +1733,31 @@ test('project workspace handles mobile projects, nested Portals and Back', async
   assert.deepEqual(Array.from(webIndex.projects, project => project.id), ['work', 'second']);
   assert.equal(webIndex.mobileReorderDisabled, false);
   const webProps = { ...props, isIndexCollapsed: false };
+  await t.test('desktop readers open the viewed creator directly while owner creation and MOBILE stay separate', () => {
+    const ownerLabel = `Open ${props.profile.name}'s profile`;
+    for (const viewerRole of ['visitor', 'guest']) for (const sharedReadOnly of [false, true]) {
+      const otherWork = render({ ...webProps, viewerRole, sharedReadOnly });
+      const shortcut = withProp(otherWork, 'data-project-owner-profile');
+      assert.equal(shortcut.type, 'button');
+      assert.equal(shortcut.props['aria-label'], ownerLabel);
+      assert.equal(shortcut.props.title, ownerLabel);
+      assert.equal(shortcut.props.onClick, props.onOpenOwnerProfile);
+      const avatar = nodes(shortcut).find(node => node.type === CreatorAvatar);
+      assert.equal(avatar.props.name, props.profile.name);
+      assert.equal(avatar.props.avatar, props.profile.avatar, 'The avatar belongs to the viewed creator rather than the signed-in viewer');
+      assert.equal(button(otherWork, 'Add to Portal'), undefined);
+      assert.equal(button(otherWork, 'Add a new project to Portal'), undefined);
+      const previousProfileReturns = ownerProfileReturns, previousPortalReturns = portalReturns;
+      shortcut.props.onClick();
+      assert.equal(ownerProfileReturns, previousProfileReturns + 1);
+      assert.equal(portalReturns, previousPortalReturns, 'The creator shortcut cannot invoke hierarchical Portal Back');
+    }
+    const ownWork = render({ ...webProps, viewerRole: 'owner' });
+    assert.equal(withProp(ownWork, 'data-project-owner-profile'), undefined);
+    assert.equal(button(ownWork, 'Add a new project to Portal').props.onClick, props.onCreateProject, 'Owners retain their existing creation action');
+    assert.equal(withProp(render({ ...webProps, onOpenOwnerProfile: undefined }), 'data-project-owner-profile'), undefined, 'An unwired embed cannot expose a dead profile control');
+    tree = render(webProps);
+  });
   const slider = () => nodes(tree).find(node => node.type === PageDensity);
   const viewer = () => nodes(tree).find(node => node.type === Viewer);
   typographyRead = { savingProjectId: 'work', setPagesPerRow: () => assert.fail('A viewer cannot save the creator layout') };
@@ -1867,15 +1946,15 @@ test('mobile content bar retains portal, information and creator navigation for 
 
 test('mobile reader restores density independently for each project and document', () => {
   const h = harness({ mediaKind: 'document' });
-  h.viewerMemory.set('workspace:project:project:density:first', { pagesPerRow: 4 });
+  h.viewerMemory.set('workspace:project:project:density:first', { pagesPerRow: 13 });
   h.viewerMemory.set('workspace:project:other:density:first', { pagesPerRow: 2 });
   const counter = tree => nodes(tree).find(node => node.type === MobileProjectPageCounter);
   const render = overrides => h.render({ onPagesPerRowChange() {}, ...overrides });
-  assert.equal(counter(render()).props.density.value, 4);
-  counter(render()).props.density.onChange(3);
-  assert.equal(h.viewerMemory.get('workspace:project:project:density:first').pagesPerRow, 3);
+  assert.equal(counter(render()).props.density.value, 13, 'the mobile range restores its maximum instead of clamping to the desktop maximum');
+  counter(render()).props.density.onChange(12);
+  assert.equal(h.viewerMemory.get('workspace:project:project:density:first').pagesPerRow, 12);
   assert.equal(counter(render({ projectId: 'other' })).props.density.value, 2);
-  assert.equal(counter(render()).props.density.value, 3);
+  assert.equal(counter(render()).props.density.value, 12);
 });
 
 test('project information opens directly and dismissal preserves the selected attachment without an options handoff', () => {
@@ -1895,7 +1974,7 @@ test('project information opens directly and dismissal preserves the selected at
  assert.equal(nodes(tree).find(node=>node.type===AttachmentRenderer).props.attachment.id,'second');
 });
 
-test('owner and visitor readers retain bottom portal, information and creator controls', () => {
+test('owner and visitor readers retain portal, information and creator actions', () => {
  const h=harness({mediaKind:'image'});
  const props={isOwner:true,creator:{id:'creator-id',name:'Creator',avatar:''}};
  let tree=h.render(props);

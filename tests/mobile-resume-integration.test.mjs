@@ -221,6 +221,19 @@ test('reader provider seeds exact validated values before child initialization w
   f.r.dispose();
 });
 
+test('thirteen-column mobile density checkpoints and seeds the next cold reader before initialization', () => {
+  const key = 'workspace:project:project:density:images';
+  const first = readerFixture();
+  first.viewer.updateViewerMemory(key, { pagesPerRow: 13 });
+  first.d.window.emit('pagehide');
+  const record = first.core.readMobileResume(account);
+  assert.equal(record.reader.entries.find(entry => entry.key === key).state.pagesPerRow, 13);
+  first.r.dispose();
+  const restored = readerFixture({ record });
+  assert.equal(restored.viewer.readViewerMemory(key, 13).pagesPerRow, 13);
+  restored.r.dispose();
+});
+
 test('reader checkpoint observes only current workspace project, bounds entries and excludes unknown state fields', () => {
   const f = readerFixture();
   f.viewer.updateViewerMemory('workspace:project:project', { activeAttachmentId: 'pdf' });

@@ -4,7 +4,7 @@ import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'reac
 import { MobilePageThumbnails, type ReadingPartPreviews } from './MobilePageThumbnails';
 import { projectPageSelector, projectReadingParts, type ProjectReadingPart } from './projectPageScroll';
 import type { PdfDocument } from './PdfPage';
-import { MAX_PAGES_PER_ROW, MIN_PAGES_PER_ROW } from '../../features/projects/pageLayout';
+import { MOBILE_MAX_PAGES_PER_ROW, MIN_PAGES_PER_ROW } from '../../features/projects/pageLayout';
 
 export type PagePosition = { scope: string; current: number; total: number; ready?: boolean;
   attachmentId?: string; attachmentPage?: number; attachmentTotal?: number };
@@ -13,7 +13,7 @@ type ReadingMeasurement = { position: PagePosition; parts: ProjectReadingPart[] 
 
 /** Read the pages actually displayed by the current renderer, including lazy PDF pages. */
 export function MobileProjectPageCounter({ surfaceRef, scope, previewSources = [], pdfDocument = null, readingPartPreviews, onPositionChange, showControl = true, readingMode = false, showProgress = readingMode, onSelectPage, density }: {
-  density?: { value: number; saving: boolean; onChange: (value: number) => void; onCommit: (value: number) => void };
+  density?: { value: number; saving: boolean; onChange: (value: number) => void; onCommit?: (value: number) => void };
   onPositionChange?: (position: PagePosition | null) => void;
   showControl?: boolean;
   readingMode?: boolean;
@@ -32,7 +32,7 @@ export function MobileProjectPageCounter({ surfaceRef, scope, previewSources = [
   const [densityDraft, setDensityDraft] = useState<{ scope: string; value: number } | null>(null);
   const densityValue = densityDraft?.scope === scope ? densityDraft.value : density?.value;
   const densityLabel = `${densityValue} ${densityValue === 1 ? 'page' : 'pages'} per row`;
-  const commitDensity = (value: number) => { setDensityDraft(null); density?.onChange(value); density?.onCommit(value); };
+  const commitDensity = (value: number) => { setDensityDraft(null); density?.onChange(value); density?.onCommit?.(value); };
   const open = showControl && openScope === scope && position?.scope === scope;
   const navigatorRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -62,13 +62,16 @@ export function MobileProjectPageCounter({ surfaceRef, scope, previewSources = [
   if (!position || position.scope !== scope) return null;
   const showDensity = Boolean(density && showControl && position.total > 1);
   return <div ref={navigatorRef} data-mobile-page-navigator="" data-page-density-enabled={showDensity || undefined} data-document-reader-header={readingMode || showProgress || undefined} data-project-reading-control={readingMode || showProgress || undefined}>
-    {showDensity && density && <label className="mobile-project-density" data-project-reading-control="">
-      <input data-pages-per-row-slider="" type="range" min={MIN_PAGES_PER_ROW} max={MAX_PAGES_PER_ROW} step={1} value={densityValue} disabled={density.saving}
+    {showDensity && density && <label className="mobile-project-density" data-mobile-reader-density="" data-project-reading-control="">
+      <span data-pages-per-row-endpoint="minimum" aria-hidden="true">{MIN_PAGES_PER_ROW}</span>
+      <input data-pages-per-row-slider="" type="range" min={MIN_PAGES_PER_ROW} max={MOBILE_MAX_PAGES_PER_ROW} step={1} value={densityValue} disabled={density.saving}
+        style={{ '--reader-density-fill': `${((densityValue ?? MIN_PAGES_PER_ROW) - MIN_PAGES_PER_ROW) / (MOBILE_MAX_PAGES_PER_ROW - MIN_PAGES_PER_ROW) * 100}%` } as React.CSSProperties}
         onChange={event => setDensityDraft({ scope, value: Number(event.currentTarget.value) })}
         onPointerUp={event => commitDensity(Number(event.currentTarget.value))}
         onKeyUp={event => commitDensity(Number(event.currentTarget.value))}
         onBlur={event => commitDensity(Number(event.currentTarget.value))}
         aria-label="Pages per row" aria-valuetext={densityLabel} />
+      <span data-pages-per-row-endpoint="maximum" aria-hidden="true">{MOBILE_MAX_PAGES_PER_ROW}</span>
       <span data-pages-per-row-label="" aria-hidden="true">{`${densityValue} per row`}</span>
     </label>}
     <button hidden={!showControl} ref={triggerRef} type="button" data-mobile-project-page-count="" data-ui-shape="capsule" className="mobile-project-page-counter"

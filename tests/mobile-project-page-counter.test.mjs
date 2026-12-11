@@ -278,7 +278,9 @@ test('reader density pill preserves limits, draft and commit events, save blocki
   ]);
   assert.equal(slider.props.type, 'range');
   assert.equal(slider.props.min, pageLayout.MIN_PAGES_PER_ROW);
-  assert.equal(slider.props.max, pageLayout.MAX_PAGES_PER_ROW);
+  assert.equal(slider.props.max, 13, 'MOBILE permits all whole-number counts through thirteen');
+  const endpoints = nodes(tree).filter(node => 'data-pages-per-row-endpoint' in node.props);
+  assert.deepEqual(endpoints.map(node => node.props.children), [1, 13]);
   assert.equal(slider.props.step, 1);
   assert.equal(slider.props.value, 1);
   assert.equal(slider.props['aria-valuetext'], '1 page per row');
@@ -314,7 +316,27 @@ test('reader density pill preserves limits, draft and commit events, save blocki
   h.cleanup();
 });
 
-test('reader density is absent without permission, during focused view, and for one real page', () => {
+test('the mobile range commits thirteen locally without requiring an authored-layout save callback', () => {
+  const h = mount([page(1, 26, rect(0, 600))]); h.flush();
+  const changes = [], props = { density: { value: 1, saving: false, onChange: value => changes.push(value) } };
+  let slider = control(h.render(undefined, props), 'Pages per row');
+  slider.props.onChange({ currentTarget: { value: '13' } });
+  let tree = h.render(undefined, props);
+  slider = control(tree, 'Pages per row');
+  assert.equal(slider.props.value, 13);
+  assert.equal(slider.props['aria-valuetext'], '13 pages per row');
+  assert.deepEqual(changes, [], 'previewing the range does not commit a layout');
+  assert.doesNotThrow(() => slider.props.onPointerUp({ currentTarget: { value: '13' } }));
+  assert.deepEqual(changes, [13]);
+  props.density.value = 13;
+  tree = h.render(undefined, props);
+  assert.equal(control(tree, 'Pages per row').props.value, 13);
+  assert.equal(nodes(tree).find(node => 'data-pages-per-row-label' in node.props).props.children, '13 per row');
+  assert.ok(control(tree, 'Page 1 of 26. Show page previews'), 'the selected density retains page navigation');
+  h.cleanup();
+});
+
+test('reader density is absent when unavailable, during focused view, and for one real page', () => {
   const h = mount([page(1, 3, rect(0, 600))]); h.flush();
   const density = { value: 1, saving: false, onChange() { assert.fail('Hidden control cannot change density'); }, onCommit() { assert.fail('Hidden control cannot save'); } };
   for (const props of [{}, { density, showControl: false }]) {
