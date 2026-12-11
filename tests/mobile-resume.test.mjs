@@ -312,6 +312,15 @@ test('reader entries preserve exact existing rendered/live/image memory values w
   assert.equal(core.readMobileResume(account, options).reader.entries[0].state.focusedPageId, null);
 });
 
+test('mobile reader densities ten through thirteen round-trip through cold-start hints', () => {
+  for (const pagesPerRow of [10, 11, 12, 13]) {
+    const store = storage(), options = { storage: store, now };
+    const entry = { key: 'workspace:project:project:density:images', state: { pagesPerRow } };
+    assert.equal(core.saveMobileResumeReader(account, project, { entries: [entry] }, options), true);
+    assert.deepEqual(plain(core.readMobileResume(account, options).reader.entries), [entry]);
+  }
+});
+
 test('reader entries reject other projects, arbitrary namespaces, URLs, duplicates, excessive counts and unsafe state fields', () => {
   const invalid = [
     [{ key: 'workspace:project:other-project', state: { zoom: 2 } }],
@@ -328,7 +337,7 @@ test('reader entries reject other projects, arbitrary namespaces, URLs, duplicat
     [{ key: 'workspace:images:project', state: { activeAttachmentId: '' } }],
     [{ key: 'workspace:images:project', state: { focusedPageNumber: -1 } }],
     [{ key: 'workspace:images:project', state: { lastFocusedPageNumber: 1.5 } }],
-    [{ key: 'workspace:images:project', state: { pagesPerRow: 10 } }],
+    [{ key: 'workspace:images:project', state: { pagesPerRow: 14 } }],
     [{ key: 'workspace:images:project', state: { zoom: NaN } }],
     [{ key: 'workspace:images:project', state: {} }],
     [{ key: 'workspace:images:project', state: { zoom: 2 }, token: 'private' }],

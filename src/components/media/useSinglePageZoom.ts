@@ -34,6 +34,7 @@ export function useSinglePageZoom({
   active,
   onEnter,
   entryReady = true,
+  inlineOverviewZoom = true,
   stayFocused = false,
   onExit,
   memoryKey
@@ -42,12 +43,14 @@ export function useSinglePageZoom({
   active: boolean;
   onEnter?: (pageNumber: number, zoom?: number) => void;
   entryReady?: boolean;
+  /** Flattened ordered parts enter focused zoom instead of sizing a boxless wrapper. */
+  inlineOverviewZoom?: boolean;
   stayFocused?: boolean;
   onExit: () => void;
   memoryKey?: string;
 }) {
   const isMobile = usePresentation() === 'mobile';
-  const mobileOverview = isMobile && !active;
+  const mobileOverview = isMobile && !active && inlineOverviewZoom;
   const initialZoom = memoryKey ? readViewerMemory(memoryKey).zoom ?? MIN_ZOOM : MIN_ZOOM;
   const [zoom, setZoomState] = useState(() => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, initialZoom)));
   const zoomRef = useRef(MIN_ZOOM);
@@ -65,8 +68,10 @@ export function useSinglePageZoom({
     const surface = surfaceRef.current;
     if (active || !entryReady || !surface || !onEnterRef.current) return;
     if (mobileOverview) return installOverviewPageTaps(surface, page => onEnterRef.current?.(page));
-    return installPageZoomEntry(surface, (page, nextZoom) => onEnterRef.current?.(page, nextZoom));
-  }, [active, entryReady, memoryKey, mobileOverview, surfaceRef]);
+    const stopTaps = isMobile ? installOverviewPageTaps(surface, page => onEnterRef.current?.(page)) : undefined;
+    const stopZoomEntry = installPageZoomEntry(surface, (page, nextZoom) => onEnterRef.current?.(page, nextZoom));
+    return () => { stopTaps?.(); stopZoomEntry(); };
+  }, [active, entryReady, isMobile, memoryKey, mobileOverview, surfaceRef]);
 
   const setZoom = useCallback((next: number, clientX?: number, clientY?: number) => {
     const clamped = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, next));

@@ -8,7 +8,7 @@ import { loadPdfJs, pdfSourceOptions } from './PdfPage';
 import { pdfRangeOptions } from './pdfRangeTransport';
 import type { PdfDocument, PdfLoadingTask, PdfPageProxy } from './PdfPage';
 import type { ProjectAttachment } from '../../types/domain';
-import { MAX_PAGES_PER_ROW, normalizePagesPerRow } from '../../features/projects/pageLayout';
+import { MAX_PAGES_PER_ROW, MOBILE_MAX_PAGES_PER_ROW, normalizeMobilePagesPerRow, normalizePagesPerRow } from '../../features/projects/pageLayout';
 import { useSinglePageZoom } from './useSinglePageZoom';
 import { useFocusedPageSwipe } from './useFocusedPageSwipe';
 import { readViewerMemory, updateViewerMemory } from './viewerMemory';
@@ -488,6 +488,7 @@ export function PdfImageDocument({ projectId, attachmentId, source, openPdfRange
   const zoom = useSinglePageZoom({
     surfaceRef: scrollRootRef,
     active: focusedPageNumber !== null, stayFocused: readingMode,
+    inlineOverviewZoom: manageReadingScroll,
     entryReady: pageCount > 0,
     onEnter: (pageNumber, nextZoom) => {
       if (pageNumber > pageCount) return;
@@ -501,8 +502,6 @@ export function PdfImageDocument({ projectId, attachmentId, source, openPdfRange
     onFocusModeChange?.(!readingMode && focusedPageNumber !== null);
     return () => onFocusModeChange?.(false);
   }, [focusedPageNumber, onFocusModeChange, readingMode]);
-  const columnCount = Math.min(normalizePagesPerRow(columns, 1), pageCount || MAX_PAGES_PER_ROW);
-
   onErrorRef.current = onError;
   onPageCountRef.current = onPageCount;
 
@@ -601,6 +600,8 @@ export function PdfImageDocument({ projectId, attachmentId, source, openPdfRange
     if (next !== focusedPageNumber) focusPage(next);
   }, [focusPage, focusedPageNumber, pageCount]);
   const { isMobile, swipeStyle, swipeHandlers } = useFocusedPageSwipe({ active: focusedPageNumber !== null, zoom, onMove: moveFocusedPage, onExit: exitFocus, readingMode });
+  const columnCount = Math.min(isMobile ? normalizeMobilePagesPerRow(columns, 1) : normalizePagesPerRow(columns, 1),
+    pageCount || (isMobile ? MOBILE_MAX_PAGES_PER_ROW : MAX_PAGES_PER_ROW));
   // Resizing alone must not replace the active PDF transport.
   mobileImportRecovery.current = isMobile;
   useEffect(() => {
@@ -620,7 +621,7 @@ export function PdfImageDocument({ projectId, attachmentId, source, openPdfRange
     ? Array.from({ length: pageCount }, (_, index) => index + 1)
     : [focusedPageNumber];
   const overviewZoom = isMobile && focusedPageNumber === null && zoom > 1;
-  const orderedPageWrapper = !isMobile && !manageReadingScroll && focusedPageNumber === null ? '' : undefined;
+  const orderedPageWrapper = !manageReadingScroll && focusedPageNumber === null ? '' : undefined;
   const packDesktopPages = !isMobile && manageReadingScroll && focusedPageNumber === null && Boolean(document) && columnCount > 1;
   useDesktopPagePacking(pageGridRef, packDesktopPages, columnCount);
 
@@ -652,7 +653,7 @@ export function PdfImageDocument({ projectId, attachmentId, source, openPdfRange
     {document && <ol ref={pageGridRef} aria-label={`${label} pages`} data-ordered-page-wrapper={orderedPageWrapper}
       data-desktop-page-packing={packDesktopPages ? '' : undefined} className={`${focusedPageNumber === null ? 'max-w-[1600px] items-start' : 'h-full max-w-full items-center'} mx-auto grid w-full gap-[2px]`} style={{ gridTemplateColumns: `repeat(${focusedPageNumber === null ? columnCount : 1}, minmax(0, 1fr))`, ...(overviewZoom ? { width: `${zoom * 100}%`, maxWidth: 'none' } : {}) }}>
       {pageNumbers.map((pageNumber) => <li key={isMobile && focusedPageNumber !== null ? 'focused' : pageNumber}
-        data-desktop-page-cell={packDesktopPages || orderedPageWrapper !== undefined ? '' : undefined} className={`${focusedPageNumber === pageNumber ? 'h-full min-h-0' : ''} group/media flex w-full justify-center`}>
+        data-desktop-page-cell={!isMobile && (packDesktopPages || orderedPageWrapper !== undefined) ? '' : undefined} className={`${focusedPageNumber === pageNumber ? 'h-full min-h-0' : ''} group/media flex w-full justify-center`}>
         <PdfImagePage
           projectId={projectId}
           attachmentId={attachmentId}

@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import React from 'react';
 import ts from 'typescript';
 import {sourceModule} from './helpers/source-module.mjs';
+const pageLayout = sourceModule('src/features/projects/pageLayout.ts');
 
 const deferred = () => { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; };
 function nodes(tree) {
@@ -77,7 +78,7 @@ function fixture({ mobile = true, focusedPage = 3, observe = false } = {}) {
       if (path === './useDocumentReadingScroll') return { useDocumentReadingScroll() {} };
       if (path === './useDesktopPagePacking') return { useDesktopPagePacking() {} };
       if (path === './viewerMemory') return { readViewerMemory: () => memory, updateViewerMemory: (key, patch) => memoryWrites.push({ key, patch }) };
-      if (path === '../../features/projects/pageLayout') return { normalizePagesPerRow: value => value, MAX_PAGES_PER_ROW: 9 };
+      if (path === '../../features/projects/pageLayout') return pageLayout;
       return new Proxy({}, { get: (_, property) => property === '__esModule' ? false : `stub-${String(property)}` });
     },
   });
@@ -98,6 +99,18 @@ function fixture({ mobile = true, focusedPage = 3, observe = false } = {}) {
     dispose() { mounted = false; for (const slot of slots) slot?.cleanup?.(); },
   };
 }
+
+test('live PDF mobile overviews reach thirteen columns while WEB remains capped at nine', async () => {
+  for (const [mobile, expected] of [[true, 13], [false, 9]]) {
+    const f = fixture({ mobile, focusedPage: null });
+    await f.flush(); f.resolve(0, 'long-document', 15); await f.flush();
+    await f.render({ columns: 13 });
+    const grid = nodes(f.tree).find(node => node.type === 'ol');
+    assert.equal(grid.props.style.gridTemplateColumns, `repeat(${expected}, minmax(0, 1fr))`);
+    assert.equal(f.pages().length, 15, 'Changing density retains every PDF page');
+    f.dispose();
+  }
+});
 
 test('mobile cached page failure requires and receives a fresh transport while preserving reader identity', async () => {
   const f = fixture(); await f.flush(); const old = f.resolve(0, 'failed-range'); await f.flush();

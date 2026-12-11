@@ -104,7 +104,7 @@ function documentHarness(mobile = true, rendered = true) {
     './useDocumentReadingScroll': { useDocumentReadingScroll() {} },
     './useDesktopPagePacking': { useDesktopPagePacking() {} },
     '../../features/performance/rum': { rumViewToken: () => null, markRumPdf() {} },
-    '../../features/projects/pageLayout': { normalizePagesPerRow: value => value, MAX_PAGES_PER_ROW: 7 },
+    '../../features/projects/pageLayout': sourceModule('src/features/projects/pageLayout.ts'),
     './GenericFileCard': { GenericFileCard: 'file-card' }, './PdfImageDocument': { PdfImageDocument: 'live-pdf' },
   }, { window: { location: { search: '' } } }, tree => { for (const node of nodes(tree)) if (node.ref) node.ref.current = host; });
   return { ...h, get tree() { return h.tree; }, get recovery() { return h.recovery; }, writes, focusedHost, attachment };

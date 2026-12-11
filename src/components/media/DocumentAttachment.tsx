@@ -11,7 +11,7 @@ import type { PdfDocument } from './PdfPage';
 import { useSinglePageZoom } from './useSinglePageZoom';
 import { useFocusedPageSwipe } from './useFocusedPageSwipe';
 import type { ProjectAttachment } from '../../types/domain';
-import { MAX_PAGES_PER_ROW, normalizePagesPerRow } from '../../features/projects/pageLayout';
+import { MAX_PAGES_PER_ROW, MOBILE_MAX_PAGES_PER_ROW, normalizeMobilePagesPerRow, normalizePagesPerRow } from '../../features/projects/pageLayout';
 import { readViewerMemory, updateViewerMemory } from './viewerMemory';
 import { InterfaceIcon } from '../ui/InterfaceIcon';
 import { MediaInteractionBar } from '../../features/media-interactions/MediaInteractionBar';
@@ -212,6 +212,7 @@ export function DocumentAttachment({
   const zoom = useSinglePageZoom({
     surfaceRef: zoomSurfaceRef,
     active: focusedPageIndex !== null, stayFocused: readingMode,
+    inlineOverviewZoom: manageReadingScroll,
     entryReady: renderedPages.length > 0,
     onEnter: (pageNumber, nextZoom) => {
       const index = pageNumber - 1;
@@ -261,7 +262,8 @@ export function DocumentAttachment({
     onFocusModeChange?.(!readingMode && focusedPageIndex !== null);
     return () => onFocusModeChange?.(false);
   }, [focusedPageIndex, onFocusModeChange, renderedPages.length, readingMode]);
-  const columnCount = Math.min(normalizePagesPerRow(columns, 1), renderedPages.length || MAX_PAGES_PER_ROW);
+  const columnCount = Math.min(isMobile ? normalizeMobilePagesPerRow(columns, 1) : normalizePagesPerRow(columns, 1),
+    renderedPages.length || (isMobile ? MOBILE_MAX_PAGES_PER_ROW : MAX_PAGES_PER_ROW));
   const packDesktopPages = !isMobile && manageReadingScroll && focusedPageIndex === null
     && renderedPages.length > 0 && !hasFailed && columnCount > 1;
   useDesktopPagePacking(pageGridRef, packDesktopPages, columnCount);
@@ -274,7 +276,7 @@ export function DocumentAttachment({
     return isMobile ? <div ref={attachmentRef} data-document-attachment="" data-reader-media-state="error" data-document-reading-mode={readingMode || undefined} className="flex h-full w-full flex-col"><GenericFileCard attachment={attachment} /></div> : <GenericFileCard attachment={attachment} />;
   }
   const overviewZoom = isMobile && focusedPageIndex === null && zoom > 1;
-  const orderedPageWrapper = !isMobile && !manageReadingScroll && focusedPageIndex === null ? '' : undefined;
+  const orderedPageWrapper = !manageReadingScroll && focusedPageIndex === null ? '' : undefined;
   const displayedPages = focusedPageIndex === null
     ? renderedPages.map((page, index) => ({ page, index }))
     : renderedPages[focusedPageIndex]
@@ -313,7 +315,7 @@ export function DocumentAttachment({
         <ol ref={pageGridRef} aria-label={`${attachment.displayName} pages`} data-ordered-page-wrapper={orderedPageWrapper}
           data-desktop-page-packing={packDesktopPages ? '' : undefined} className={`${focusedPageIndex === null ? 'max-w-[2048px] items-start' : 'h-full max-w-full items-center'} mx-auto grid w-full gap-[2px]`} style={{ gridTemplateColumns: `repeat(${focusedPageIndex === null ? columnCount : 1}, minmax(0, 1fr))`, ...(overviewZoom ? { width: `${zoom * 100}%`, maxWidth: 'none' } : {}) }}>
           {displayedPages.map(({ page, index }) => <li key={isMobile && focusedPageIndex !== null ? 'focused' : page.storagePath}
-            data-desktop-page-cell={packDesktopPages || orderedPageWrapper !== undefined ? '' : undefined} data-project-page-number={index + 1} data-project-continuity-page={isMobile ? page.withinDocumentIndex : undefined} data-reach-attachment={attachment.id} data-project-page-ready={isMobile && focusedPageIndex !== null ? paintedReaderPage === `${attachment.id}:${page.sourceUrl}:${index+1}` : undefined} data-project-page-total={renderedPages.length} role={focusedPageIndex === index ? undefined : 'button'} tabIndex={focusedPageIndex === index ? undefined : 0} aria-pressed={focusedPageIndex === index ? undefined : false} aria-label={`${attachment.displayName}, page ${page.withinDocumentIndex}. ${focusedPageIndex === index ? readingMode ? 'Reading mode. Swipe left or right to turn the page. Pinch to zoom' : 'Single-page view. Scroll to return to all pages. Pinch or Control plus wheel to zoom' : isMobile ? 'Pinch to zoom in place. Double-tap to open single-page view' : 'Pinch or Control plus wheel to zoom into single-page view. Double-click or double-tap also opens it'}`} onDoubleClick={focusedPageIndex === index ? undefined : (event) => {
+            data-desktop-page-cell={!isMobile && (packDesktopPages || orderedPageWrapper !== undefined) ? '' : undefined} data-project-page-number={index + 1} data-project-continuity-page={isMobile ? page.withinDocumentIndex : undefined} data-reach-attachment={attachment.id} data-project-page-ready={isMobile && focusedPageIndex !== null ? paintedReaderPage === `${attachment.id}:${page.sourceUrl}:${index+1}` : undefined} data-project-page-total={renderedPages.length} role={focusedPageIndex === index ? undefined : 'button'} tabIndex={focusedPageIndex === index ? undefined : 0} aria-pressed={focusedPageIndex === index ? undefined : false} aria-label={`${attachment.displayName}, page ${page.withinDocumentIndex}. ${focusedPageIndex === index ? readingMode ? 'Reading mode. Swipe left or right to turn the page. Pinch to zoom' : 'Single-page view. Scroll to return to all pages. Pinch or Control plus wheel to zoom' : isMobile ? 'Pinch to zoom in place. Double-tap to open single-page view' : 'Pinch or Control plus wheel to zoom into single-page view. Double-click or double-tap also opens it'}`} onDoubleClick={focusedPageIndex === index ? undefined : (event) => {
             event.preventDefault();
             if (performance.now() - lastTouchToggleAtRef.current < 500) return;
             focusPage(index);
