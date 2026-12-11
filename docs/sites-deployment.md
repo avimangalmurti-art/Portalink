@@ -1,3 +1,7 @@
+## 2026-12-11 — Saved mobile version3; regression correction before publication
+
+Version3/source `bd3e653e822026c3f29093e619dc626f3f7f8b59` was saved with an audited681-file package but has no deployment. Current live remains version2/source56ff5e21. Full regression coverage identified two superseded inactive-MOBILE catalogue density expectations; a test-only correction retains the actual hidden/inert catalogue for interactive swipe Back, while preserving WEB's active-only behavior. The corrected exact source and package will be saved as a separate version after its checks. No product source, backend, environment, worker or database change is required by this correction.
+
 ## 2026-12-11 — Current live pointer and authorized mobile release preparation
 
 Current native Sites readback confirms public `https://portalinknetworks.com` on existing replacement Site `appgprj_6b1b1629d42c8191a1c2c54c9f84042f`, version2/source `56ff5e21dfcda7a9ff5c3c0e90b16e8fc7fcf457`, deployment `appgdep_6b1bbab5761c81919b82a2121e4c6bc5`. This current pointer supersedes the historical numbered releases below; their records remain intact. Existing worker, D1 `DB`, r2null, audience and configured backend are retained.
