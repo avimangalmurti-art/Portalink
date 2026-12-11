@@ -67,9 +67,23 @@ function fixture(presentation = 'web', { empty = false } = {}) {
   return { state, alpha, beta, calls, processingReads, render() {
     cursor = 0;
     return VisitorProjectPage({ profile: state.profile, project: state.project, categoryId: state.categoryId, loading: state.loading, pendingProjectId: state.pendingProjectId,
-      onBack: () => calls.push('back'), onBackToProfile: () => calls.push('profile'), onSelect: id => calls.push(id), browsing: state.browsing, desktopNavigationStyle: state.desktopNavigationStyle });
+      onBack: () => calls.push('back'), onBackToProfile: () => calls.push('profile'), onSelect: id => calls.push(id), browsing: state.browsing, desktopNavigationStyle: state.desktopNavigationStyle, getBackSwipeUnderlay: state.getBackSwipeUnderlay });
   } };
 }
+
+test('visitor page forwards the trusted underlay accessor only to MOBILE navigation and never invokes it during render', () => {
+  for (const presentation of ['mobile', 'web']) {
+    const h = fixture(presentation); let calls = 0;
+    const underlay = { element: { retained: true }, x: 0, y: 720 };
+    h.state.getBackSwipeUnderlay = () => { calls++; return underlay; };
+    const viewer = one(h.render(), 'media-viewer');
+    assert.equal(calls, 0);
+    if (presentation === 'mobile') {
+      assert.equal(viewer.props.mobileNavigation.getBackSwipeUnderlay, h.state.getBackSwipeUnderlay);
+      assert.equal(viewer.props.mobileNavigation.getBackSwipeUnderlay(), underlay); assert.equal(calls, 1);
+    } else assert.equal(viewer.props.mobileNavigation, undefined);
+  }
+});
 
 test('WEB portal reader opens its public project index beside the read-only selected media', () => {
   const h = fixture(), tree = h.render(), index = one(tree, 'project-index'), viewer = one(tree, 'media-viewer');

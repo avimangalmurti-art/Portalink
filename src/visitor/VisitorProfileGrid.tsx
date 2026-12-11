@@ -56,15 +56,16 @@ export function VisitorProfileGrid({ profile, categoryId, onOpen, onMessage, onB
   const openPortals = isMobile ? onOpenPortals : undefined;
   const isJourney = showTimeline && journey.view === 'journey' && !categoryId && !portalsView;
   const profilePageRef = useRef<HTMLDivElement>(null);
-  const imageCatalogue = active && !isJourney && !portalsView;
-  const mobileImageCatalogue = isMobile && imageCatalogue;
+  const imageCataloguePresentation = !isJourney && !portalsView;
+  const imageCatalogue = active && imageCataloguePresentation;
+  const mobileImageCatalogue = isMobile && imageCataloguePresentation;
   // React 18 does not forward the boolean inert attribute; use the DOM property.
   useLayoutEffect(() => { if (profilePageRef.current) profilePageRef.current.inert = !active; }, [active]);
   useLayoutEffect(() => {
-    if (!mobileImageCatalogue) return;
+    if (!active || !mobileImageCatalogue) return;
     repairMobileCatalogueScroll(profilePageRef.current);
     return observeMobileCatalogueScroll(profilePageRef.current);
-  }, [mobileImageCatalogue, profile.id, categoryId]);
+  }, [active, mobileImageCatalogue, profile.id, categoryId]);
   const [timelineToolbarHost, setTimelineToolbarHost] = useState<HTMLDivElement | null>(null);
   const category = profile.categories.find(item => item.id === categoryId);
   const density = useProjectGridDensity(profile, false, 'public-catalogue');
@@ -120,7 +121,7 @@ export function VisitorProfileGrid({ profile, categoryId, onOpen, onMessage, onB
         </div>
       </header>}
       {isMobile && isJourney && <div className="timeline-header-controls" ref={setTimelineToolbarHost} />}
-      {isMobile && imageCatalogue && <DensitySeparator columns={density.columns} onChange={density.setColumns} onPreview={density.previewColumns} label="Projects per row" />}
+      {mobileImageCatalogue && <DensitySeparator columns={density.columns} onChange={density.setColumns} onPreview={density.previewColumns} label="Projects per row" />}
       </MobileProfileHeaderDetails>
     </div>
     {!isMobile && <DesktopProfileHeader profile={profile} active={active}

@@ -154,7 +154,7 @@
   appearance: none;
   background: transparent !important;
   accent-color: var(--accent-primary);
-  touch-action: pan-x;
+  touch-action: pan-y;
 }
 #root .codex-shell[data-presentation='mobile'] [data-mobile-page-wall] [data-mobile-reader-density] > input::-webkit-slider-runnable-track {
   height: 6px;

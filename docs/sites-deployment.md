@@ -1,3 +1,9 @@
+## 2026-12-11 — Current live pointer and authorized mobile release preparation
+
+Current native Sites readback confirms public `https://portalinknetworks.com` on existing replacement Site `appgprj_6b1b1629d42c8191a1c2c54c9f84042f`, version2/source `56ff5e21dfcda7a9ff5c3c0e90b16e8fc7fcf457`, deployment `appgdep_6b1bbab5761c81919b82a2121e4c6bc5`. This current pointer supersedes the historical numbered releases below; their records remain intact. Existing worker, D1 `DB`, r2null, audience and configured backend are retained.
+
+The user authorized publishing this chat's four MOBILE changes: smoother page/image density control, reference-style Timeline filters, reader controls including Back remaining hidden until a single tap, and interactive centre swipe Back. Release preparation is isolated in `codex/mobile-reader-fluid-resizer-20261211`, based on live56ff5e21 and reviewed GitHub main55582b38. Exact GitHub source/open draftPR, current checks and package/deployment receipts are recorded before publishing. No SQL, Auth/backend/data-store replacement, dependency, native or independent-worker action is authorized by this website release. Browser fixtures are not physical iPhone/Safari/PWA or real-account proof.
+
 ## Sites707 published — MOBILE Timeline fast scrolling
 
 Published [Portalink](https://portalinknetworks.com/) on December10 from exact source `12aaaf538caeebf8a0d6bb3a7687238ad2cf222f` in open draft [PR252](https://github.com/avimangalmurti-art/Portalink/pull/252). Isolated checkout `logs/mobile-profile-tab-spacing-20261203`, branch `codex/mobile-timeline-release-20261206`. The left-side continuous drag rail is live on mobile platform and public-catalogue Timelines in both themes. A normal merge preserves live705's desktop avatar shortcut/fullscreen audio sizing and all previous release ancestry. Main integration remains separate.

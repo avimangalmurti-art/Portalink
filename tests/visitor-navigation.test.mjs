@@ -335,7 +335,7 @@ function hooks() {
   }
   return { react, render, dispose: () => effects.forEach(effect => effect?.cleanup?.()) };
 }
-function appHarness({ catalogueOrigin = null, timelineViewport = null, deviceAppearance = appearance, appearanceStorage, systemDark = false } = {}) {
+function appHarness({ catalogueOrigin = null, timelineViewport = null, portfolioRoot = null, deviceAppearance = appearance, appearanceStorage, systemDark = false } = {}) {
   const h = hooks(), assigned = [], replaced = [], navigations = [], queryCalls = [], requests = [], audioPreparation = [];
   const navigate = (path, options) => navigations.push([path, options]);
   let pendingIntent = null;
@@ -349,7 +349,7 @@ function appHarness({ catalogueOrigin = null, timelineViewport = null, deviceApp
     } };
   const window = { scrollX: 0, scrollY: 0, innerWidth: 420, innerHeight: 912, scrollTo() {}, addEventListener() {}, removeEventListener() {}, history: { state: { idx: 1 } }, location: { assign: path => assigned.push(path), replace: path => replaced.push(path) } };
   const document = { documentElement: { dataset: {}, style: {} }, body: { classList: { toggle() {} } },
-    querySelector: selector => selector === '[data-public-portfolio-grid]' && timelineViewport ? { closest: () => timelineViewport } : null,
+    querySelector: selector => selector === '[data-public-portfolio-grid]' ? portfolioRoot ?? (timelineViewport ? { closest: () => timelineViewport } : null) : null,
     addEventListener() {}, removeEventListener() {} };
   class ElementStub { matches() { return false; } }
   const browser = { window, document, Element: ElementStub, HTMLElement: ElementStub,
@@ -941,7 +941,7 @@ test('public image catalogue repair owns only the active MOBILE grid and release
   h.state.view = 'portfolio'; h.render();
   assert.deepEqual(actions().slice(-2), ['repair', 'observe']);
   h.state.active = false;
-  assert.equal(h.render().props['data-public-image-catalogue'], undefined);
+  assert.equal(h.render().props['data-public-image-catalogue'], '', 'The inactive retained catalogue preserves its presentation while releasing scroll ownership');
   assert.equal(actions().at(-1), 'disconnect');
   const hiddenCount = h.layoutRepair.length;
   h.render(); assert.equal(h.layoutRepair.length, hiddenCount);
@@ -1036,6 +1036,37 @@ test('a retained inactive catalogue hides from interaction and propagates inacti
   assert.equal(one(tree, 'lazy:../features/journey/JourneyView').props.active, true);
   assert.equal(one(tree, 'lazy:../features/profile/ProfileBioSheet'), undefined, 'Reactivation cannot resurrect the earlier Biography popup.');
   assert.equal(one(tree, 'JourneyToggle').props.view, 'journey', 'Reader return retains the selected catalogue composition.');
+});
+
+test('retained MOBILE catalogue preserves density and layout markup while all activity stays inactive', () => {
+  const h = visitorProfileHarness({ presentation: 'mobile' });
+  const active = h.render();
+  const content = tree => nodes(tree).find(node => node.props.id === 'profile-content');
+  const density = tree => one(tree, 'DensitySeparator');
+  const wall = tree => one(tree, 'JustifiedImageWall');
+  const markup = tree => ({
+    catalogue: tree.props['data-public-image-catalogue'], rootClass: tree.props.className,
+    contentClass: content(tree).props.className, columns: wall(tree).props.columns,
+    itemIds: wall(tree).props.items.map(item => item.id), label: density(tree).props.label, densityColumns: density(tree).props.columns,
+  });
+  const before = markup(active);
+  h.state.active = false;
+  const retained = h.render();
+  assert.deepEqual(markup(retained), before, 'The real retained catalogue keeps the same spacing selectors, density control and wall structure');
+  assert.equal(retained.props.hidden, true); assert.equal(retained.props['aria-hidden'], true); assert.equal(retained.props.style.display, 'none');
+  assert.equal(h.profileDom.inert, true); assert.equal(retained.props.onClickCapture, undefined);
+  assert.ok(wall(retained).props.items.every(item => item.content.props.active === false));
+  assert.equal(one(retained, 'PlatformGrid').props.profileAudio.active, false);
+  assert.equal(h.layoutRepair.at(-1)[0], 'disconnect');
+  const inactiveEffects = h.layoutRepair.length;
+  h.render(); assert.equal(h.layoutRepair.length, inactiveEffects, 'Preserving markup cannot re-enable inactive catalogue effects');
+  h.state.active = true;
+  assert.deepEqual(markup(h.render()), before); assert.equal(h.profileDom.inert, false);
+  assert.deepEqual(h.layoutRepair.slice(-2).map(([action]) => action), ['repair', 'observe']); h.dispose();
+  const web = visitorProfileHarness({ presentation: 'web' });
+  assert.ok(density(web.render())); web.state.active = false;
+  assert.equal(density(web.render()), undefined, 'WEB retains its established inactive composition');
+  assert.equal(web.render().props['data-public-image-catalogue'], undefined); web.dispose();
 });
 
 test('retained project cards discard body popup state while inactive and ordinary cards remain active by default', () => {
@@ -1763,6 +1794,8 @@ test('public MOBILE project opens retain the catalogue composition and Close use
   let tree = h.render();
   assert.equal(one(tree, 'VisitorProfileGrid').props.active, false, 'The same catalogue stays mounted but inactive beneath the reader.');
   const reader = nodes(tree).find(node => node.props?.project?.id === 'work' && node.props?.onBack);
+  assert.equal(typeof reader.props.getBackSwipeUnderlay, 'function');
+  assert.equal(reader.props.getBackSwipeUnderlay(), null, 'A component-only fixture without a mounted catalogue cannot fabricate an underlay');
   const catalogueBoundary = nodes(tree).find(node => node.type === 'DeferredSurfaceBoundary' && one(node, 'VisitorProfileGrid'));
   const readerBoundary = nodes(tree).find(node => node.type === 'DeferredSurfaceBoundary' && nodes(node).includes(reader));
   assert.ok(catalogueBoundary); assert.ok(readerBoundary); assert.notEqual(catalogueBoundary, readerBoundary);
@@ -1776,6 +1809,29 @@ test('public MOBILE project opens retain the catalogue composition and Close use
   assert.equal(one(tree, 'VisitorProfileGrid').props.active, true);
 });
 
+test('VisitorApp passes the current trusted retained catalogue accessor to its MOBILE reader and revokes it on account change', () => {
+  const root = { isConnected: true, hidden: false, contains: () => false, querySelectorAll: () => [], querySelector: () => null };
+  const h = appHarness({ portfolioRoot: root }); h.state.location.key = 'catalogue';
+  const grid = one(h.render(), 'VisitorProfileGrid');
+  h.window.scrollX = 11; h.window.scrollY = 720;
+  grid.props.onOpen('portal', 'work');
+  h.state.route = { kind: 'sharedProject', profileId, categoryId: 'portal', projectId: 'work' };
+  h.state.location = { ...h.state.location, key: 'reader', pathname: `/share/${profileId}/c/portal/work` };
+  h.window.history.state.idx = 2; root.hidden = true;
+  let tree = h.render();
+  const reader = nodes(tree).find(node => node.props?.project?.id === 'work' && node.props?.onBack);
+  const previous = reader.props.getBackSwipeUnderlay;
+  const navigationCount = h.navigations.length;
+  const underlay = previous();
+  assert.equal(underlay.element, root); assert.deepEqual({ x: underlay.x, y: underlay.y }, { x: 11, y: 720 });
+  assert.equal(root.hidden, true, 'The accessor leaves presentation changes to the gesture motion owner');
+  assert.equal(h.navigations.length, navigationCount);
+  h.signedIn(); tree = h.render();
+  const current = nodes(tree).find(node => node.props?.project?.id === 'work' && node.props?.onBack);
+  assert.equal(current.props.getBackSwipeUnderlay(), null);
+  assert.equal(previous(), null, 'A retained callback cannot expose a root after the viewer account changes'); h.dispose();
+});
+
 test('direct reader Close replaces the creator catalogue on MOBILE and WEB without reopening its portal', () => {
   for (const presentation of ['mobile', 'web']) {
     const h = appHarness(); h.state.presentation = presentation;
@@ -1783,6 +1839,8 @@ test('direct reader Close replaces the creator catalogue on MOBILE and WEB witho
     h.state.location = { ...h.state.location, key: 'direct-reader', pathname: `/share/${profileId}/c/portal/work` };
     const tree = h.render();
     const reader = nodes(tree).find(node => node.props?.project?.id === 'work' && node.props?.onBack);
+    if (presentation === 'web') assert.equal(reader.props.getBackSwipeUnderlay, undefined);
+    else assert.equal(reader.props.getBackSwipeUnderlay(), null, 'A direct mobile reader has no prior catalogue underlay');
     reader.props.onBack();
     assert.deepEqual(json(h.navigations.at(-1)), [`/share/${profileId}`, { replace: true }]);
     assert.equal(one(tree, 'VisitorProfileGrid'), undefined, 'A direct reader cannot fabricate a prior retained catalogue.');

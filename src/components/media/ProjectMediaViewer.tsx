@@ -37,6 +37,7 @@ import { useDesktopPagePacking } from './useDesktopPagePacking';
 import type { ProjectManagement } from '../../features/projects/useProjectManagement';
 import type { PdfDocument } from './PdfPage';
 import { useProjectBackSwipe } from './useProjectBackSwipe';
+import type { ProjectBackSwipeUnderlay } from './projectBackSwipeMotion';
 import type { AssetProcessingState } from '../../features/media/useAssetProcessing';
 import { EngagementBar, EngagementFeedback } from '../../features/engagement/EngagementBar';
 import { useProjectEngagement } from '../../features/engagement/useProjectEngagement';
@@ -130,7 +131,7 @@ export function ProjectMediaViewer({
 
 
 
-}: {creator?: VideoCreator;videoSequence?: { scope: string; entries: VideoSequenceEntry[]; onSelectProject: (id: string) => void };responseRailWidth: ReturnType<typeof useResizablePanelWidth>;singlePanel: 'index' | 'response' | null;mobileNavigation?: { indexOpener?: React.RefObject<HTMLButtonElement>; index: React.ReactNode; isIndexOpen: boolean; onOpenIndex: () => void; onCloseIndex: () => void; onBack: () => void };projectId: string;primaryPortalId?: string;projectTitle: string;projectCover?: ProjectAudioCover; /** The project's own words about the work. Absent when it has none. */projectSummary?: string;descriptionEditor?: ProjectManagement['editor'];onDeleteProject?: () => void;publishedAt?: string;credits?: ProjectCredit[];pageCount: number | null;attachments: ProjectAttachment[];contentTypefaceStack?: string; /** Creator-selected initial pages-per-row layout. */pagesPerRow?: number; /** An explicit desktop density also sizes standalone media previews. */desktopMediaColumns?: number; resolvedDocumentPageCounts?: Readonly<Record<string, number>>; /** Viewer-side density changes made directly over the work surface. */onPagesPerRowChange?: (pagesPerRow: number) => void; /** Persists the final density after a pinch settles. Omitted for public, read-only views. */onPagesPerRowCommit?: (pagesPerRow: number) => void; savingPageLayout?: boolean; /** A new value toggles between the page overview and the last focused page. */pageViewToggleRequest?: number;onPageFocusModeChange?: (focused: boolean) => void; /** Canonical processing state is owned by the workspace so the header and renderer read the same fixed total. */processing: AssetProcessingState; /** Reports the PDF catalog's immutable total to the navigation header. */onDocumentPageCountResolved?: (attachmentId: string, pageCount: number) => void; /** Controlled by the profile workspace so it survives project and portal navigation. */isRailOpen: boolean;onRailOpenChange: (open: boolean) => void; /** True when the signed-in creator is looking at their own project. */isOwner?: boolean; /** Public catalogue reading hides engagement and creator editing. */readOnlyShare?: boolean;sharedDesktopRailStyle?: React.CSSProperties;onTimelineBack?: () => void;onClose: () => void;}) {
+}: {creator?: VideoCreator;videoSequence?: { scope: string; entries: VideoSequenceEntry[]; onSelectProject: (id: string) => void };responseRailWidth: ReturnType<typeof useResizablePanelWidth>;singlePanel: 'index' | 'response' | null;mobileNavigation?: { indexOpener?: React.RefObject<HTMLButtonElement>; index: React.ReactNode; isIndexOpen: boolean; onOpenIndex: () => void; onCloseIndex: () => void; onBack: () => void; getBackSwipeUnderlay?: () => ProjectBackSwipeUnderlay | null };projectId: string;primaryPortalId?: string;projectTitle: string;projectCover?: ProjectAudioCover; /** The project's own words about the work. Absent when it has none. */projectSummary?: string;descriptionEditor?: ProjectManagement['editor'];onDeleteProject?: () => void;publishedAt?: string;credits?: ProjectCredit[];pageCount: number | null;attachments: ProjectAttachment[];contentTypefaceStack?: string; /** Creator-selected initial pages-per-row layout. */pagesPerRow?: number; /** An explicit desktop density also sizes standalone media previews. */desktopMediaColumns?: number; resolvedDocumentPageCounts?: Readonly<Record<string, number>>; /** Viewer-side density changes made directly over the work surface. */onPagesPerRowChange?: (pagesPerRow: number) => void; /** Persists the final density after a pinch settles. Omitted for public, read-only views. */onPagesPerRowCommit?: (pagesPerRow: number) => void; savingPageLayout?: boolean; /** A new value toggles between the page overview and the last focused page. */pageViewToggleRequest?: number;onPageFocusModeChange?: (focused: boolean) => void; /** Canonical processing state is owned by the workspace so the header and renderer read the same fixed total. */processing: AssetProcessingState; /** Reports the PDF catalog's immutable total to the navigation header. */onDocumentPageCountResolved?: (attachmentId: string, pageCount: number) => void; /** Controlled by the profile workspace so it survives project and portal navigation. */isRailOpen: boolean;onRailOpenChange: (open: boolean) => void; /** True when the signed-in creator is looking at their own project. */isOwner?: boolean; /** Public catalogue reading hides engagement and creator editing. */readOnlyShare?: boolean;sharedDesktopRailStyle?: React.CSSProperties;onTimelineBack?: () => void;onClose: () => void;}) {
   /**
    * How many pages sit side by side. The creator chooses the opening reading for
    * this project and the project record carries it to every visitor. The choice
@@ -317,11 +318,19 @@ export function ProjectMediaViewer({
   const [mobileDensity, setMobileDensity] = useState<{ scope: string; value: number } | null>(null);
   const mobileDensityAnchorRef = useRef<ReturnType<typeof captureMobilePageDensityAnchor>>(null);
   const mobilePagesPerRow = mobileDensity?.scope === previewScope ? mobileDensity.value : normalizeMobilePagesPerRow(readViewerMemory(densityMemoryKey, MOBILE_MAX_PAGES_PER_ROW).pagesPerRow ?? 1);
-  const changeMobileDensity = (value: number) => {
+  // Urgent measurement renders must retain a preview that is still queued in a transition.
+  const mobileDensityValueRef = useRef({ scope: previewScope, value: mobilePagesPerRow });
+  if (mobileDensityValueRef.current.scope !== previewScope) mobileDensityValueRef.current = { scope: previewScope, value: mobilePagesPerRow };
+  const previewMobileDensity = (value: number) => {
     const next = normalizeMobilePagesPerRow(value);
-    if (next === mobilePagesPerRow) return;
+    if (next === mobileDensityValueRef.current.value) return;
+    mobileDensityValueRef.current = { scope: previewScope, value: next };
     mobileDensityAnchorRef.current = captureMobilePageDensityAnchor(pageSurfaceRef.current);
     setMobileDensity({ scope: previewScope, value: next });
+  };
+  const changeMobileDensity = (value: number) => {
+    const next = normalizeMobilePagesPerRow(value);
+    previewMobileDensity(next);
     updateViewerMemory(densityMemoryKey, { pagesPerRow: next });
   };
   const [contextPosition, setContextPosition] = useState<PagePosition | null>(null);
@@ -457,9 +466,11 @@ export function ProjectMediaViewer({
     };
   }, [opening, pageSurfaceRef, viewerMemoryKey]);
   const backSwipe = useProjectBackSwipe(densitySurfaceRef, {
-    enabled: isMobileViewer && !isImmersive && !mobileNavigation?.isIndexOpen && !mobilePopup && active?.kind !== 'model3d',
-    scope: `${projectId}:${active?.id ?? ''}`,
+    enabled: isMobileViewer && screenActive && !isImmersive && !mobileNavigation?.isIndexOpen && !mobilePopup && active?.kind !== 'model3d',
+    scope: `${projectId}:${active?.id ?? ''}:${journeyAuth.user?.id ?? (journeyAuth.isAuthenticated ? 'member' : 'guest')}`,
     onBack: mobileNavigation?.onBack,
+    getBackSwipeUnderlay: mobileNavigation?.getBackSwipeUnderlay,
+    interactive: active?.kind === 'image' || active?.kind === 'document',
   });
   const wheelDeltaRef = useRef(0);
   const lastDensityStepRef = useRef(0);
@@ -680,7 +691,7 @@ export function ProjectMediaViewer({
     if (isImmersive && !isMobileViewer) setAreControlsVisible(false);
   }} className="flex h-full min-h-0 w-full flex-row">
       {opening && <ProjectOpeningLoader />}
-      {isMobileViewer && !mobileNavigation?.isIndexOpen && <MobileProjectPageCounter density={isVerticalReading && hasPageLayout ? { value: mobilePagesPerRow, saving: false, onChange: changeMobileDensity } : undefined} readingMode={isDocumentReading && !isImmersive} showProgress={isReadingHeader && !isImmersive} onSelectPage={isDocumentReading ? page => { jumpToProjectPage(pageSurfaceRef.current, page); } : undefined} onPositionChange={setContextPosition} showControl={!isImmersive} key={previewScope} surfaceRef={pageSurfaceRef} scope={previewScope} previewSources={pagePreviewSources} pdfDocument={previewPdf?.scope === previewScope ? previewPdf.document : null} readingPartPreviews={readingPartPreviews} />}
+      {isMobileViewer && !mobileNavigation?.isIndexOpen && <MobileProjectPageCounter density={isVerticalReading && hasPageLayout ? { value: mobilePagesPerRow, saving: false, onPreview: previewMobileDensity, onChange: changeMobileDensity } : undefined} readingMode={isDocumentReading && !isImmersive} showProgress={isReadingHeader && !isImmersive} onSelectPage={isDocumentReading ? page => { jumpToProjectPage(pageSurfaceRef.current, page); } : undefined} onPositionChange={setContextPosition} showControl={!isImmersive} key={previewScope} surfaceRef={pageSurfaceRef} scope={previewScope} previewSources={pagePreviewSources} pdfDocument={previewPdf?.scope === previewScope ? previewPdf.document : null} readingPartPreviews={readingPartPreviews} />}
 
       {showEngagement && isMobileViewer && !isImmersive && (orderedReading || active?.kind === 'document') && pageTarget && <MediaInteractionBar key={`${pageTarget.attachmentId}:${currentPage}`} target={pageTarget} contextOnly isOwner={ownerReader} pageCount={currentPosition?.attachmentTotal ?? contextPosition?.total ?? pageCount ?? undefined} />}
       <div data-project-work-column="" style={{ display: singlePanel === 'response' ? 'none' : undefined }} className="relative flex min-h-0 min-w-0 flex-1 flex-col">

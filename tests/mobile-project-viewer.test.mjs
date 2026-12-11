@@ -40,9 +40,9 @@ function assertNoAiVerification(tree) {
   assert.equal(nodes(tree).some(node => node.type === MediaCommentsPopover && node.props.label === 'AI verification'), false);
 }
 
-function harness({ signedIn = true, mobile = true, readOnlyShare = false, empty = false, engagement = {}, mediaKind = 'video', search = '', hash = '', lifecycle = false, openingStage = null, sourceTransform = source => source, audioPlayback } = {}) {
+function harness({ signedIn = true, auth = {}, mobile = true, readOnlyShare = false, empty = false, engagement = {}, mediaKind = 'video', search = '', hash = '', lifecycle = false, openingStage = null, sourceTransform = source => source, audioPlayback } = {}) {
   engagement = { isPending: () => false, isEngaged: () => false, canEngage: true, isResolving: false, ...engagement };
-  const slots = []; let cursor = 0, panel = null, dirty = false, lastOverrides = {}, childEffect = null;
+  const slots = [], transitionUpdates = []; let cursor = 0, panel = null, dirty = false, lastOverrides = {}, childEffect = null, deferring = false;
   const pending = { layout: [], passive: [] };
   const frames = new Map();
   let nextFrame = 0, reportMutation;
@@ -84,8 +84,11 @@ function harness({ signedIn = true, mobile = true, readOnlyShare = false, empty 
       const i = cursor++;
       if (!(i in slots)) slots[i] = typeof initial === 'function' ? initial() : initial;
       return [slots[i], next => {
-        const value = typeof next === 'function' ? next(slots[i]) : next;
-        if (!Object.is(value, slots[i])) { slots[i] = value; dirty = true; }
+        const update = () => {
+          const value = typeof next === 'function' ? next(slots[i]) : next;
+          if (!Object.is(value, slots[i])) { slots[i] = value; dirty = true; }
+        };
+        if (deferring) transitionUpdates.push(update); else update();
       }];
     },
   };
@@ -102,7 +105,7 @@ function harness({ signedIn = true, mobile = true, readOnlyShare = false, empty 
     if (name.endsWith('/useProjectReach')) return { useProjectReach() {} };
     if (name === 'react-router-dom') return { useNavigate: () => path => navigationCalls.push(path) };
     if (name.endsWith('/app/routes')) return { buildPath: (kind, {profileId}) => `${kind}:${profileId}` };
-    if (name.endsWith('/AuthContext')) return { useAuth: () => ({ isAuthenticated: signedIn, requestAuthenticatedDestination: (intent,view) => gates.push({intent,view}), isInitializing: false, viewerProfileId: null }) };
+    if (name.endsWith('/AuthContext')) return { useAuth: () => ({ isAuthenticated: signedIn, requestAuthenticatedDestination: (intent,view) => gates.push({intent,view}), isInitializing: false, viewerProfileId: null, ...auth }) };
     if (name.endsWith('/ProjectSharePathContext')) return { ProjectSharePathContext: { Provider: 'project-share-path' } };
     if (name.endsWith('/MobilePageContext')) return { MobilePageContext: { Provider: 'mobile-page-context' } };
     if (name.endsWith('/MobileContextActions')) return { MobileContextButton: 'context-button', useMobileActions: () => ({ open(model) { optionCalls.push(model); } }), useMobileScreenActions(model, priority, onOpen) { screenActions.push({model,priority,onOpen}); } };
@@ -154,7 +157,9 @@ function harness({ signedIn = true, mobile = true, readOnlyShare = false, empty 
   const attachments = empty ? [] : ['first', 'second'].map(id => ({ id, kind: mediaKind, displayName: id, typeLabel: 'Video' }));
   const index = React.createElement('aside', { 'data-project-index-panel': '' }, React.createElement('button', { onClick: () => { panel = null; }, 'aria-label': 'Collapse document list' }));
   let unmounted = false;
-  return { gates, attachments, optionCalls, screenActions, sharedTargets, copies, serviceIds, viewerMemory, memoryWrites, swipeCalls, swipeHandlers, navigationCalls, outsideCalls, readingScroll, onBack, audioInterruptions, openIndex() { panel = 'index'; }, setScreenActive(active) { screenActive = active; },
+  return { auth, gates, attachments, optionCalls, screenActions, sharedTargets, copies, serviceIds, viewerMemory, memoryWrites, swipeCalls, swipeHandlers, navigationCalls, outsideCalls, readingScroll, onBack, audioInterruptions, openIndex() { panel = 'index'; }, setScreenActive(active) { screenActive = active; },
+    transition(callback) { deferring = true; try { callback(); } finally { deferring = false; } },
+    flushTransitions() { transitionUpdates.splice(0).forEach(update => update()); },
     unmount() {
       if (unmounted) return;
       unmounted = true;
@@ -466,7 +471,7 @@ test('project overview attaches mobile swipe Back to the work stage and uses nav
   const h = harness();
   const tree = h.render(), stage = withProp(tree, 'data-project-stage'), swipe = h.swipeCalls.at(-1);
   assert.equal(swipe.enabled, true);
-  assert.equal(swipe.scope, 'project:first');
+  assert.equal(swipe.scope, 'project:first:member');
   assert.equal(stage.ref, swipe.surfaceRef);
   assert.equal(stage.props.onPointerUpCapture, h.swipeHandlers.onPointerUpCapture);
   assert.equal(stage.props.onClickCapture, h.swipeHandlers.onClickCapture);
@@ -476,7 +481,33 @@ test('project overview attaches mobile swipe Back to the work stage and uses nav
   assert.deepEqual(h.navigationCalls, ['back']);
   button(tree, 'second, Video').props.onClick();
   h.render();
-  assert.equal(h.swipeCalls.at(-1).scope, 'project:second', 'Switching content must invalidate a gesture from the previous attachment');
+  assert.equal(h.swipeCalls.at(-1).scope, 'project:second:member', 'Switching content must invalidate a gesture from the previous attachment');
+});
+
+test('MOBILE swipe ownership changes with the viewer account while project and attachment remain fixed', () => {
+  for (const readOnlyShare of [false, true]) {
+    const auth = { isAuthenticated: false, user: null };
+    const h = harness({ auth, readOnlyShare, mediaKind: 'image' });
+    const readScope = () => {
+      const tree = h.render();
+      assert.equal(withProp(tree, 'data-project-continuity-id').props['data-project-continuity-id'], 'project');
+      assert.equal(h.swipeCalls.at(-1).enabled, true);
+      return h.swipeCalls.at(-1).scope;
+    };
+    const scopes = [readScope()];
+    assert.equal(scopes.at(-1), 'project:first:guest');
+    auth.isAuthenticated = true; scopes.push(readScope());
+    assert.equal(scopes.at(-1), 'project:first:member', 'Resolving member state invalidates an already-tracking signed-out gesture');
+    auth.user = { id: 'account-a' }; scopes.push(readScope());
+    assert.equal(scopes.at(-1), 'project:first:account-a');
+    auth.user = { id: 'account-b' }; scopes.push(readScope());
+    assert.equal(scopes.at(-1), 'project:first:account-b', 'Another account cannot inherit the previous viewer swipe authority');
+    auth.user = null; auth.isAuthenticated = false; scopes.push(readScope());
+    assert.equal(scopes.at(-1), 'project:first:guest');
+    assert.ok(scopes.slice(1).every((scope, index) => scope !== scopes[index]));
+    assert.deepEqual(h.navigationCalls, [], 'Changing scope cannot itself navigate Back');
+    h.unmount();
+  }
 });
 
 test('shared project details retain disclosure and content without a layout resize handle', () => {
@@ -1274,6 +1305,55 @@ test('mobile density updates local image and PDF layouts through thirteen withou
     assert.equal(h.viewerMemory.get(key).pagesPerRow, 13, 'the device remembers its own density');
     assert.deepEqual(drafts, [], 'even a creator reader does not modify the authored desktop layout');
     assert.deepEqual(commits, [], 'the mobile range never sends an out-of-range server design write');
+  }
+});
+
+test('mobile density live previews can return to their origin without persisting intermediate layouts', () => {
+  for (const readOnlyShare of [false, true]) for (const mediaKind of ['image', 'document']) {
+    const h = harness({ mediaKind, readOnlyShare });
+    const authored = [];
+    const props = { onPagesPerRowChange: value => authored.push(['change', value]), onPagesPerRowCommit: value => authored.push(['commit', value]) };
+    const counter = tree => nodes(tree).find(node => node.type === MobileProjectPageCounter);
+    let tree = h.render(props);
+    const density = counter(tree).props.density;
+    const scope = readOnlyShare ? 'shared' : 'workspace';
+    const key = `${scope}:project:project:density:${mediaKind === 'image' ? 'images' : 'first'}`;
+    const writes = () => h.memoryWrites.filter(([writtenKey]) => writtenKey === key);
+    density.onPreview(7);
+    density.onPreview(1);
+    tree = h.render(props);
+    assert.equal(counter(tree).props.density.value, 1, 'Returning before a parent render must undo the first preview');
+    assert.equal(h.viewerMemory.get(key), undefined, 'Previews do not write the persisted viewing preference');
+    assert.deepEqual(writes(), []);
+    counter(tree).props.density.onPreview(3);
+    tree = h.render(props);
+    assert.equal(counter(tree).props.density.value, 3, 'Image and PDF layouts update while dragging');
+    assert.deepEqual(writes(), []);
+    counter(tree).props.density.onChange(3);
+    tree = h.render(props);
+    assert.equal(counter(tree).props.density.value, 3);
+    assert.equal(h.viewerMemory.get(key).pagesPerRow, 3);
+    assert.equal(writes().length, 1, 'Release persists the viewing preference once after the final preview');
+    assert.deepEqual(authored, [], 'Live and final reader choices cannot change the authored project layout');
+  }
+});
+
+test('an urgent viewer render cannot erase a pending density preview before cancellation restores its origin', () => {
+  for (const readOnlyShare of [false, true]) for (const mediaKind of ['image', 'document']) {
+    const h = harness({ mediaKind, readOnlyShare });
+    const counter = tree => nodes(tree).find(node => node.type === MobileProjectPageCounter);
+    let tree = h.render();
+    h.transition(() => counter(tree).props.density.onPreview(7));
+    tree = h.render();
+    assert.equal(counter(tree).props.density.value, 1, 'An unrelated urgent render still displays the committed density while the preview waits');
+    h.transition(() => counter(tree).props.density.onPreview(1));
+    h.flushTransitions();
+    tree = h.render();
+    assert.equal(counter(tree).props.density.value, 1, 'Cancellation must queue the origin after the uncommitted preview despite the urgent render');
+    const scope = readOnlyShare ? 'shared' : 'workspace';
+    const key = `${scope}:project:project:density:${mediaKind === 'image' ? 'images' : 'first'}`;
+    assert.equal(h.viewerMemory.get(key), undefined);
+    assert.deepEqual(h.memoryWrites.filter(([writtenKey]) => writtenKey === key), []);
   }
 });
 

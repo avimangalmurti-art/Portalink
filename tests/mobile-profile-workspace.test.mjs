@@ -4,6 +4,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 import React from 'react';
 import ts from 'typescript';
+import { sourceModule } from './helpers/source-module.mjs';
 
 function harness(initialPresentation = 'mobile') {
   let presentation = initialPresentation;
@@ -34,7 +35,7 @@ function harness(initialPresentation = 'mobile') {
   }) };
 }
 
-test('mobile profile, portals, and every project workspace share one transition identity', () => {
+test('mobile profile and portal indexes share one transition identity', () => {
   const h = harness();
   for (const destination of ['profile-creator', 'in-design-portals', 'category-creator-a', 'category-creator-b', 'profile-creator']) {
     h.render(destination, 'mobile-profile-viewer-creator-false', destination.includes('category'));
@@ -208,7 +209,10 @@ test('profile refresh preservation never applies to visitors, shares, other rout
     assert.equal(state.isOwnerProfileRefreshing, false);
     assert.equal(state.isProfileRouteReady, false);
     assert.equal(state.routeStateView.type, 'loading');
-    assert.equal(state.mobileProfileKey, undefined);
+    if (state.presentation === 'mobile' && state.route.kind === 'project') {
+      assert.match(state.mobileProfileKey, /^mobile-project-reader-/);
+      assert.notEqual(state.mobileProfileKey, profileRender().mobileProfileKey);
+    } else assert.equal(state.mobileProfileKey, undefined);
   }
 });
 
@@ -233,6 +237,169 @@ test('a Timeline reader retains a separate mobile workspace from first load to r
   assert.notEqual(before, pending);
   assert.equal(pending, opened);
   assert.equal(after, before);
-  assert.equal(profileRender({ ...reader, navigationState: null }).mobileProfileKey, origin.mobileProfileKey);
+  const regularReader = profileRender({ ...reader, navigationState: null }).mobileProfileKey;
+  assert.notEqual(regularReader, origin.mobileProfileKey);
+  assert.notEqual(regularReader, ready.mobileProfileKey);
   assert.equal(profileRender({ ...reader, presentation: 'web' }).mobileProfileKey, origin.mobileProfileKey);
+});
+
+test('ordinary mobile readers preserve the real profile or portal predecessor through load and project selection', () => {
+  const { advanceMobileScreenStack } = sourceModule('src/presentation/mobile/mobileScreenStack.ts');
+  for (const shared of [false, true]) for (const portalOrigin of [false, true]) {
+    const originProps = { isSharedRoute: shared, route: { kind: shared ? portalOrigin ? 'sharedCategory' : 'sharedProfile' : portalOrigin ? 'category' : 'profile' },
+      ...(portalOrigin ? { activeCategoryId: 'portal', routeCategoryId: 'portal', categoryPage: React.createElement('portal-index') } : {}) };
+    const origin = profileRender(originProps);
+    const readerProps = { isSharedRoute: shared, route: { kind: shared ? 'sharedProject' : 'project', profileId: 'owner', categoryId: 'portal', projectId: 'first' },
+      activeCategoryId: 'portal', routeCategoryId: 'portal', pathname: `${shared ? '/share' : '/p'}/owner/c/portal/first`, categoryPage: React.createElement('reader') };
+    const loading = profileRender({ ...readerProps, viewedProfile: null, categoryPage: null, viewedProfileQuery: { status: 'loading' } });
+    const ready = profileRender(readerProps);
+    const selected = profileRender({ ...readerProps, route: { ...readerProps.route, categoryId: 'another-portal', projectId: 'second' }, activeCategoryId: 'another-portal',
+      pathname: `${shared ? '/share' : '/p'}/owner/c/another-portal/second` });
+    assert.notEqual(origin.mobileProfileKey, loading.mobileProfileKey);
+    assert.equal(loading.mobileProfileKey, ready.mobileProfileKey, 'Route identity owns the reader before its record is loaded');
+    assert.equal(selected.mobileProfileKey, ready.mobileProfileKey, 'Project selections keep the same mounted reader frame');
+    const layers = harness();
+    for (const state of [origin, loading, ready, selected, origin]) layers.render(state.screenTransitionKey, state.mobileProfileKey);
+    const [originKey, loadingKey, readyKey, selectedKey, restoredKey] = layers.calls.map(call => call.key);
+    assert.notEqual(originKey, loadingKey); assert.equal(loadingKey, readyKey); assert.equal(selectedKey, readyKey); assert.equal(restoredKey, originKey);
+
+    let id = 0;
+    const allocate = () => id++;
+    const originSnapshot = { content: React.createElement(portalOrigin ? 'portal-index' : 'profile') };
+    let stack = advanceMobileScreenStack(null, { entryKey: 'origin', action: 'POP', scope: `account:${shared}` }, originKey, originSnapshot, allocate);
+    const originId = stack.frames[0].id;
+    stack = advanceMobileScreenStack(stack, { entryKey: 'reader', action: 'PUSH', scope: `account:${shared}` }, loadingKey, { content: 'loading' }, allocate);
+    assert.equal(stack.frames.length, 2); assert.equal(stack.frames[0].underlay, true); assert.equal(stack.frames[0].snapshot, originSnapshot);
+    const readerId = stack.frames[1].id;
+    for (const [entryKey, screenKey] of [['reader', readyKey], ['selected', selectedKey]]) {
+      stack = advanceMobileScreenStack(stack, { entryKey, action: 'PUSH', scope: `account:${shared}` }, screenKey, { content: 'reader' }, allocate);
+      assert.equal(stack.frames.length, 2); assert.equal(stack.frames[1].id, readerId); assert.equal(stack.frames[0].id, originId);
+    }
+    stack = advanceMobileScreenStack(stack, { entryKey: 'origin', action: 'POP', scope: `account:${shared}` }, restoredKey, originSnapshot, allocate);
+    assert.equal(stack.frames.length, 1); assert.equal(stack.frames[0].id, originId); assert.equal(stack.frames[0].restored, true);
+  }
+});
+
+test('mobile reader identity is route, account and access scoped while WEB keeps its workspace rules', () => {
+  const reader = { route: { kind: 'project', profileId: 'owner', categoryId: 'portal', projectId: 'first' }, activeCategoryId: 'portal', categoryPage: React.createElement('reader') };
+  const mobile = profileRender(reader).mobileProfileKey;
+  assert.equal(profileRender({ ...reader, viewedProfile: { id: 'stale-record' } }).mobileProfileKey, mobile, 'A stale loaded record cannot choose the reader owner');
+  assert.notEqual(profileRender({ ...reader, routeProfileId: 'another' }).mobileProfileKey, mobile);
+  assert.notEqual(profileRender({ ...reader, auth: { user: { id: 'another-account' } } }).mobileProfileKey, mobile);
+  assert.notEqual(profileRender({ ...reader, isSharedRoute: true, route: { ...reader.route, kind: 'sharedProject' } }).mobileProfileKey, mobile);
+  const webProfile = profileRender({ presentation: 'web' }).mobileProfileKey;
+  assert.equal(profileRender({ ...reader, presentation: 'web' }).mobileProfileKey, webProfile);
+  assert.equal(profileRender({ ...reader, presentation: 'web', viewedProfile: null, categoryPage: null, viewedProfileQuery: { status: 'loading' } }).mobileProfileKey, undefined);
+  let id = 0;
+  const { advanceMobileScreenStack } = sourceModule('src/presentation/mobile/mobileScreenStack.ts');
+  const deepLink = advanceMobileScreenStack(null, { entryKey: 'direct', action: 'POP', scope: 'account' }, mobile, {}, () => id++);
+  assert.equal(deepLink.frames.length, 1); assert.equal(Boolean(deepLink.frames[0].underlay), false, 'A cold direct link has no invented previous screen');
+});
+
+test('only an eligible active mobile screen exposes its genuine Back underlay marker', () => {
+  for (const presentation of ['mobile', 'web']) for (const active of [false, true]) for (const backUnderlay of [false, true]) {
+    const h = harness(presentation);
+    const rendered = h.render('reader', 'reader-scope');
+    const screen = React.Children.toArray(rendered.props.children)[0];
+    const host = screen.type({ ...screen.props, active, layer: { ...screen.props.layer, backUnderlay } });
+    assert.equal(host.props['data-mobile-back-underlay'], presentation === 'mobile' && active && backUnderlay ? '' : undefined);
+  }
+});
+
+// Run both real layer coordinators together: a stable derived key is insufficient
+// if useScreenTransition would still allocate a new React reconciliation ID.
+function mountedLayersHarness() {
+  const slots = [], same = (left, right) => left && right && left.length === right.length && left.every((value, index) => Object.is(value, right[index]));
+  let cursor = 0, effects = [], dirty = false, presentation = 'mobile';
+  const hookReact = { ...React,
+    useRef(initial) { return slots[cursor++] ??= { current: initial }; },
+    useState(initial) {
+      const index = cursor++; slots[index] ??= { value: typeof initial === 'function' ? initial() : initial };
+      return [slots[index].value, next => { const value = typeof next === 'function' ? next(slots[index].value) : next;
+        if (!Object.is(value, slots[index].value)) { slots[index].value = value; dirty = true; } }];
+    },
+    useLayoutEffect(callback, deps) {
+      const index = cursor++, previous = slots[index];
+      if (!same(previous?.deps, deps)) { slots[index] = { deps }; effects.push(() => { previous?.cleanup?.(); slots[index].cleanup = callback(); }); }
+    },
+    useSyncExternalStore: () => 0,
+  };
+  const document = { documentElement: { dataset: {} } };
+  const stack = sourceModule('src/presentation/mobile/mobileScreenStack.ts');
+  const transitions = sourceModule('src/app/useScreenTransition.ts', { react: hookReact,
+    '../presentation/mobile/mobileScreenStack': stack, '../presentation/motion/motion': { motionMs: () => 180 } }, { document });
+  const { AppScreenLayers } = sourceModule('src/presentation/AppScreenLayers.tsx', { react: hookReact,
+    './mobile/pull-dismiss-mobile.css': {},
+    '../app/useScreenTransition': transitions, './usePresentation': { usePresentation: () => presentation },
+    './mobile/MobileBackNavigation': { MobileBackScope: 'back-scope' }, './mobile/pullDismissMotion': { finishPullDismiss() {} },
+    './mobile/backNavigationTransition': { subscribeMobileScreenNavigation: () => () => {}, getMobileScreenNavigationMark: () => 0,
+      getServerMobileScreenNavigationMark: () => 0, isMobileScreenNavigationFresh: () => false },
+    'react-router-dom': { UNSAFE_LocationContext: { Provider: 'route-context' } },
+  }, { document });
+  return {
+    render(state, entryKey, action = 'PUSH', scope = 'account:false') {
+      presentation = state.presentation;
+      let tree, attempts = 0;
+      do {
+        cursor = 0; effects = []; dirty = false;
+        tree = AppScreenLayers({ screenKey: state.screenTransitionKey, mobileProfileKey: state.mobileProfileKey, webPortalScope: state.webPortalScope,
+          snapshot: { content: React.createElement('workspace'), mainClassName: 'screen', ariaLabel: 'Workspace' }, reduceMotion: true,
+          skipLayerTransition: false, mainContentRef: { current: null }, onScroll() {},
+          navigation: { location: { key: entryKey, pathname: state.pathname, search: '', hash: '', state: null }, navigationType: action, scope } });
+        effects.forEach(fn => fn());
+        assert.ok(++attempts <= 8, 'Layer effects must settle');
+      } while (dirty);
+      const layers = React.Children.toArray(tree.props.children).map(element => ({ id: element.key, active: element.props.active, layer: element.props.layer }));
+      return { layers, active: layers.find(layer => layer.active) };
+    },
+  };
+}
+
+test('actual ordinary and Timeline reader layer IDs survive mobile and WEB resizes with App-derived keys', () => {
+  for (const timeline of [false, true]) for (const shared of [false, true]) {
+    const h = mountedLayersHarness();
+    const originProps = { isSharedRoute: shared, route: { kind: shared ? 'sharedProfile' : 'profile' } };
+    const readerProps = { isSharedRoute: shared, route: { kind: shared ? 'sharedProject' : 'project', projectId: 'first' },
+      navigationState: timeline ? { fromTimeline: true } : null, activeCategoryId: 'portal', routeCategoryId: 'portal',
+      pathname: `${shared ? '/share' : '/p'}/owner/c/portal/first`, categoryPage: React.createElement('reader') };
+    const origin = profileRender(originProps), reader = profileRender(readerProps), web = profileRender({ ...readerProps, presentation: 'web' });
+    assert.notEqual(reader.mobileProfileKey, web.mobileProfileKey, 'The test must exercise real presentation-dependent metadata');
+    const before = h.render(origin, 'origin', 'POP', `account:${shared}`);
+    const opened = h.render(reader, 'reader', 'PUSH', `account:${shared}`);
+    assert.notEqual(opened.active.id, before.active.id); assert.equal(opened.layers.length, 2);
+    for (const state of [web, reader, web, reader]) {
+      const resized = h.render(state, 'reader', 'PUSH', `account:${shared}`);
+      assert.equal(resized.active.id, opened.active.id, 'Resizing alone must not remount the active reader');
+      assert.equal(resized.layers.find(layer => !layer.active).id, before.active.id, 'The genuine origin remains mounted too');
+    }
+    const selected = h.render(profileRender({ ...readerProps, route: { ...readerProps.route, projectId: 'second' } }), 'selected', 'PUSH', `account:${shared}`);
+    assert.equal(selected.active.id, opened.active.id, 'A later reader selection still uses the stable reader identity');
+    const returned = h.render(origin, 'origin', 'POP', `account:${shared}`);
+    assert.equal(returned.active.id, before.active.id, 'Actual Back still restores the original mounted workspace');
+  }
+});
+
+test('a WEB reader entering mobile also retains its mounted ID and does not invent an underlay', () => {
+  const h = mountedLayersHarness(), props = { route: { kind: 'project', projectId: 'first' }, activeCategoryId: 'portal', routeCategoryId: 'portal', categoryPage: React.createElement('reader') };
+  const web = profileRender({ ...props, presentation: 'web' }), mobile = profileRender(props);
+  const before = h.render(web, 'reader', 'POP');
+  for (const state of [mobile, web, mobile]) {
+    const resized = h.render(state, 'reader');
+    assert.equal(resized.active.id, before.active.id); assert.equal(resized.layers.length, 1); assert.equal(Boolean(resized.active.layer.backUnderlay), false);
+  }
+});
+
+test('presentation changes cannot disguise account scope or permission-state navigation as a resize', () => {
+  const props = { route: { kind: 'project', projectId: 'first' }, activeCategoryId: 'portal', routeCategoryId: 'portal', categoryPage: React.createElement('reader') };
+  const h = mountedLayersHarness();
+  h.render(profileRender(), 'origin', 'POP');
+  const reader = h.render(profileRender(props), 'reader');
+  const account = h.render(profileRender({ ...props, presentation: 'web', auth: { user: { id: 'different-account' } } }), 'reader', 'PUSH', 'different-account:false');
+  assert.notEqual(account.active.id, reader.active.id); assert.equal(account.layers.length, 1, 'Another account cannot retain prior account screens');
+  const denied = h.render(profileRender({ ...props, presentation: 'mobile', isProfileAccessDenied: true }), 'denied', 'PUSH', 'different-account:false');
+  assert.notEqual(denied.active.id, account.active.id, 'A real permission destination still changes the workspace');
+  const sameEntry = mountedLayersHarness();
+  const allowed = sameEntry.render(profileRender(props), 'reader', 'POP');
+  const accessChanged = sameEntry.render(profileRender({ ...props, presentation: 'web', isProfileAccessDenied: true }), 'reader');
+  assert.notEqual(accessChanged.active.id, allowed.active.id, 'Permission changes on the same browser entry cannot be classified as resizing alone');
 });

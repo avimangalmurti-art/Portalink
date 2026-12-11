@@ -10,6 +10,8 @@ const pageLayout = sourceModule('src/features/projects/pageLayout.ts', {});
 const pageScroll = sourceModule('src/components/media/projectPageScroll.ts', {});
 const nodes = node => React.isValidElement(node) ? [node, ...React.Children.toArray(node.props.children).flatMap(nodes)] : [];
 const control = (tree, label) => nodes(tree).find(node => node.props['aria-label'] === label);
+const MobileProjectPageDensityControl = () => null;
+const densityControl = tree => nodes(tree).find(node => node.type === MobileProjectPageDensityControl);
 
 const rect = (top, bottom, left = 0, right = 390) => ({ top, bottom, left, right });
 const page = (number, total, bounds) => ({ dataset: { projectPageNumber: `${number}`, projectPageTotal: `${total}` },
@@ -45,6 +47,7 @@ function mount(pages = [], { delayedRef = false, readingEnd = false, parts = [],
       if (name.endsWith('/contextActions')) return { contextActions: () => ({}) };
       if (name.endsWith('/pageLayout')) return pageLayout;
       if (name === './MobilePageThumbnails') return { MobilePageThumbnails: () => null };
+      if (name === './MobileProjectPageDensityControl') return { MobileProjectPageDensityControl };
       if (name === './projectPageScroll') return pageScroll;
       throw new Error(name);
     },
@@ -264,43 +267,30 @@ test('reader navigation survives pending paint while page actions get an explici
  one.dataset.projectPageNumber='3';one.dataset.projectPageReady='false';h.mutate();assert.equal(h.position.current,3);assert.equal(h.position.ready,false);h.cleanup();
 });
 
-test('reader density pill preserves limits, draft and commit events, save blocking and page controls', () => {
+test('reader counter delegates live density callbacks and retains page controls', () => {
   const h = mount([page(2, 12, rect(0, 600))]); h.flush();
   const calls = [];
-  const density = { value: 1, saving: false, onChange: value => calls.push(['change', value]), onCommit: value => calls.push(['commit', value]) };
+  const density = { value: 1, saving: false, onPreview: value => calls.push(['preview', value]), onChange: value => calls.push(['change', value]), onCommit: value => calls.push(['commit', value]) };
   const props = { density, readingMode: true, onSelectPage: value => calls.push(['page', value]) };
   let tree = h.render(undefined, props);
   assert.equal(tree.props['data-page-density-enabled'], true);
-  const slider = control(tree, 'Pages per row');
-  const controls = nodes(tree).filter(node => node.type === 'input' || node.type === 'button');
-  assert.deepEqual(controls.map(node => node.props['aria-label']), [
-    'Pages per row', 'Page 2 of 12. Show page previews'
-  ]);
-  assert.equal(slider.props.type, 'range');
-  assert.equal(slider.props.min, pageLayout.MIN_PAGES_PER_ROW);
-  assert.equal(slider.props.max, 13, 'MOBILE permits all whole-number counts through thirteen');
-  const endpoints = nodes(tree).filter(node => 'data-pages-per-row-endpoint' in node.props);
-  assert.deepEqual(endpoints.map(node => node.props.children), [1, 13]);
-  assert.equal(slider.props.step, 1);
-  assert.equal(slider.props.value, 1);
-  assert.equal(slider.props['aria-valuetext'], '1 page per row');
-  const rowLabel = tree => nodes(tree).find(node => 'data-pages-per-row-label' in node.props);
-  assert.equal(rowLabel(tree).props.children, '1 per row');
-  slider.props.onChange({ currentTarget: { value: '3' } });
-  assert.deepEqual(calls, [], 'dragging updates only the slider, not the PDF layout');
-  tree = h.render(undefined, props);
-  assert.equal(control(tree, 'Pages per row').props.value, 3);
-  assert.equal(rowLabel(tree).props.children, '3 per row');
-  for (const event of ['onPointerUp', 'onKeyUp', 'onBlur']) slider.props[event]({ currentTarget: { value: '3' } });
-  assert.deepEqual(calls, [['change', 3], ['commit', 3], ['change', 3], ['commit', 3], ['change', 3], ['commit', 3]]);
+  const densityView = densityControl(tree);
+  assert.ok(densityView, 'The counter uses the separately tested native density control');
+  const expectedKey = React.Children.toArray([React.createElement(MobileProjectPageDensityControl, { key: 'project:images' })])[0].key;
+  assert.equal(densityView.key, expectedKey, 'Changing reader scope remounts the departing gesture');
+  for (const prop of ['value', 'saving', 'onPreview', 'onChange', 'onCommit']) assert.equal(densityView.props[prop], density[prop]);
+  assert.deepEqual(calls, [], 'Rendering the control cannot preview or persist density');
+  densityView.props.onPreview(3);
+  assert.deepEqual(calls, [['preview', 3]], 'Live preview reaches the viewer without committing');
+  densityView.props.onChange(3); densityView.props.onCommit(3);
+  assert.deepEqual(calls, [['preview', 3], ['change', 3], ['commit', 3]]);
   density.value = 3; density.saving = true;
   tree = h.render(undefined, props);
-  assert.equal(control(tree, 'Pages per row').props.disabled, true);
-  assert.equal(control(tree, 'Pages per row').props['aria-valuetext'], '3 pages per row');
+  assert.equal(densityControl(tree).props.saving, true);
+  assert.equal(densityControl(tree).props.value, 3);
   density.value = 6;
   tree = h.render(undefined, props);
-  assert.equal(control(tree, 'Pages per row').props.value, 6, 'a later pinch/parent density change is not masked by an old slider draft');
-  assert.equal(rowLabel(tree).props.children, '6 per row');
+  assert.equal(densityControl(tree).props.value, 6, 'A later parent density change is passed through without an old local draft');
   density.value = 3;
   const counter = nodes(tree).find(node => 'data-mobile-project-page-count' in node.props);
   assert.equal(counter.props['aria-label'], 'Page 2 of 12. Show page previews');
@@ -316,22 +306,18 @@ test('reader density pill preserves limits, draft and commit events, save blocki
   h.cleanup();
 });
 
-test('the mobile range commits thirteen locally without requiring an authored-layout save callback', () => {
+test('local mobile density wiring supports thirteen without an authored-layout save callback', () => {
   const h = mount([page(1, 26, rect(0, 600))]); h.flush();
   const changes = [], props = { density: { value: 1, saving: false, onChange: value => changes.push(value) } };
-  let slider = control(h.render(undefined, props), 'Pages per row');
-  slider.props.onChange({ currentTarget: { value: '13' } });
   let tree = h.render(undefined, props);
-  slider = control(tree, 'Pages per row');
-  assert.equal(slider.props.value, 13);
-  assert.equal(slider.props['aria-valuetext'], '13 pages per row');
-  assert.deepEqual(changes, [], 'previewing the range does not commit a layout');
-  assert.doesNotThrow(() => slider.props.onPointerUp({ currentTarget: { value: '13' } }));
+  const slider = densityControl(tree);
+  assert.equal(slider.props.onPreview, undefined);
+  assert.equal(slider.props.onCommit, undefined);
+  assert.doesNotThrow(() => slider.props.onChange(13));
   assert.deepEqual(changes, [13]);
   props.density.value = 13;
   tree = h.render(undefined, props);
-  assert.equal(control(tree, 'Pages per row').props.value, 13);
-  assert.equal(nodes(tree).find(node => 'data-pages-per-row-label' in node.props).props.children, '13 per row');
+  assert.equal(densityControl(tree).props.value, 13);
   assert.ok(control(tree, 'Page 1 of 26. Show page previews'), 'the selected density retains page navigation');
   h.cleanup();
 });
@@ -341,11 +327,13 @@ test('reader density is absent when unavailable, during focused view, and for on
   const density = { value: 1, saving: false, onChange() { assert.fail('Hidden control cannot change density'); }, onCommit() { assert.fail('Hidden control cannot save'); } };
   for (const props of [{}, { density, showControl: false }]) {
     const tree = h.render(undefined, props);
+    assert.equal(densityControl(tree), undefined);
     assert.equal(control(tree, 'Pages per row'), undefined);
     assert.equal(tree.props['data-page-density-enabled'], undefined);
   }
   h.surface.pages = [page(1, 1, rect(0, 600))]; h.mutate();
   const tree = h.render(undefined, { density, readingMode: true });
+  assert.equal(densityControl(tree), undefined);
   assert.equal(control(tree, 'Pages per row'), undefined);
   assert.equal(control(tree, 'Previous page'), undefined);
   assert.equal(control(tree, 'Next page'), undefined);
