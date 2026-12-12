@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import ts from 'typescript';
 import { readFileSync } from 'node:fs';
 
-function harness(mobile = true, { active: initialActive = true, entryReady: initialEntryReady = true, mounted = true, stayFocused = false } = {}) {
+function harness(mobile = true, { active: initialActive = true, entryReady: initialEntryReady = true, mounted = true, stayFocused = false, inlineOverviewZoom = true } = {}) {
   let cursor = 0, zoom, exits = 0, key = 'one';
   let active = initialActive, entryReady = initialEntryReady;
   const slots = [], pending = [], events = new Map(), motions = [], saved = [], entryAttachments = [], entryRequests = [];
@@ -30,19 +30,19 @@ function harness(mobile = true, { active: initialActive = true, entryReady: init
     if (name.endsWith('/usePresentation')) return { usePresentation: () => mobile ? 'mobile' : 'web' };
     if (name.endsWith('/viewerMemory')) return { readViewerMemory: () => ({}), updateViewerMemory: (key, state) => saved.push([key, state.zoom]) };
     if (name.endsWith('/pageZoomEntry')) {
-      function attach(target, onEnter) {
+      function attach(target, onEnter, kind) {
       assert.equal(target, surface);
-      const attachment = { onEnter, cleanupCount: 0 };
+      const attachment = { onEnter, kind, cleanupCount: 0 };
       entryAttachments.push(attachment);
       return () => attachment.cleanupCount++;
       }
-      return { installPageZoomEntry: attach, installOverviewPageTaps: attach };
+      return { installPageZoomEntry: (target, onEnter) => attach(target, onEnter, 'focus'), installOverviewPageTaps: (target, onEnter) => attach(target, onEnter, 'taps') };
     }
     return { touchMidpoint: t => ({ x: (t[0].clientX + t[1].clientX) / 2, y: 100 }), beginContentPinch() {
       const m = { values: [], settleCount: 0, cancelled: false, update(ratio) { this.values.push(ratio); }, settle() { this.settleCount++; }, cancel() { this.cancelled = true; } }; motions.push(m); return m;
     } };
   } });
-  function render() { cursor = 0; zoom = exports.useSinglePageZoom({ surfaceRef: ref, active, entryReady, stayFocused, memoryKey: key,
+  function render() { cursor = 0; zoom = exports.useSinglePageZoom({ surfaceRef: ref, active, entryReady, stayFocused, inlineOverviewZoom, memoryKey: key,
     onEnter: (page, nextZoom) => entryRequests.push([page, nextZoom]), onExit: () => exits++ }); pending.splice(0).forEach(fn => fn()); }
   render();
   return { render, motions, saved, events, entryAttachments, entryRequests, get zoom() { return zoom; }, get exits() { return exits; },
@@ -152,4 +152,21 @@ test('a mobile overview pinch retains the overview and its magnification until a
   h.entryAttachments[0].onEnter(2);
   assert.deepEqual(h.entryRequests, [[2, undefined]]);
   assert.equal(h.exits, 0);
+});
+
+test('MOBILE ordered parts retain double-tap and focused pinch entry without installing boxless inline zoom', () => {
+  const h = harness(true, { active: false, inlineOverviewZoom: false });
+  assert.deepEqual(h.entryAttachments.map(attachment => attachment.kind), ['taps', 'focus']);
+  assert.equal(h.events.size, 0, 'Only entry owns gestures until the focused viewer has a real box');
+  h.entryAttachments[1].onEnter(2, 1.7);
+  assert.deepEqual(h.entryRequests, [[2, 1.7]]);
+  h.setEntryState({ active: true });
+  assert.ok(h.entryAttachments.every(attachment => attachment.cleanupCount === 1));
+  assert.ok(h.events.has('touchmove'));
+  h.unmount();
+  assert.equal(h.events.size, 0);
+
+  const web = harness(false, { active: false, inlineOverviewZoom: false });
+  assert.deepEqual(web.entryAttachments.map(attachment => attachment.kind), ['focus'], 'WEB keeps its original entry path');
+  web.unmount();
 });

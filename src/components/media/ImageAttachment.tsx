@@ -262,6 +262,7 @@ export function ImageAttachment({
     surfaceRef: zoomSurfaceRef,
     active: focusedPage !== null,
     entryReady: pages.length > 0,
+    inlineOverviewZoom: manageReadingScroll,
     onEnter: (pageNumber, nextZoom) => {
       const page = pages[pageNumber - 1];
       if (!page) return;
@@ -341,7 +342,7 @@ export function ImageAttachment({
   });
   const indexOf = new Map(pages.map((attachment, index) => [attachment.id, index]));
   const overviewZoom = isMobile && zoom > 1;
-  const orderedPageWrapper = !isMobile && !manageReadingScroll ? '' : undefined;
+  const orderedPageWrapper = !manageReadingScroll ? '' : undefined;
   return <div ref={zoomSurfaceRef} data-ordered-page-wrapper={orderedPageWrapper} className="premium-media-mode-enter relative h-full w-full" style={overviewZoom ? { overflowX: 'auto' } : undefined} onScroll={overviewZoom ? event => updateViewerMemory(memoryKey, { scrollLeft: event.currentTarget.scrollLeft }) : undefined}>
       <ol ref={gridScrollRef} data-ordered-page-wrapper={orderedPageWrapper} onScroll={isMobile ? undefined : (event) => updateViewerMemory(memoryKey, { scrollTop: event.currentTarget.scrollTop })} className="scrollbar-overlay m-0 flex h-full w-full list-none items-start gap-[2px] overflow-x-hidden overflow-y-auto p-0" style={overviewZoom ? { width: `${zoom * 100}%` } : undefined}>
       {columnPages.map((column, columnIndex) => <li key={columnIndex} data-ordered-page-wrapper={orderedPageWrapper} className="flex min-w-0 flex-1 flex-col gap-[2px]">

@@ -24,6 +24,24 @@
 #root .codex-shell .profile-summary-counts > .profile-count-separator { display: none; }
 #root .codex-shell .profile-summary-counts .profile-count-control[aria-pressed='true'] { color: var(--accent-text); }
 #root .codex-shell .profile-summary-counts .profile-count-control:disabled { opacity: .45; }
+/* About may be portalled into the shell or body; keep both hosts scoped to MOBILE. */
+:is(#root .codex-shell[data-presentation='mobile'], [data-presentation='mobile']) .profile-about-counts .profile-summary-counts {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; gap: 8px;
+  margin: 0 0 12px; color: var(--text-primary); font-size: 14px; line-height: 1.3;
+}
+:is(#root .codex-shell[data-presentation='mobile'], [data-presentation='mobile']) .profile-about-counts .profile-count-control {
+  --mobile-component-radius: 8px;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 .25em;
+  min-width: 0; min-height: 44px; padding: 8px 4px; border: 1px solid var(--hairline-strong); border-radius: 8px;
+  background: transparent !important; color: var(--text-primary) !important; font-weight: 600; text-align: center;
+  white-space: normal; overflow-wrap: anywhere;
+}
+:is(#root .codex-shell[data-presentation='mobile'], [data-presentation='mobile']) .profile-about-counts .profile-count-separator { display: none; }
+:is(#root .codex-shell[data-presentation='mobile'], [data-presentation='mobile']) .profile-about-counts .profile-count-control::before { content: none; }
+:is(#root .codex-shell[data-presentation='mobile'], [data-presentation='mobile']) .profile-about-counts .profile-count-control[aria-pressed='true'] {
+  background: var(--fill-primary) !important; border-color: transparent;
+}
+:is(#root .codex-shell[data-presentation='mobile'], [data-presentation='mobile']) .profile-about-counts .profile-count-control:disabled { opacity: .5; }
 #root .codex-shell #profile-navigation-tools { min-height: 0; padding: 0 12px 12px; border: 0; background: transparent; box-shadow: none; }
 #root .codex-shell #profile-navigation-tools > .side-panel-control-row { row-gap: 10px; }
 #root .codex-shell #profile-navigation-tools .profile-link-icons { width: auto; margin: 0; justify-content: flex-start; gap: 10px; }

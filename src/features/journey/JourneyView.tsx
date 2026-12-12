@@ -22,6 +22,7 @@ import { projectBelongsToPortal } from '../projects/projectPortals';
 import { portalChildren } from '../profile/portalHierarchy';
 import { restoreDesktopTimeline, type TimelineProjectSource, type TimelineReturn } from './desktopTimelineReturn';
 import { TimelinePairCover } from './TimelinePairCover';
+import { MobileTimelineFastScroll } from './MobileTimelineFastScroll';
 
 const PortalProjectPopup = React.lazy(() => import('../../components/profile/PortalProjectPopup').then(module => ({ default: module.PortalProjectPopup })));
 const ReorderTimelinePairs = React.lazy(() => import('./ThenNowDialog').then(module => ({ default: module.ReorderTimelinePairs })));
@@ -108,6 +109,8 @@ function JourneyContent({ active = true, showPopular = true, toolbarHost, profil
     }} />
   </DeferredDialog>;
   const rootRef = useRef<HTMLElement>(null), toolbarRef = useRef<HTMLElement>(null), pairRef = useRef<HTMLElement>(null);
+  const timelineId = React.useId();
+  const [fastScrollAvailable, setFastScrollAvailable] = useState(false);
   const restoreReady = !timelineReturn?.anchor?.startsWith('pair:') || !pairsLoading;
   useLayoutEffect(() => {
     if (isMobile || !active || !timelineReturn || !restoreReady || !rootRef.current) return;
@@ -155,10 +158,14 @@ function JourneyContent({ active = true, showPopular = true, toolbarHost, profil
       {isMobile && <button type="button" aria-pressed={showingPairs} onClick={() => setPairsOnly(true)}>Then/Now</button>}
     </div>
   </header>;
-  return <section ref={rootRef} className="journey-view" data-timeline-order={order} aria-label={`${profile.name} Timeline`}>
+  return <section id={timelineId} ref={rootRef} className="journey-view" data-timeline-order={order} data-timeline-fast-scroll={isMobile && fastScrollAvailable || undefined} aria-label={`${profile.name} Timeline`}>
     {isMobile&&toolbarHost?createPortal(toolbar,toolbarHost):toolbar}
-    {!showingPairsOnly && groups.map(group => <section className="journey-year" key={group.year ?? 'undated'} aria-label={String(group.year ?? 'Date not set')}>
-      <h2>{order==='popular'?'Popular':group.year ?? 'Date not set'}<span className="journey-year-count">{group.projectCount} {group.projectCount === 1 ? 'project' : 'projects'}</span></h2>
+    {isMobile && <MobileTimelineFastScroll enabled={active} paused={Boolean(detailsProject || activePortalPopupId || reorderingPairs)}
+      rootRef={rootRef} toolbarRef={toolbarRef}
+      contentKey={`${order}:${showingPairsOnly}:${groups.length}:${pairs.length}:${Boolean(toolbarHost)}`}
+      onAvailabilityChange={setFastScrollAvailable} />}
+    {!showingPairsOnly && groups.map(group => <section className="journey-year" key={group.year ?? 'undated'} aria-label={isMobile && order === 'popular' ? 'Popular' : String(group.year ?? 'Date not set')}>
+      {!(isMobile && order === 'popular') && <h2>{order==='popular'?'Popular':group.year ?? 'Date not set'}<span className="journey-year-count">{group.projectCount} {group.projectCount === 1 ? 'project' : 'projects'}</span></h2>}
       <ol className="journey-list">{group.entries.map(entry => {
         const day = calendarDay(entry.date);
         const date = day ? <time className="journey-date" dateTime={day} title={new Date(`${day}T00:00:00Z`).toLocaleDateString(undefined, { dateStyle: 'long', timeZone: 'UTC' })}>{new Date(`${day}T00:00:00Z`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' })}</time> : <span className="journey-date" aria-label="Posting date unavailable">—</span>;
@@ -167,12 +174,16 @@ function JourneyContent({ active = true, showPopular = true, toolbarHost, profil
         </li>;
         const project = entry.project;
         const popularity = popularityRanks.get(project.id);
+        const portal = portalButton(project);
         const hasOptions = isMobile || (owner && onEdit);
         return <li className="journey-entry" data-journey-date={day ?? undefined} data-has-options={Boolean(hasOptions) || undefined} key={`project:${project.id}`}>
           {date}
           <div className="journey-entry-copy">
-            {popularity ? <div className="journey-popular-heading"><button type="button" className="journey-title" data-timeline-project={`project:${project.id}`} onClick={event => openProject(project, event.currentTarget)}>{project.title}</button><span className="journey-popularity" aria-label={`${popularity.opens} project ${popularity.opens === 1 ? 'open' : 'opens'}`}><InterfaceIcon icon={EyeIcon} size="xs" />{popularity.opens}</span></div> : <button type="button" className="journey-title" data-timeline-project={`project:${project.id}`} onClick={event => openProject(project, event.currentTarget)}>{project.title}</button>}
-            {portalButton(project)}
+            <button type="button" className="journey-title" data-timeline-project={`project:${project.id}`} onClick={event => openProject(project, event.currentTarget)}>{project.title}</button>
+            {isMobile ? (portal || popularity) && <div className="journey-entry-metadata">
+              {portal}
+              {popularity && <span className="journey-popularity" aria-label={`${popularity.opens} project ${popularity.opens === 1 ? 'open' : 'opens'}`}><InterfaceIcon icon={EyeIcon} size="xs" />{popularity.opens}</span>}
+            </div> : portal}
           </div>
           {hasOptions && <button type="button" className="journey-project-options" aria-label={`Show details for ${project.title}`} aria-haspopup="dialog" aria-expanded={isMobile ? detailsProject?.id === project.id : undefined} onClick={() => isMobile ? setDetailsProject(project) : onEdit?.(project)}><InterfaceIcon icon={MoreHorizontalIcon} size="sm" weight="medium" /></button>}
         </li>;
@@ -192,7 +203,11 @@ function JourneyContent({ active = true, showPopular = true, toolbarHost, profil
         setReorderingPairs(true);
       }}>Reorder pairs</Button>}
     {pairContent}
-    {showingPairsOnly && !pairsLoading && !pairs.length && !pairsError && <p role="status">No Then/Now pairs yet.</p>}
+    {showingPairsOnly && !pairsLoading && !pairs.length && !pairsError && !(owner && orderError) && <div className="journey-pair-empty">
+      <p role="status">No Then/Now pairs yet.</p>
+      <p>{owner ? 'Pair two projects to show how your work has changed over time.' : 'Then/Now pairs show how this creator’s work has changed over time.'}</p>
+      {active && owner && onPair && <Button type="button" variant="secondary" size="sm" data-ui-shape="action" className="journey-pair-start" aria-haspopup="dialog" onClick={onPair}>Create a pair</Button>}
+    </div>}
     {!isMobile && owner && !pairs.length && onPair && <button type="button" className="journey-text-action journey-pair-start" onClick={onPair}>Choose a Then/Now pair</button>}
     {popup}
     {portalPopup}

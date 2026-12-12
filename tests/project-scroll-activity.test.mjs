@@ -24,21 +24,29 @@ class Target {
   removeAttribute(key) { this.attributes.delete(key); }
 }
 function harness(nativeScrollEnd = false) {
-  let effect, cleanup, deps, observer, focused = false, modal = false, overview = false;
+  let effect, cleanup, deps, observer, focused = false, modal = false, overview = false, pageReader = false;
   let now = 0, timerId = 0;
   const timers = new Map(), controlQueries = [];
-  const listeners = new Map(), listenerOptions = new Map(), controls = [new Target({ control: true }), new Target({ control: true, inert: true })];
+  const listeners = new Map(), listenerOptions = new Map(), controls = [new Target({ control: true }), new Target({ control: true, inert: true })], floatingControls = [];
   const videos = [Object.assign(new Target(), { controls: true, currentTime: 32, paused: false })];
   const frame = new Target();
   frame.contains = target => target instanceof Target && target.mobile;
   frame.querySelector = selector => {
     if (selector.includes('aria-modal')) return modal;
-    if (selector.startsWith('[data-mobile-page-reader]')) return overview;
+    if (selector.startsWith('[data-mobile-page-reader]')) {
+      const candidate = selector.includes('data-mobile-focused-view') ? overview : pageReader;
+      const reader = pageReader instanceof Target ? pageReader : candidate instanceof Target ? candidate : null;
+      if (reader && ((reader.inert && selector.includes('[inert]')) || (reader.outgoing && selector.includes('.screen-exit')) ||
+        (reader.getAttribute('aria-hidden') === 'true' && selector.includes('[aria-hidden="true"]')) ||
+        (reader.ancestor?.inert && selector.includes('[inert] *')) || (reader.ancestor?.outgoing && selector.includes('.screen-exit *')) ||
+        (reader.ancestor?.hidden && selector.includes('[aria-hidden="true"] *')))) return false;
+      return candidate;
+    }
     if (!selector.includes(':focus-visible')) return false;
     if (focused instanceof Target && focused.kind === 'back') return selector.includes('.mobile-project-back:focus-visible') ? focused : null;
     return focused;
   };
-  frame.querySelectorAll = selector => { controlQueries.push(selector); return selector.endsWith(' video') ? videos : controls; };
+  frame.querySelectorAll = selector => { controlQueries.push(selector); return selector.endsWith(' video') ? videos : selector.includes('.mobile-context-floating') ? [...controls, ...floatingControls] : controls; };
   const navigation = { current: { closest: () => frame } };
   const surface = new Target();
   const document = {
@@ -66,10 +74,11 @@ function harness(nativeScrollEnd = false) {
     require: name => name === './navigationScrollSettling' ? settling : { useEffect(fn, next) { if (!deps || next.some((v, i) => v !== deps[i])) { effect = fn; deps = next; } } },
   });
   return {
-    controls, videos, frame, surface, document, listeners, listenerOptions, controlQueries,
+    controls, floatingControls, videos, frame, surface, document, listeners, listenerOptions, controlQueries,
     get timers() { return timers.size; },
     get hidden() { return frame.attributes.has('data-project-reading'); },
     get scrolling() { return frame.attributes.has('data-project-scrolling'); },
+    get persistent() { return frame.attributes.has('data-project-reading-persistent'); },
     render(enabled = true, path = '/project/a') {
       exports.useProjectScrollActivity(enabled, path, navigation);
       if (effect) { cleanup?.(); cleanup = effect(); effect = undefined; }
@@ -80,7 +89,7 @@ function harness(nativeScrollEnd = false) {
         preventDefault() { this.prevented = true; }, stopPropagation() { this.stopped = true; }, stopImmediatePropagation() { this.stopped = true; }, ...extra };
       listeners.get(type)?.(event); return event;
     },
-    refreshDom() { observer?.(); }, focus(value) { focused = value; }, modal(value) { modal = value; }, overview(value) { overview = value; },
+    refreshDom() { observer?.(); }, focus(value) { focused = value; }, modal(value) { modal = value; }, overview(value) { overview = value; }, pageReader(value) { pageReader = value; },
     scroll(target, top, elapsed = 16, left = 0) { this.tick(elapsed); const owner = target === document ? document.scrollingElement : target; owner.scrollTop = top; owner.scrollLeft = left; this.emit('scroll', target); },
     tick(duration) {
       const end = now + duration;
@@ -588,4 +597,201 @@ test('double-tap metadata expires and cancelled multi-touch cannot undo a later 
   h.emit('pointerup', artwork); assert.equal(h.hidden, false);
   h.emit('pointerdown', artwork); h.emit('pointerup', artwork); assert.equal(h.hidden, true);
   assert.equal(h.timers, 0); h.unmount();
+});
+
+test('page reader tap-hidden controls including Back remain hidden through scrolling, release, native end and idle', () => {
+  for (const nativeScrollEnd of [false, true]) for (const documentOverview of [false, true]) for (const panEnd of ['pointerup', 'pointercancel']) {
+    const h = harness(nativeScrollEnd), { back, header } = readerControls(h), artwork = new Target();
+    const owner = documentOverview ? h.document : h.surface;
+    h.pageReader(true); h.overview(documentOverview); h.render();
+    h.emit('pointerdown', artwork); h.emit('pointerup', artwork); h.tick(340);
+    const concealed = () => {
+      assert.equal(h.hidden, true); assert.equal(h.persistent, true);
+      assert.equal(back.inert, true, 'Back follows the same deliberate hiding state as the other page controls');
+      assert.equal(header.inert, true, 'The page counter cannot remain usable inside a hidden header');
+      assert.ok(h.controls.every(control => control.inert));
+    };
+    concealed();
+    h.emit('pointerdown', artwork); h.emit('pointermove', artwork, { clientY: 230 }); h.scroll(owner, 16);
+    concealed();
+    h.emit(panEnd, artwork, { clientY: 230 }); concealed();
+    h.emit('scrollend', owner); h.tick(1500); concealed();
+    assert.equal(h.scrolling, false, 'Completing momentum may clear scrolling without returning the controls');
+    h.emit('wheel', artwork); h.scroll(owner, 32);
+    for (const top of [34, 36, 38, 40]) { h.scroll(owner, top); concealed(); }
+    h.emit('scrollend', owner); h.tick(1500); concealed();
+    h.emit('pointerdown', artwork); const release = h.emit('pointerup', artwork);
+    assert.equal(release.prevented || release.stopped, false, 'The reveal tap still reaches the existing page handlers');
+    assert.equal(h.hidden, false); assert.equal(h.persistent, false); assert.equal(h.scrolling, false);
+    assert.equal(back.inert, false); assert.equal(header.inert, false);
+    assert.equal(h.controls[1].inert, true, 'A pre-existing inert control keeps its own state after reveal');
+    h.unmount(); assert.equal(h.timers, 0);
+  }
+});
+
+test('scrolling from visible page controls hides all chrome until an independent single tap on main and visitor routes', () => {
+  for (const path of ['/p/creator/c/portal/project', '/share/creator/c/portal/project']) for (const nativeScrollEnd of [false, true]) for (const input of ['wheel', 'touch']) {
+    const h = harness(nativeScrollEnd), { back, header } = readerControls(h), artwork = new Target();
+    h.pageReader(true); h.overview(true); h.render(true, path);
+    h.emit('scroll', h.document);
+    assert.equal(h.hidden, false, 'Restored or programmatic scroll without intent retains visible controls');
+    if (input === 'wheel') h.emit('wheel', artwork);
+    else { h.emit('pointerdown', artwork); h.emit('pointermove', artwork, { clientY: 230 }); }
+    h.scroll(h.document, 0, 0); h.scroll(h.document, 16);
+    if (input === 'touch') h.emit('pointerup', artwork, { clientY: 230 });
+    assert.equal(h.hidden, true); assert.equal(h.persistent, true);
+    assert.equal(back.inert, true); assert.equal(header.inert, true);
+    for (const top of [18, 20, 22, 24, 26]) {
+      h.scroll(h.document, top);
+      assert.equal(h.hidden, true, 'The page reader cannot use legacy video/audio deceleration to reveal controls');
+      assert.equal(header.inert, true); assert.equal(back.inert, true);
+    }
+    h.emit('scrollend', h.document); h.tick(2000); h.refreshDom();
+    assert.equal(h.hidden, true); assert.equal(h.persistent, true); assert.equal(h.scrolling, false);
+    h.emit('pointerdown', artwork); h.emit('pointerup', artwork);
+    assert.equal(h.hidden, false); assert.equal(h.persistent, false);
+    assert.equal(back.inert, false); assert.equal(header.inert, false); h.unmount();
+  }
+});
+
+test('pointer focus from page content cannot auto-show persistent controls before a deliberate reveal tap', () => {
+  const h = harness(), { back, header } = readerControls(h), artwork = new Target();
+  h.pageReader(true); h.render(); h.emit('wheel', artwork); h.emit('scroll', artwork); h.tick(1000);
+  h.emit('focusin', artwork);
+  assert.equal(h.hidden, true); assert.equal(h.persistent, true); assert.equal(back.inert, true); assert.equal(header.inert, true);
+  h.emit('pointerdown', artwork); h.emit('focusin', artwork);
+  assert.equal(h.hidden, true, 'Focus on pointer-down must not return controls before a tap has been recognized');
+  h.emit('pointermove', artwork, { clientY: 230 }); h.emit('pointerup', artwork, { clientY: 230 });
+  assert.equal(h.hidden, true, 'A focused pan remains a pan rather than a reveal tap');
+  h.emit('pointerdown', artwork); h.emit('focusin', artwork); h.emit('pointerup', artwork);
+  assert.equal(h.hidden, false); assert.equal(h.persistent, false); h.unmount();
+});
+
+test('page double taps roll back their original sticky state without reviving old scroll deadlines', () => {
+  for (const initiallyHidden of [false, true]) {
+    const h = harness(true), { back, header } = readerControls(h), artwork = new Target();
+    h.pageReader(true); h.overview(true); h.render();
+    if (initiallyHidden) { h.emit('wheel', artwork); h.emit('scroll', h.document); h.tick(20); }
+    h.emit('pointerdown', artwork); const first = h.emit('pointerup', artwork);
+    assert.equal(h.hidden, !initiallyHidden, 'The first tap still takes effect immediately');
+    h.tick(180);
+    h.emit('pointerdown', artwork); const second = h.emit('pointerup', artwork);
+    assert.equal(h.hidden, initiallyHidden); assert.equal(h.persistent, initiallyHidden);
+    assert.equal(back.inert, initiallyHidden); assert.equal(header.inert, initiallyHidden);
+    assert.equal(first.prevented || first.stopped || second.prevented || second.stopped, false, 'Both double-tap page events remain untouched');
+    h.emit('scrollend', h.document); h.tick(2000);
+    assert.equal(h.hidden, initiallyHidden, 'An expired scroll deadline cannot undo the double-tap rollback');
+    assert.equal(h.persistent, initiallyHidden); assert.equal(h.timers, 0); h.unmount();
+  }
+});
+
+test('page controls mounted while persistently hidden inherit concealment and retain their prior inert state on reveal', () => {
+  const h = harness(); h.pageReader(true); h.render(); h.emit('pointerdown'); h.emit('pointerup');
+  const normal = readerControls(h), disabled = readerControls(h, { inertBack: true, inertHeader: true });
+  h.refreshDom();
+  for (const control of [normal.back, normal.header, disabled.back, disabled.header]) assert.equal(control.inert, true);
+  h.tick(500); h.emit('pointerdown'); h.emit('pointerup');
+  assert.equal(normal.back.inert, false); assert.equal(normal.header.inert, false);
+  assert.equal(disabled.back.inert, true); assert.equal(disabled.header.inert, true);
+  h.unmount();
+});
+
+test('page keyboard, modal, route, desktop and unmount cleanup still restore controls and clear persistent reading', () => {
+  for (const finish of [h => h.emit('keydown', undefined, { key: 'Tab' }), h => h.emit('keydown', undefined, { key: 'Escape' }),
+    h => { h.modal(true); h.refreshDom(); }, h => h.render(true, '/project/another'), h => h.render(false, '/profile'), h => h.unmount()]) {
+    const h = harness(true), { back, header } = readerControls(h);
+    h.pageReader(true); h.overview(true); h.render(); h.emit('wheel'); h.emit('scroll', h.document);
+    assert.equal(h.hidden, true); assert.equal(h.persistent, true); assert.equal(back.inert, true); assert.equal(header.inert, true);
+    finish(h);
+    assert.equal(h.hidden, false); assert.equal(h.scrolling, false); assert.equal(h.persistent, false);
+    assert.equal(back.inert, false); assert.equal(header.inert, false); assert.equal(h.controls[1].inert, true);
+    h.emit('pointerup'); h.emit('scrollend', h.document); h.tick(1000);
+    assert.equal(h.hidden, false); assert.equal(h.persistent, false); assert.equal(h.timers, 0);
+    h.unmount(); assert.equal(h.listeners.size, 0);
+  }
+});
+
+test('retained outgoing, inert and aria-hidden page readers cannot make the active media or document scroll persistently hidden', () => {
+  for (const state of ['outgoing', 'inert', 'hidden']) for (const ancestor of [false, true]) {
+    const h = harness(), { back, header } = readerControls(h), retained = new Target();
+    if (ancestor) retained.ancestor = { [state]: true };
+    else if (state === 'hidden') retained.setAttribute('aria-hidden', 'true');
+    else retained[state] = true;
+    h.pageReader(retained); h.overview(retained); h.render();
+    h.emit('wheel'); h.emit('scroll', h.document);
+    assert.equal(h.hidden, false, 'An inactive retained page cannot claim window/document scrolling from the new active media');
+    assert.equal(h.persistent, false);
+    h.emit('wheel'); h.emit('scroll');
+    assert.equal(h.hidden, true); assert.equal(h.persistent, false, 'The active non-page stage keeps its legacy settling behavior');
+    assert.equal(back.inert, true); assert.equal(header.inert, false);
+    h.tick(100);
+    assert.equal(h.hidden, false); assert.equal(back.inert, false); assert.equal(header.inert, false); h.unmount();
+  }
+});
+
+test('an active focused page remains a persistent reader while window/document overview scrolling is excluded', () => {
+  const h = harness(true), { back, header } = readerControls(h);
+  h.pageReader(true); h.overview(false); h.render();
+  h.emit('wheel'); h.emit('scroll', h.document);
+  assert.equal(h.hidden, false, 'A focused page cannot claim the overview document scroll owner');
+  h.emit('wheel'); h.emit('scroll', h.surface);
+  assert.equal(h.hidden, true); assert.equal(h.persistent, true);
+  assert.equal(back.inert, true); assert.equal(header.inert, true);
+  h.emit('scrollend', h.surface); h.tick(1000);
+  assert.equal(h.hidden, true); assert.equal(h.persistent, true); assert.equal(h.scrolling, false);
+  h.emit('pointerdown'); h.emit('pointerup'); assert.equal(h.hidden, false); assert.equal(h.persistent, false); h.unmount();
+});
+
+test('a legacy slow tail cannot reveal a newly active page reader on the same route', () => {
+  for (const nativeScrollEnd of [false, true]) {
+    const h = harness(nativeScrollEnd), { back, header } = readerControls(h), owner = h.surface;
+    h.render(true, '/same-route'); h.emit('wheel'); h.scroll(owner, 0, 0); h.scroll(owner, 16);
+    h.scroll(owner, 18); h.scroll(owner, 20);
+    assert.equal(h.hidden, true); assert.equal(h.persistent, false);
+    h.pageReader(true); h.overview(false); h.render(true, '/same-route');
+    h.scroll(owner, 22);
+    assert.equal(h.hidden, true, 'The already-sampled legacy deceleration cannot show chrome over the new page');
+    assert.equal(h.persistent, true); assert.equal(back.inert, true); assert.equal(header.inert, true);
+    h.emit('scrollend', owner); h.tick(1000);
+    assert.equal(h.hidden, true); assert.equal(h.persistent, true); h.unmount();
+  }
+});
+
+test('floating page actions restore their inert state and remove only the reading marker introduced for persistent hiding', () => {
+  for (const existingMarker of [false, true]) for (const initiallyInert of [false, true]) for (const unmountHidden of [false, true]) {
+    const h = harness(), floating = new Target({ control: true, inert: initiallyInert });
+    floating.matches = selector => selector === '.mobile-context-floating';
+    if (existingMarker) floating.setAttribute('data-project-reading-control', '');
+    h.floatingControls.push(floating); h.pageReader(true); h.render();
+    assert.equal(floating.getAttribute('data-project-reading-control') !== null, existingMarker);
+    h.emit('pointerdown'); h.emit('pointerup');
+    assert.equal(h.persistent, true); assert.equal(floating.inert, true);
+    assert.equal(floating.getAttribute('data-project-reading-control'), '');
+    if (unmountHidden) {
+      h.unmount();
+      assert.equal(floating.inert, initiallyInert);
+      assert.equal(floating.getAttribute('data-project-reading-control') !== null, existingMarker, 'Unmount while hidden restores only state and markers this hook owns');
+      continue;
+    }
+    h.tick(340); h.emit('pointerdown'); h.emit('pointerup');
+    assert.equal(h.hidden, false); assert.equal(floating.inert, initiallyInert);
+    assert.equal(floating.getAttribute('data-project-reading-control') !== null, existingMarker, 'Reveal retains an existing marker and removes the marker this hook temporarily added');
+    h.pageReader(false); h.overview(false); h.render(); hide(h);
+    assert.equal(h.persistent, false); assert.equal(floating.inert, initiallyInert);
+    assert.equal(floating.getAttribute('data-project-reading-control') !== null, existingMarker, 'Later legacy media cannot inherit the temporary page-action marker');
+    h.tick(100); assert.equal(h.hidden, false); assert.equal(floating.inert, initiallyInert); h.unmount();
+    assert.equal(floating.inert, initiallyInert);
+    assert.equal(floating.getAttribute('data-project-reading-control') !== null, existingMarker, 'Unmount cannot remove a floating-action marker owned before this hook tracked it');
+  }
+});
+
+test('a revealed transient floating action leaves the hook control map so later marker ownership survives cleanup', () => {
+  const h = harness(), floating = new Target({ control: true });
+  floating.matches = selector => selector === '.mobile-context-floating';
+  h.floatingControls.push(floating); h.pageReader(true); h.render();
+  h.emit('pointerdown'); h.emit('pointerup'); h.tick(340); h.emit('pointerdown'); h.emit('pointerup');
+  assert.equal(floating.getAttribute('data-project-reading-control'), null);
+  floating.setAttribute('data-project-reading-control', 'owned-later');
+  h.pageReader(false); hide(h); h.tick(100); h.unmount();
+  assert.equal(floating.getAttribute('data-project-reading-control'), 'owned-later', 'A control no longer tracked by this hook keeps a marker added later by another owner');
 });

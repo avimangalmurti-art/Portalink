@@ -3,11 +3,13 @@ import type React from 'react';
 import type { Location, NavigateFunction } from 'react-router-dom';
 import { beginProjectContinuity } from '../utils/projectContinuity';
 import { repairMobileCatalogueScroll } from '../components/profile/mobileCatalogueScroll';
+import type { ProjectBackSwipeUnderlay } from '../components/media/projectBackSwipeMotion';
 
 type CatalogueOrigin = {
   key: string; path: string; index: number; x: number; y: number;
   opener: HTMLElement | null; anchor: HTMLElement | null; anchorTop: number;
   cardId?: string;
+  catalogue?: HTMLElement | null;
 };
 type ReaderEntry = { index: number; projectId: string; origin: CatalogueOrigin | null };
 
@@ -70,9 +72,14 @@ export function useMobileProjectReturn({ enabled, scope, location, projectId, ca
   catalogueReady: boolean; otherScreen?: boolean; navigate: NavigateFunction;
 }) {
   const memory = useMemo(() => ({ scope, enabled, origin: null as CatalogueOrigin | null, reader: null as ReaderEntry | null,
-    opener: null as HTMLElement | null, busy: false, restored: '', entered: '', fromReader: false, fromOther: false,
+    opener: null as HTMLElement | null, busy: false, restored: '', entered: '', fromReader: false, fromOther: false, active: true, currentEntry: '',
     positions: new Map<string, { x: number; y: number; pathname: string }>() }), [enabled, scope]);
   const entry = location.key + location.pathname + location.search + location.hash;
+  memory.currentEntry = entry;
+  useLayoutEffect(() => {
+    memory.active = true;
+    return () => { memory.active = false; };
+  }, [memory]);
   useLayoutEffect(() => {
     if (!enabled || !('scrollRestoration' in window.history)) return;
     const previous = window.history.scrollRestoration;
@@ -142,6 +149,14 @@ export function useMobileProjectReturn({ enabled, scope, location, projectId, ca
   const readerOrigin = () => memory.reader?.index === historyIndex() && memory.reader.projectId === projectId
     ? memory.reader.origin : null;
   return {
+    getBackSwipeUnderlay(): ProjectBackSwipeUnderlay | null {
+      if (!enabled || !memory.active || memory.currentEntry !== entry || !projectId || otherScreen || memory.busy) return null;
+      const origin = readerOrigin();
+      const element = origin?.catalogue;
+      if (!origin || origin !== memory.origin || !element?.isConnected ||
+        document.querySelector('[data-public-portfolio-grid]') !== element) return null;
+      return { element, x: origin.x, y: origin.y };
+    },
     captureOpener(event: React.MouseEvent<HTMLDivElement>) {
       if (enabled && event.target instanceof Element) {
         const opener = event.target.closest<HTMLElement>('button, a[href]');
@@ -163,7 +178,7 @@ export function useMobileProjectReturn({ enabled, scope, location, projectId, ca
         const opener = root?.contains(candidate) && visible(candidate) ? candidate : null;
         const anchor = opener ?? (root ? [...root.querySelectorAll<HTMLElement>('[data-preview-open], .journey-title')].find(visible) : null) ?? null;
         origin = { key: location.key, path: location.pathname + location.search + location.hash, index,
-          x: window.scrollX, y: window.scrollY, opener, anchor, anchorTop: anchor?.getBoundingClientRect().top ?? 0,
+          x: window.scrollX, y: window.scrollY, opener, anchor, anchorTop: anchor?.getBoundingClientRect().top ?? 0, catalogue: root,
           ...(opener?.matches('[data-preview-open]') ? { cardId: id } : {}) };
         memory.origin = origin;
       }

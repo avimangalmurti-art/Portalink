@@ -21,6 +21,16 @@ function fixture(searchAccounts, initial = {}) {
   const add = (map, type, callback) => { if (!map.has(type)) map.set(type, new Set()); map.get(type).add(callback); };
   const emit = (map, type, event = {}) => { for (const callback of [...(map.get(type) ?? [])]) callback({ type, ...event }); };
   const discovery = { searchAccounts: (...args) => { requests.push(args); return searchAccounts(...args); } };
+  const profileData = { scope: {} }, blockReads = [];
+  const messaging = { listBlockedPeople() {
+    const response = deferred(); blockReads.push({ account: auth.user?.id, response });
+    if (!initial.holdBlocks) response.resolve(initial.blocked ?? []);
+    return response.promise;
+  } };
+  const recentStorage = new Map(Object.entries(initial.recents ?? {}).map(([account, items]) => [`portalink:recent-accounts:${account}`, JSON.stringify(items)]));
+  const recentStore = sourceModule('src/features/follows/recentAccounts.ts', {}, { localStorage: {
+    getItem: key => recentStorage.get(key) ?? null, setItem: (key, value) => recentStorage.set(key, value),
+  } });
   let document;
   class Element {
     constructor(type, path) { this.tagName = type.toUpperCase(); this.path = path; this.children = []; this.parentElement = null; this.props = {}; this.dataset = {}; this.style = {}; this.isConnected = true; this.events = new Map(); this._top = 0; this.scrollLeft = 0; this.clientHeight = 500; this.scrollHeight = 2500; }
@@ -60,8 +70,9 @@ function fixture(searchAccounts, initial = {}) {
     useCallback(callback, deps) { return react.useMemo(() => callback, deps); },
     useEffect(callback, deps) { effect(effects, callback, deps); }, useLayoutEffect(callback, deps) { effect(layout, callback, deps); } };
   const motion = sourceModule('src/presentation/motion/motion.ts', { 'react-dom': { flushSync: callback => callback() }, '../../utils/projectContinuity': {} }, globals);
-  const { SearchAccountsPage } = sourceModule('src/components/SearchAccountsPage.tsx', { react, '../contexts/AuthContext': { useAuth: () => auth }, '../contexts/ServicesContext': { useServices: () => ({ discovery }) },
-    '../features/follows/recentAccounts': { readRecentAccounts: account => { recentCalls.push(['read',account]); return []; }, rememberAccount: (...args) => recentCalls.push(['write',...args]), forgetAccount() {} }, '../presentation/usePresentation': { usePresentation: () => mode },
+  const { SearchAccountsPage } = sourceModule('src/components/SearchAccountsPage.tsx', { react, '../contexts/AuthContext': { useAuth: () => auth }, '../contexts/ServicesContext': { useServices: () => ({ discovery, messaging }) },
+    '../contexts/ProfileDataContext': { useProfileData: () => profileData },
+    '../features/follows/recentAccounts': { readRecentAccounts: account => { recentCalls.push(['read',account]); return recentStore.readRecentAccounts(account); }, rememberAccount: (...args) => { recentCalls.push(['write',...args]); recentStore.rememberAccount(...args); }, forgetAccount: (...args) => { recentCalls.push(['forget',...args]); recentStore.forgetAccount(...args); } }, '../presentation/usePresentation': { usePresentation: () => mode },
     '../presentation/motion/motion': motion, '../presentation/mobile/MobileBackNavigation': { ScreenBack: 'ScreenBack', useMobileScreenActive: () => active },
     './profile/CreatorAvatar': { CreatorAvatar: 'CreatorAvatar' }, './ui/StateViews': { EmptyState: 'EmptyState', ErrorState: 'ErrorState', LoadingState: 'LoadingState' },
     'lucide-react': { ArrowLeftIcon: 'ArrowLeftIcon', XIcon: 'XIcon' } }, globals);
@@ -78,7 +89,7 @@ function fixture(searchAccounts, initial = {}) {
   const find = predicate => nodes(render()).find(predicate);
   const hostFor = element => [...hosts.values()].find(host => host.isConnected && host.props === element?.props);
   render();
-  return { requests, visits, recentCalls, warmed, backCalls, document, main, animations, focusCalls, scrollWrites, frames, render,
+  return { requests, visits, recentCalls, recentStorage, blockReads, warmed, backCalls, document, main, animations, focusCalls, scrollWrites, frames, render,
     get lateStateWrites() { return lateStateWrites; },
     get rows() { return nodes(render()).filter(node => node.type === 'strong').map(node => textOf(node)); },
     get loader() { return find(node => node.type === 'LoadingState'); },
@@ -92,6 +103,7 @@ function fixture(searchAccounts, initial = {}) {
     guestPreview(value) { props.guestPreview = value; dirty = true; render(); },
     owner(id) { auth = { user: id ? { id } : null, viewerProfileId: id ? `profile-${id}` : null, isAuthenticated: Boolean(id) }; dirty = true; render(); },
     mode(value) { mode = value; dirty = true; render(); },
+    visibility() { profileData.scope = {}; dirty = true; return render(); },
     active(value) { active = value; main.inert = !value; dirty = true; render(); },
     runTimers() { for (const [id, callback] of [...timers]) { timers.delete(id); callback(); } render(); },
     paint() { for (const [id, callback] of [...frames]) { frames.delete(id); callback(); } render(); },
@@ -104,6 +116,79 @@ function fixture(searchAccounts, initial = {}) {
     unmount() { mounted = false; slots.forEach(slot => slot?.cleanup?.()); for (const host of hosts.values()) host.isConnected = false; },
   };
 }
+
+for (const mode of ['mobile', 'web']) {
+  test(`${mode} visibility replacement discards account results/pagination and guards retained row callbacks`, async () => {
+    const initial = deferred(), older = deferred(), latest = deferred();
+    let searches = 0;
+    const h = fixture((_query, offset) => offset ? older.promise : searches++ ? latest.promise : initial.promise, { mode });
+    h.query('creator'); h.runTimers(); await h.flush();
+    initial.resolve(people(0, 30, 'Blocked')); await h.flush();
+    assert.equal(h.rows.length, 30);
+    const retained = h.find(node => node.type === 'button' && node.props.onPointerEnter);
+    h.clickMore();
+    const first = h.visibility();
+    assert.equal(nodes(first).filter(node => node.type === 'strong').length, 0, 'The first new visibility render must not show old rows');
+    retained.props.onClick(); retained.props.onFocus();
+    assert.deepEqual(h.visits, []); assert.deepEqual(h.warmed, []);
+    h.runTimers(); await h.flush();
+    assert.equal(h.requests.length, 3);
+    older.resolve(people(30, 1, 'Blocked')); await h.flush();
+    assert.deepEqual(h.rows, []);
+    latest.resolve(people(0, 1, 'Allowed')); await h.flush();
+    assert.deepEqual(h.rows, ['Allowed 0']);
+    assert.equal(h.footer, undefined);
+    h.unmount();
+  });
+
+  test(`${mode} local recents wait for confirmed blocks, hide blocked IDs and prune only their stored entries`, async () => {
+    const blocked = { id: 'blocked', name: 'Blocked creator', avatar: '', kind: '@blocked' };
+    const allowed = { id: 'allowed', name: 'Allowed creator', avatar: '', kind: '@allowed' };
+    const h = fixture(async () => [], { mode, holdBlocks: true, recents: { 'account-a': [blocked, allowed] } });
+    assert.deepEqual(h.rows, [], 'A local record cannot flash before the account block list is known');
+    await h.flush(); assert.equal(h.blockReads.length, 1);
+    h.blockReads[0].response.resolve([{ id: blocked.id }]); await h.flush();
+    assert.deepEqual(h.rows, ['Allowed creator']);
+    assert.deepEqual(JSON.parse(h.recentStorage.get('portalink:recent-accounts:account-a')).map(person => person.id), ['allowed']);
+    assert.deepEqual(h.recentCalls.filter(([kind]) => kind === 'forget'), [['forget', 'account-a', 'blocked']]);
+    assert.equal(h.requests.length, 0, 'Recent filtering does not fetch real profiles or run a directory query');
+    const first = h.visibility();
+    assert.equal(nodes(first).filter(node => node.type === 'strong').length, 0);
+    await h.flush(); assert.equal(h.blockReads.length, 2, 'An acknowledged visibility change requests the block list again');
+    h.blockReads[1].response.resolve([]); await h.flush();
+    assert.deepEqual(h.rows, ['Allowed creator'], 'Unblocking does not restore a deliberately removed recent entry');
+    h.unmount();
+  });
+}
+
+test('stale block-list responses cannot expose another account’s recents or overwrite an A to B to A visibility read', async () => {
+  const blocked = { id: 'blocked', name: 'Blocked creator', avatar: '', kind: '@blocked' };
+  const allowed = { id: 'allowed', name: 'Allowed creator', avatar: '', kind: '@allowed' };
+  const h = fixture(async () => [], { holdBlocks: true, recents: { 'account-a': [blocked, allowed], 'account-b': [{ ...allowed, id: 'bob', name: 'Bob recent' }] } });
+  await h.flush();
+  h.owner('account-b'); await h.flush(); assert.deepEqual(h.rows, []);
+  h.owner('account-a'); await h.flush(); assert.deepEqual(h.rows, []);
+  assert.equal(h.blockReads.length, 3);
+  h.blockReads[0].response.resolve([]); h.blockReads[1].response.resolve([]); await h.flush();
+  assert.deepEqual(h.rows, []);
+  h.blockReads[2].response.resolve([{ id: blocked.id }]); await h.flush();
+  assert.deepEqual(h.rows, ['Allowed creator']);
+  assert.equal(JSON.parse(h.recentStorage.get('portalink:recent-accounts:account-b'))[0].name, 'Bob recent');
+  h.visibility(); await h.flush(); h.unmount();
+  h.blockReads[3].response.resolve([]); await h.flush(); assert.equal(h.lateStateWrites, 0);
+});
+
+test('a failed recent block-list read stays hidden and retryable without preventing ordinary account search', async () => {
+  const h = fixture(async () => people(0, 1, 'Search'), { holdBlocks: true, recents: { 'account-a': [{ id: 'recent', name: 'Recent creator', avatar: '', kind: '@recent' }] } });
+  await h.flush(); h.blockReads[0].response.reject(new Error('offline')); await h.flush();
+  assert.deepEqual(h.rows, []); assert.equal(h.error.props.title, 'Recent accounts could not be loaded');
+  h.query('creator'); h.runTimers(); await h.flush();
+  assert.deepEqual(h.rows, ['Search 0']); assert.equal(h.error, undefined);
+  h.query(''); h.retry(); await h.flush();
+  assert.equal(h.blockReads.length, 2); assert.deepEqual(h.rows, []);
+  h.blockReads[1].response.resolve([]); await h.flush();
+  assert.deepEqual(h.rows, ['Recent creator']); h.unmount();
+});
 
 async function loaded(searchAccounts, initial) { const h = fixture(searchAccounts, initial); h.query('portal'); h.runTimers(); await h.flush(); assert.equal(h.rows.length, 30); return h; }
 

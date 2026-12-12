@@ -9,7 +9,7 @@ const tick = async () => { for (let index = 0; index < 30; index++) await Promis
 const source = ts.createSourceFile('contentServices.ts', readFileSync(new URL('../src/services/supabase/contentServices.ts', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true);
 const fn = source.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'discoveryContext');
 
-function fixture({ gate, metadataError, prepare = async () => [{ project: { id: 'one' } }], page = { rows: [{ project: { id: 'one' } }], nextCursor: { id: 'one', publishedAt: '2026-10-01' } }, pageError, engagement } = {}) {
+function fixture({ gate, metadataError, prepare = async () => [{ project: { id: 'one' }, creator: { id: 'creator' } }], page = { rows: [{ project: { id: 'one' }, creator: { id: 'creator' } }], nextCursor: { id: 'one', publishedAt: '2026-10-01' } }, pageError, engagement } = {}) {
   const pageCalls = [], preparations = [], fallback = [], filters = [];
   const records = {
     profiles: { id: 'owner', location: 'City' }, profile_follows: [{ target_profile_id: 'followed' }],
@@ -31,14 +31,15 @@ function fixture({ gate, metadataError, prepare = async () => [{ project: { id: 
       return query;
     },
   };
-  const exports = {};
+  const exports = {}, blocked = new Set();
   vm.runInNewContext(ts.transpileModule(`${fn.getText(source)}\nexports.run=discoveryContext;`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, {
     exports, requireSupabase: () => client,
     readFeedPage: async (scope, cursor, limit) => { pageCalls.push({ scope, cursor, limit }); if (pageError) throw pageError; return page; },
     feedViews: async (rows, covers) => { preparations.push({ rows, covers }); return prepare(); },
     allPublicProjectIds: async () => { fallback.push('public-ids'); return ['fallback']; },
     latestProjectIds: async () => { fallback.push('latest-ids'); return ['fallback']; },
-    projectViewsForIds: async ids => { fallback.push(ids); return [{ project: { id: 'fallback' } }]; },
+    projectViewsForIds: async ids => { fallback.push(ids); return [{ project: { id: 'fallback' }, creator: { id: 'creator' } }]; },
+    readBlockedProfileIds: async () => blocked, assertProfileBlockReadCurrent: snapshot => assert.equal(snapshot, blocked),
     buildUserContentSphere: input => input,
     isMissingDiscoveryTable: () => false, asHomeFeedMode: value => value,
   });
@@ -59,10 +60,11 @@ test('Home prepares its one public page while account ranking reads are pending 
   assert.equal(finished, false);
   metadata.resolve(); await tick();
   assert.equal(finished, false);
-  const views = [{ project: { id: 'one', cover: 'signed-cover.webp' } }];
+  const views = [{ project: { id: 'one', cover: 'signed-cover.webp' }, creator: { id: 'creator' } }];
   covers.resolve(views);
   const result = await pending;
-  assert.equal(result.availableProjects, views);
+  assert.deepEqual(Array.from(result.availableProjects), views);
+  assert.equal(result.availableProjects[0], views[0], 'Block filtering retains the one prepared project instead of hydrating again');
   assert.equal(result.homeMode, 'latest');
   assert.equal(result.sphere.viewerProfile.id, 'owner');
   assert.deepEqual(Array.from(result.sphere.followedCreatorIds), ['followed']);
