@@ -1,5 +1,11 @@
 /* Image/PDF projects keep one continuous wall; WEB and focused zoom retain
    their existing layouts. This sheet is shared by the main and visitor entry. */
+/* Clear the fixed control row once at the start of the document. Keep the
+   space outside the packing stage so packed pages move with the whole wall. */
+#root .codex-shell[data-presentation='mobile'] [data-mobile-page-wall][data-mobile-page-reader]:not(:has([data-mobile-focused-view])) > [data-project-work-column] {
+  padding-block-start: calc(var(--reader-controls-top, calc(var(--mobile-control-edge) + var(--mobile-content-safe-top))) + var(--mobile-control-size) + var(--mobile-control-group-gap));
+  background-color: var(--codex-workspace-bg);
+}
 #root .codex-shell[data-presentation='mobile'] [data-mobile-page-wall][data-mobile-page-reader]:not(:has([data-mobile-focused-view])) [data-project-stage] {
   padding: 0;
 }

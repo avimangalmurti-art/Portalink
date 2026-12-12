@@ -42,6 +42,16 @@ function nodes(tree, includeHidden = false) {
 }
 
 const profileContent = tree => nodes(tree).find(node => node.props?.id === 'profile-content');
+const profileAboutStats = (h, updates = {}) => {
+  const tree = h.render(updates);
+  assert.equal(nodes(tree).some(node => node.type?.name === 'ProfileStats'), false, 'MOBILE header metrics live only in About');
+  nodes(tree).find(node => node.type === 'PlatformGrid').props.onOpenBio();
+  const bio = nodes(h.render(updates)).find(node => node.type === 'ProfileBioSheet');
+  assert.ok(bio, 'The existing About control opens the profile sheet');
+  const stats = nodes(bio.props.profileStats).find(node => node.type?.name === 'ProfileStats');
+  assert.ok(stats, 'About retains the canonical profile metrics');
+  return stats;
+};
 // Raw child slots retain false/null entries and original element identity. Using
 // Children.toArray here would collapse those slots and rewrite element keys.
 const workspaceViewer = tree => {
@@ -311,12 +321,12 @@ test('main-app shared catalogue routes use public density without enabling owner
   }
 });
 
-test('mobile header keeps its Journey choice while hiding counts and links until Portfolio returns', () => {
+test('mobile header keeps its Journey choice and About owns metrics when Portfolio returns', () => {
   const h = profileHarness('', { presentation: 'mobile' });
   const toggle = tree => nodes(tree).find(node => node.type === 'JourneyToggle');
   let tree = h.render();
   assert.equal(toggle(tree).props.view, 'portfolio');
-  assert.equal(nodes(tree).some(node => node.type?.name === 'ProfileStats'), true);
+  assert.equal(nodes(tree).some(node => node.type?.name === 'ProfileStats'), false);
   const identity = nodes(tree).find(node => node.type?.name === 'ProfileIdentityAndLinks');
   assert.equal(identity.props.profileView.type, 'JourneyToggle');
   assert.equal(identity.props.profileView.props, toggle(tree).props);
@@ -342,10 +352,10 @@ test('mobile header keeps its Journey choice while hiding counts and links until
   assert.equal(toggle(tree).props.view, 'portfolio');
   assert.equal(nodes(tree).find(node => node.props?.className === 'profile-compact-header').props['data-expanded'], true);
   const restored = nodes(tree);
-  const stats = restored.find(node => node.type?.name === 'ProfileStats');
+  assert.equal(restored.some(node => node.type?.name === 'ProfileStats'), false);
+  const stats = profileAboutStats(h);
   assert.deepEqual(nodes(stats.type(stats.props)).filter(node => node.props?.className === 'profile-count-control').map(node => node.props.children.at(-1)), ['projects', 'followers', 'following']);
   assert.equal(restored.some(node => node.props?.['data-mobile-profile-links'] !== undefined), true);
-  assert.ok(restored.indexOf(stats) < restored.indexOf(restored.find(node => node.props?.id === 'profile-navigation-tools')));
   openProfileOptions(h);
   assert.equal(toggle(h.render()).props.view, 'portfolio');
 });
@@ -521,7 +531,7 @@ test('mobile Portals header action floats the supplied chooser above the wall an
     for (const reopen of [false, true]) {
       const h = profileHarness('keep=value', { presentation: 'mobile', viewerRole, projects: reorderProjects, props: { mobilePortalsView } });
       let tree = h.render();
-      assert.equal(nodes(tree).some(node => node.type?.name === 'ProfileStats'), h.isOwner, 'Visitor totals are in About; owner header totals remain');
+      assert.equal(nodes(tree).some(node => node.type?.name === 'ProfileStats'), false, 'Owner and visitor totals live only in About');
       openProfileOptions(h);
       if (reopen) {
         openProfileOptions(h);
@@ -632,19 +642,12 @@ test('mobile project lists retain profile identity and tools, and count controls
     assert.equal(wall(tree), undefined);
     const identity = nodes(tree).find(node => node.type?.name === 'ProfileIdentityAndLinks');
     assert.equal(identity.props.profile.id, 'owner');
-    if (h.isOwner) nodes(tree).find(node => node.type?.name === 'ProfileStats').props.onSelect('portals');
-    else nodes(tree).find(node => node.type === 'JourneyToggle').props.portalsButton.props.onClick();
+    nodes(tree).find(node => node.type === 'JourneyToggle').props.portalsButton.props.onClick();
     assert.deepEqual(selectedViews, ['portals']);
     assert.equal(h.navigation.length, 0, 'Nested count must not edit the project URL query');
     openProfileOptions(h);
     tree = h.render();
-    let stats = nodes(tree).find(node => node.type?.name === 'ProfileStats');
-    if (!h.isOwner) {
-      assert.equal(stats, undefined);
-      nodes(tree).find(node => node.type === 'PlatformGrid').props.onOpenBio();
-      const bio = nodes(h.render()).find(node => node.type === 'ProfileBioSheet');
-      stats = nodes(bio.props.profileStats).find(node => node.type?.name === 'ProfileStats');
-    }
+    const stats = profileAboutStats(h);
     for (const view of ['projects', 'followers', 'following']) stats.props.onSelect(view);
     assert.deepEqual(selectedViews, ['portals', 'projects', 'followers', 'following']);
     assert.equal(nodes(tree).some(node => node.props?.['aria-label'] === 'Edit profile'), false);
@@ -700,9 +703,9 @@ test('mobile view switches keep the same expanded profile tools and use one navi
   for (const mobileContent of [undefined, React.createElement('portals'), React.createElement('project'), undefined]) {
     tree = h.render({ mobileContent });
     assert.equal(nodes(tree).find(node => node.props?.className === 'profile-compact-header').props['data-expanded'], true);
-    const stats = nodes(tree).find(node => node.type?.name === 'ProfileStats');
-    stats.props.onSelect('portals');
-    stats.props.onSelect('projects');
+    nodes(tree).find(node => node.type === 'JourneyToggle').props.portalsButton.props.onClick();
+    const stats = profileAboutStats(h, { mobileContent });
+    nodes(stats.type(stats.props)).find(node => node.type === 'button').props.onClick();
   }
   assert.deepEqual(selected, ['portals', 'projects', 'portals', 'projects', 'portals', 'projects', 'portals', 'projects']);
   assert.equal(h.navigation.length, 0);
@@ -925,7 +928,7 @@ test('mobile profile keeps links and visitor controls visible without duplicate 
     const visitorActions = nodes(tree).filter(node => node.props?.['data-profile-visitor-actions'] !== undefined);
     assert.equal(visitorActions.length, viewerRole === 'owner' ? 0 : 1);
     const summary = nodes(tree).find(node => node.props?.className === 'mobile-profile-summary');
-    assert.equal(Boolean(summary), viewerRole === 'owner');
+    assert.equal(summary, undefined, 'All mobile roles keep profile metrics solely in About');
     if (viewerRole !== 'owner') {
       const actionBar = nodes(tree).find(node => node.props?.className === 'mobile-profile-action-bar');
       assert.equal(nodes(actionBar).filter(node => node.props?.['data-profile-visitor-actions'] !== undefined).length, 0, 'The leading action bar contains Back only.');
@@ -1546,12 +1549,11 @@ test('main-platform visitors can open public connection lists and private or sha
       openProfileOptions(h);
       let stats = nodes(h.render()).find(node => node.type?.name === 'ProfileStats');
       if (options.isSharedView) { assert.equal(stats, undefined); continue; }
-      if (presentation === 'mobile' && !h.isOwner) {
-        assert.equal(stats, undefined, 'Visitor connection totals are absent from the header');
-        nodes(h.render()).find(node => node.type === 'PlatformGrid').props.onOpenBio();
+      if (presentation === 'mobile') {
+        assert.equal(stats, undefined, 'Mobile connection totals are absent from the header');
+        stats = profileAboutStats(h);
         const bio = nodes(h.render()).find(node => node.type === 'ProfileBioSheet');
         assert.equal(bio.props.canEdit, false);
-        stats = nodes(bio.props.profileStats).find(node => node.type?.name === 'ProfileStats');
       }
       assert.equal(stats.props.activeView, options.viewerRole === 'guest' ? 'projects' : 'followers');
       const controls = nodes(stats.type(stats.props)).filter(node => node.props?.className === 'profile-count-control');
@@ -1613,10 +1615,10 @@ test('profile headers keep Bio behind its control and use Portals consistently o
     assert.equal(nodes(copy).some(node => node.props?.children === 'Jolly Good'), false);
     assert.equal(nodes(copy).some(node => node.props?.children === profile.headline), false);
     const stats = nodes(tree).find(node => node.type?.name === 'ProfileStats');
-    assert.equal(Boolean(stats), !isSharedView && (presentation !== 'mobile' || viewerRole === 'owner'), 'Shared and mobile visitor headers omit counts; owner and WEB totals remain');
+    assert.equal(Boolean(stats), !isSharedView && presentation === 'web', 'Mobile and shared headers omit counts; WEB totals remain');
     if (stats) {
       const controls = nodes(stats.type(stats.props)).filter(node => node.props?.className === 'profile-count-control');
-      assert.equal(controls[1].props.children.at(-1), presentation === 'mobile' ? 'followers' : 'portal');
+      assert.equal(controls[1].props.children.at(-1), 'portal');
     }
   }
   const { ProfileCollectionGrid } = compile('../src/components/profile/ProfileCollectionGrid.tsx', name => name.endsWith('/usePresentation') ? {usePresentation:()=> 'web'} : name === 'react' ? React : name === '../../app/routes' ? routes : name.endsWith('/portalHierarchy') ? portalHierarchy : name.endsWith('/categoryIcons') ? { getCategoryIcon: () => 'category-icon' } : placeholder);

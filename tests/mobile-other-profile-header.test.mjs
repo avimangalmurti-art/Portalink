@@ -343,6 +343,25 @@ test('contact, About counts and density retain their existing callbacks below th
   restored.props.onChange(2); assert.deepEqual(h.densityCalls, [2]);
 });
 
+test('mobile profile metrics appear only in About for owner, visitor and guest catalogues', () => {
+  for (const viewerRole of ['owner', 'visitor', 'guest']) {
+    const h = fixture({ viewerRole, connectionCounts: { followers: 7, following: 11 } });
+    h.profile.projects = [{ id: 'published-one' }, { id: 'published-two' }];
+    const initial = h.all();
+    assert.equal(initial.some(node => node.type?.name === 'ProfileStats'), false, 'Catalogue headers have no duplicate metric group');
+    assert.equal(initial.some(node => hasClass(node, 'mobile-profile-summary')), false, 'No empty summary row remains above profile links');
+    initial.find(node => node.type === 'PlatformGrid').props.onOpenBio();
+    const withAbout = h.all();
+    assert.equal(withAbout.some(node => node.type?.name === 'ProfileStats'), false, 'Opening About does not restore metrics to the header');
+    const bio = withAbout.find(node => node.type === 'ProfileBioSheet');
+    const controls = h.nodes(bio.props.profileStats).filter(node => hasClass(node, 'profile-count-control'));
+    assert.deepEqual(controls.map(text), ['2 projects', '7 followers', '11 following']);
+    assert.deepEqual(controls.map(node => node.type), viewerRole === 'guest' ? ['button', 'span', 'span'] : ['button', 'button', 'button']);
+    bio.props.onClose();
+    assert.equal(h.all().some(node => node.type?.name === 'ProfileStats' || node.type === 'ProfileBioSheet'), false);
+  }
+});
+
 test('mobile About shows canonical totals, dismisses for existing destinations and resets retained Timeline selection for Projects', () => {
   for (const viewerRole of ['owner', 'visitor']) for (const destination of ['projects', 'followers', 'following']) {
     const leftTimeline = [];

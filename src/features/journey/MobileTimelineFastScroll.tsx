@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState, type RefObject } from 'react';
 import { usePresentation } from '../../presentation/usePresentation';
 import { useMobileScreenActive } from '../../presentation/mobile/MobileBackNavigation';
-import { timelinePointerProgress, timelineScrollProgress, timelineScrollRange, timelineScrollTarget, type TimelineScrollRange } from './timelineFastScrollGeometry';
+import { timelinePointerProgress, timelineScrollProgress, timelineScrollRange, timelineScrollTarget, timelineWaveScale, type TimelineScrollRange } from './timelineFastScrollGeometry';
 import './timeline-fast-scroll.css';
 
 type Props = {
@@ -21,6 +21,7 @@ type Controller = {
   key: (event: React.KeyboardEvent<HTMLDivElement>) => void;
 };
 const THUMB_HEIGHT = 28;
+const TICK_COUNT = 41;
 const inactive = '[hidden], [inert], [aria-hidden="true"], .screen-exit, [data-mobile-screen-retained]';
 
 /** A touch scrubber for the existing Timeline scroller, never another scrollport. */
@@ -52,7 +53,8 @@ export function MobileTimelineFastScroll({ enabled, paused = false, rootRef, too
     const observe = (element: HTMLElement) => {
       if (!observed.has(element)) { observed.add(element); observer?.observe(element); }
     };
-    let gesture: { id: number; target: HTMLDivElement; geometry: Geometry; grabOffset: number } | null = null;
+    let gesture: { id: number; target: HTMLDivElement; geometry: Geometry; grabOffset: number;
+      clientY: number; ticks: HTMLElement[]; thumb: HTMLElement | null } | null = null;
     const announce = (next: boolean) => {
       if (reported === next) return;
       reported = next;
@@ -62,6 +64,8 @@ export function MobileTimelineFastScroll({ enabled, paused = false, rootRef, too
       const previous = gesture;
       gesture = null;
       if (!previous) return;
+      for (const tick of previous.ticks) tick.style.removeProperty('--timeline-tick-scale');
+      previous.thumb?.style.removeProperty('--timeline-tick-scale');
       setDragging(false);
       // Losing a captured pointer (including after DOM removal) is harmless.
       try {
@@ -87,13 +91,23 @@ export function MobileTimelineFastScroll({ enabled, paused = false, rootRef, too
         && previous.progress === next.progress && previous.rootId === next.rootId ? previous : next);
       announce(true);
     };
+    const paintWave = () => {
+      if (!gesture) return;
+      const { geometry: current, clientY, ticks, thumb } = gesture;
+      // Follow the raw finger position, independently of where it grabbed the
+      // scroll thumb. Transform-only paint shares the existing animation frame.
+      const center = timelinePointerProgress(clientY, current.top, current.height, THUMB_HEIGHT) * (TICK_COUNT - 1);
+      ticks.forEach((tick, index) => tick.style.setProperty('--timeline-tick-scale', String(timelineWaveScale(index, center))));
+      thumb?.style.setProperty('--timeline-tick-scale', String(timelineWaveScale(
+        timelineScrollProgress(current.scroller.scrollTop, current.range) * (TICK_COUNT - 1), center)));
+    };
     const measure = () => {
       if (frame) cancelAnimationFrame(frame);
       frame = 0;
       if (blocked()) { hide(); return; }
       // A changing sticky header must not move the control from under a held
       // finger. The same track and bounded range own the entire gesture.
-      if (gesture) { publish(gesture.geometry); return; }
+      if (gesture) { publish(gesture.geometry); paintWave(); return; }
       let owner: HTMLElement | null = null;
       const clips: HTMLElement[] = [];
       for (let parent = root.parentElement; parent && parent !== document.body && parent !== document.documentElement; parent = parent.parentElement) {
@@ -146,6 +160,7 @@ export function MobileTimelineFastScroll({ enabled, paused = false, rootRef, too
     };
     const position = (clientY: number) => {
       if (!gesture) return;
+      gesture.clientY = clientY;
       const { geometry: current, grabOffset } = gesture;
       write(timelinePointerProgress(clientY, current.top, current.height, THUMB_HEIGHT, grabOffset), current);
     };
@@ -159,7 +174,9 @@ export function MobileTimelineFastScroll({ enabled, paused = false, rootRef, too
         const onThumb = event.clientY >= thumbTop && event.clientY <= thumbTop + THUMB_HEIGHT;
         event.preventDefault(); event.stopPropagation();
         event.currentTarget.focus({ preventScroll: true });
-        gesture = { id: event.pointerId, target: event.currentTarget, geometry: current, grabOffset: onThumb ? event.clientY - thumbTop : THUMB_HEIGHT / 2 };
+        gesture = { id: event.pointerId, target: event.currentTarget, geometry: current, grabOffset: onThumb ? event.clientY - thumbTop : THUMB_HEIGHT / 2,
+          clientY: event.clientY, ticks: [...event.currentTarget.querySelectorAll<HTMLElement>('.mobile-timeline-fast-scroll-ticks > i')],
+          thumb: event.currentTarget.querySelector<HTMLElement>('.mobile-timeline-fast-scroll-thumb') };
         try { event.currentTarget.setPointerCapture(event.pointerId); }
         catch { finish(); return; }
         setDragging(true);
@@ -235,7 +252,7 @@ export function MobileTimelineFastScroll({ enabled, paused = false, rootRef, too
     onPointerDown={event => control.current?.down(event)} onPointerMove={event => control.current?.move(event)}
     onPointerUp={event => control.current?.up(event)} onPointerCancel={event => control.current?.up(event)}
     onLostPointerCapture={event => control.current?.up(event)} onKeyDown={event => control.current?.key(event)}>
-    <span className="mobile-timeline-fast-scroll-ticks" aria-hidden="true">{Array.from({ length: 41 }, (_, index) => <i key={index} data-major={index % 5 === 0 || undefined} style={{ top: `${index * 2.5}%` }} />)}</span>
+    <span className="mobile-timeline-fast-scroll-ticks" aria-hidden="true">{Array.from({ length: TICK_COUNT }, (_, index) => <i key={index} style={{ top: `${index * 100 / (TICK_COUNT - 1)}%` }} />)}</span>
     <span className="mobile-timeline-fast-scroll-thumb" aria-hidden="true" style={{ top: view.progress * (view.height - THUMB_HEIGHT) }} />
   </div>;
 }

@@ -19,6 +19,27 @@
 .journey-entry[data-has-options] .journey-entry-copy { padding-right: 38px; }
 /* The old mobile rail drew a second divider inside its copy column. */
 #root .codex-shell[data-presentation='mobile'] .journey-view[data-timeline-order] .journey-list .journey-entry .journey-entry-copy { padding-bottom: 0; border-bottom: 0; }
+/* Give project titles more room while retaining the rail and full dates. */
+#root .codex-shell[data-presentation='mobile'] .journey-view[data-timeline-order] .journey-entry {
+  grid-template-columns: minmax(48px, max-content) minmax(0, 1fr); column-gap: 8px;
+}
+#root .codex-shell[data-presentation='mobile'] .journey-view[data-timeline-order] .journey-date { white-space: nowrap; }
+#root .codex-shell[data-presentation='mobile'] .journey-view[data-timeline-order] .journey-entry[data-has-options] .journey-entry-copy { padding-right: 34px; }
+#root .codex-shell[data-presentation='mobile'] .journey-view[data-timeline-order] .journey-entry-metadata {
+  display: flex; align-items: center; gap: 10px; min-width: 0;
+}
+#root .codex-shell[data-presentation='mobile'] .journey-view[data-timeline-order] .journey-entry-metadata .journey-portal {
+  flex: 0 1 auto; min-width: 0; margin-top: 0;
+}
+#root .codex-shell[data-presentation='mobile'] .journey-entry-metadata .journey-popularity {
+  display: inline-flex; flex: none; align-items: center; gap: 6px;
+  font-size: 13px; line-height: 1.5; color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+#root .codex-shell[data-presentation='mobile'] .journey-pair-empty { margin-top: 8px; }
+#root .codex-shell[data-presentation='mobile'] .journey-pair-empty p + p {
+  max-width: 36ch; margin-top: 8px; color: var(--text-secondary); font-size: 14px; line-height: 1.5;
+}
+#root .codex-shell[data-presentation='mobile'] .journey-pair-empty .journey-pair-start { min-height: 44px; margin-top: 16px; }
 .journey-text-action { color: var(--accent-text); min-height: 44px; text-align: left; font-size: var(--type-footnote-size); font-weight: 500; }
 .journey-first { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; min-height: 180px; width: min(100%, 280px); border: 1px dashed var(--hairline-strong); border-radius: 14px; font-size: var(--type-callout-size); }
 .journey-first span { font-size: 28px; }

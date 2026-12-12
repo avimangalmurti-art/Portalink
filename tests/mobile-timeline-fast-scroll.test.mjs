@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { sourceModule } from './helpers/source-module.mjs';
 
-const { timelineScrollRange, timelineScrollProgress, timelineScrollTarget, timelinePointerProgress } = sourceModule('src/features/journey/timelineFastScrollGeometry.ts');
+const { timelineScrollRange, timelineScrollProgress, timelineScrollTarget, timelinePointerProgress, timelineWaveScale } = sourceModule('src/features/journey/timelineFastScrollGeometry.ts');
 
 test('document Timeline scrolling stays between the profile top and final content, inside native limits', () => {
   const range = timelineScrollRange({ scrollTop: 600, maximum: 8000, scopeTop: -600, contentBottom: 5400, viewportTop: 180, viewportBottom: 820 });
@@ -59,4 +59,29 @@ test('long Timelines map continuous forward and reverse movements monotonically 
   assert.equal(timelineScrollTarget(1.7, range), 250120);
   assert.equal(timelineScrollProgress(-100, range), 0);
   assert.equal(timelineScrollProgress(900000, range), 1);
+});
+
+test('the Timeline wave has one symmetric peak, a smooth four-tick taper and a flat baseline outside it', () => {
+  const centre = 18.25;
+  assert.equal(timelineWaveScale(centre, centre), 3.5);
+  assert.ok(Math.abs(timelineWaveScale(centre + 2, centre) - 2.25) < 1e-12);
+  for (const distance of [.25, .75, 1, 1.5, 2, 3, 3.75, 4, 5]) {
+    assert.ok(Math.abs(timelineWaveScale(centre - distance, centre) - timelineWaveScale(centre + distance, centre)) < 1e-12, `Symmetric at distance ${distance}`);
+  }
+  assert.equal(timelineWaveScale(centre - 4, centre), 1);
+  assert.equal(timelineWaveScale(centre + 4, centre), 1);
+  assert.equal(timelineWaveScale(0, centre), 1);
+  assert.equal(timelineWaveScale(40, centre), 1);
+  assert.ok(timelineWaveScale(centre + 3.9999, centre) - 1 < 1e-7, 'The wave meets its baseline continuously at the edge');
+});
+
+test('fractional finger positions move the peak continuously instead of snapping between tick indices', () => {
+  const values = Array.from({ length: 101 }, (_, index) => timelineWaveScale(20, 20 + index / 100));
+  assert.equal(values[0], 3.5);
+  assert.ok(values.every((value, index) => value >= 1 && value <= 3.5 && (!index || value < values[index - 1])), 'A tick smoothly shortens as the fractional centre moves away');
+  assert.ok(values.slice(1).every((value, index) => Math.abs(value - values[index]) < .01), 'One-hundredth-tick movement cannot cause a discrete length jump');
+  assert.ok(timelineWaveScale(20, 20.25) > timelineWaveScale(21, 20.25));
+  assert.ok(timelineWaveScale(21, 20.75) > timelineWaveScale(20, 20.75));
+  assert.equal(timelineWaveScale(0, 0), 3.5);
+  assert.equal(timelineWaveScale(40, 40), 3.5);
 });

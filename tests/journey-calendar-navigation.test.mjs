@@ -346,7 +346,7 @@ for (const presentation of ['mobile', 'web']) {
 }
 
 
-test('mobile Timeline has four view buttons and no creation actions for owner or visitor', () => {
+test('mobile Timeline toolbar has four view buttons without adding creation actions to the list', () => {
  const h=viewHarness({profile:{...profile,projects:[]},owner:true,presentation:'mobile',onOpen(){},onAdd:()=>assert.fail('unexpected create'),onPair:()=>assert.fail('unexpected pair')});
  const toolbar=h.nodes.find(node=>node.props.className==='journey-toolbar');
  const controls=nodes(toolbar).filter(node=>node.type==='button');
@@ -394,8 +394,81 @@ test('Popular shows authorized open counts only while selected',async()=>{
  assert.equal(h.nodes.some(n=>n.props.className==='journey-popularity'),false);await new Promise(setImmediate);h.update({});
  h.nodes.find(n=>n.type==='button'&&text(n)==='Popular').props.onClick();
  assert.deepEqual(h.nodes.filter(n=>n.props.className==='journey-popularity').map(n=>text(n).trim()),['50','5','5','0']);
+ assert.ok(yearSections(h).every(group=>!nodes(group).some(node=>node.type==='h2')),'MOBILE Popular does not repeat its selected filter as a large heading');
+ assert.deepEqual(yearSections(h).map(group=>group.props['aria-label']),['Popular'],'The heading-free mobile group retains a meaningful accessible name');
+ assert.equal(h.nodes.some(node=>node.props.className==='journey-year-count'),false,'The unscoped overall count is omitted in Popular');
+ assert.equal(h.nodes.some(node=>node.props.className==='journey-popular-heading'),false,'Opens no longer consume the project title row');
+ for(const row of timelineRows(h)){
+   const copy=nodes(row).find(node=>node.props.className==='journey-entry-copy');
+   const [title,metadata]=React.Children.toArray(copy.props.children);
+   assert.equal(title.props.className,'journey-title');
+   assert.equal(metadata.props.className,'journey-entry-metadata');
+   const [portal,opens]=React.Children.toArray(metadata.props.children);
+   assert.equal(portal.props.className,'journey-portal');assert.equal(opens.props.className,'journey-popularity');
+   assert.match(opens.props['aria-label'],/^\d+ project opens?$/);
+ }
  h.nodes.find(n=>n.type==='button'&&text(n)==='Oldest').props.onClick();assert.equal(h.nodes.some(n=>n.props.className==='journey-popularity'),false);
+ assert.ok(yearSections(h).every(group=>nodes(group).some(node=>node.type==='h2')),'Year headings and year-scoped counts return for dated ordering');
+ assert.equal(h.nodes.filter(node=>node.props.className==='journey-year-count').length,4);
  h.update({owner:false});assert.equal(h.nodes.some(n=>n.props.className==='journey-popularity'),false);h.dispose();
+});
+
+test('WEB keeps its existing heading, overall count and direct title/portal row markup',()=>{
+ const h=viewHarness({profile:{...profile,projects:[project('older','2020-01-01'),project('newer','2026-01-01')]},owner:true,presentation:'web',timelineReturn:{order:'popular'},onOpen(){}});
+ assert.equal(text(h.nodes.find(node=>node.type==='h2')).trim().replace(/\s+/g,' '),'Popular 2 projects');
+ assert.equal(h.nodes.some(node=>node.props.className==='journey-entry-metadata'),false);
+ assert.equal(h.nodes.some(node=>node.props.className==='journey-popularity'),false);
+ for(const row of timelineRows(h)){
+   const copy=nodes(row).find(node=>node.props.className==='journey-entry-copy');
+   assert.deepEqual(React.Children.toArray(copy.props.children).map(node=>node.props.className),['journey-title','journey-portal']);
+ }
+ h.dispose();
+});
+
+test('empty MOBILE Then/Now explains pairs and opens only the existing owner creation flow',()=>{
+ for(const owner of [true,false])for(const canPair of [true,false]){
+   let opened=0;
+   const h=viewHarness({profile,owner,presentation:'mobile',onOpen(){},onPair:canPair?()=>opened++:undefined});
+   assert.equal(h.nodes.some(node=>node.props.className==='journey-pair-empty'),false,'The empty explanation belongs only to the explicit Then/Now view');
+   sortButton(h,'Then/Now').props.onClick();h.frames();
+   const empty=h.nodes.find(node=>node.props.className==='journey-pair-empty');assert.ok(empty);
+   assert.match(text(empty),/No Then\/Now pairs yet/);
+   assert.ok(text(empty).includes(owner?'Pair two projects to show how your work has changed over time.':'Then/Now pairs show how this creator’s work has changed over time.'),'The explanation describes the owner action or read-only creator view truthfully');
+   const action=sortButton(h,'Create a pair');assert.equal(Boolean(action),owner&&canPair);
+   if(action){assert.equal(action.props['aria-haspopup'],'dialog');assert.equal(action.props.onClick!==undefined,true);action.props.onClick();assert.equal(opened,1);}
+   else assert.equal(opened,0,'Read-only viewers and unavailable callbacks never gain a creation action');
+   h.update({active:false});assert.equal(sortButton(h,'Create a pair'),undefined,'Retained inactive views cannot invoke creation');
+   h.dispose();
+ }
+});
+
+test('an owner-only pair-order error cannot leave a read-only Then/Now empty view blank',()=>{
+ const message='The owner pair order could not be saved';
+ for(const owner of [true,false]){
+   const h=componentHarness('src/features/journey/JourneyView.tsx','JourneyView',{profile,owner,presentation:'mobile',onOpen(){},onPair:()=>assert.fail('Read-only state cannot open owner creation')},{'./useTimelinePairs':{useTimelinePairs:()=>({pairs:[],error:'',orderError:message,loading:false})}});
+   sortButton(h,'Then/Now').props.onClick();h.frames();
+   const empty=h.nodes.find(node=>node.props.className==='journey-pair-empty');
+   assert.equal(Boolean(empty),!owner,'Only the owner sees an actionable order error instead of empty-state copy');
+   assert.equal(text(h.tree).includes(message),owner,'The owner-only failure is not disclosed to read-only viewers');
+   assert.equal(sortButton(h,'Create a pair'),undefined,'Neither the failing owner state nor a read-only viewer gets the creation action');
+   if(!owner){assert.match(text(empty),/No Then\/Now pairs yet/);assert.match(text(empty),/this creator’s work/);}
+   h.dispose();
+ }
+});
+
+test('Then/Now loading and errors retain their existing status instead of advertising an empty creation state',()=>{
+ let pairState={pairs:[],error:'',orderError:'',loading:true};let opened=0;
+ const h=componentHarness('src/features/journey/JourneyView.tsx','JourneyView',{profile,owner:true,presentation:'mobile',onOpen(){},onPair:()=>opened++},{'./useTimelinePairs':{useTimelinePairs:()=>pairState}});
+ sortButton(h,'Then/Now').props.onClick();h.frames();
+ const assertNoEmpty=()=>{assert.equal(h.nodes.some(node=>node.props.className==='journey-pair-empty'),false);assert.equal(sortButton(h,'Create a pair'),undefined);};
+ assertNoEmpty();assert.match(text(h.tree),/Loading Then\/Now pairs/);
+ pairState={...pairState,loading:false,error:'Pairs could not be loaded'};h.update({});assertNoEmpty();assert.match(text(h.tree),/Pairs could not be loaded/);
+ pairState={...pairState,error:'',orderError:'Pair order could not be saved'};h.update({});assertNoEmpty();assert.match(text(h.tree),/Pair order could not be saved/);
+ pairState={...pairState,orderError:''};h.update({});assert.ok(sortButton(h,'Create a pair'));assert.equal(opened,0,'Resolving status only exposes the existing action; it never invokes it');
+ h.dispose();
+ const web=viewHarness({profile,owner:true,presentation:'web',onOpen(){},onPair:()=>opened++});
+ assert.equal(web.nodes.some(node=>node.props.className==='journey-pair-empty'),false);assert.equal(sortButton(web,'Create a pair'),undefined);
+ const original=sortButton(web,'Choose a Then/Now pair');assert.ok(original);original.props.onClick();assert.equal(opened,1,'WEB retains its original pair action');web.dispose();
 });
 
 test('Then/Now filters out ordinary Timeline entries and another view restores them', () => {
@@ -495,6 +568,7 @@ test('mobile owners can edit the specific pair while visitors and desktop keep t
  const reorder=()=>sortButton(h,'Reorder pairs');
  assert.equal(reorder(),undefined);
  sortButton(h,'Then/Now').props.onClick();
+ assert.equal(sortButton(h,'Create a pair'),undefined,'Existing nonempty pairs do not advertise the empty-state action');
  assert.equal(reorder().props['aria-haspopup'],'dialog');
  reorder().props.onClick({currentTarget:{focus:options=>focus.push(options.preventScroll)}});
  assert.ok(h.nodes.some(node=>node.props.saveOrder===saveOrder));

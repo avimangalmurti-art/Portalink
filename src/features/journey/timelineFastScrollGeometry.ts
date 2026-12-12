@@ -25,3 +25,9 @@ export function timelinePointerProgress(clientY: number, trackTop: number, track
   const travel = trackHeight - thumbHeight;
   return travel > 0 ? clamp((clientY - trackTop - grabOffset) / travel, 0, 1) : 0;
 }
+
+/** A continuous local wave, with an equal baseline beyond four nearby ticks. */
+export function timelineWaveScale(tick: number, center: number): number {
+  const distance = Math.abs(tick - center);
+  return distance < 4 ? 1 + 2.5 * (1 + Math.cos(Math.PI * distance / 4)) / 2 : 1;
+}

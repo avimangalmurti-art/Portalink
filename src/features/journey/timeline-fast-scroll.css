@@ -44,12 +44,8 @@
   height: 1px;
   background: currentColor;
   opacity: .38;
-  transform: translateY(-.5px);
-}
-
-#root .codex-shell[data-presentation='mobile'] .mobile-timeline-fast-scroll-ticks > i[data-major] {
-  width: 16px;
-  opacity: .6;
+  transform: translateY(-.5px) scaleX(var(--timeline-tick-scale, 1));
+  transform-origin: left center;
 }
 
 #root .codex-shell[data-presentation='mobile'] .mobile-timeline-fast-scroll-thumb {
@@ -64,11 +60,13 @@
   content: '';
   position: absolute;
   top: 12px;
-  left: 0;
-  width: 28px;
+  left: 2px;
+  width: 8px;
   height: 3px;
   border-radius: 2px;
   background: currentColor;
+  transform: scaleX(var(--timeline-tick-scale, 1));
+  transform-origin: left center;
 }
 
 #root .codex-shell[data-presentation='web'] .mobile-timeline-fast-scroll { display: none; }

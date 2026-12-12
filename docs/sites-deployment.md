@@ -1,3 +1,7 @@
+## 2026-12-11 — Authorized pending MOBILE release preparation
+
+User approved Timeline polish and publishing all pending chat changes: reader top whitespace, About-only shaped metrics, travelling rail wave and improved mobile Timeline metadata/headings/Then/Now empty state. Earlier live4 reader changes are preserved. Source is being recorded in open draft [PR256](https://github.com/avimangalmurti-art/Portalink/pull/256) before packaging/publication. Exact-source checks, configured build, archive review and anonymous postflight are required; current live remains Sites4/b70142c6 until native deployment succeeds. Existing Site/audience/environment/worker/D1/backend remain; no SQL or native release is part of this change. See current handoff for browser evidence and phone-test limits.
+
 ## 2026-12-11 — Current live: all four MOBILE chat changes, Sites 4
 
 Published [Portalink](https://portalinknetworks.com/) from exact GitHub source `b70142c69109ee33bc80f8b5e18cc4e7926b3916` in open draft [PR256](https://github.com/avimangalmurti-art/Portalink/pull/256). Includes fluid reader resizing, reference-style Timeline filters, controls including Back remaining hidden until a single tap, and interactive centre swipe Back. Isolated branch `codex/mobile-reader-fluid-resizer-20261211`; WEB preserved. Main integration remains separate.
