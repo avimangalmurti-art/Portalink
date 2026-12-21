@@ -55,7 +55,7 @@
   height: 100%;
   min-height: 0;
 }
-#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] .mobile-focused-page-track[data-settling='true'] { transition: transform 180ms ease-out; }
+#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] .mobile-focused-page-track[data-settling='true'] { transition: transform var(--m-base) var(--m-enter); }
 #root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] .mobile-focused-page-track[data-dragging='true'] { will-change: transform; }
 #root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] .mobile-focused-page-active > ol { height: 100%; min-height: 0; overflow: hidden; }
 #root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] .mobile-focused-page-preview {
@@ -89,7 +89,7 @@
   border-radius: 0;
 }
 
-#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] .mobile-focused-page-chrome { transition: opacity 140ms ease; }
+#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] .mobile-focused-page-chrome { transition: opacity var(--m-base) var(--m-enter); }
 #root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell][data-controls-hidden='true'] .mobile-focused-page-chrome { opacity: 0; visibility: hidden; pointer-events: none; }
 #root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] .mobile-focused-page-header {
   position: absolute;
