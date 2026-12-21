@@ -1,6 +1,8 @@
 import { supabaseTimelinePairService } from './timelinePairsService';
 import { validContactEmail } from '../../features/employer/employer';
 import { profileSharing } from './profileSharing';
+import { profileReporting } from './profileReporting';
+import { readBlockedProfileIds, assertProfileBlockReadCurrent } from './profileBlockVisibility';
 import { mergeProjectDesign, saveProjectCreationDetails, saveProjectJourneyDetails } from './projectCreationDetails';
 import { hydrateProjects, throwProfileError, supabaseProfileReadService } from './contentReaders';
 import type { ProfileRow, CategoryRow, ProjectRow, AttachmentRow } from './contentReaders';
@@ -102,6 +104,7 @@ export const supabaseProfileService: ProfileService = {
   ...supabaseProfileReadService,
   ...supabaseTimelinePairService,
   ...profileSharing,
+  ...profileReporting,
 
   async updateProjectGridLayout(profileId, columns) {
     if (!Number.isInteger(columns) || columns < MIN_PROJECT_GRID_COLUMNS || columns > MAX_PROJECT_GRID_COLUMNS) {
@@ -847,20 +850,36 @@ async function discoveryContext(scope: 'global' | 'home' = 'global', cursor?: Pr
   const accountId = authData.session?.user.is_anonymous ? null : authData.session?.user.id ?? null;
   if (!accountId) throw new Error('Create an account or sign in to explore Portalink.');
 
-  const pageRequest = readFeedPage('global', cursor, scope === 'home' ? 30 : 120);
+  const blockedRequest = readBlockedProfileIds();
+  const pageSize = scope === 'home' ? 30 : 120;
+  const pageRequest = Promise.all([readFeedPage('global', cursor, pageSize), blockedRequest]).then(async ([first, blocked]) => {
+    let page = first;
+    const seen = new Set<string>();
+    // A page containing only blocked work must not hide later permitted work.
+    while (page && page.rows.length > 0 && page.rows.every(row => blocked.has(row.creator.id)) && page.nextCursor) {
+      assertProfileBlockReadCurrent(blocked);
+      const key = `${page.nextCursor.publishedAt}:${page.nextCursor.id}`;
+      if (seen.has(key)) throw new Error('Projects could not be loaded. Please try again.');
+      seen.add(key);
+      page = await readFeedPage('global', page.nextCursor, pageSize);
+    }
+    assertProfileBlockReadCurrent(blocked);
+    return page ? { ...page, rows: page.rows.filter(row => !blocked.has(row.creator.id)) } : null;
+  });
   // Home covers can prepare as soon as their public page arrives, while the
   // account's independent ranking reads are still travelling. Capture failures
   // now; the usual account checks still run before the prepared page is consumed.
   const preparedHomeRequest = scope === 'home' ? pageRequest
     .then(page => page ? feedViews(page.rows, true) : null)
     .then(views => ({ views }), (error: unknown) => ({ error })) : null;
-  const [viewerRow, followResult, engagementResult, signalResult, preferenceResult, page] = await Promise.all([
+  const [viewerRow, followResult, engagementResult, signalResult, preferenceResult, page, blocked] = await Promise.all([
     client.from('profiles').select('id,location').eq('account_id', accountId).maybeSingle(),
     client.from('profile_follows').select('target_profile_id').eq('follower_account_id', accountId).eq('status', 'following'),
     client.from('project_engagement').select('project_id,kind,created_at').eq('account_id', accountId).in('kind', ['like', 'save']),
     client.from('discovery_signals').select('topic_key,interest_weight,curiosity_weight,last_interest_at,last_curiosity_at').eq('account_id', accountId),
     client.from('discovery_preferences').select('home_mode').eq('account_id', accountId).maybeSingle(),
     pageRequest,
+    blockedRequest,
   ]);
   if (viewerRow.error) throw new Error(viewerRow.error.message);
   if (followResult.error) throw new Error(followResult.error.message);
@@ -876,7 +895,8 @@ async function discoveryContext(scope: 'global' | 'home' = 'global', cursor?: Pr
     : await latestProjectIds(120);
   const preparedHome = preparedHomeRequest ? await preparedHomeRequest : null;
   if (preparedHome && 'error' in preparedHome) throw preparedHome.error;
-  const availableProjects = page ? preparedHome?.views ?? await feedViews(page.rows, scope === 'home') : await projectViewsForIds(projectIds);
+  const availableProjects = (page ? preparedHome?.views ?? await feedViews(page.rows, scope === 'home') : await projectViewsForIds(projectIds))
+    .filter(view => !blocked.has(view.creator.id));
   // Ranking only needs identity and location. Reloading the complete portfolio
   // here would repeat projects, attachments and signing after the feed is ready.
   const explicitSignals: DiscoverySignal[] = signalResult.error ? [] : ((signalResult.data ?? []) as unknown as Array<{
@@ -892,9 +912,11 @@ async function discoveryContext(scope: 'global' | 'home' = 'global', cursor?: Pr
     lastInterestAt: row.last_interest_at,
     lastCuriosityAt: row.last_curiosity_at,
   }));
+  assertProfileBlockReadCurrent(blocked);
   return {
+    blocked,
     availableProjects,
-    feedRows: page?.rows ?? null,
+    feedRows: page?.rows.filter(row => !blocked.has(row.creator.id)) ?? null,
     nextCursor: page?.nextCursor ?? null,
     homeMode: preferenceResult.error ? fallbackHomeFeedMode : asHomeFeedMode((preferenceResult.data as unknown as { home_mode?: string } | null)?.home_mode),
     sphere: buildUserContentSphere({
@@ -940,6 +962,7 @@ export const supabaseDiscoveryService: DiscoveryService = {
     const hydrated = new Map((await feedViews(context.feedRows.filter((row) => ids.has(row.project.id)), true))
       .map((view) => [view.project.id, view]));
     const withCovers = (views: typeof sections.yourWorld) => views.map((view) => ({ ...view, ...hydrated.get(view.project.id) }));
+    assertProfileBlockReadCurrent(context.blocked);
     return { ...sections, yourWorld: withCovers(sections.yourWorld), adjacent: withCovers(sections.adjacent), outside: withCovers(sections.outside) };
   },
   async recordProjectSignal(projectId, kind) {
@@ -960,6 +983,7 @@ export const supabaseDiscoveryService: DiscoveryService = {
   },
   async listLocationProjects(locationId) {
     await requireDirectoryAccount();
+    const blocked = await readBlockedProfileIds();
     const city = await locationDirectory.resolve(locationId);
     if (!city) return [];
     const profileIds: string[] = [];
@@ -970,37 +994,47 @@ export const supabaseDiscoveryService: DiscoveryService = {
       const { data, error } = await query;
       if (error) throw new Error(error.message);
       const rows = (data ?? []) as unknown as Array<Pick<ProfileRow, 'id' | 'location'>>;
-      profileIds.push(...rows.filter(row => city.legacy ? creatorLocationMatches(row.location, city.name) : profileMatchesPlace(row.location, city)).map(row => row.id));
+      profileIds.push(...rows.filter(row => !blocked.has(row.id) && (city.legacy ? creatorLocationMatches(row.location, city.name) : profileMatchesPlace(row.location, city))).map(row => row.id));
       if (rows.length < 500) break;
       after = rows[rows.length - 1].id;
     }
     const projectIds = await projectIdsForProfiles(profileIds);
-    return projectViewsForIds(projectIds);
+    const views = await projectViewsForIds(projectIds);
+    assertProfileBlockReadCurrent(blocked);
+    return views.filter(view => !blocked.has(view.creator.id));
   },
   async listAccountsToExplore(): Promise<FeedCreator[]> {
     await requireDirectoryAccount();
-    const { data, error } = await requireSupabase()
+    const blocked = await readBlockedProfileIds();
+    let query = requireSupabase()
       .from('profiles')
       .select('id,name,headline,avatar_url,location')
       .eq('is_private', false)
       .order('created_at', { ascending: false })
       .limit(20);
+    if (blocked.size) query = query.not('id', 'in', `(${[...blocked].join(',')})`);
+    const { data, error } = await query;
     if (error) throwProfileError(error, 'Creators could not be loaded.');
+    assertProfileBlockReadCurrent(blocked);
     return ((data ?? []) as unknown as Array<Pick<ProfileRow, 'id' | 'name' | 'headline' | 'avatar_url' | 'location'>>)
       .map((row) => ({ id: row.id, name: row.name, kind: row.headline, avatar: row.avatar_url, location: row.location, isPrivate: false }));
   },
   async searchAccounts(query, offset = 0): Promise<FeedCreator[]> {
     await requireDirectoryAccount();
+    const blocked = await readBlockedProfileIds();
     const term = query.trim().replace(/^@/, '').slice(0, 80);
     if (!term) return [];
     const client = requireSupabase();
     const pattern = `%${term.replace(/[\\%_]/g, char => `\\${char}`)}%`;
     const quoted = `"${pattern.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
-    const { data, error } = await client.from('profiles')
+    let request = client.from('profiles')
       .select('id,name,handle,headline,avatar_url,location').eq('is_private', false)
       .or(`name.ilike.${quoted},handle.ilike.${quoted}`).order('name').order('id')
       .range(Math.max(0, offset), Math.max(0, offset) + 29);
+    if (blocked.size) request = request.not('id', 'in', `(${[...blocked].join(',')})`);
+    const { data, error } = await request;
     if (error) throwProfileError(error, 'Accounts could not be searched.');
+    assertProfileBlockReadCurrent(blocked);
     return ((data ?? []) as unknown as Array<Pick<ProfileRow, 'id' | 'name' | 'handle' | 'headline' | 'avatar_url' | 'location'>>)
       .map(row => ({ id: row.id, name: row.name, kind: `@${row.handle}`, avatar: row.avatar_url, location: row.location, isPrivate: false }));
   },

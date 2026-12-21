@@ -5,20 +5,20 @@ const pageSelector = '[data-desktop-page-cell]';
 const noticeSelector = '[data-ordered-page-notice], [data-media-frame-body]:not(:has([data-ordered-page-wrapper]))';
 
 /** Place each page where its top comes next in normal reading order. */
-export function packDesktopPages(items: readonly { height: number; fullWidth: boolean }[], columns: number) {
+export function packDesktopPages(items: readonly { height: number; fullWidth: boolean }[], columns: number, gap = PAGE_GAP) {
   const bottoms = Array<number>(columns).fill(0);
   const positions = items.map(({ height, fullWidth }) => {
     if (fullWidth) {
       const top = Math.max(...bottoms);
-      bottoms.fill(top + height + PAGE_GAP);
+      bottoms.fill(top + height + gap);
       return { top, column: 0 };
     }
     const top = Math.min(...bottoms);
     const column = bottoms.indexOf(top);
-    bottoms[column] = top + height + PAGE_GAP;
+    bottoms[column] = top + height + gap;
     return { top, column };
   });
-  return { positions, height: Math.max(0, Math.max(...bottoms) - PAGE_GAP) };
+  return { positions, height: Math.max(0, Math.max(...bottoms) - gap) };
 }
 
 function setPixels(element: HTMLElement, property: string, amount: number) {
@@ -33,7 +33,8 @@ function clearPosition(element: HTMLElement) {
 }
 
 /** Keep the original page nodes in place for focus, links and lazy rendering. */
-export function useDesktopPagePacking(ref: RefObject<HTMLElement | null>, enabled: boolean, columns: number) {
+export function useDesktopPagePacking(ref: RefObject<HTMLElement | null>, enabled: boolean, columns: number,
+  gap = PAGE_GAP, selector = pageSelector) {
   useLayoutEffect(() => {
     const host = ref.current;
     if (!enabled || !host) return;
@@ -47,7 +48,7 @@ export function useDesktopPagePacking(ref: RefObject<HTMLElement | null>, enable
 
     const layout = () => {
       frame = undefined;
-      const items = Array.from(host.querySelectorAll<HTMLElement>(`${pageSelector}, ${noticeSelector}`));
+      const items = Array.from(host.querySelectorAll<HTMLElement>(`${selector}, ${noticeSelector}`));
       const current = new Set(items);
       for (const item of observed) {
         if (!current.has(item)) {
@@ -63,10 +64,10 @@ export function useDesktopPagePacking(ref: RefObject<HTMLElement | null>, enable
       if (width <= 0) return;
       const scroller = host.hasAttribute('data-web-ordered-page-grid') ? host : host.parentElement;
       const scrollTop = scroller?.scrollTop ?? 0;
-      const columnWidth = Math.max(0, (width - PAGE_GAP * (columns - 1)) / columns);
+      const columnWidth = Math.max(0, (width - gap * (columns - 1)) / columns);
       setPixels(host, '--packed-page-width', columnWidth);
       for (const item of items) {
-        const kind = item.matches(pageSelector) ? 'cell' : 'notice';
+        const kind = item.matches(selector) ? 'cell' : 'notice';
         if (item.getAttribute('data-packed-page') !== kind) item.setAttribute('data-packed-page', kind);
       }
       if (!host.hasAttribute('data-page-packing-ready')) host.setAttribute('data-page-packing-ready', '');
@@ -74,11 +75,11 @@ export function useDesktopPagePacking(ref: RefObject<HTMLElement | null>, enable
       // Measure layout pixels so the reader's opening transform cannot change the spacing.
       const { positions, height } = packDesktopPages(items.map(item => ({
         height: Number.parseFloat(getComputedStyle(item).blockSize) || item.offsetHeight,
-        fullWidth: !item.matches(pageSelector),
-      })), columns);
+        fullWidth: !item.matches(selector),
+      })), columns, gap);
       items.forEach((item, index) => {
         setPixels(item, '--packed-page-top', positions[index].top);
-        setPixels(item, '--packed-page-left', positions[index].column * (columnWidth + PAGE_GAP));
+        setPixels(item, '--packed-page-left', positions[index].column * (columnWidth + gap));
       });
       setPixels(host, '--packed-page-height', height);
       if (scroller && scroller.scrollTop !== scrollTop) scroller.scrollTop = scrollTop;
@@ -100,5 +101,5 @@ export function useDesktopPagePacking(ref: RefObject<HTMLElement | null>, enable
       host.style.removeProperty('--packed-page-width');
       host.style.removeProperty('--packed-page-height');
     };
-  }, [ref, enabled, columns]);
+  }, [ref, enabled, columns, gap, selector]);
 }

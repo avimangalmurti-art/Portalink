@@ -10,7 +10,7 @@ export function advanceMobileScreenStack<T>(previous: MobileScreenStack<T> | nul
   if (!previous || previous.scope !== navigation.scope) return { scope: navigation.scope, entryKey: navigation.entryKey, frames: [create()] };
   if (navigation.reset && previous.entryKey !== navigation.entryKey) {
     const current = previous.frames[previous.frames.length - 1];
-    const frame = current.screenKey === screenKey ? { ...current, snapshot, entries: [navigation.entryKey], retained: false, underlay: false, restored: false } : create();
+    const frame = current.screenKey === screenKey ? { ...current, snapshot, entries: [navigation.entryKey], retained: false, underlay: false, backUnderlay: false, restored: false } : create();
     return { scope: navigation.scope, entryKey: navigation.entryKey, frames: [frame] };
   }
   let frames = previous.frames;
@@ -27,5 +27,8 @@ export function advanceMobileScreenStack<T>(previous: MobileScreenStack<T> | nul
   } else {
     frames = [...frames, create()];
   }
-  return { scope: navigation.scope, entryKey: navigation.entryKey, frames: frames.map((frame, index) => ({ ...frame, phase: index === frames.length - 1 ? 'screen-active' : 'screen-exit', retained: index < frames.length - 1, underlay: index === frames.length - 2 })) };
+  return { scope: navigation.scope, entryKey: navigation.entryKey, frames: frames.map((frame, index) => ({ ...frame, phase: index === frames.length - 1 ? 'screen-active' : 'screen-exit', retained: index < frames.length - 1, underlay: index === frames.length - 2,
+    // Aliased reader selections can own earlier entries in this same mounted
+    // frame. Only its first entry returns to the visible retained predecessor.
+    backUnderlay: index === frames.length - 1 && index > 0 && navigation.entryKey === frame.entries[0] })) };
 }

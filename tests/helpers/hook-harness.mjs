@@ -45,20 +45,26 @@ export function hookHarness(file, exportName, services, auth, initialOptions = {
     },
   };
   const document = { visibilityState: 'visible', addEventListener() {}, removeEventListener() {} };
+  const events = new EventTarget();
+  const window = {
+    addEventListener: (...args) => events.addEventListener(...args),
+    removeEventListener: (...args) => events.removeEventListener(...args),
+    dispatchEvent: event => events.dispatchEvent(event),
+    setInterval(fn) { intervals.set(++timer, fn); return timer; },
+    clearInterval(id) { intervals.delete(id); },
+    setTimeout(fn) { timeouts.set(++timer, fn); return timer; },
+    clearTimeout(id) { timeouts.delete(id); },
+  };
   const exports = {};
   vm.runInNewContext(ts.transpileModule(readFileSync(file, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText, {
     exports, crypto, URL, Error, console, document,
-    window: {
-      setInterval(fn) { intervals.set(++timer, fn); return timer; },
-      clearInterval(id) { intervals.delete(id); },
-      setTimeout(fn) { timeouts.set(++timer, fn); return timer; },
-      clearTimeout(id) { timeouts.delete(id); },
-    },
+    window,
     ...globals,
     require(name) {
       if (Object.hasOwn(dependencies, name)) return dependencies[name];
+      if (name.endsWith('/profileBlockEvents')) return sourceModule('src/features/profile/profileBlockEvents.ts', {}, { window: globals.window ?? window, CustomEvent });
       if (name.endsWith('/citations/publicOrigin')) return sourceModule('src/features/citations/publicOrigin.ts');
       if (name.endsWith('/engagement/capabilities')) { const nested = {}; vm.runInNewContext(ts.transpileModule(readFileSync(new URL('../../src/features/engagement/capabilities.ts', import.meta.url), 'utf8'), {compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText,{exports:nested}); return nested; }
       if (name.endsWith('/sharing/InternalContentShare')) return { useInternalContentShare: () => () => { throw new Error('Unexpected share in media state fixture'); } };
@@ -101,6 +107,7 @@ export function hookHarness(file, exportName, services, auth, initialOptions = {
   return {
     get value() { if (dirty) render(); return result; },
     document,
+    window: globals.window ?? window,
     async flush() { for (let i = 0; i < 25; i++) { if (dirty) render(); await Promise.resolve(); } return result; },
     tick() { for (const fn of [...intervals.values()]) fn(); },
     runTimeouts() { const pending = [...timeouts.values()]; timeouts.clear(); for (const fn of pending) fn(); },

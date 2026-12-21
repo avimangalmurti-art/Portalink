@@ -22,6 +22,34 @@ test('account scope and unavailable browser entries cannot reuse old content',()
  const account=s.move('c','profile','PUSH','new-account');assert.equal(account.frames.length,1);assert.notEqual(account.frames[0].id,old);
  const outside=s.move('unknown','search','POP','new-account');assert.equal(outside.frames.length,1);assert.equal(Boolean(outside.frames[0].retained),false);
 });
+
+test('only a first reader entry can reveal its retained predecessor during Back', () => {
+ const s=stack();s.move('profile','profile');
+ const first=s.move('reader-first','reader'),originId=first.frames[0].id,readerId=first.frames[1].id;
+ assert.equal(first.frames[1].backUnderlay,true);assert.equal(first.frames[0].underlay,true);assert.equal(first.frames[0].backUnderlay,false);
+ const second=s.move('reader-second','reader');
+ assert.equal(second.frames.length,2);assert.equal(second.frames[1].id,readerId);
+ assert.equal(second.frames[1].backUnderlay,false,'The immediate predecessor is another entry inside this reader, not the profile beneath it');
+ const returned=s.move('reader-first','reader','POP');
+ assert.equal(returned.frames[1].id,readerId);assert.equal(returned.frames[0].id,originId);assert.equal(returned.frames[1].backUnderlay,true);
+ const profile=s.move('profile','profile','POP');
+ assert.equal(profile.frames.length,1);assert.equal(profile.frames[0].backUnderlay,false);
+});
+
+test('reader replacement preserves genuine Back eligibility without inventing it for later aliases or reset stacks', () => {
+ const s=stack();s.move('profile','profile');s.move('reader-first','reader');
+ const replaced=s.move('reader-replacement','reader','REPLACE');
+ assert.equal(replaced.frames[1].backUnderlay,true);assert.deepEqual(Array.from(replaced.frames[1].entries),['reader-replacement']);
+ s.move('reader-second','reader');
+ const alias=s.move('reader-second-replacement','reader','REPLACE');
+ assert.equal(alias.frames[1].backUnderlay,false);
+ const account=s.move('new-account-reader','reader','PUSH','new-account');
+ assert.equal(account.frames.length,1);assert.equal(Boolean(account.frames[0].backUnderlay),false);
+ const cold=stack().move('direct-reader','reader','POP');assert.equal(Boolean(cold.frames[0].backUnderlay),false);
+ let id=0;
+ const reset=advance(replaced,{entryKey:'reader-root',action:'PUSH',scope:'account',reset:true},'reader',{},()=>id++);
+ assert.equal(reset.frames.length,1);assert.equal(reset.frames[0].backUnderlay,false,'Resetting to the same mounted root must clear an earlier eligibility flag');
+});
 test('pull completion performs Back once only after its one exit animation, with no reset',async()=>{
  let resolve,back=0,options;const root={dataset:{}},surface={animate(frames,value){options=value;assert.equal(frames[0].transform,'translate3d(0, 90px, 0)');assert.equal(frames[1].transform,'translate3d(0, 912px, 0)');return{finished:new Promise(r=>resolve=r)};}};
  const {commitPullDismiss}=sourceModule('src/presentation/mobile/pullDismissMotion.ts',{'../motion/motion':{motionMs:()=>260,motionEase:()=> 'linear'}},{document:{documentElement:root},window:{innerHeight:912}});

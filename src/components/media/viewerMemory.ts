@@ -28,7 +28,7 @@ export function primeViewerMemory(key: string, state: ViewerMemory): void {
   try { window.sessionStorage.setItem(`${STORAGE_PREFIX}${key}`, JSON.stringify(state)); } catch { /* Memory remains usable. */ }
 }
 
-export function readViewerMemory(key: string): ViewerMemory {
+export function readViewerMemory(key: string, maxPagesPerRow = 9): ViewerMemory {
   const cached = memory.get(key);
   if (cached) return cached;
   let parsed: ViewerMemory = {};
@@ -39,7 +39,7 @@ export function readViewerMemory(key: string): ViewerMemory {
   } catch { /* Persistent density can still be restored independently. */ }
   try {
     const density = Number(window.localStorage?.getItem(`${STORAGE_PREFIX}${key}.density`));
-    if (Number.isInteger(density) && density >= 1 && density <= 9) parsed.pagesPerRow = density;
+    if (Number.isInteger(density) && density >= 1 && density <= maxPagesPerRow) parsed.pagesPerRow = density;
   } catch { /* The session/in-memory copy remains available. */ }
   memory.set(key, parsed);
   return parsed;

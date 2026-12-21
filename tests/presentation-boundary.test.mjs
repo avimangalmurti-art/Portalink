@@ -131,6 +131,49 @@ function presentationBoundary(mode) {
   return new RegExp(`^(?:(?:#root )?\\.(?:codex|app)-shell(?::where\\(\\[data-presentation='${mode}'\\]\\)| ?\\[data-presentation='${mode}'\\])|:where\\(\\[data-presentation='${mode}'\\]\\)|(?:#root )?\\[data-presentation='${mode}'\\])(?=[\\s:.#\\[]|$)`);
 }
 
+const mobileProfileRootScope = "#root .codex-shell[data-presentation='mobile']:not([data-public-portfolio], .shared-portalink-shell) .app-screen-layer.screen-active:not([aria-hidden='true'], [data-mobile-screen-retained]) [data-profile-page] > .profile-header-region:not(.hidden, [data-mobile-project-header-preview])";
+function mobileProfileDocumentBoundary(mode, selector, rule) {
+  // Only active platform profile overviews may prevent vertical document
+  // overscroll. This exception permits no sizing, clipping or scroll lock.
+  return mode === 'mobile'
+    && [`html:has(${mobileProfileRootScope})`, `body:has(${mobileProfileRootScope})`].includes(selector)
+    && rule.nodes.length === 1 && rule.nodes.every(node => node.type === 'decl' && !node.important
+      && node.prop === 'overscroll-behavior-y' && node.value === 'none');
+}
+
+test('the profile document exception requires every presentation and visibility guard and only vertical overscroll prevention', () => {
+  for (const host of ['html', 'body']) {
+    const selector = `${host}:has(${mobileProfileRootScope})`;
+    const rule = postcss.rule({ selector }).append(postcss.decl({ prop: 'overscroll-behavior-y', value: 'none' }));
+    assert.equal(mobileProfileDocumentBoundary('mobile', selector, rule), true);
+    assert.equal(mobileProfileDocumentBoundary('web', selector, rule), false);
+    for (const mutant of [
+      host, `${selector} body`,
+      selector.replace("[data-presentation='mobile']", "[data-presentation='web']"),
+      selector.replace(':not([data-public-portfolio], .shared-portalink-shell)', ':not(.shared-portalink-shell)'),
+      selector.replace(':not([data-public-portfolio], .shared-portalink-shell)', ':not([data-public-portfolio])'),
+      selector.replace('.app-screen-layer.screen-active', '.app-screen-layer'),
+      selector.replace(":not([aria-hidden='true'], [data-mobile-screen-retained])", ":not([aria-hidden='true'])"),
+      selector.replace(":not([aria-hidden='true'], [data-mobile-screen-retained])", ':not([data-mobile-screen-retained])'),
+      selector.replace(':not(.hidden, [data-mobile-project-header-preview])', ':not(.hidden)'),
+      selector.replace(':not(.hidden, [data-mobile-project-header-preview])', ':not([data-mobile-project-header-preview])'),
+      selector.replace('[data-profile-page] > .profile-header-region', '[data-profile-page] .profile-header-region'),
+    ]) assert.equal(mobileProfileDocumentBoundary('mobile', mutant, rule), false, mutant);
+    for (const declaration of [
+      { prop: 'overscroll-behavior-y', value: 'none', important: true },
+      { prop: 'overscroll-behavior-y', value: 'contain' },
+      { prop: 'overscroll-behavior', value: 'none' },
+      { prop: 'height', value: '100%' }, { prop: 'overflow', value: 'hidden' },
+    ]) {
+      const mutant = postcss.rule({ selector }).append(postcss.decl(declaration));
+      assert.equal(mobileProfileDocumentBoundary('mobile', selector, mutant), false, JSON.stringify(declaration));
+    }
+    for (const extra of [{ prop: 'height', value: '100%' }, { prop: 'overflow', value: 'hidden' }]) {
+      assert.equal(mobileProfileDocumentBoundary('mobile', selector, rule.clone().append(postcss.decl(extra))), false);
+    }
+  }
+});
+
 test('presentation scope accepts an explicitly scoped descendant without accepting siblings or lookalike attributes', () => {
   for (const mode of ['web', 'mobile']) {
     const boundary = presentationBoundary(mode);
@@ -243,7 +286,7 @@ test('every platform CSS selector is scoped, including nested rules and selector
           ([readerRoot, `${readerRoot} body`].includes(selector) && node.prop === 'scrollbar-width' && node.value === 'none')
           || ([`${readerRoot}::-webkit-scrollbar`, `${readerRoot} body::-webkit-scrollbar`].includes(selector) && node.prop === 'display' && node.value === 'none')
         ));
-        const scoped = boundary.test(selector) || compoundShellBoundary.test(selector) || (mode === 'mobile' && mobileOnboardingBoundary.test(selector)) || mobileDocumentCanvas || mobilePortalScrollLock || mobileReaderScrollbar || mobileDocumentScrollbar || mobileStudioScrollLock;
+        const scoped = boundary.test(selector) || compoundShellBoundary.test(selector) || (mode === 'mobile' && mobileOnboardingBoundary.test(selector)) || mobileDocumentCanvas || mobilePortalScrollLock || mobileReaderScrollbar || mobileDocumentScrollbar || mobileStudioScrollLock || mobileProfileDocumentBoundary(mode, selector, rule);
         if (!scoped) unscoped.push(selector);
         assert.ok(!selector.includes(`data-presentation='${mode === 'web' ? 'mobile' : 'web'}'`));
       }

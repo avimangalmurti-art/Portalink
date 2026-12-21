@@ -14,13 +14,13 @@ function fixture(initial = {}) {
     projects: [{ id: 'project-a', title: 'Project A', categoryId: 'work' }],
     links: [{ action: 'bio', label: 'Information' }], socialLinks: [],
   };
-  const calls = [], changes = [];
+  const calls = [], changes = [], repairs = [], layoutEffects = [], host = { inert: false };
   let columns = profile.projectGridColumns;
   const density = {
     setColumns(value) { changes.push(['commit', value]); columns = value; },
     previewColumns(value) { changes.push(['preview', value]); columns = value; },
   };
-  const react = { ...React, useEffect() {}, useLayoutEffect() {}, useMemo: create => create(),
+  const react = { ...React, useEffect() {}, useLayoutEffect: effect => layoutEffects.push(effect), useMemo: create => create(),
     useRef: value => ({ current: value }),
     useState: value => [typeof value === 'function' ? value() : value, () => {}],
   };
@@ -49,13 +49,18 @@ function fixture(initial = {}) {
     '../app/routes': { buildPath: (_kind, params) => `/share/${params.profileId}` },
     '../contexts/AuthContext': { useAuth: () => ({ viewerProfileId: state.viewerProfileId ?? null }) },
     '../presentation/usePresentation': { usePresentation: () => state.presentation },
-    '../components/profile/mobileCatalogueScroll': { repairMobileCatalogueScroll: () => false, observeMobileCatalogueScroll: () => () => {} },
+    '../components/profile/mobileCatalogueScroll': { repairMobileCatalogueScroll: element => { repairs.push(element); return false; }, observeMobileCatalogueScroll: () => () => {} },
     '../components/profile/profile-header.css': {},
     './MobileCatalogueAppearance': { MobileCatalogueAppearance: 'catalogue-appearance' },
     './mobile/shared-catalogue-header.css': {},
   });
-  return { state, profile, calls, changes, density,
-    render: () => VisitorProfileGrid({ profile, categoryId: state.categoryId, active: state.active, onOpen() {}, onCollaboration() {}, onMessage() {}, onBack() {} }),
+  return { state, profile, calls, changes, density, host, repairs,
+    render: () => {
+      const tree = VisitorProfileGrid({ profile, categoryId: state.categoryId, active: state.active, onOpen() {}, onCollaboration() {}, onMessage() {}, onBack() {} });
+      tree.ref.current = host;
+      layoutEffects.splice(0).forEach(effect => effect());
+      return tree;
+    },
   };
 }
 
@@ -139,15 +144,23 @@ test('public density previews, cancellation and commits feed the same local wall
   }
   assert.deepEqual(h.changes.slice(2), [['commit', 1], ['commit', 13]]);
   h.state.active = false;
-  assert.equal(densityControls(h.render()).length, 0);
+  const repairsBeforeHide = h.repairs.length;
+  const inactive = h.render();
+  assert.equal(densityControls(inactive).length, presentation === 'mobile' ? 1 : 0, 'MOBILE keeps the real retained underlay controls; WEB keeps its active-only header');
+  assert.equal(inactive.props.hidden, true); assert.equal(inactive.props['aria-hidden'], true); assert.equal(inactive.props.style.display, 'none');
+  assert.equal(h.host.inert, true, 'Retained density controls are not interactive while their catalogue is inactive');
+  assert.equal(h.repairs.length, repairsBeforeHide, 'An inactive retained wall must not repair the active reader document');
+  assert.equal(inactive.props['data-web-launch-ready'], undefined);
   h.state.active = true;
-  assert.equal(densityControls(h.render())[0].props.columns, 13, 'A retained catalogue returns to its current local density');
+  const restored = h.render();
+  assert.equal(densityControls(restored)[0].props.columns, 13, 'A retained catalogue returns to its current local density');
+  assert.equal(restored.props.hidden, false); assert.equal(h.host.inert, false);
   assert.ok(h.calls.every(([receivedProfile, canSave]) => receivedProfile === h.profile && canSave === false), 'Even the signed-in owner remains a read-only public viewer');
   assert.equal(h.profile.projectGridColumns, 3, 'Local choices never mutate the published profile');
  }
 });
 
-test('Timeline, Portals and inactive public catalogues omit density controls on both presentations', () => {
+test('Timeline and Portals omit density while inactive MOBILE images retain it behind their visibility boundary', () => {
   for (const [name, options] of [
     ['WEB Timeline', { presentation: 'web', view: 'journey' }],
     ['WEB Portals', { presentation: 'web', search: 'view=portals' }],
@@ -157,8 +170,14 @@ test('Timeline, Portals and inactive public catalogues omit density controls on 
     ['inactive MOBILE images', { active: false }],
   ]) {
     const h = fixture(options), tree = h.render();
-    assert.equal(densityControls(tree).length, 0, name);
-    assert.equal(tree.props['data-public-image-catalogue'], undefined, name);
+    const retainedMobileImages = options.active === false && (options.presentation ?? 'mobile') === 'mobile';
+    assert.equal(densityControls(tree).length, retainedMobileImages ? 1 : 0, name);
+    assert.equal(tree.props['data-public-image-catalogue'], retainedMobileImages ? '' : undefined, name);
+    if (options.active === false) {
+      assert.equal(tree.props.hidden, true, name); assert.equal(tree.props['aria-hidden'], true, name);
+      assert.equal(tree.props.style.display, 'none', name); assert.equal(h.host.inert, true, name);
+      assert.equal(h.repairs.length, 0, 'Inactive catalogue layout must not repair the current document');
+    }
     assert.equal(tree.props['data-web-launch-ready'], undefined, 'Inactive or deferred content cannot release desktop launch');
     assert.ok(h.calls.every(([, canSave]) => canSave === false), name);
   }

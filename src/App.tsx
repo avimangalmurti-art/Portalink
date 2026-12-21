@@ -1508,7 +1508,7 @@ function AppContent({ homeStartupPending = false, homeStartupAttempt = 0, onHome
     && management.arrangement?.categoryOrder.includes(activeCategory.id) && !management.isLoadingArrangement && !management.arrangementError
     && management.pending?.kind !== 'arrangement'
     && !management.arrangement.hiddenCategoryIds.includes(activeCategory.id));
-  const categoryPage = activeCategory && viewedProfile ? <ProfileCategoryPage profile={viewedProfile} category={activeCategory} viewerRole={viewerRole} activeProjectId={activeProjectId} readerLoading={isWebReaderLoading} onBack={returnFromPortal} onBackToPortals={returnToPortalCollection} onSelectProject={selectProject} onSelectSubPortal={selectProfileCategory} onCreateProject={isOwnerMode ? requestPublish : undefined} categoryManagement={isOwnerMode && !isSharedRoute ? management : undefined} isIndexCollapsed={isSharedRoute ? isSharedProjectIndexCollapsed : isProjectIndexCollapsed} onIndexCollapsedChange={isSharedRoute ? setIsSharedProjectIndexCollapsed : setIsProjectIndexCollapsed} isEngagementOpen={isSharedRoute ? isSharedProjectDescriptionOpen : isProjectEngagementOpen} onEngagementOpenChange={isSharedRoute ? setIsSharedProjectDescriptionOpen : setIsProjectEngagementOpen} sharedReadOnly={isSharedRoute} canShareCategory={canShareActiveCategory} onReturnToTimeline={isTimelineReader ? returnFromPortal : undefined} onReturnToDiscovery={!isSharedRoute && discoveryReturn ? () => {
+  const categoryPage = activeCategory && viewedProfile ? <ProfileCategoryPage profile={viewedProfile} category={activeCategory} viewerRole={viewerRole} activeProjectId={activeProjectId} readerLoading={isWebReaderLoading} onBack={returnFromPortal} onBackToPortals={returnToPortalCollection} onOpenOwnerProfile={() => isSharedRoute ? nav.sharedProfile(viewedProfile.id) : nav.profile(viewedProfile.id)} onSelectProject={selectProject} onSelectSubPortal={selectProfileCategory} onCreateProject={isOwnerMode ? requestPublish : undefined} categoryManagement={isOwnerMode && !isSharedRoute ? management : undefined} isIndexCollapsed={isSharedRoute ? isSharedProjectIndexCollapsed : isProjectIndexCollapsed} onIndexCollapsedChange={isSharedRoute ? setIsSharedProjectIndexCollapsed : setIsProjectIndexCollapsed} isEngagementOpen={isSharedRoute ? isSharedProjectDescriptionOpen : isProjectEngagementOpen} onEngagementOpenChange={isSharedRoute ? setIsSharedProjectDescriptionOpen : setIsProjectEngagementOpen} sharedReadOnly={isSharedRoute} canShareCategory={canShareActiveCategory} onReturnToTimeline={isTimelineReader ? returnFromPortal : undefined} onReturnToDiscovery={!isSharedRoute && discoveryReturn ? () => {
         const target = discoveryReturn.path;
         const viewTransition = activeProjectId ? beginProjectContinuity(activeProjectId, 'return') : false;
         setDiscoveryReturn(null);
@@ -1565,10 +1565,13 @@ function AppContent({ homeStartupPending = false, homeStartupAttempt = 0, onHome
   const mobilePortalsWorkspace = canShowOwnPortalsWorkspace
     ? <MobileProfileWorkspace overview={profilePage} view="portals">{React.cloneElement(portalsPage, { profilePopup: true })}</MobileProfileWorkspace>
     : portalsPage;
-  // A Timeline-launched reader needs its own layer, including while the project
-  // loads, so Back can reveal the mounted Timeline with its filter and scroll.
+  // Mobile readers keep the actual preceding workspace mounted, including while
+  // the project loads. Selection within one reader keeps its stable profile key;
+  // Timeline readers retain their separate filter/scroll return identity.
   const mobileProfileKey = presentation === 'mobile' && isTimelineReader
     ? `mobile-timeline-reader-${auth.user?.id ?? 'guest'}-${routeProfileId}-${isSharedRoute}`
+    : presentation === 'mobile' && (route.kind === 'project' || route.kind === 'sharedProject')
+      ? `mobile-project-reader-${auth.user?.id ?? 'guest'}-${routeProfileId}-${isSharedRoute}`
     : !isProfileEditorRoute && !routeStateView && !personalScreen && !isControlCenterOpen && !iconPickerCategoryId && viewedProfile &&
     (categoryPage || ((route.kind === 'profile' || route.kind === 'sharedProfile') && isProfileRouteReady) || (isPortalsOpen && canShowOwnPortalsWorkspace))
       ? `mobile-profile-${auth.user?.id ?? 'guest'}-${viewedProfile.id}-${isSharedRoute}` : undefined;

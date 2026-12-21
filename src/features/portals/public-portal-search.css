@@ -167,6 +167,10 @@
   grid-template-columns: repeat(var(--portal-search-columns, 3), minmax(0, 1fr));
   gap: 10px;
 }
+#root .codex-shell[data-presentation='mobile'] [data-public-portal-search] .public-portal-link {
+  justify-content: center;
+  padding-block: 8px;
+}
 #root .codex-shell [data-public-portal-search] .public-portal-link:has(> .public-portal-avatar-crop) {
   isolation: isolate;
 }

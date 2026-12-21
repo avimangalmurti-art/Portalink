@@ -1,5 +1,18 @@
 /* The portal stays inside the public app-shell so its current appearance tokens
    and the existing public preference state apply without a separate theme. */
+/* The root retains the modal scroll lock. Clipping the body without creating a
+   scroll container keeps the pinned identity and its menu anchor in place.
+   Reserve any existing scrollbar gutter so the artwork cannot reflow on open. */
+html:has(#root .codex-shell[data-public-portfolio][data-presentation='mobile'] .mobile-catalogue-appearance) {
+  scrollbar-width: auto;
+  scrollbar-gutter: stable;
+}
+html:has(#root .codex-shell[data-public-portfolio][data-presentation='mobile'] .mobile-catalogue-appearance)::-webkit-scrollbar {
+  display: block;
+}
+html:has(#root .codex-shell[data-public-portfolio][data-presentation='mobile'] .mobile-catalogue-appearance) body {
+  overflow: clip;
+}
 .codex-shell[data-public-portfolio][data-presentation='mobile'] .mobile-catalogue-appearance-trigger {
   display: grid;
   place-items: center;
@@ -14,8 +27,9 @@
   background: transparent;
   color: var(--text-primary);
   touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
-.codex-shell[data-public-portfolio][data-presentation='mobile'] .mobile-catalogue-appearance-trigger:is(:hover, :active, [aria-expanded='true']) {
+.codex-shell[data-public-portfolio][data-presentation='mobile'] .mobile-catalogue-appearance-trigger:is(:active, [aria-expanded='true']) {
   background: var(--surface-hover);
 }
 .codex-shell[data-public-portfolio][data-presentation='mobile'] .mobile-catalogue-appearance {
@@ -85,7 +99,7 @@
   position: relative;
   display: flex;
   align-items: center;
-  justify-content: flex-start;
+  justify-content: center;
   gap: 8px;
   min-width: 0;
   min-height: 52px;
@@ -102,13 +116,8 @@
   background: var(--surface-canvas, var(--surface-raised));
   color: var(--text-primary);
 }
-.codex-shell[data-public-portfolio][data-presentation='mobile'] .mobile-catalogue-theme-choices [data-interface-icon-frame]:not(.mobile-catalogue-theme-check) {
+.codex-shell[data-public-portfolio][data-presentation='mobile'] .mobile-catalogue-theme-choices [data-interface-icon-frame] {
   --interface-icon-size: 20px;
-}
-.codex-shell[data-public-portfolio][data-presentation='mobile'] .mobile-catalogue-theme-check {
-  flex: 0 0 auto;
-  margin-inline-start: auto;
-  color: var(--accent-text);
 }
 .codex-shell[data-public-portfolio][data-presentation='mobile'] .mobile-catalogue-contrast {
   display: flex;

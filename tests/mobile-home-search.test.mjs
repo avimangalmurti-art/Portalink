@@ -108,19 +108,19 @@ test('Explore feed allows the complete Profile density range without a mobile fi
  }
 });
 
-test('only startup Home waits for readiness and prioritizes its visible artwork; layout failures show a terminal retry state',()=>{
+test('startup Home prioritizes visible artwork progressively and preserves essential readiness and terminal retry',()=>{
   for(const presentation of ['mobile','web']){
     const h=harness(presentation,{startupPending:true,startupAttempt:3,onStartupReady(){}});
     let tree=h.render();assert.equal(h.readiness.enabled,true);assert.equal(h.readiness.attempt,3);assert.equal(h.readiness.settled,false);
-    assert.equal(h.readiness.waitForArtwork,presentation==='mobile');
+    assert.equal(h.readiness.waitForArtwork,false,'Optional artwork loads progressively on both presentations.');
     assert.equal(h.feedOptions.at(-1).preserveSnapshotAcrossRevision,true);
     let grid=nodes(tree).find(node=>node.type===('JustifiedImageWall'));
     assert.equal(grid.props.items[0].content.props.priority,false,'Visibility priority waits for the saved scroll position.');
     h.restoreScroll();tree=h.render();grid=nodes(tree).find(node=>node.type===('JustifiedImageWall'));
     assert.equal(grid.props.items[0].content.props.priority,'viewport');
-    assert.equal(h.readiness.settled,false,'Startup still waits for the account’s Weekly Read note after scroll restores.');
+    assert.equal(h.readiness.settled,presentation==='mobile','MOBILE releases usable content; WEB retains its weekly-note gate.');
     nodes(tree).find(node=>node.type==='WeeklyReadNote').props.onStartupSettled(true);h.render();
-    assert.equal(h.readiness.settled,true,'The original feed and note readiness handoff remains available.');
+    assert.equal(h.readiness.settled,true,'A settled note preserves readiness on both presentations.');
     h.ownerProfile.profile=null;h.ownerProfile.status='error';h.feed.status='loading';h.feed.projects=[];
     tree=h.render();assert.equal(h.readiness.terminalError,true);
     assert.equal(nodes(tree).some(node=>node.type==='ErrorState'),true);

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useServices } from '../../contexts/ServicesContext';
 import { useEngagementStore } from '../../contexts/EngagementContext';
+import { useProfileData } from '../../contexts/ProfileDataContext';
 import type { EngagementKind } from '../../types/engagement';
 import { isEngagementKind } from '../../types/engagement';
 import type { Id, ProjectView } from '../../types/domain';
@@ -41,6 +42,12 @@ export function useActivityCollection(kind: EngagementKind, isViewerOwnCollectio
     engagement: engagementService,
     projects: projectService
   } = useServices();
+  const { scope: visibilityScope } = useProfileData();
+  const scope = useMemo(() => ({ visibilityScope, engagementService, projectService, kind, isViewerOwnCollection }), [visibilityScope, engagementService, projectService, kind, isViewerOwnCollection]);
+  const currentScope = useRef<typeof scope | null>(scope);
+  currentScope.current = scope;
+  const stateScope = useRef(scope);
+  const visible = stateScope.current === scope;
   const store = useEngagementStore();
   const [serviceIds, setServiceIds] = useState<Id[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -49,12 +56,18 @@ export function useActivityCollection(kind: EngagementKind, isViewerOwnCollectio
   const [updatedAt, setUpdatedAt] = useState<number | null>(null);
   const listTokenRef = useRef(0);
   const requestedRef = useRef<Set<Id>>(new Set());
+  const resolutionTokenRef = useRef(0);
   const isMountedRef = useRef(true);
+  useEffect(() => {
+    currentScope.current = scope;
+    return () => { if (currentScope.current === scope) currentScope.current = null; };
+  }, [scope]);
   useEffect(() => {
     isMountedRef.current = true;
     return () => { isMountedRef.current = false; };
   }, []);
   const loadIds = useCallback(() => {
+    if (currentScope.current !== scope) return;
     const token = listTokenRef.current + 1;
     listTokenRef.current = token;
     // Only the viewer's own collection can be read: the service is viewer-scoped,
@@ -69,13 +82,13 @@ export function useActivityCollection(kind: EngagementKind, isViewerOwnCollectio
     setError(null);
     setUpdatedAt(null);
     engagementService.listEngagedProjectIds(kind).then((ids) => {
-      if (!isMountedRef.current || listTokenRef.current !== token) {
+      if (!isMountedRef.current || currentScope.current !== scope || listTokenRef.current !== token) {
         return;
       }
       setServiceIds(ids);
       setUpdatedAt(Date.now());
     }).catch((readError) => {
-      if (!isMountedRef.current || listTokenRef.current !== token) {
+      if (!isMountedRef.current || currentScope.current !== scope || listTokenRef.current !== token) {
         return;
       }
       // No list rather than an empty one: "we could not read this" and "there is
@@ -83,10 +96,15 @@ export function useActivityCollection(kind: EngagementKind, isViewerOwnCollectio
       setServiceIds(null);
       setError(readError instanceof Error && readError.message ? readError.message : 'This collection could not be loaded.');
     });
-  }, [engagementService, isViewerOwnCollection, kind]);
+  }, [engagementService, isViewerOwnCollection, kind, scope]);
   useEffect(() => {
+    stateScope.current = scope;
+    requestedRef.current = new Set();
+    resolutionTokenRef.current += 1;
+    setResolved({});
+    setIsResolvingMore(false);
     loadIds();
-  }, [loadIds]);
+  }, [loadIds, scope]);
 
   /**
    * The ids that belong in this collection right now.
@@ -96,10 +114,11 @@ export function useActivityCollection(kind: EngagementKind, isViewerOwnCollectio
    * if it was liked after the list was read, and an id the store confirms was
    * withdrawn is dropped even though the list still names it.
    */
-  const known = isEngagementKind(kind) ? store.knownFor(kind) : { engaged: [], withdrawn: [] };
+  const known = isViewerOwnCollection && isEngagementKind(kind) ? store.knownFor(kind) : { engaged: [], withdrawn: [] };
   const engagedKey = known.engaged.join(',');
   const withdrawnKey = known.withdrawn.join(',');
   const memberIds = useMemo(() => {
+    if (!visible) return [];
     const withdrawn = new Set(withdrawnKey ? withdrawnKey.split(',') : []);
     const engaged = engagedKey ? engagedKey.split(',') : [];
     const ordered: Id[] = [];
@@ -115,12 +134,14 @@ export function useActivityCollection(kind: EngagementKind, isViewerOwnCollectio
       }
     }
     return ordered;
-  }, [engagedKey, serviceIds, withdrawnKey]);
+  }, [engagedKey, serviceIds, withdrawnKey, visible]);
 
   // Canonical resolution, one project at a time, cached. An id that does not
   // resolve is remembered as `null` so it is neither retried in a loop nor
   // rendered as a card.
   useEffect(() => {
+    if (currentScope.current !== scope || !visible) return;
+    const token = resolutionTokenRef.current;
     const pending = memberIds.filter((id) => !requestedRef.current.has(id));
     if (pending.length === 0) {
       return;
@@ -128,7 +149,7 @@ export function useActivityCollection(kind: EngagementKind, isViewerOwnCollectio
     pending.forEach((id) => requestedRef.current.add(id));
     setIsResolvingMore(true);
     void Promise.all(pending.map((id) => projectService.getProjectView(id).then((view) => [id, view] as const).catch(() => [id, null] as const))).then((entries) => {
-      if (!isMountedRef.current) {
+      if (!isMountedRef.current || currentScope.current !== scope || resolutionTokenRef.current !== token) {
         return;
       }
       setResolved((current) => {
@@ -142,21 +163,23 @@ export function useActivityCollection(kind: EngagementKind, isViewerOwnCollectio
       });
       setIsResolvingMore(false);
     });
-  }, [memberIds, projectService]);
-  const items = useMemo(() => memberIds.map((id) => resolved[id]).filter((view): view is ProjectView => Boolean(view)), [memberIds, resolved]);
+  }, [memberIds, projectService, scope, visible]);
+  const items = useMemo(() => visible ? memberIds.map((id) => resolved[id]).filter((view): view is ProjectView => Boolean(view)) : [], [memberIds, resolved, visible]);
   const isAwaitingFirstCards = memberIds.length > 0 && memberIds.some((id) => !(id in resolved));
-  const phase: ActivityCollectionPhase = error ? 'error' : serviceIds === null || isAwaitingFirstCards ? 'loading' : 'ready';
+  const phase: ActivityCollectionPhase = !visible ? 'loading' : error ? 'error' : serviceIds === null || isAwaitingFirstCards ? 'loading' : 'ready';
   return {
     phase,
     items,
     isEmpty: phase === 'ready' && items.length === 0,
-    error,
+    error: visible ? error : null,
     retry: () => {
+      if (currentScope.current !== scope) return;
+      resolutionTokenRef.current += 1;
       requestedRef.current.clear();
       setResolved({});
       loadIds();
     },
-    isResolvingMore,
+    isResolvingMore: visible && isResolvingMore,
     updatedAt: phase === 'ready' ? updatedAt : null
   };
 }

@@ -1173,7 +1173,8 @@ test('legacy embedded auth artwork stays intact beside the new MOBILE first-pain
   assert.match(html, /#portalink-preboot\s*\{[^}]*--portalink-media-ratio:\s*0\.7111111111/);
   assert.match(preboot, /<video id="portalink-preboot-video"/);
   assert.doesNotMatch(preboot, /<video[^>]*\ssrc=/, 'Startup never requests the legacy clip');
-  assert.match(html, /id="portalink-mobile-preboot-poster"/);
+  assert.match(preboot, /data-mobile-startup-theme="light"/);
+  assert.match(preboot, /data-mobile-startup-theme="dark"/);
   assert.match(preboot, /<video[^>]*autoplay muted playsinline[^>]*preload="auto"/);
 });
 

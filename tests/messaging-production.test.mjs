@@ -10,7 +10,7 @@ function compile(path, require) {
   const exports = {};
   vm.runInNewContext(ts.transpileModule(readSource(path), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
-  }).outputText, { exports, require });
+  }).outputText, { exports, require: name => name === '../../features/profile/profileBlockEvents' ? { notifyProfileBlockChanged() {} } : require(name) });
   return exports;
 }
 

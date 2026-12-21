@@ -17,8 +17,8 @@ function signedIn(id = 'one') {
   const user = { id };
   return { user, session: { user, isPrototype: false }, isAuthenticated: true };
 }
-function mount(cache, auth, query, options) {
-  return hookHarness(hookFile, 'useAccountQuery', {}, auth, [query, options], undefined, { './accountQueryCache': cache });
+function mount(cache, auth, query, options, profileData) {
+  return hookHarness(hookFile, 'useAccountQuery', {}, auth, [query, options], profileData, { './accountQueryCache': cache });
 }
 
 test('snapshots expire after 30 seconds and are bounded to 32 keys across service scopes', () => {
@@ -49,7 +49,8 @@ test('a real hook remount paints the snapshot immediately with a new callback an
   const timestamp = original.value.fetchedAt;
   original.dispose();
   let reads = 0;
-  const returned = mount(cache, auth, () => { reads++; return next.promise; }, options);
+  original.remount([() => { reads++; return next.promise; }, options]);
+  const returned = original;
   assert.equal(returned.value.data.opened, 8);
   assert.equal(returned.value.loading, false);
   assert.equal(returned.value.fetchedAt, timestamp);
@@ -67,7 +68,8 @@ test('refresh failure removes the private snapshot instead of retaining a stale 
   const first = mount(cache, auth, async () => 8, options);
   await first.flush(); first.dispose();
   const failure = deferred();
-  const returned = mount(cache, auth, () => failure.promise, options);
+  first.remount([() => failure.promise, options]);
+  const returned = first;
   assert.equal(returned.value.data, 8);
   failure.reject(Error('Only the project owner can see these reads.'));
   await returned.flush();
@@ -75,7 +77,8 @@ test('refresh failure removes the private snapshot instead of retaining a stale 
   assert.match(returned.value.error, /Only the project owner/);
   assert.equal(cache.readAccountQuerySnapshot(auth.session, service, options.key), undefined);
   returned.dispose();
-  const retry = mount(cache, auth, () => new Promise(() => {}), options);
+  returned.remount([() => new Promise(() => {}), options]);
+  const retry = returned;
   assert.equal(retry.value.loading, true);
   assert.equal(retry.value.data, undefined);
   retry.dispose();
@@ -100,6 +103,8 @@ test('period, service replacement and reauthentication never reuse the other que
 
 test('late A -> B -> A results cannot populate a newly accepted session or overwrite current content', async () => {
   const cache = cacheModule(), auth = signedIn('one'), service = {}, oldSession = auth.session;
+  const writes = [], write = cache.writeAccountQuerySnapshot;
+  cache.writeAccountQuerySnapshot = (...args) => { writes.push(args); write(...args); };
   const first = deferred(), second = deferred(), third = deferred();
   const query = () => auth.session === oldSession ? first.promise : auth.user.id === 'two' ? second.promise : third.promise;
   const options = { key: 'reads:list:7d', scope: service };
@@ -113,13 +118,49 @@ test('late A -> B -> A results cannot populate a newly accepted session or overw
   await hook.flush();
   first.resolve('old one'); second.resolve('private two'); await hook.flush();
   assert.equal(hook.value.data, undefined);
-  assert.equal(cache.readAccountQuerySnapshot(oldSession, service, options.key), undefined);
-  assert.equal(cache.readAccountQuerySnapshot(auth.session, service, options.key), undefined);
+  assert.equal(writes.length, 0, 'Neither obsolete session may write any visibility cache namespace');
   third.resolve('fresh one'); await hook.flush();
   assert.equal(hook.value.data, 'fresh one');
-  assert.equal(cache.readAccountQuerySnapshot(auth.session, service, options.key).data, 'fresh one');
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0][0], auth.session);
+  assert.equal(cache.readAccountQuerySnapshot(auth.session, writes[0][1], options.key).data, 'fresh one');
   hook.dispose();
 });
+
+for (const cached of [false, true]) {
+  test(`${cached ? 'cached' : 'uncached'} account queries discard blocked work on visibility replacement with the same retained query callback`, async () => {
+    const cache = cacheModule(), auth = signedIn(), service = {}, profileData = { scope: {} }, requests = [];
+    const query = () => { const request = deferred(); requests.push(request); return request.promise; };
+    const options = cached ? { key: 'saved-creators', scope: service } : undefined;
+    const hook = mount(cache, auth, query, options, profileData);
+    await hook.flush(); requests[0].resolve(['blocked-work']); await hook.flush();
+    assert.deepEqual(Array.from(hook.value.data), ['blocked-work']);
+    if (cached) {
+      hook.remount([query, options]);
+      assert.deepEqual(Array.from(hook.value.data), ['blocked-work'], 'An unchanged visibility scope still reuses its brief snapshot');
+      await hook.flush();
+    }
+    const obsolete = cached ? requests[1] : null;
+    profileData.scope = {}; hook.rerender();
+    assert.equal(hook.value.data, undefined, 'The first render cannot read either mounted state or a pre-block cache entry');
+    assert.equal(hook.value.loading, true);
+    await hook.flush();
+    const blockedRead = requests.at(-1);
+    obsolete?.resolve(['late-blocked-work']); await hook.flush();
+    assert.equal(hook.value.data, undefined);
+    blockedRead.resolve([]); await hook.flush();
+    assert.equal(hook.value.data.length, 0);
+    profileData.scope = {}; hook.rerender();
+    assert.equal(hook.value.data, undefined, 'Unblock gets a new namespace too; it cannot revive an older pre-block snapshot');
+    await hook.flush(); requests.at(-1).resolve(['visible-after-unblock']); await hook.flush();
+    assert.deepEqual(Array.from(hook.value.data), ['visible-after-unblock']);
+    if (cached) {
+      hook.remount([query, options]);
+      assert.deepEqual(Array.from(hook.value.data), ['visible-after-unblock']);
+    }
+    hook.dispose();
+  });
+}
 
 test('sign-out hides cached values immediately even while the old session remains present', async () => {
   const cache = cacheModule(), auth = signedIn(), service = {};

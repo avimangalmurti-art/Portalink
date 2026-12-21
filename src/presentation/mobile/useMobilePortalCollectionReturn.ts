@@ -63,7 +63,10 @@ export class MobilePortalCollectionHistory {
       const previous = this.entries.get(entry.index - distance);
       if (!previous) return false;
       if (path(previous.pathname) === path(collection.categoryPath)) continue;
-      if (collection.parentPath ? path(previous.pathname) !== path(collection.parentPath) : !isCollection(previous, collection)) return false;
+      // A search result may itself be a child portal. Prefer its observed
+      // search opener to a reconstructed parent/profile destination.
+      const fromSearch = path(previous.pathname) === '/portal-search';
+      if (!fromSearch && (collection.parentPath ? path(previous.pathname) !== path(collection.parentPath) : !isCollection(previous, collection))) return false;
       this.returningKey = entry.key;
       go(-distance);
       return true;

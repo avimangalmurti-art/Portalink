@@ -10,7 +10,8 @@
 #root .codex-shell[data-presentation='web'] [data-web-reader-spacing] [data-project-index-toolbar] {
   gap: 6px;
 }
-#root .codex-shell[data-presentation='web'] [data-project-presentation] [data-project-index-toolbar] > label:has(> [data-pages-per-row-slider]) {
+#root .codex-shell[data-presentation='web'] [data-project-presentation] [data-project-index-toolbar] > label:has(> [data-pages-per-row-slider]),
+#root .codex-shell[data-presentation='web'] [data-shared-project-reader] [data-project-index-toolbar]:has(> [data-project-owner-profile]) > label:has(> [data-pages-per-row-slider]) {
   min-width: 0;
   max-width: none;
 }

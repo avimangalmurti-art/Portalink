@@ -100,3 +100,9 @@ body:has([data-follow-info-layer]:not([data-closing])) #root .codex-shell[data-p
   margin: 0;
 }
 [data-follow-info-layer] .project-popup-owner-button {min-height:44px;padding:8px 12px;text-align:left;border-radius:10px;}
+/* Consolidated desktop commands remain reachable in shorter windows. */
+[data-follow-info-layer]:not([data-mobile-info]) .project-popup-owner-actions[data-extended-owner-actions] {
+  max-height: 40dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}

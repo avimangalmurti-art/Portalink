@@ -19,3 +19,18 @@ test('reader density survives a new session independently per content and ignore
  data.set('portalink.viewer.invalid.density','100000');
  assert.equal(second.readViewerMemory('invalid').pagesPerRow,undefined);
 });
+
+test('mobile density through thirteen survives a cold session only with its explicit local range', () => {
+ const data = new Map(), first = load(data);
+ for (const value of [10, 11, 12, 13]) first.updateViewerMemory(`mobile:${value}`, { pagesPerRow: value });
+ first.flush();
+ const mobile = load(data, true), ordinary = load(data, true);
+ for (const value of [10, 11, 12, 13]) {
+  assert.equal(mobile.readViewerMemory(`mobile:${value}`, 13).pagesPerRow, value);
+  assert.equal(ordinary.readViewerMemory(`mobile:${value}`).pagesPerRow, undefined);
+ }
+ for (const value of [0, -1, 13.5, 14, 100000]) {
+  data.set(`portalink.viewer.invalid:${value}.density`, String(value));
+  assert.equal(mobile.readViewerMemory(`invalid:${value}`, 13).pagesPerRow, undefined);
+ }
+});

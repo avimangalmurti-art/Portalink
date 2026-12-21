@@ -4,8 +4,10 @@ import test from 'node:test';
 import vm from 'node:vm';
 import React from 'react';
 import ts from 'typescript';
+import { sourceModule } from './helpers/source-module.mjs';
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
+const pageLayout = sourceModule('src/features/projects/pageLayout.ts');
 const nodes = tree => React.isValidElement(tree) ? [tree, ...React.Children.toArray(tree.props.children).flatMap(nodes)] : [];
 function jsxExpression(path, tag, attribute) {
   const file = ts.createSourceFile(path, read(path), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
@@ -30,7 +32,7 @@ test('MOBILE uses its explicit local density while WEB keeps authored density', 
 });
 
 test('single-column rendered documents retain vertical reading and the existing double-tap focus', () => {
-  let cursor = 0, now = 1000; const state = [], writes = [];
+  let cursor = 0, now = 1000, mobile = true; const state = [], writes = [];
   const react = { ...React, useEffect() { /* No asynchronous document reads in this fixture. */ }, useLayoutEffect() { /* No DOM layout in this fixture. */ }, useCallback: fn => fn,
     useRef(initial) { const i = cursor++; return state[i] ??= { current: initial }; },
     useState(initial) { const i = cursor++; if (!(i in state)) state[i] = typeof initial === 'function' ? initial() : initial;
@@ -42,11 +44,12 @@ test('single-column rendered documents retain vertical reading and the existing 
   }).outputText, { exports, performance: { now: () => now }, require(name) {
     if (name === 'react') return react;
     if (name === './useSinglePageZoom') return { useSinglePageZoom: () => 1 };
+    if (name === './MobileFocusedPageSequence') return { useMobileFocusedPageSequence: options => options };
     if (name === './useDocumentReadingScroll') return { useDocumentReadingScroll() {} };
     if (name === './useDesktopPagePacking') return { useDesktopPagePacking() {} };
-    if (name === './useFocusedPageSwipe') return { useFocusedPageSwipe: () => ({ isMobile: true, swipeStyle: {}, swipeHandlers: {} }) };
+    if (name === './useFocusedPageSwipe') return { useFocusedPageSwipe: () => ({ isMobile: mobile, swipeStyle: {}, swipeHandlers: {} }) };
     if (name === './viewerMemory') return { readViewerMemory: () => ({focusedPageNumber: 1}), updateViewerMemory: (key, patch) => writes.push({ key, patch }) };
-    if (name.endsWith('/pageLayout')) return { normalizePagesPerRow: value => value, MAX_PAGES_PER_ROW: 7 };
+    if (name.endsWith('/pageLayout')) return pageLayout;
     if (name === './DocumentGridPreview') return {DocumentGridPreview:'document-grid-preview'};
     if (name === './PdfImageDocument') return { PdfImageDocument: 'live-pdf' };
     if (name === './useMobileMediaRecovery') return { useMobileMediaRecovery: () => () => undefined };
@@ -68,15 +71,47 @@ test('single-column rendered documents retain vertical reading and the existing 
   const denser = render({ columns: 2 });
   assert.equal(nodes(denser).find(node => node.type === 'ol').props.style.gridTemplateColumns, 'repeat(2, minmax(0, 1fr))');
   assert.equal(nodes(denser).filter(node => node.type === 'document-grid-preview').length, 3, 'explicit density keeps every page in vertical document flow');
+  const longDocument = { ...attachment, metadata: { renderedPages: Array.from({ length: 15 }, (_, index) => ({ ...attachment.metadata.renderedPages[0], withinDocumentIndex: index + 1, sourceUrl: `long-${index}.png` })) } };
+  assert.equal(nodes(render({ attachment: longDocument, columns: 13 })).find(node => node.type === 'ol').props.style.gridTemplateColumns, 'repeat(13, minmax(0, 1fr))');
+  mobile = false;
+  assert.equal(nodes(render({ attachment: longDocument, columns: 13 })).find(node => node.type === 'ol').props.style.gridTemplateColumns, 'repeat(9, minmax(0, 1fr))', 'WEB retains its existing upper bound');
+  mobile = true;
+  const mobileCombined = nodes(render({ manageReadingScroll: false }));
+  assert.ok(mobileCombined.some(node => node.props['data-ordered-page-wrapper'] === ''), 'MOBILE combined readers expose wrappers for the shared grid');
+  assert.ok(mobileCombined.filter(node => node.props['data-project-page-number']).every(node => node.props['data-desktop-page-cell'] === undefined));
+  mobile = false;
+  assert.ok(nodes(render({ manageReadingScroll: false })).filter(node => node.props['data-project-page-number']).every(node => node.props['data-desktop-page-cell'] === ''));
+  mobile = true;
   const firstPage = nodes(list).find(node => node.type === 'li');
   const touch = { pointerType: 'touch', clientX: 90, clientY: 100, preventDefault() { /* Synthetic touch event. */ } };
   firstPage.props.onPointerUp(touch); now += 100; firstPage.props.onPointerUp(touch);
   assert.equal(pageImages(render()).length, 1);
   assert.equal(writes.at(-1).patch.focusedPageNumber, 0);
   assert.match(writes.at(-1).key, /^shared:document:/);
+  const tallAttachment = { ...attachment, metadata: { renderedPages: attachment.metadata.renderedPages.map(page => ({ ...page, height: 1800 })) } };
+  const mobileFocused = pageImages(render({ attachment: tallAttachment }))[0];
+  assert.equal(mobileFocused.props.height, 1800);
+  assert.equal(mobileFocused.props.style.width, '100%');
+  assert.equal(mobileFocused.props.style.height, '100%', 'Focused MOBILE artwork fits both stage dimensions even when opened from vertical reading');
+  mobile = false;
+  assert.equal(pageImages(render({ attachment: tallAttachment }))[0].props.style.height, 'auto', 'WEB retains its existing width-based vertical-reading style');
+  mobile = true;
   const live = nodes(render({ attachment: { ...attachment, metadata: {} } })).find(node => node.type === 'live-pdf');
   assert.equal(live.props.columns, 1);
   assert.equal(live.props.verticalReading, true);
+});
+
+test('only the focused MOBILE live PDF page drops overview width-fitting; intentional reading mode and WEB remain unchanged', () => {
+  const expression = jsxExpression('../src/components/media/PdfImageDocument.tsx', 'PdfImagePage', 'readingMode');
+  const evaluate = (details = {}) => vm.runInNewContext(expression, {
+    readingMode: false, verticalReading: true, isMobile: true, focusedPageNumber: 1, pageNumber: 1, ...details,
+  });
+  assert.equal(evaluate(), false);
+  assert.equal(evaluate({ focusedPageNumber: null }), true, 'Overview retains width-based vertical reading');
+  assert.equal(evaluate({ focusedPageNumber: 2 }), true, 'Only the actual focused page switches to complete-page fitting');
+  assert.equal(evaluate({ readingMode: true }), true, 'Explicit reading mode retains its established behavior');
+  assert.equal(evaluate({ isMobile: false }), true, 'Desktop vertical reading keeps the original child property');
+  assert.equal(evaluate({ isMobile: false, verticalReading: false }), false);
 });
 
 test('live PDF overview fits width even when the page is taller than the viewport', () => {

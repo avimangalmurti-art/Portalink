@@ -11,6 +11,8 @@ export type ScreenTransitionLayer<T> = {
   snapshot: T;
   retained?: boolean;
   underlay?: boolean;
+  /** The immediate history predecessor is the retained layer beneath this one. */
+  backUnderlay?: boolean;
   restored?: boolean;
 };
 

@@ -262,6 +262,16 @@ html:has(#root .codex-shell[data-presentation='mobile'] [data-project-opening-lo
   pointer-events: auto !important;
 }
 
+/* Page/image readers hide every control together, including Back and the
+   counter that other media keep available during a scroll. Native scroll end
+   only removes motion state; an artwork tap owns visibility. */
+#root .codex-shell[data-presentation='mobile'][data-project-reading][data-project-reading-persistent]
+  :is(.mobile-project-back:not(.mobile-project-portal-preview), [data-project-reading-control], [data-project-reading-control] *) {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
 /* One content-sized text capsule for images and documents in both entries.
    The reader header positions controls; the counter owns its frosted material. */
 #root .codex-shell[data-presentation='mobile'] [data-mobile-page-navigator][data-document-reader-header] {

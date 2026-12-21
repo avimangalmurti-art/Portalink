@@ -4,6 +4,8 @@ import test from 'node:test';
 import vm from 'node:vm';
 import React from 'react';
 import ts from 'typescript';
+import postcss from 'postcss';
+import selectorParser from 'postcss-selector-parser';
 import * as mediaCore from '../public/portalink-media-core.js';
 import { sourceModule } from './helpers/source-module.mjs';
 
@@ -20,6 +22,53 @@ const file = (id, kind, overrides = {}) => ({
   status: 'ready', isCover: false, order: 0, ...overrides,
 });
 const audio = file('track', 'audio');
+
+test('the real MOBILE Play pressed cascade preserves its resting center and 60px box in either stylesheet order', () => {
+  const sheet = path => postcss.parse(readFileSync(new URL(`../${path}`, import.meta.url), 'utf8'));
+  const pick = (css, selector) => {
+    const rules = []; css.walkRules(rule => { if (rule.selector === selector) rules.push(rule); });
+    assert.equal(rules.length, 1, `One actual rule owns ${selector}`); assert.equal(rules[0].parent.type, 'root'); return rules[0];
+  };
+  const component = sheet('src/components/media/project-audio-video.css'), shared = sheet('src/index.css');
+  const scope = "[data-project-audio-video-player][data-presentation='mobile']";
+  const rest = pick(component, `${scope} .project-audio-video-toggle`);
+  const pressed = pick(component, `${scope} button.project-audio-video-toggle:active:not(:disabled)`);
+  const generic = pick(shared, '[data-premium-project-viewer] button:active:not(:disabled):not([data-viewer-page-control])');
+  // Only this regression's simple selectors are supported; this is not a DOM matcher.
+  const specificity = selector => {
+    const score = [0, 0, 0], parsed = selectorParser().astSync(selector);
+    assert.equal(parsed.nodes.length, 1);
+    const count = nodes => { for (const node of nodes) {
+      if (node.type === 'id') score[0]++;
+      else if (['class', 'attribute'].includes(node.type)) score[1]++;
+      else if (node.type === 'tag') score[2]++;
+      else if (node.type === 'pseudo' && node.value === ':not') { assert.equal(node.nodes.length, 1); count(node.nodes[0].nodes); }
+      else if (node.type === 'pseudo' && [':active', ':disabled'].includes(node.value)) score[1]++;
+      else assert.equal(node.type, 'combinator', `Unexpected selector syntax ${node.type}`);
+    } };
+    count(parsed.nodes[0].nodes); return score;
+  };
+  const compare = (left, right) => left[0] - right[0] || left[1] - right[1] || left[2] - right[2];
+  const declaration = (rule, property) => rule.nodes.filter(node => node.type === 'decl' && node.prop === property).at(-1);
+  const winner = (rules, property) => rules.map((rule, order) => ({ rule, order, declaration: declaration(rule, property), specificity: specificity(rule.selector) }))
+    .filter(item => item.declaration).sort((left, right) => Number(Boolean(left.declaration.important)) - Number(Boolean(right.declaration.important))
+      || compare(left.specificity, right.specificity) || left.order - right.order).at(-1);
+  assert.ok(compare(specificity(generic.selector), specificity(rest.selector)) > 0, 'The shared press rule would replace the old centering transform');
+  assert.ok(compare(specificity(pressed.selector), specificity(generic.selector)) > 0);
+  assert.match(declaration(generic, 'transform').value, /^scale\([\d.]+\)$/);
+  const restingTransform = declaration(rest, 'transform').value;
+  assert.equal(restingTransform, 'translate(-50%, -50%)');
+  for (const order of [[rest, pressed, generic], [generic, rest, pressed]]) {
+    const activeTransform = winner(order, 'transform');
+    assert.equal(activeTransform.rule, pressed); assert.equal(activeTransform.declaration.value, restingTransform);
+    for (const property of ['width', 'height', 'min-width', 'min-height']) assert.equal(winner(order, property).declaration.value, '60px');
+    for (const property of ['top', 'left']) assert.equal(winner(order, property).declaration.value, '50%');
+  }
+  const attributes = []; selectorParser(selectors => selectors.walkAttributes(node => attributes.push([node.attribute, node.value]))).processSync(pressed.selector);
+  assert.deepEqual(attributes, [['data-project-audio-video-player', undefined], ['data-presentation', 'mobile']]);
+  assert.match(pressed.selector, /button\.project-audio-video-toggle:active:not\(:disabled\)$/,
+    'Only the enabled MOBILE paired-artwork Play/Pause control opts out of the shared pressed scale');
+});
 
 test('an audio project uses only its explicitly selected video cover and retains its exact attachment', () => {
   const unchosen = file('other-video', 'video', { order: -1 });

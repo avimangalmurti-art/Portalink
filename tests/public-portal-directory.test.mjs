@@ -36,9 +36,11 @@ function productionFixture({ user = { id: 'account', is_anonymous: false }, auth
     from(table) { calls.push(['from', table]); assert.equal(table, 'portfolio_categories', 'Directory must not hydrate projects or media'); return request; },
   };
   const { requireDirectoryAccount } = sourceModule('src/services/supabase/requireDirectoryAccount.ts', { './client': { requireSupabase: () => client } });
+  const blockedSnapshot = new Set();
   const service = sourceModule('src/services/supabase/publicPortalDirectory.ts', {
     './client': { requireSupabase: () => client }, './requireDirectoryAccount': { requireDirectoryAccount },
     '../../utils/publicAppearance': { normalizePublicAppearance },
+    './profileBlockVisibility': { readBlockedProfileIds: async () => blockedSnapshot, assertProfileBlockReadCurrent: snapshot => assert.equal(snapshot, blockedSnapshot) },
   });
   return { ...service, calls };
 }

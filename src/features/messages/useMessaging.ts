@@ -3,10 +3,12 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useServices } from '../../contexts/ServicesContext';
 import type { AsyncStatus, Id } from '../../types/domain';
 import type { ConversationSummary, DirectMessage, MessageCursor, MessagePage, MessagingPermission, MessagingPreferences } from '../../types/messages';
+import { PROFILE_BLOCK_CHANGED_EVENT, type ProfileBlockChange } from '../profile/profileBlockEvents';
 
 type ThreadCache = { messages: DirectMessage[]; before: MessageCursor | null };
 type ThreadRefresh = { conversationId: Id; version: number; generation: number; promise: Promise<boolean> };
 type MessagingOptions = {
+  active?: boolean;
   initialRecipientId?: Id | null;
   initialConversationId?: Id | null;
   mobileContinuity?: boolean;
@@ -37,6 +39,7 @@ function isTemporaryThreadFailure(caught: unknown): boolean {
 }
 
 export function useMessaging({
+  active = true,
   initialRecipientId = null,
   initialConversationId = null,
   mobileContinuity = false,
@@ -46,6 +49,8 @@ export function useMessaging({
   const auth = useAuth();
   const onConversationChangeRef = useRef(onConversationChange);
   onConversationChangeRef.current = onConversationChange;
+  const screenActive = useRef(active);
+  screenActive.current = active;
   const [status, setStatus] = useState<AsyncStatus>('idle');
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [nextConversationOffset, setNextConversationOffset] = useState<number | null>(null);
@@ -71,6 +76,11 @@ export function useMessaging({
   const initialRecipientRef = useRef<string | null>(null);
   const initialConversationRef = useRef<string | null>(null);
   const activeRef = useRef<ConversationSummary | null>(null);
+  const conversationPeers = useRef(new Map<Id, Id>());
+  const blockedPeers = useRef(new Set<Id>());
+  const blockedConversations = useRef(new Map<Id, Id>());
+  const peerBlockVersions = useRef(new Map<Id, number>());
+  const startingProfile = useRef<Id | null>(null);
   const requestVersion = useRef(0);
   const conversationRequestVersion = useRef(0);
   const startingRequestVersion = useRef(0);
@@ -91,6 +101,13 @@ export function useMessaging({
   if (previousScope.owner !== auth.user?.id || previousScope.profile !== auth.viewerProfileId || previousScope.session !== auth.loginSession || previousScope.messaging !== messaging || previousScope.mobileContinuity !== mobileContinuity) {
     const ownerChanged = previousScope.owner !== auth.user?.id || previousScope.profile !== auth.viewerProfileId || previousScope.session !== auth.loginSession || previousScope.messaging !== messaging;
     threadScope.current = { owner: auth.user?.id, profile: auth.viewerProfileId, session: auth.loginSession, messaging, mobileContinuity, generation: previousScope.generation + 1, ownerGeneration: previousScope.ownerGeneration + (ownerChanged ? 1 : 0) };
+    if (ownerChanged) {
+      conversationPeers.current.clear();
+      blockedPeers.current.clear();
+      blockedConversations.current.clear();
+      peerBlockVersions.current.clear();
+      startingProfile.current = null;
+    }
     if (previousScope.mobileContinuity || mobileContinuity) {
       requestVersion.current += 1;
       threadRefresh.current = null;
@@ -106,6 +123,8 @@ export function useMessaging({
   const threadGeneration = threadScope.current.generation;
   const threadOwnerGeneration = threadScope.current.ownerGeneration;
   const resetMobileThread = mobileContinuity || previousScope.mobileContinuity;
+
+  useEffect(() => { setSendingCount(0); }, [threadOwnerGeneration]);
 
   useEffect(() => {
     mounted.current = true;
@@ -130,22 +149,27 @@ export function useMessaging({
   }, [resetMobileThread, threadGeneration]);
 
   const applyConversationPage = useCallback((next: ConversationSummary[], append: boolean, replace = false) => {
+    if (!mounted.current || threadScope.current.ownerGeneration !== threadOwnerGeneration) return;
+    for (const conversation of next) if (conversation.participant.id) conversationPeers.current.set(conversation.id, conversation.participant.id);
+    const visible = next.filter(conversation => !conversation.participant.id || !blockedPeers.current.has(conversation.participant.id));
     setConversations((current) => {
-      const combined = replace ? next : append ? [...current, ...next] : [...next, ...current.filter((item) => !next.some((entry) => entry.id === item.id))];
+      const combined = replace ? visible : append ? [...current, ...visible] : [...visible, ...current.filter((item) => !visible.some((entry) => entry.id === item.id))];
       const unique = [...new Map(combined.map((conversation) => [conversation.id, conversation])).values()];
-      return unique.filter((conversation) => !conversation.isDraft).sort((a, b) => (b.lastMessageAt ?? '').localeCompare(a.lastMessageAt ?? ''));
+      return unique.filter((conversation) => !conversation.isDraft && (!conversation.participant.id || !blockedPeers.current.has(conversation.participant.id))).sort((a, b) => (b.lastMessageAt ?? '').localeCompare(a.lastMessageAt ?? ''));
     });
     setActiveConversation((current) => {
       if (!current) return null;
-      const refreshed = next.find((conversation) => conversation.id === current.id) ?? current;
+      if (current.participant.id && blockedPeers.current.has(current.participant.id)) { activeRef.current = null; return null; }
+      const refreshed = visible.find((conversation) => conversation.id === current.id) ?? current;
       if (refreshed.status === 'request' || current.status === 'request') confirmedReads.current.delete(refreshed.id);
       activeRef.current = refreshed;
       return refreshed;
     });
-  }, []);
+  }, [threadOwnerGeneration]);
 
   const loadConversations = useCallback(async ({ append = false, background = false }: { append?: boolean; background?: boolean } = {}) => {
     const version = ++conversationRequestVersion.current;
+    const ownerGeneration = threadScope.current.ownerGeneration;
     if (!background) append ? setIsLoadingMoreConversations(true) : setStatus('loading');
     if (!background) setError(null);
     try {
@@ -156,8 +180,8 @@ export function useMessaging({
         const next = await messaging.listConversations({ offset, limit: 30 });
         page = { conversations: [...page.conversations, ...next.conversations], nextOffset: next.nextOffset };
       }
-      if (version !== conversationRequestVersion.current) return;
-      for (const item of page.conversations) removedConversationIds.current.delete(item.id);
+      if (!mounted.current || ownerGeneration !== threadScope.current.ownerGeneration || version !== conversationRequestVersion.current) return;
+      for (const item of page.conversations) if (!item.participant.id || !blockedPeers.current.has(item.participant.id)) removedConversationIds.current.delete(item.id);
       applyConversationPage(page.conversations, append, !append);
       loadedConversationDepth.current = offset + 30;
       nextConversationOffsetRef.current = page.nextOffset;
@@ -165,13 +189,13 @@ export function useMessaging({
       setStatus('success');
       return true;
     } catch (caught) {
-      if (!background && version === conversationRequestVersion.current) {
+      if (!background && mounted.current && ownerGeneration === threadScope.current.ownerGeneration && version === conversationRequestVersion.current) {
         setError(friendlyError(caught, 'Messages could not be loaded.'));
         if (!append) setStatus('error');
       }
       return false;
     } finally {
-      if (append) setIsLoadingMoreConversations(false);
+      if (append && mounted.current && ownerGeneration === threadScope.current.ownerGeneration) setIsLoadingMoreConversations(false);
     }
   }, [applyConversationPage, messaging]);
 
@@ -291,9 +315,12 @@ export function useMessaging({
 
   const openConversation = useCallback(async (conversation: ConversationSummary, options: { replaceHistory?: boolean } = {}) => {
     if ((mobileContinuity || threadScope.current.mobileContinuity) && (!mounted.current || threadScope.current.generation !== threadGeneration)) return;
+    if (conversation.participant.id && blockedPeers.current.has(conversation.participant.id)) return;
+    if (conversation.participant.id) conversationPeers.current.set(conversation.id, conversation.participant.id);
     const version = ++requestVersion.current;
     startingRequestVersion.current += 1;
     setStartingCreatorId(null);
+    startingProfile.current = null;
     activeRef.current = conversation;
     if (conversation.status === 'request') confirmedReads.current.delete(conversation.id);
     setActiveConversation(conversation);
@@ -314,10 +341,11 @@ export function useMessaging({
     await loadWebThread(conversation.id, version, cached);
   }, [loadWebThread, mobileContinuity, refreshMobileThread, threadGeneration]);
 
-  const closeConversation = useCallback((replaceHistory = true) => {
+  const closeConversation = useCallback((replaceHistory = true, notifyRoute = true) => {
     requestVersion.current += 1;
     startingRequestVersion.current += 1;
     setStartingCreatorId(null);
+    startingProfile.current = null;
     activeRef.current = null;
     setActiveConversation(null);
     setMessages([]);
@@ -328,7 +356,7 @@ export function useMessaging({
     setThreadFailure(null);
     setRefreshingThread(null);
     threadRefresh.current = null;
-    onConversationChangeRef.current?.(null, replaceHistory);
+    if (notifyRoute) onConversationChangeRef.current?.(null, replaceHistory);
   }, []);
 
   const renderedThreadVersion = requestVersion.current;
@@ -339,25 +367,33 @@ export function useMessaging({
   }, [mobileContinuity, refreshMobileThread, renderedConversationId, renderedThreadVersion]);
 
   const startConversation = useCallback(async (profileId: Id) => {
+    if (blockedPeers.current.has(profileId)) return false;
     const version = ++startingRequestVersion.current;
+    const ownerGeneration = threadScope.current.ownerGeneration;
+    const blockVersion = peerBlockVersions.current.get(profileId) ?? 0;
+    startingProfile.current = profileId;
     setStartingCreatorId(profileId);
     setError(null);
     try {
       const conversation = await messaging.getOrCreateConversation(profileId);
-      if (version !== startingRequestVersion.current) return false;
+      if (version !== startingRequestVersion.current || ownerGeneration !== threadScope.current.ownerGeneration || blockVersion !== (peerBlockVersions.current.get(profileId) ?? 0) || blockedPeers.current.has(profileId)) return false;
       removedConversationIds.current.delete(conversation.id);
       applyConversationPage([conversation], false);
       await openConversation(conversation);
       return true;
     } catch (caught) {
-      if (version === startingRequestVersion.current) setError(friendlyError(caught, 'That conversation could not be started.'));
+      if (version === startingRequestVersion.current && ownerGeneration === threadScope.current.ownerGeneration && blockVersion === (peerBlockVersions.current.get(profileId) ?? 0)) setError(friendlyError(caught, 'That conversation could not be started.'));
       return false;
     } finally {
-      if (version === startingRequestVersion.current || activeRef.current?.participant.id === profileId) setStartingCreatorId(null);
+      if (version === startingRequestVersion.current || activeRef.current?.participant.id === profileId) {
+        startingProfile.current = null;
+        setStartingCreatorId(null);
+      }
     }
   }, [applyConversationPage, messaging, openConversation]);
 
   const placeMessage = useCallback((conversationId: Id, updater: (current: DirectMessage[]) => DirectMessage[]) => {
+    if (blockedConversations.current.has(conversationId)) return;
     if ((mobileContinuity || threadScope.current.mobileContinuity) && threadScope.current.ownerGeneration !== threadOwnerGeneration) return;
     if (threadScope.current.mobileContinuity && rejectedThreads.current.get(conversationId) === threadScope.current.generation) return;
     const cache = threadCache.current.get(conversationId) ?? { messages: [], before: null };
@@ -370,6 +406,12 @@ export function useMessaging({
     const conversation = activeRef.current;
     const trimmed = body.trim();
     if (!conversation || (!trimmed && attachments.length === 0)) return false;
+    const peerId = conversation.participant.id;
+    if (peerId && blockedPeers.current.has(peerId)) return false;
+    const blockVersion = peerId ? peerBlockVersions.current.get(peerId) ?? 0 : 0;
+    const ownerGeneration = threadScope.current.ownerGeneration;
+    const currentSend = () => mounted.current && ownerGeneration === threadScope.current.ownerGeneration &&
+      (!peerId || !blockedPeers.current.has(peerId) && blockVersion === (peerBlockVersions.current.get(peerId) ?? 0));
     if (conversation.status === 'request' && attachments.length > 0) {
       setError('You can send one text-only invitation. Attachments are available after it’s accepted.');
       return false;
@@ -393,15 +435,17 @@ export function useMessaging({
       const sent = await messaging.sendMessage(conversation.id, trimmed, attachments);
       for (const attachment of optimistic.attachments ?? []) if (attachment.url.startsWith('blob:')) URL.revokeObjectURL(attachment.url);
       retryFiles.current.delete(localId);
+      if (!currentSend()) return true;
       placeMessage(conversation.id, (current) => mergeMessages(current.filter((message) => message.id !== localId), [{ ...sent, deliveryState: 'sent' }]));
       if (!removedConversationIds.current.has(conversation.id)) void loadConversations({ background: true });
       return true;
     } catch (caught) {
+      if (!currentSend()) { retryFiles.current.delete(localId); return false; }
       placeMessage(conversation.id, (current) => current.map((message) => message.id === localId ? { ...message, deliveryState: 'failed' } : message));
       if (activeRef.current?.id === conversation.id) setError(friendlyError(caught, 'Your message could not be sent.'));
       return false;
     } finally {
-      setSendingCount((count) => Math.max(0, count - 1));
+      if (mounted.current && ownerGeneration === threadScope.current.ownerGeneration) setSendingCount((count) => Math.max(0, count - 1));
     }
   }, [auth.viewerProfileId, loadConversations, messaging, placeMessage]);
 
@@ -497,7 +541,8 @@ export function useMessaging({
     }
   }, [messaging, placeMessage]);
 
-  const searchConversations = useCallback((query: string) => messaging.searchConversations(query, { limit: 50 }), [messaging]);
+  const searchConversations = useCallback(async (query: string) => (await messaging.searchConversations(query, { limit: 50 }))
+    .filter(conversation => !conversation.participant.id || !blockedPeers.current.has(conversation.participant.id)), [messaging]);
 
   useEffect(() => { void loadConversations(); }, [loadConversations]);
 
@@ -512,9 +557,12 @@ export function useMessaging({
     initialConversationRef.current = initialConversationId;
     if (activeRef.current?.id === initialConversationId) return;
     const version = requestVersion.current;
+    const blockVersions = new Map(peerBlockVersions.current);
     let current = true;
     void messaging.getConversation(initialConversationId).then((conversation) => {
-      if (!current || (mobileContinuity && version !== requestVersion.current)) return;
+      if (!current || version !== requestVersion.current) return;
+      const peerId = conversation.participant.id;
+      if (peerId && (blockedPeers.current.has(peerId) || (blockVersions.get(peerId) ?? 0) !== (peerBlockVersions.current.get(peerId) ?? 0))) return;
       applyConversationPage([conversation], false);
       void openConversation(conversation, { replaceHistory: true });
     }).catch((caught) => {
@@ -717,13 +765,46 @@ export function useMessaging({
     } finally { if (activeRef.current?.id === conversation.id || activeRef.current === null) setPendingAction(null); }
   }, [applyConversationPage, messaging]);
 
-  const removeActiveConversation = useCallback((id: Id) => {
+  const removeActiveConversation = useCallback((id: Id, notifyRoute = true) => {
     conversationRequestVersion.current += 1;
     removedConversationIds.current.add(id);
     setConversations((current) => current.filter((conversation) => conversation.id !== id));
     threadCache.current.delete(id);
-    if (activeRef.current?.id === id) closeConversation(true);
+    if (activeRef.current?.id === id) closeConversation(true, notifyRoute);
   }, [closeConversation]);
+
+  useEffect(() => {
+    const ownerGeneration = threadOwnerGeneration;
+    const changed = (event: Event) => {
+      const detail = (event as CustomEvent<ProfileBlockChange>).detail;
+      if (!mounted.current || threadScope.current.ownerGeneration !== ownerGeneration || !auth.viewerProfileId ||
+        detail?.viewerProfileId !== auth.viewerProfileId || typeof detail.targetProfileId !== 'string' || typeof detail.blocked !== 'boolean') return;
+      const peerId = detail.targetProfileId;
+      peerBlockVersions.current.set(peerId, (peerBlockVersions.current.get(peerId) ?? 0) + 1);
+      if (detail.blocked) {
+        blockedPeers.current.add(peerId);
+        for (const [conversationId, participantId] of conversationPeers.current) if (participantId === peerId) {
+          blockedConversations.current.set(conversationId, peerId);
+          for (const message of threadCache.current.get(conversationId)?.messages ?? []) {
+            retryFiles.current.delete(message.id);
+            for (const attachment of message.attachments ?? []) if (attachment.url.startsWith('blob:')) URL.revokeObjectURL(attachment.url);
+          }
+          removeActiveConversation(conversationId, screenActive.current);
+        }
+        if (startingProfile.current === peerId) {
+          startingRequestVersion.current++;
+          startingProfile.current = null;
+          setStartingCreatorId(null);
+        }
+      } else {
+        blockedPeers.current.delete(peerId);
+        for (const [conversationId, participantId] of blockedConversations.current) if (participantId === peerId) blockedConversations.current.delete(conversationId);
+      }
+      void loadConversations({ background: true });
+    };
+    window.addEventListener(PROFILE_BLOCK_CHANGED_EVENT, changed);
+    return () => window.removeEventListener(PROFILE_BLOCK_CHANGED_EVENT, changed);
+  }, [auth.viewerProfileId, loadConversations, removeActiveConversation, threadOwnerGeneration]);
 
   const archiveConversation = useCallback(async () => {
     const conversation = activeRef.current;

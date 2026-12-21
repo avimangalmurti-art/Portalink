@@ -266,6 +266,32 @@ test('project engagement is a footer sibling, outside the scrolling description'
  assert.equal(siblings.filter(n=>n.props.className==='project-description-body scrollbar-overlay').length,1);
 });
 
+test('optional reading introduction appears before text inside the existing scroll body, never the editor', () => {
+  const intro = React.createElement('div', { 'data-test-profile-stats': '' }, '33 projects · 5 followers · 10 following');
+  const h = harness(true, { contentLabel: 'About', intro });
+  const reading = h.render();
+  const body = nodes(reading).find(node => node.props.className === 'project-description-body scrollbar-overlay');
+  const content = React.Children.toArray(body.props.children);
+  assert.equal(content.length, 2);
+  assert.equal(content[0].props['data-test-profile-stats'], '');
+  assert.equal(content[1].props.text, 'Original');
+  assert.equal(nodes(reading).filter(node => node.props['data-test-profile-stats'] !== undefined).length, 1);
+  assert.equal(nodes(reading).some(node => node.props.className === 'project-description-details project-description-footer'), false,
+    'Introductory profile totals belong above the bio, not in the footer');
+  h.click('About options'); h.click('Edit about');
+  const writing = h.render();
+  assert.ok(nodes(writing).some(node => node.type === 'textarea'));
+  assert.equal(nodes(writing).some(node => node.props['data-test-profile-stats'] !== undefined), false);
+  assert.equal(nodes(writing).some(node => node.props.className === 'project-description-body scrollbar-overlay'), false);
+});
+
+test('ordinary description callers keep just their existing text when no introduction is supplied', () => {
+  const body = nodes(harness().render()).find(node => node.props.className === 'project-description-body scrollbar-overlay');
+  const content = React.Children.toArray(body.props.children);
+  assert.equal(content.length, 1);
+  assert.equal(content[0].props.text, 'Original');
+});
+
 test('centered owner menu is opt-in and stays scoped to the overlay', () => {
  const ordinary = harness(false).render();
  assert.equal(nodes(ordinary).find(n => 'data-project-description-overlay' in n.props).props['data-centered-owner-menu'], undefined);

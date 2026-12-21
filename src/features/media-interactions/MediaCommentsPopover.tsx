@@ -7,6 +7,7 @@ import { useModalFocus } from '../../hooks/useModalFocus';
 import { useSheetMotion } from '../../presentation/motion/useSheetMotion';
 import { reducedMotion } from '../../presentation/motion/motion';
 import './media-comments-motion.css';
+import './mobile-comments-sheet.css';
 
 function popupHost() {
   // Native fullscreen hides portals outside its element. Both hosts inherit
@@ -85,7 +86,8 @@ function MobileMediaCommentsSheet({ id, label, anchorRef, onClose, children, mob
     onPointerDown={event => { stop(event); if (event.target === event.currentTarget) dismiss(); }}
     onPointerUp={stop} onClick={stop} onDoubleClick={stop} onWheel={stop} onTouchMove={stop} onKeyDown={stop}>
     <section ref={panelRef} id={id} tabIndex={-1} role="dialog" aria-modal="true" aria-label={label}
-      data-media-interaction="" data-ui-shape="popup" className="mobile-media-comments-sheet">
+      data-media-interaction="" data-ui-shape="popup" data-ui-surface={mobileMotion ? 'sheet' : undefined} className="mobile-media-comments-sheet">
+      {mobileMotion && <div data-comments-handle="" aria-hidden="true"><span /></div>}
       {typeof children === 'function' ? children(dismiss) : children}
     </section>
   </div></div>, host);

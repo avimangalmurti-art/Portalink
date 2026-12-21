@@ -1,6 +1,6 @@
 import type { Project } from '../../types/domain';
 
-/** Extra Portal placements keep the project's original category and identity. */
+/** Portal membership combines the project's current primary and extra placements. */
 export function projectBelongsToPortal(
   project: Pick<Project, 'categoryId' | 'additionalPortalIds'>,
   portalId: string | null | undefined,

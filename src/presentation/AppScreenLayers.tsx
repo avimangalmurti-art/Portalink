@@ -32,11 +32,14 @@ export function AppScreenLayers({ screenKey, mobileProfileKey, webPortalScope, s
   useLayoutEffect(() => { if (typeof document === 'undefined') return; if (document.documentElement.dataset.mobilePullDismiss === 'committing') finishPullDismiss(); delete document.documentElement.dataset.mobileStackNavigation; }, [navigation?.location.key]);
   const navigationMark = useSyncExternalStore(subscribeMobileScreenNavigation, getMobileScreenNavigationMark, getServerMobileScreenNavigationMark);
   const identity = useRef({
-    screenKey, mobileProfileKey, webPortalScope,
+    screenKey, mobileProfileKey, webPortalScope, presentation,
+    entryKey: navigation?.location.key, scope: navigation?.scope,
     instantPortalSwitch: false,
     layerKey: presentation === 'mobile' && mobileProfileKey ? mobileProfileKey : screenKey,
   });
-  if (identity.current.screenKey !== screenKey || identity.current.mobileProfileKey !== mobileProfileKey || identity.current.webPortalScope !== webPortalScope) {
+  if (identity.current.screenKey !== screenKey || identity.current.mobileProfileKey !== mobileProfileKey || identity.current.webPortalScope !== webPortalScope || identity.current.presentation !== presentation) {
+    const resizeOnly = identity.current.presentation !== presentation && identity.current.screenKey === screenKey &&
+      identity.current.entryKey === navigation?.location.key && identity.current.scope === navigation?.scope && identity.current.webPortalScope === webPortalScope;
     // A marked move keeps the leaving workspace mounted for one transition so the
     // two screens can travel together. Unmarked mobile navigation still retains
     // the layer, so an expired or absent mark falls back to existing behavior.
@@ -50,11 +53,18 @@ export function AppScreenLayers({ screenKey, mobileProfileKey, webPortalScope, s
       screenKey,
       mobileProfileKey,
       webPortalScope,
+      presentation,
+      entryKey: navigation?.location.key,
+      scope: navigation?.scope,
       // Reset portal-local editors and filters, but show the new desktop portal immediately.
       instantPortalSwitch: presentation === 'web' && webPortalScope !== undefined && identity.current.webPortalScope === webPortalScope,
-      layerKey: sameMobileProfile ? identity.current.layerKey : nextKey,
+      layerKey: resizeOnly || sameMobileProfile ? identity.current.layerKey : nextKey,
     };
   }
+  // Same-workspace history entries may change without allocating a layer.
+  // Record them so only an unchanged entry/account can qualify as a resize.
+  identity.current.entryKey = navigation?.location.key;
+  identity.current.scope = navigation?.scope;
   // Resizing alone never replaces a mounted workspace or its unsaved state.
   const activeKey = identity.current.layerKey;
   const skipMotion = skipLayerTransition || (presentation === 'web' && identity.current.instantPortalSwitch);
@@ -128,7 +138,7 @@ function ScreenLayer({ layer, active, mobile, navigation, mainContentRef, onScro
   const scope = <MobileBackScope active={active} enabled={false}>{layer.snapshot.content}</MobileBackScope>;
   const context = mobile || layer.retained ? layer.snapshot.routeContext : navigation;
   return <div ref={element => { host.current = element; if (element) element.inert = !active; }} className={`app-screen-layer ${layer.phase}`} aria-hidden={!active || undefined}
-    data-mobile-screen-retained={layer.retained ? '' : undefined} data-mobile-screen-underlay={mobile && layer.underlay ? '' : undefined} data-mobile-screen-restored={mobile && active && layer.restored ? '' : undefined}>
+    data-mobile-screen-retained={layer.retained ? '' : undefined} data-mobile-screen-underlay={mobile && layer.underlay ? '' : undefined} data-mobile-back-underlay={mobile && active && layer.backUnderlay ? '' : undefined} data-mobile-screen-restored={mobile && active && layer.restored ? '' : undefined}>
     <main ref={active ? mainContentRef : undefined} tabIndex={-1} onScroll={active ? onScroll : undefined} className={layer.snapshot.mainClassName} aria-label={layer.snapshot.ariaLabel}>
       {context ? <UNSAFE_LocationContext.Provider value={context}>{scope}</UNSAFE_LocationContext.Provider> : scope}
     </main>

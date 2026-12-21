@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { CheckIcon, ContrastIcon, MoonIcon, SunIcon, XIcon } from 'lucide-react';
+import { ContrastIcon, MoonIcon, SunIcon, XIcon } from 'lucide-react';
 import { AppearanceSwitch } from '../components/ui/AppearanceSwitch';
 import { InterfaceIcon } from '../components/ui/InterfaceIcon';
 import { ModalPortal } from '../components/ui/ModalPortal';
@@ -80,7 +80,7 @@ export function MobileCatalogueAppearance({ theme, onThemeChange, highContrast, 
 
   if (!mobile) return null;
   return <>
-    <button key={scope} ref={triggerRef} type="button" className="mobile-catalogue-appearance-trigger"
+    <button key={scope} ref={triggerRef} type="button" data-ui-shape="icon" className="mobile-catalogue-appearance-trigger"
       aria-label="Catalogue appearance" aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined}
       disabled={!active} onClick={() => { if (open) close(); else { setPosition(null); setOpenedScope(scope); } }}>
       <InterfaceIcon icon={ContrastIcon} size="xl" />
@@ -99,7 +99,6 @@ export function MobileCatalogueAppearance({ theme, onThemeChange, highContrast, 
             {(['light', 'dark'] as const).map(value => <button key={value} type="button" aria-pressed={theme === value} onClick={() => onThemeChange(value)}>
               <InterfaceIcon icon={value === 'light' ? SunIcon : MoonIcon} size="lg" />
               <span>{value === 'light' ? 'Light' : 'Dark'}</span>
-              {theme === value && <InterfaceIcon icon={CheckIcon} size="sm" keepColor className="mobile-catalogue-theme-check" />}
             </button>)}
           </div>
         </fieldset>

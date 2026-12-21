@@ -62,6 +62,7 @@ function harness(kind, queryIds = []) {
     react, './ServicesContext': { useServices: () => services }, './AuthContext': { useAuth: () => auth },
     '../types/engagement': compile('../src/types/engagement.ts', {}),
     '../features/auth/interactionIntent': { interactionIntent: label => ({ kind: 'interaction', label }) },
+    '../features/profile/profileBlockEvents': compile('../src/features/profile/profileBlockEvents.ts', {}),
   });
   const call = (key, fn) => {
     if (!components.has(key)) components.set(key, []);

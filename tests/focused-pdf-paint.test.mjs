@@ -11,7 +11,7 @@ const code = ts.transpileModule(`${source}\nexport { PdfImagePage };`, { compile
   module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.React, esModuleInterop: true,
 } }).outputText;
 
-function harness(retainCanvasWhileLoading = true, focused = true, throwRender = false, presentedPages = new Set(), { observeOverviewPage, desktopQueue } = {}) {
+function harness(retainCanvasWhileLoading = true, focused = true, throwRender = false, presentedPages = new Set(), { observeOverviewPage, desktopQueue, readingMode = false, pageHeight } = {}) {
   const slots = [], effects = [], tasks = [];
   const {createPageRenderQueue} = sourceModule('src/components/media/pageRenderQueue.ts');
   const queuePageRender = createPageRenderQueue();
@@ -54,11 +54,11 @@ function harness(retainCanvasWhileLoading = true, focused = true, throwRender = 
     },
   });
   props = { projectId: 'project', attachmentId: 'pdf', label: 'Work', pageNumber: 1, observeOverviewPage,
-    isFocused: focused, zoom: 1, retainCanvasWhileLoading, showMediaInteractions: false, onSettled() {},
+    isFocused: focused, readingMode, zoom: 1, retainCanvasWhileLoading, showMediaInteractions: false, onSettled() {},
     presentedPages,
     document: { getPage: async pageNumber => ({ pageNumber, cleanup() {},
       getTextContent: async () => ({ items: [] }),
-      getViewport: ({ scale }) => ({ width: 600 * scale, height: (pageNumber === 1 ? 900 : 800) * scale }),
+      getViewport: ({ scale }) => ({ width: 600 * scale, height: (pageHeight ?? (pageNumber === 1 ? 900 : 800)) * scale }),
       render({ canvas: target }) {
         if (throwRender) throw new Error('Canvas allocation failed');
         let finish, fail;
@@ -129,6 +129,25 @@ function canvasElement(tree) {
   if (tree.type === 'canvas') return tree;
   return React.Children.toArray(tree.props.children).map(canvasElement).find(Boolean) ?? null;
 }
+
+test('a long focused MOBILE PDF fits its complete page while overview and desktop reading retain their width scale', async () => {
+  const focused = harness(true, true, false, new Set(), { pageHeight: 1800 });
+  await focused.flush(); focused.tasks[0].finish(); await focused.flush();
+  const fitted = canvasElement(focused.tree).props.style;
+  assert.equal(fitted.width, '200px'); assert.equal(fitted.height, '600px');
+  assert.ok(Number.parseFloat(fitted.width) <= focused.host.clientWidth);
+  assert.ok(Number.parseFloat(fitted.height) <= focused.host.clientHeight);
+  assert.equal(Number.parseFloat(fitted.width) / Number.parseFloat(fitted.height), 600 / 1800, 'Complete-page fitting preserves the original aspect ratio');
+  focused.unmount();
+  const overview = harness(true, false, false, new Set(), { readingMode: true, pageHeight: 1800 });
+  await overview.flush(); await overview.intersect(true); overview.tasks[0].finish(); await overview.flush();
+  assert.equal(canvasElement(overview.tree).props.style.width, '390px');
+  assert.equal(canvasElement(overview.tree).props.style.height, '1170px'); overview.unmount();
+  const web = harness(false, true, false, new Set(), { readingMode: true, pageHeight: 1800 });
+  await web.flush(); web.tasks[0].finish(); await web.flush();
+  assert.equal(canvasElement(web.tree).props.style.width, '390px');
+  assert.equal(canvasElement(web.tree).props.style.height, '1170px'); web.unmount();
+});
 
 test('MOBILE reveals a newly painted PDF page once, while retry and revisiting keep paint immediate', async () => {
   const presentedPages = new Set();

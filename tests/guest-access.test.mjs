@@ -6,7 +6,7 @@ import ts from 'typescript';
 import { sourceModule } from './helpers/source-module.mjs';
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
-const compile = (text, globals = {}) => { const exports = {}; vm.runInNewContext(ts.transpileModule(text, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText, { exports, ...globals }); return exports; };
+const compile = (text, globals = {}) => { const exports = {}, blockedSnapshot = new Set(); vm.runInNewContext(ts.transpileModule(text, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText, { exports, readBlockedProfileIds: async () => blockedSnapshot, assertProfileBlockReadCurrent: snapshot => assert.equal(snapshot, blockedSnapshot), ...globals }); return exports; };
 const ast = path => ts.createSourceFile(path, read(path), ts.ScriptTarget.Latest, true);
 const find = (tree, name) => { let found; const visit = node => { if ((ts.isFunctionDeclaration(node) || ts.isVariableDeclaration(node)) && node.name?.getText(tree) === name) found = node; ts.forEachChild(node, visit); }; visit(tree); assert.ok(found, name); return found; };
 const serviceTree = () => ast('src/services/supabase/contentServices.ts');

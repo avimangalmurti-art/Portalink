@@ -1,5 +1,6 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useServices } from '../../contexts/ServicesContext';
+import { useProfileData } from '../../contexts/ProfileDataContext';
 import type { Id, ProjectView } from '../../types/domain';
 
 /**
@@ -47,12 +48,23 @@ export function useProjectResolution(): ProjectResolution {
   const {
     projects: projectService
   } = useServices();
+  const { scope: visibilityScope } = useProfileData();
+  const scope = useMemo(() => ({ projectService, visibilityScope }), [projectService, visibilityScope]);
+  const currentScope = useRef<typeof scope | null>(scope);
+  currentScope.current = scope;
+  const resolutionScope = useRef(scope);
+  useEffect(() => {
+    currentScope.current = scope;
+    return () => { if (currentScope.current === scope) currentScope.current = null; };
+  }, [scope]);
   const [resolution, setResolution] = useState<ProjectResolutionState | null>(null);
   const [retry, setRetry] = useState<(() => void) | null>(null);
   // The id of the most recent request. A response whose id no longer matches is
   // discarded, so a slow answer can never overtake a newer one.
   const latestRequestRef = useRef(0);
   const resolveProject = useCallback((projectId: Id, onResolved: (view: ProjectView) => void) => {
+    if (currentScope.current !== scope) return;
+    resolutionScope.current = scope;
     const requestId = latestRequestRef.current + 1;
     latestRequestRef.current = requestId;
     setResolution({
@@ -61,14 +73,14 @@ export function useProjectResolution(): ProjectResolution {
     });
     setRetry(null);
     projectService.getProjectView(projectId).then((view) => {
-      if (latestRequestRef.current !== requestId) {
+      if (currentScope.current !== scope || latestRequestRef.current !== requestId) {
         return;
       }
       setResolution(null);
       setRetry(null);
       onResolved(view);
     }).catch((error) => {
-      if (latestRequestRef.current !== requestId) {
+      if (currentScope.current !== scope || latestRequestRef.current !== requestId) {
         return;
       }
       const missing = isMissing(error);
@@ -80,18 +92,20 @@ export function useProjectResolution(): ProjectResolution {
       // retry is offered for a fetch failure alone.
       setRetry(missing ? null : () => () => resolveProject(projectId, onResolved));
     });
-  }, [projectService]);
+  }, [projectService, scope]);
   const cancel = useCallback(() => {
+    if (currentScope.current !== scope) return;
     latestRequestRef.current += 1;
     setResolution(null);
     setRetry(null);
-  }, []);
+  }, [scope]);
   const dismiss = cancel;
+  const visible = resolutionScope.current === scope;
   return useMemo(() => ({
-    resolution,
+    resolution: visible ? resolution : null,
     resolveProject,
-    retry,
+    retry: visible ? retry : null,
     cancel,
     dismiss
-  }), [resolution, resolveProject, retry, cancel, dismiss]);
+  }), [resolution, resolveProject, retry, cancel, dismiss, visible]);
 }

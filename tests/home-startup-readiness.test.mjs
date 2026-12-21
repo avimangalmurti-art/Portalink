@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import React from 'react';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import ts from 'typescript';
 import { deferred, hookHarness } from './helpers/hook-harness.mjs';
 import { sourceModule } from './helpers/source-module.mjs';
 
@@ -41,6 +44,107 @@ function fixture({ artworks = [], settled = true, terminalError = false, waitFor
     update(change) { Object.assign(options, change); h.options(options); },
   };
 }
+
+// Execute the actual HomeFeed readiness call, rather than restating its gate in
+// a test predicate. Other component code and account services do not run here.
+const homeSource = ts.createSourceFile('HomeFeed.tsx', readFileSync(new URL('../src/components/home/HomeFeed.tsx', import.meta.url), 'utf8'), ts.ScriptTarget.ES2022, true, ts.ScriptKind.TSX);
+const readinessCalls = [];
+function collectReadinessCalls(node) {
+  if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'useHomeStartupReadiness') readinessCalls.push(node);
+  ts.forEachChild(node, collectReadinessCalls);
+}
+collectReadinessCalls(homeSource);
+assert.equal(readinessCalls.length, 1, 'HomeFeed owns exactly one startup readiness call');
+const readinessCallCode = ts.transpileModule(readinessCalls[0].getText(homeSource), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
+function homeCall(f, patch = {}) {
+  let result;
+  vm.runInNewContext(readinessCallCode, {
+    startupPending: true, locationId: undefined, isMobile: true, startupAttempt: 0,
+    autoScrollRef: f.options.ref, firstProjectHome: false, feed: { status: 'success' },
+    layoutReady: true, scrollRestored: true, noteReadiness: null, account: 'account', layoutFailed: false,
+    projects: [{ project: { id: 'work' } }], documentProjects: new Set(['work']), onStartupReady: f.options.onReady,
+    ...patch, useHomeStartupReadiness: options => { result = options; },
+  });
+  assert.ok(result); f.update(result); return result;
+}
+
+test('the MOBILE HomeFeed call opens usable core content while note, images, video and PDF paint remain pending', async () => {
+  const image = bitmap({ complete: false, decode: () => assert.fail('A progressive cover cannot hold startup for decode') });
+  const video = { readyState: 0, error: null };
+  const pdf = { getAttribute: () => 'true' };
+  const f = fixture({ artworks: [artwork({ images: [image], videos: [video], pdf, canvases: [{ width: 0, height: 0, opacity: '0' }] })] });
+  f.root.querySelectorAll = () => assert.fail('Home readiness must not inspect progressively loading media');
+  try {
+    for (const noteReadiness of [null, { account: 'account', attempt: 0, settled: false }, { account: 'previous-account', attempt: 99, settled: true }]) {
+      const options = homeCall(f, { noteReadiness });
+      assert.equal(options.waitForArtwork, false); assert.equal(options.settled, true);
+      await f.paint(); assert.equal(f.reports.at(-1), true);
+    }
+    assert.equal(image.complete, false); assert.equal(video.readyState, 0); assert.equal(pdf.getAttribute('aria-busy'), 'true');
+  } finally { f.h.dispose(); }
+});
+
+test('the MOBILE HomeFeed call still waits for feed success, layout and restored scroll, including a retry', async () => {
+  const f = fixture();
+  try {
+    for (const patch of [
+      { feed: { status: 'loading' } },
+      { layoutReady: false },
+      { scrollRestored: false },
+    ]) {
+      const options = homeCall(f, patch); assert.equal(options.settled, false); assert.equal(options.terminalError, false);
+      await f.paint(); assert.equal(f.reports.at(-1), false);
+    }
+    homeCall(f); await f.paint(); assert.equal(f.reports.at(-1), true);
+    const retry = homeCall(f, { startupAttempt: 1, feed: { status: 'loading' } });
+    assert.equal(retry.attempt, 1); await f.paint(); assert.equal(f.reports.at(-1), false);
+    homeCall(f, { startupAttempt: 1 }); await f.paint(); assert.equal(f.reports.at(-1), true);
+  } finally { f.h.dispose(); }
+});
+
+test('the WEB HomeFeed call retains its exact feed/layout/scroll and account-attempt weekly-note gates', async () => {
+  const f = fixture();
+  const currentNote = { account: 'account', attempt: 3, settled: true };
+  try {
+    for (const patch of [
+      { noteReadiness: null },
+      { noteReadiness: { ...currentNote, settled: false } },
+      { noteReadiness: { ...currentNote, account: 'previous-account' } },
+      { noteReadiness: { ...currentNote, attempt: 2 } },
+      { feed: { status: 'loading' } },
+      { layoutReady: false },
+      { scrollRestored: false },
+    ]) {
+      const options = homeCall(f, { isMobile: false, startupAttempt: 3, noteReadiness: currentNote, ...patch });
+      assert.equal(options.waitForArtwork, false); assert.ok(!options.settled);
+      await f.paint(); assert.equal(f.reports.at(-1), false);
+    }
+    homeCall(f, { isMobile: false, startupAttempt: 3, noteReadiness: currentNote });
+    await f.paint(); assert.equal(f.reports.at(-1), true);
+  } finally { f.h.dispose(); }
+});
+
+test('the HomeFeed production call retains terminal errors, first-project handling and launch-only activation', async () => {
+  for (const patch of [{ feed: { status: 'error' } }, { layoutReady: false, layoutFailed: true }]) {
+    const f = fixture();
+    try {
+      const options = homeCall(f, patch); assert.equal(options.terminalError, true);
+      await f.paint(); assert.equal(f.reports.at(-1), true, 'A truthful error surface can release the opening for retry');
+    } finally { f.h.dispose(); }
+  }
+  const first = fixture();
+  try {
+    const options = homeCall(first, { firstProjectHome: true, projects: [], layoutReady: false, scrollRestored: false });
+    assert.equal(options.projectCount, 0); assert.equal(options.settled, true); assert.equal(options.terminalError, false);
+    await first.paint(); assert.equal(first.reports.at(-1), true);
+  } finally { first.h.dispose(); }
+  for (const patch of [{ startupPending: false }, { locationId: 'city' }]) {
+    const f = fixture();
+    try {
+      assert.equal(homeCall(f, patch).enabled, false); await f.paint(); assert.deepEqual(f.reports, []);
+    } finally { f.h.dispose(); }
+  }
+});
 
 test('launch waits for data/layout/notes/scroll settlement and all visible cover decodes, keeping offscreen art lazy', async () => {
   const first = deferred(), second = deferred(); let offscreenDecodes = 0;

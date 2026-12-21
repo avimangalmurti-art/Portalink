@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import ts from 'typescript';
 import { readFileSync } from 'node:fs';
 
-function harness({ pages: customPages, onEnter, overviewTaps = false } = {}) {
+function harness({ pages: customPages, onEnter, overviewTaps = false, flattened = false } = {}) {
   const events = new Map(), entries = [], motions = [], removals = [];
   const documentEvents = new Map();
   let time = 1000;
@@ -18,13 +18,15 @@ function harness({ pages: customPages, onEnter, overviewTaps = false } = {}) {
     getBoundingClientRect: () => box(left, top, width, height),
   });
   const pages = customPages ?? [page(1, 0, -300), page(2, 0, 20), page(3, 200, 20), page(4, 0, 290), page(5, 200, 290)];
+  const grid = { getBoundingClientRect: () => box(0, 0, 400, 540), querySelectorAll: () => [page(99, 200, 290)] };
   const surface = {
     ownerDocument: {
       addEventListener: (name, handler) => documentEvents.set(name, handler),
       removeEventListener: (name) => documentEvents.delete(name),
     },
     querySelectorAll: () => pages,
-    getBoundingClientRect: () => box(0, 0, 400, 540),
+    closest: selector => flattened && selector === '[data-mobile-ordered-page-grid]' ? grid : null,
+    getBoundingClientRect: () => flattened ? box(0, 0, 0, 0) : box(0, 0, 400, 540),
     addEventListener(name, fn, options) { assert.equal(events.has(name), false); events.set(name, { fn, options }); },
     removeEventListener(name, fn) { if (events.get(name)?.fn === fn) events.delete(name); removals.push(name); },
   };
@@ -40,9 +42,9 @@ function harness({ pages: customPages, onEnter, overviewTaps = false } = {}) {
       assert.ok(name.endsWith('/contentPinchMotion'), `Unexpected import ${name}`);
       return {
         touchMidpoint: touches => ({ x: (touches[0].clientX + touches[1].clientX) / 2, y: (touches[0].clientY + touches[1].clientY) / 2 }),
-        beginContentPinch(target, point) {
-          assert.equal(target, surface);
-          const motion = { point, updates: [], cancellations: 0, settlements: [],
+        beginContentPinch(target, point, mode) {
+          assert.equal(target, flattened ? grid : surface);
+          const motion = { point, mode, updates: [], cancellations: 0, settlements: [],
             update(scale, center) { this.updates.push({ scale, center }); },
             cancel() { this.cancellations++; },
             settle(preserve) { this.settlements.push(preserve); },
@@ -177,6 +179,24 @@ test('an inward pinch retains density ownership even after it reverses direction
   assert.deepEqual(h.entries, []);
   assert.equal(h.motions.length, 0);
   h.cleanup();
+});
+
+test('a later MOBILE ordered attachment with a boxless wrapper pinches its own page into focused zoom', () => {
+  const pages = [1, 2].map((number, index) => ({
+    dataset: { projectPageNumber: String(number) },
+    getBoundingClientRect: () => ({ left: index * 200, top: 290, width: 180, height: 250, right: index * 200 + 180, bottom: 540 }),
+  }));
+  const h = harness({ flattened: true, pages });
+  h.touch('touchstart', 100, 2, { touches: h.touches(100, 2, 290, 410) });
+  h.touch('touchmove', 170, 2, { touches: h.touches(170, 2, 290, 410) });
+  assert.equal(h.motions.length, 1);
+  assert.equal(h.motions[0].mode, 'overview', 'The actual grid supplies visible preview geometry');
+  assert.deepEqual(h.entries, []);
+  h.touch('touchend', 0, 0);
+  assert.deepEqual(h.entries, [{ pageNumber: 2, zoom: 1.7 }], 'The callback never selects another attachment from the preview grid');
+  assert.equal(h.motions[0].cancellations, 1);
+  h.cleanup();
+  assert.equal(h.events.size, 0);
 });
 
 test('a translated outward pinch keeps the starting content point and suppresses a false double-tap', () => {

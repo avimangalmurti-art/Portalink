@@ -1,0 +1,233 @@
+/* This shell is rendered only by MOBILE focused pages. Scope every rule so
+   importing it into either bundle cannot change the WEB reader. */
+#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-view]:has(> [data-mobile-focused-shell]),
+#root .codex-shell[data-presentation='mobile'].shared-portalink-shell [data-mobile-focused-view]:has(> [data-mobile-focused-shell]) {
+  display: block;
+  padding: 0;
+}
+
+/* Keep an exit available if a cross-file target cannot produce its page shell. */
+#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-sequence-fallback] .premium-viewer-exit-control {
+  position: fixed;
+  top: calc(max(var(--safe-area-top, 0px), env(safe-area-inset-top, 0px)) + 8px);
+  left: var(--mobile-navigation-inset-start, 8px);
+  z-index: 65;
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+  background: var(--surface-canvas);
+  color: var(--text-primary);
+}
+#root .codex-shell[data-presentation='mobile'] [data-premium-project-viewer]:has([data-mobile-focused-shell]) [data-mobile-focused-sequence-fallback] { display: none; }
+
+#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] {
+  --focused-shell-top: calc(max(var(--safe-area-top, 0px), env(safe-area-inset-top, 0px)) + 8px);
+  --focused-shell-bottom: max(8px, var(--safe-area-bottom, 0px), env(safe-area-inset-bottom, 0px));
+  --focused-shell-actions-height: 0px;
+  --focused-shell-filmstrip-height: 0px;
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  color: var(--text-primary);
+  background: var(--surface-canvas);
+}
+#root .codex-shell[data-presentation='mobile'].shared-portalink-shell [data-mobile-focused-shell] {
+  --focused-shell-bottom: calc(max(8px, var(--safe-area-bottom, 0px), env(safe-area-inset-bottom, 0px)) + var(--shared-sign-in-height, 0px) + 16px);
+}
+#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell][data-has-actions='true'] { --focused-shell-actions-height: 64px; }
+#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell][data-has-filmstrip='true'] { --focused-shell-filmstrip-height: 74px; }
+
+#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] .mobile-focused-page-stage {
+  position: absolute;
+  inset: calc(var(--focused-shell-top) + 52px) 0 calc(var(--focused-shell-bottom) + var(--focused-shell-actions-height) + var(--focused-shell-filmstrip-height));
+  min-height: 0;
+  overflow: hidden;
+  outline: none;
+  --focused-page-touch-action: none;
+}
+#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] .mobile-focused-page-track,
+#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] .mobile-focused-page-active {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] .mobile-focused-page-track[data-settling='true'] { transition: transform var(--m-base) var(--m-enter); }
+#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] .mobile-focused-page-track[data-dragging='true'] { will-change: transform; }
+#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] .mobile-focused-page-active > ol { height: 100%; min-height: 0; overflow: hidden; }
+#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] .mobile-focused-page-preview {
+  position: absolute;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] .mobile-focused-page-neighbour--previous { left: -100%; }
+#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] .mobile-focused-page-neighbour--next { left: 100%; }
+#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] .mobile-focused-page-loading-preview {
+  left: 0;
+  z-index: 2;
+  background: var(--surface-canvas);
+}
+#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell]:not([data-active-read-state='pending']) .mobile-focused-page-loading-preview { visibility: hidden; }
+#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] .mobile-focused-page-preview .mobile-page-thumbnail-art {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  background: transparent;
+}
+#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] .mobile-focused-page-preview .mobile-page-thumbnail-art :is(img, canvas) {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: 0;
+}
+
+#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] .mobile-focused-page-chrome { transition: opacity var(--m-base) var(--m-enter); }
+#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell][data-controls-hidden='true'] .mobile-focused-page-chrome { opacity: 0; visibility: hidden; pointer-events: none; }
+#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] .mobile-focused-page-header {
+  position: absolute;
+  inset-inline: max(8px, env(safe-area-inset-left, 0px)) max(8px, env(safe-area-inset-right, 0px));
+  top: var(--focused-shell-top);
+  z-index: 65;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  pointer-events: none;
+}
+#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] :is(.mobile-focused-page-close, .mobile-focused-page-count) {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  height: 44px;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  background: var(--surface-raised);
+  color: var(--text-primary);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 8%);
+}
+#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] .mobile-focused-page-close { width: 44px; }
+#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] .mobile-focused-page-count { margin-left: auto; padding-inline: 14px; font-size: 14px; font-weight: 500; font-variant-numeric: tabular-nums; }
+#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] .mobile-focused-page-footer {
+  position: absolute;
+  inset-inline: 0;
+  bottom: var(--focused-shell-bottom);
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  pointer-events: none;
+}
+#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] .mobile-focused-page-filmstrip {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  height: 74px;
+  padding: 4px max(8px, calc(50% - 22px));
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  touch-action: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  scrollbar-width: none;
+  pointer-events: auto;
+}
+#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] .mobile-focused-page-filmstrip::-webkit-scrollbar { display: none; }
+#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] .mobile-focused-page-thumbnail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 64px;
+  min-height: 44px;
+  padding: 2px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  touch-action: none;
+}
+#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] .mobile-focused-page-thumbnail .mobile-page-thumbnail-art {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 44px;
+  min-height: 0;
+  border: 2px solid transparent;
+  border-radius: 5px;
+  background: var(--surface-sunken);
+  overflow: hidden;
+}
+#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] .mobile-focused-page-thumbnail[aria-current='page'] .mobile-page-thumbnail-art { border-color: var(--accent-primary); }
+#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] .mobile-focused-page-thumbnail[aria-current='page'] { color: var(--text-primary); font-weight: 700; }
+#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] .mobile-focused-page-thumbnail .mobile-page-thumbnail-art :is(img, canvas) { width: 100%; height: 100%; object-fit: contain; }
+#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] .mobile-focused-page-thumbnail .mobile-page-thumbnail-placeholder { font-size: 9px; padding: 0; }
+#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] .mobile-focused-page-thumbnail-number { margin-top: 2px; font-size: 10px; line-height: 12px; font-variant-numeric: tabular-nums; }
+#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] .mobile-focused-page-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: var(--focused-shell-actions-height);
+  padding-inline: 8px;
+  pointer-events: auto;
+}
+#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] .mobile-focused-page-actions > .media-item-engagement--focused {
+  position: relative;
+  inset: auto;
+  transform: none;
+  margin: 0;
+  max-width: 100% !important;
+}
+/* Keep the action row in place while the selected page prepares or retries. */
+#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] .mobile-focused-page-actions[aria-disabled='true'] { pointer-events: none; }
+#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] :is(button, input):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] .mobile-focused-page-jump-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: calc(var(--focused-shell-top) + 54px) 16px 16px;
+  overflow-y: auto;
+}
+#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] .mobile-focused-page-jump-backdrop { position: absolute; inset: 0; background: rgb(0 0 0 / 28%); }
+#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] .mobile-focused-page-jump {
+  position: relative;
+  width: min(100%, 320px);
+  padding: 20px;
+  border: 1px solid var(--hairline);
+  border-radius: 20px;
+  background: var(--surface-raised);
+  color: var(--text-primary);
+  box-shadow: 0 12px 40px rgb(0 0 0 / 16%);
+}
+#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] .mobile-focused-page-jump h2 { margin: 0 0 16px; font-size: 18px; font-weight: 600; }
+#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] .mobile-focused-page-jump label { display: block; margin-bottom: 6px; font-size: 13px; }
+#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] .mobile-focused-page-jump input { width: 100%; height: 48px; padding: 8px 12px; border: 1px solid var(--hairline); border-radius: 10px; background: var(--surface-canvas); color: var(--text-primary); font-size: 16px; }
+#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] .mobile-focused-page-jump p { margin-top: 8px; font-size: 12px; line-height: 1.4; color: var(--text-secondary); }
+#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] .mobile-focused-page-jump .mobile-focused-page-jump-error { color: var(--text-primary); font-weight: 600; }
+#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] .mobile-focused-page-jump-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] .mobile-focused-page-jump-actions button { min-width: 64px; min-height: 44px; padding: 8px 16px; border-radius: 999px; border: 1px solid var(--hairline); color: var(--text-primary); background: var(--surface-canvas); }
+#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] .mobile-focused-page-jump-actions button[type='submit'] { background: var(--accent-primary); color: var(--accent-contrast, #fff); border-color: transparent; }
+
+@media (prefers-reduced-motion: reduce) {
+  #root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] :is(.mobile-focused-page-track, .mobile-focused-page-chrome) { transition: none; }
+}

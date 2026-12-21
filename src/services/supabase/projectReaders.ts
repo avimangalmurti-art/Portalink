@@ -1,22 +1,29 @@
 import type { ProjectService } from '../interfaces';
-import type { ProjectView } from '../../types/domain';
+import type { ProjectDesign, ProjectView } from '../../types/domain';
 import { ProjectMutationError } from '../../types/publishing';
+import { ProfileServiceError } from '../../types/profile';
 import { requireSupabase } from './client';
 import { hydrateProjects, asDesign, throwProfileError, supabaseProfileReadService } from './contentReaders';
 import type { ProfileRow, CategoryRow, ProjectRow, AttachmentRow } from './contentReaders';
 import { readFeaturedPortals } from './projectPortalFeatures';
 import { projectBelongsToPortal } from '../../features/projects/projectPortals';
+import { assertProfileBlockReadCurrent, readBlockedProfileIds } from './profileBlockVisibility';
 
-async function loadRequestedProjectViews(projectIds: string[], publicAudio = false): Promise<ProjectView[]> {
+async function loadRequestedProjectViews(projectIds: string[], publicAudio = false, rejectBlocked = false, visibilityRead?: Promise<ReadonlySet<string>>): Promise<ProjectView[]> {
   const requestedIds = [...new Set(projectIds)];
   if (requestedIds.length === 0) return [];
   const client = requireSupabase();
-  const projectResult = await client
-    .from('projects')
-    .select('*')
-    .in('id', requestedIds);
+  const [projectResult, blocked] = await Promise.all([
+    client.from('projects').select('*').in('id', requestedIds),
+    publicAudio ? null : visibilityRead ?? readBlockedProfileIds(),
+  ]);
   if (projectResult.error) throw new Error(projectResult.error.message);
-  const projectRows = (projectResult.data ?? []) as unknown as ProjectRow[];
+  if (blocked) assertProfileBlockReadCurrent(blocked);
+  const fetchedRows = (projectResult.data ?? []) as unknown as ProjectRow[];
+  if (rejectBlocked && fetchedRows.some(row => blocked?.has(row.profile_id))) {
+    throw new ProfileServiceError('blocked', 'You blocked this creator. Unblock them in Messages → Blocked people to view their work.');
+  }
+  const projectRows = fetchedRows.filter(row => !blocked?.has(row.profile_id));
   if (projectRows.length === 0) return [];
 
   const profileIds = [...new Set(projectRows.map((row) => row.profile_id))];
@@ -24,7 +31,7 @@ async function loadRequestedProjectViews(projectIds: string[], publicAudio = fal
   const [profileResult, categoryResult, attachmentResult] = await Promise.all([
     client.from('profiles').select('id,name,headline,avatar_url,location,is_private').in('id', profileIds),
     client.from('portfolio_categories').select('id,label,is_hidden').in('id', categoryIds),
-    client.from('project_attachments').select('*').in('project_id', requestedIds).order('position'),
+    client.from('project_attachments').select('*').in('project_id', projectRows.map(row => row.id)).order('position'),
   ]);
   if (profileResult.error) throwProfileError(profileResult.error, 'Project creators could not be loaded.');
   if (categoryResult.error) throw new Error(categoryResult.error.message);
@@ -55,17 +62,41 @@ async function loadRequestedProjectViews(projectIds: string[], publicAudio = fal
     const creator = creatorsById.get(row.profile_id);
     if (project && creator) viewsById.set(row.id, { project, creator });
   });
+  if (blocked) assertProfileBlockReadCurrent(blocked);
   return projectIds.map((id) => viewsById.get(id)).filter((view): view is ProjectView => Boolean(view));
 }
 
 async function loadProjectView(projectId: string, publicAudio = false): Promise<ProjectView> {
-  const [views, featured] = await Promise.all([
-    loadRequestedProjectViews([projectId], publicAudio), readFeaturedPortals([projectId]),
+  const visibilityRead = publicAudio ? undefined : readBlockedProfileIds();
+  const [views, featured, blocked] = await Promise.all([
+    loadRequestedProjectViews([projectId], publicAudio, true, visibilityRead), readFeaturedPortals([projectId]), visibilityRead,
   ]);
+  if (blocked) assertProfileBlockReadCurrent(blocked);
   const view = views[0];
   if (!view) throw new ProjectMutationError('not_found', 'That project could not be found.');
   view.project.additionalPortalIds = featured.get(projectId)?.filter(id => id !== view.project.categoryId);
   return view;
+}
+
+async function loadProjectDesigns(projectIds: string[], publicRead = false, rejectBlocked = false): Promise<Record<string, ProjectDesign>> {
+  if (projectIds.length === 0) return {};
+  const [result, blocked] = await Promise.all([
+    requireSupabase().from('projects').select('id,profile_id,category_id,design').in('id', [...new Set(projectIds)]),
+    publicRead ? null : readBlockedProfileIds(),
+  ]);
+  if (result.error) throw new Error(result.error.message);
+  if (blocked) assertProfileBlockReadCurrent(blocked);
+  const fetched = (result.data ?? []) as unknown as Array<Pick<ProjectRow, 'id' | 'profile_id' | 'category_id' | 'design'>>;
+  if (rejectBlocked && fetched.some(row => blocked?.has(row.profile_id))) {
+    throw new ProfileServiceError('blocked', 'You blocked this creator. Unblock them in Messages → Blocked people to view their work.');
+  }
+  const rows = fetched.filter(row => !blocked?.has(row.profile_id));
+  if (rows.length === 0) return {};
+  const categories = await requireSupabase().from('portfolio_categories').select('id').in('id', [...new Set(rows.map(row => row.category_id))]);
+  if (categories.error) throw new Error(categories.error.message);
+  if (blocked) assertProfileBlockReadCurrent(blocked);
+  const readableIds = new Set((categories.data ?? []).map(row => row.id));
+  return Object.fromEntries(rows.filter(row => readableIds.has(row.category_id)).map(row => [row.id, asDesign(row.design) ?? { typefaceId: 'default' }]));
 }
 
 export const supabaseProjectReadService: Pick<ProjectService, 'getProject' | 'getProjectView' | 'listProjectViews' | 'listProjects' | 'getProjectDesign' | 'listProjectDesigns'> = {
@@ -87,22 +118,13 @@ async listProjects(profileId, categoryId) {
   },
 
 async getProjectDesign(projectId) {
-    const designs = await this.listProjectDesigns([projectId]);
+    const designs = await loadProjectDesigns([projectId], false, true);
     if (!designs[projectId]) throw new ProjectMutationError('not_found', 'That project could not be found.');
     return designs[projectId];
   },
 
 async listProjectDesigns(projectIds) {
-    if (projectIds.length === 0) return {};
-    const client = requireSupabase();
-    const { data, error } = await client.from('projects').select('id,category_id,design').in('id', [...new Set(projectIds)]);
-    if (error) throw new Error(error.message);
-    const rows = (data ?? []) as unknown as Array<Pick<ProjectRow, 'id' | 'category_id' | 'design'>>;
-    if (rows.length === 0) return {};
-    const categories = await client.from('portfolio_categories').select('id').in('id', [...new Set(rows.map((row) => row.category_id))]);
-    if (categories.error) throw new Error(categories.error.message);
-    const readableIds = new Set((categories.data ?? []).map((row) => row.id));
-    return Object.fromEntries(rows.filter((row) => readableIds.has(row.category_id)).map((row) => [row.id, asDesign(row.design) ?? { typefaceId: 'default' }]));
+    return loadProjectDesigns(projectIds);
   }
 };
 
@@ -111,6 +133,12 @@ export const supabasePublicProjectReadService: typeof supabaseProjectReadService
   ...supabaseProjectReadService,
   getProjectView: projectId => loadProjectView(projectId, true),
   listProjectViews: projectIds => loadRequestedProjectViews(projectIds, true),
+  listProjectDesigns: projectIds => loadProjectDesigns(projectIds, true),
+  async getProjectDesign(projectId) {
+    const designs = await loadProjectDesigns([projectId], true);
+    if (!designs[projectId]) throw new ProjectMutationError('not_found', 'That project could not be found.');
+    return designs[projectId];
+  },
   async listProjects(profileId, categoryId) {
     const projects = (await supabaseProfileReadService.getSharedProfile(profileId)).projects;
     return categoryId ? projects.filter(project => projectBelongsToPortal(project, categoryId)) : projects;

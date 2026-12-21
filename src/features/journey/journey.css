@@ -19,6 +19,27 @@
 .journey-entry[data-has-options] .journey-entry-copy { padding-right: 38px; }
 /* The old mobile rail drew a second divider inside its copy column. */
 #root .codex-shell[data-presentation='mobile'] .journey-view[data-timeline-order] .journey-list .journey-entry .journey-entry-copy { padding-bottom: 0; border-bottom: 0; }
+/* Give project titles more room while retaining the rail and full dates. */
+#root .codex-shell[data-presentation='mobile'] .journey-view[data-timeline-order] .journey-entry {
+  grid-template-columns: minmax(48px, max-content) minmax(0, 1fr); column-gap: 8px;
+}
+#root .codex-shell[data-presentation='mobile'] .journey-view[data-timeline-order] .journey-date { white-space: nowrap; }
+#root .codex-shell[data-presentation='mobile'] .journey-view[data-timeline-order] .journey-entry[data-has-options] .journey-entry-copy { padding-right: 34px; }
+#root .codex-shell[data-presentation='mobile'] .journey-view[data-timeline-order] .journey-entry-metadata {
+  display: flex; align-items: center; gap: 10px; min-width: 0;
+}
+#root .codex-shell[data-presentation='mobile'] .journey-view[data-timeline-order] .journey-entry-metadata .journey-portal {
+  flex: 0 1 auto; min-width: 0; margin-top: 0;
+}
+#root .codex-shell[data-presentation='mobile'] .journey-entry-metadata .journey-popularity {
+  display: inline-flex; flex: none; align-items: center; gap: 6px;
+  font-size: 13px; line-height: 1.5; color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+#root .codex-shell[data-presentation='mobile'] .journey-pair-empty { margin-top: 8px; }
+#root .codex-shell[data-presentation='mobile'] .journey-pair-empty p + p {
+  max-width: 36ch; margin-top: 8px; color: var(--text-secondary); font-size: 14px; line-height: 1.5;
+}
+#root .codex-shell[data-presentation='mobile'] .journey-pair-empty .journey-pair-start { min-height: 44px; margin-top: 16px; }
 .journey-text-action { color: var(--accent-text); min-height: 44px; text-align: left; font-size: var(--type-footnote-size); font-weight: 500; }
 .journey-first { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; min-height: 180px; width: min(100%, 280px); border: 1px dashed var(--hairline-strong); border-radius: 14px; font-size: var(--type-callout-size); }
 .journey-first span { font-size: 28px; }
@@ -89,12 +110,13 @@
 #root .codex-shell[data-presentation='mobile'] .timeline-header-controls .journey-order { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; width: 100%; }
 #root .codex-shell[data-public-portfolio][data-presentation='mobile'] .timeline-header-controls .journey-order { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 #root .codex-shell[data-presentation='mobile'] .timeline-header-controls .journey-order button {
-  min-width: 0; min-height: 44px; padding: 8px 4px; border-radius: 12px;
-  background: var(--surface-sunken) !important; color: var(--text-primary) !important;
+  --ui-capsule-radius: 8px;
+  min-width: 0; min-height: 44px; padding: 8px 4px; border: 1px solid var(--hairline-strong); border-radius: 8px;
+  background: transparent !important; color: var(--text-primary) !important;
   font-size: 14px; font-weight: 600; white-space: nowrap;
 }
 #root .codex-shell[data-presentation='mobile'] .timeline-header-controls .journey-order button::before { content: none; }
-#root .codex-shell[data-presentation='mobile'] .timeline-header-controls .journey-order button[aria-pressed='true'] { background: var(--text-primary) !important; color: var(--surface-canvas) !important; }
+#root .codex-shell[data-presentation='mobile'] .timeline-header-controls .journey-order button[aria-pressed='true'] { background: var(--fill-primary) !important; border-color: transparent; color: var(--text-primary) !important; }
 #root .codex-shell[data-presentation='mobile'] .timeline-header-controls .journey-order button:disabled { opacity: .5; }
 #root .codex-shell[data-presentation='mobile'] .timeline-header-controls button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 /* The controls supply the 16px content gap in both entries. */
@@ -102,38 +124,10 @@
 #root .codex-shell[data-presentation='mobile'] [data-profile-journey] .journey-view[data-timeline-order] { padding-top: 0; padding-inline: var(--mobile-navigation-inset-start, 16px) var(--mobile-screen-action-right, var(--mobile-navigation-inset-end, 16px)); }
 #root .codex-shell[data-presentation='mobile'] [data-profile-journey] .journey-view[data-timeline-order] > .journey-pair:first-child { margin-top: 0; }
 
-/* Desktop Journey keeps its identity and switch above the scrolling year rail. */
-#root .codex-shell[data-presentation='web'] [data-profile-journey] > .profile-header-region {
-  display: block; position: sticky; top: 0; z-index: 30; flex-shrink: 0; isolation: isolate;
-}
-#root .codex-shell[data-presentation='web'] [data-profile-journey] > .profile-header-region::before {
-  content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
-  background: var(--surface-canvas, var(--codex-workspace-bg));
-}
-#root .codex-shell[data-presentation='web'] [data-profile-journey] > .profile-header-region[data-mobile-header-underlap='true']::before {
-  bottom: -20px;
-  background: color-mix(in srgb, var(--codex-workspace-bg) 88%, transparent);
-  -webkit-backdrop-filter: blur(20px) saturate(140%); backdrop-filter: blur(20px) saturate(140%);
-  mask-image: linear-gradient(to bottom, #000 calc(100% - 20px), transparent);
-  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 20px), transparent);
-}
-#root .codex-shell[data-presentation='web'] [data-profile-journey] > .profile-header-region > header { background: transparent; }
+/* DesktopProfileHeader owns WEB's sticky navigation; the full identity scrolls away. */
 /* Fade only the header background, never its avatar or controls. */
 #root .codex-shell[data-presentation='web'] :is(.scroll-edge-fade, .feed-edge-fade)[data-mobile-scroll-has-header='true']:has([data-profile-journey]) {
   mask-image: none !important; -webkit-mask-image: none !important;
-}
-#root .codex-shell[data-presentation='web'].reduce-translucency [data-profile-journey] > .profile-header-region::before {
-  bottom: 0; background: var(--surface-canvas, var(--codex-workspace-bg));
-  -webkit-backdrop-filter: none; backdrop-filter: none; mask-image: none; -webkit-mask-image: none;
-}
-@media (prefers-reduced-transparency: reduce) {
-  #root .codex-shell[data-presentation='web'] [data-profile-journey] > .profile-header-region[data-mobile-header-underlap]::before {
-    bottom: 0; background: var(--surface-canvas, var(--codex-workspace-bg));
-    -webkit-backdrop-filter: none; backdrop-filter: none; mask-image: none; -webkit-mask-image: none;
-  }
-}
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  #root .codex-shell[data-presentation='web'] [data-profile-journey] > .profile-header-region[data-mobile-header-underlap]::before { background: var(--surface-canvas, var(--codex-workspace-bg)); }
 }
 .journey-project-options { position: absolute; top: 12px; right: -4px; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 10px; background: transparent; color: var(--text-secondary); }
 .journey-project-options:is(:active, [aria-expanded='true']) { background: var(--surface-sunken); }

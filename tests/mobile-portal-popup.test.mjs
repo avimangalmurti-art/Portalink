@@ -3,6 +3,62 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 import ts from 'typescript';
+import postcss from 'postcss';
+
+test('owner and visitor MOBILE portal Close controls sit above the toolbar hit layer without changing other popups', () => {
+  const popup = postcss.parse(readFileSync(new URL('../src/components/profile/mobile-profile-popup.css', import.meta.url), 'utf8'));
+  const material = postcss.parse(readFileSync(new URL('../src/presentation/header-material.css', import.meta.url), 'utf8'));
+  let baseClose, projectClose, header;
+  popup.walkRules(rule => {
+    if (rule.selector === "#root .codex-shell[data-presentation='mobile'] .mobile-profile-popup-close") baseClose = rule;
+    if (rule.selector.includes('[data-project-index-panel][data-mobile-profile-popup]') && rule.selector.endsWith('> .mobile-profile-popup-close')) projectClose = rule;
+  });
+  material.walkRules(rule => {
+    if (rule.selector === '#root .codex-shell[data-presentation] [data-mobile-header-underlap]') header = rule;
+  });
+  assert.ok(baseClose); assert.ok(header); assert.ok(projectClose, 'Project chooser Close needs its own override above the shared header hit box');
+  assert.equal(projectClose.parent.type, 'atrule'); assert.equal(projectClose.parent.name, 'layer');
+  assert.equal(projectClose.parent.params, 'portalink-mobile-profile-popup');
+  assert.equal(projectClose.parent, baseClose.parent, 'The override must participate in the same popup cascade layer');
+  assert.match(projectClose.selector, /^#root \.codex-shell\[data-presentation='mobile'\] :is\(/);
+  assert.ok(projectClose.selector.includes('.portal-project-popup-layer > [data-mobile-profile-popup]'), 'Visitor/shared project choosers use the same raised Close control');
+  assert.doesNotMatch(projectClose.selector, /profile-audio-dialog|data-public-portfolio|data-theme|data-appearance/, 'The geometry applies equally to both themes without changing music or WEB');
+  const property = (rule, name) => rule.nodes.filter(node => node.type === 'decl' && node.prop === name).at(-1)?.value;
+  const baseZ = Number(property(baseClose, 'z-index')), toolbarZ = Number(property(header, 'z-index')), closeZ = Number(property(projectClose, 'z-index'));
+  assert.equal(property(baseClose, 'position'), 'absolute'); assert.equal(property(header, 'isolation'), 'isolate');
+  assert.ok(Number.isFinite(baseZ) && Number.isFinite(toolbarZ) && Number.isFinite(closeZ));
+  assert.ok(baseZ < toolbarZ, 'The old generic Close layer alone would be occluded by the toolbar');
+  assert.ok(closeZ > toolbarZ, 'The actual project Close hit area must stay above the full header box, including its empty corner');
+  assert.ok(projectClose.parent.nodes.indexOf(projectClose) > projectClose.parent.nodes.indexOf(baseClose));
+});
+
+test('owner and visitor popup X buttons remain direct popup children and invoke their existing dismissal callbacks', () => {
+  for (const [path, callback, parentMarker] of [
+    ['ProfileCategoryPage.tsx', 'onBack', 'data-project-index-panel'],
+    ['PortalProjectPopup.tsx', 'onClose', 'data-mobile-profile-popup'],
+  ]) {
+    const source = ts.createSourceFile(path, readFileSync(new URL(`../src/components/profile/${path}`, import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    let close;
+    const attribute = (node, name) => node.openingElement.attributes.properties.find(property => ts.isJsxAttribute(property) && property.name.getText(source) === name);
+    const visit = node => {
+      if (ts.isJsxElement(node) && node.openingElement.tagName.getText(source) === 'button' && attribute(node, 'className')?.initializer?.text === 'mobile-profile-popup-close') close = node;
+      ts.forEachChild(node, visit);
+    };
+    visit(source); assert.ok(close, `${path} retains its visible Close portal button`);
+    assert.equal(attribute(close, 'aria-label')?.initializer?.text, 'Close portal');
+    assert.equal(attribute(close, 'onClick')?.initializer?.expression?.getText(source), callback);
+    let parent = close.parent;
+    while (parent && !ts.isJsxElement(parent)) parent = parent.parent;
+    assert.ok(parent && attribute(parent, parentMarker), 'The Close button must match the direct-child stacking selector');
+    assert.ok(attribute(parent, 'data-mobile-profile-popup'));
+    const calls = [], handlers = { onBack: () => calls.push('onBack'), onClose: () => calls.push('onClose') };
+    const script = ts.transpileModule(`const button = ${close.getText(source)}; button.props.onClick();`, {
+      compilerOptions: { target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React },
+    }).outputText;
+    vm.runInNewContext(script, { React: { createElement: (type, props) => ({ type, props }) }, InterfaceIcon: 'icon', XIcon: 'x', ...handlers });
+    assert.deepEqual(calls, [callback]);
+  }
+});
 
 test('portal selection changes the canonical route without marking a new mobile screen', () => {
   const source = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');

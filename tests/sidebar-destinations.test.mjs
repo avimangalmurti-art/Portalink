@@ -79,7 +79,7 @@ test('authenticated WEB destinations share one categorized left rail in expanded
     const categories = nodes(nav).filter(node => node.props.role === 'group');
     assert.deepEqual(categories.map(label), ['Explore', 'Work', 'Connect', 'Preferences']);
     assert.deepEqual(categories.map(category => controls(category).map(label)), [
-      ['Open Home', 'Open Portalink world view', 'Open Portal search', 'Search accounts'],
+      ['Open Home', 'Open Portal search', 'Open Globe search', 'Search accounts'],
       ['Open Saved', 'Open Insights', 'Open Studio', ...(collapsed ? [] : ['Upload project'])],
       ['Open Activity', 'Open messages', 'Open your profile'],
       ['Open settings', 'Switch to dark appearance'],
@@ -95,7 +95,9 @@ test('authenticated WEB destinations share one categorized left rail in expanded
       assert.equal(item.type, 'a'); assert.equal(item.props.href, href); assert.equal(item.props.title, title);
       assert.equal(item.props.onClick, undefined, 'Router links retain native activation and modified-click behavior');
     }
-    const globeIcon = nodes(named(nav, 'Open Portal search')).find(node => node.type === 'interface-icon');
+    const portalIcon = nodes(named(nav, 'Open Portal search')).find(node => node.type === 'interface-icon');
+    assert.equal(portalIcon.props.icon, icons.SatelliteDishIcon);
+    const globeIcon = nodes(named(nav, 'Open Globe search')).find(node => node.type === 'interface-icon');
     assert.equal(typeof globeIcon.props.icon, 'function');
     const globe = globeIcon.props.icon();
     assert.equal(globe.props['data-desktop-splash-target'], '');
@@ -108,6 +110,7 @@ test('authenticated WEB destinations share one categorized left rail in expanded
 test('personal links retain their own active flags and canonical routes in both WEB rail sizes', () => {
   for (const collapsed of [false, true]) for (const [flag, selected, path] of [
     ['isInsightsActive', 'Open Insights', '/insights'], ['isPortalSearchActive', 'Open Portal search', '/portal-search'],
+    ['isPortalinkActive', 'Open Globe search', undefined],
   ]) {
     const tree = harness({ collapsed }).render({ [flag]: true });
     const selectedItems = controls(main(tree)).filter(node => node.props['aria-current'] === 'page');
@@ -123,7 +126,7 @@ test('authenticated WEB tools retain their native links and preferences in both 
   for (const collapsed of [false, true]) for (const theme of ['light', 'dark']) {
     const h = harness({ collapsed, theme }), tree = h.render(), preferences = controls(group(tree, 'Preferences'));
     assert.deepEqual(preferences.map(label), ['Open settings', `Switch to ${theme === 'light' ? 'dark' : 'light'} appearance`]);
-    for (const [name, href, title, icon] of [['Open Studio', '/studio', 'Studio', icons.WarehouseIcon], ['Open Activity', '/notifications', 'Activity', icons.BellIcon]]) {
+    for (const [name, href, title, icon] of [['Open Studio', '/studio', 'Studio', icons.PanelsTopLeftIcon], ['Open Activity', '/notifications', 'Activity', icons.BellIcon]]) {
       const destination = named(main(tree), name);
       assert.equal(destination.type, 'a'); assert.equal(destination.props.disabled, undefined);
       assert.equal(destination.props.href, href); assert.equal(destination.props.title, title);
@@ -152,7 +155,7 @@ test('Upload project opens the upload flow once from the expanded WEB rail', () 
 test('signed-out WEB keeps unavailable slots in their categories without exposing personal destination links', () => {
   for (const collapsed of [false, true]) {
     const h = harness({ collapsed, authenticated: false }), tree = h.render({ isInsightsActive: true, isActivityActive: true, isStudioActive: true, isPortalSearchActive: true });
-    assert.deepEqual(controls(group(tree, 'Explore')).map(label), ['Open Home', 'Open Portalink world view', 'Studio unavailable', 'Search accounts']);
+    assert.deepEqual(controls(group(tree, 'Explore')).map(label), ['Open Home', 'Studio unavailable', 'Open Globe search', 'Search accounts']);
     assert.deepEqual(controls(group(tree, 'Work')).map(label), ['Open Saved', 'Portals unavailable']);
     assert.deepEqual(controls(group(tree, 'Connect')).map(label), ['Open messages', 'Open your profile']);
     for (const name of ['Portals unavailable', 'Studio unavailable']) {
@@ -178,7 +181,7 @@ test('the WEB swap preserves collapse and existing Home, world, search, messages
   named(tree, 'Expand sidebar').props.onClick(); tree = h.render(props);
   assert.ok(main(tree));
   assert.equal(named(main(tree), 'Collapse sidebar'), undefined);
-  for (const target of ['Open Home', 'Open Portalink world view', 'Search accounts', 'Open messages', 'Open your profile']) named(tree, target).props.onClick();
+  for (const target of ['Open Home', 'Open Globe search', 'Search accounts', 'Open messages', 'Open your profile']) named(tree, target).props.onClick();
   assert.deepEqual(h.calls, [['collapsed', true], ['collapsed', false], ['navigate', 'Today'], 'world', 'search', ['messages'], 'profile']);
 });
 

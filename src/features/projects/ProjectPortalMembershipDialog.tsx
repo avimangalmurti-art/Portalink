@@ -41,7 +41,7 @@ export function ProjectPortalMembershipDialog({ project, onClose }: {
     || selected.some(id => !membership.selectedPortalIds.includes(id)));
 
   const save = async () => {
-    if (!changed || !projects.setPortalMemberships) return;
+    if (!changed || selected.length === 0 || pending || !projects.setPortalMemberships) return;
     setPending(true);
     try {
       await projects.setPortalMemberships(project.id, selected);
@@ -53,26 +53,26 @@ export function ProjectPortalMembershipDialog({ project, onClose }: {
   };
 
   return <ConfirmationDialog title="Feature in Portals" confirmLabel="Save" pendingLabel="Saving…" pending={pending}
-    confirmDisabled={!changed} onConfirm={save} onCancel={onClose}
+    confirmDisabled={!changed || selected.length === 0} onConfirm={save} onCancel={onClose}
     description={<>
       <p>Choose where “{project.title}” appears.</p>
+      <p className="mt-2 text-sm text-[var(--text-secondary)]">Keep at least one Portal selected. Select another Portal to remove the current one.</p>
       {loadFailed ? <div className="mt-3">
         <p role="alert">Your Portals could not be loaded.</p>
         <Button className="mt-2" onClick={() => setAttempt(value => value + 1)}>Try again</Button>
       </div> : membership ? <fieldset disabled={pending} className="mt-4 max-h-[min(42dvh,24rem)] min-w-0 overflow-y-auto overscroll-contain px-1 py-0.5 text-start">
         <legend className="sr-only">Portals for this project</legend>
         {membership.portals.map(portal => {
-          const primary = portal.id === membership.primaryPortalId;
+          const checked = selected.includes(portal.id);
           return <label key={portal.id} className="flex min-h-11 items-center gap-3 rounded-[var(--ui-row-radius)] px-3 py-2 text-[var(--text-primary)] hover:bg-[var(--surface-hover)]">
             <InterfaceIcon icon={getCategoryIcon(portal.iconName)} size="sm" />
             <span className="min-w-0 flex-1 break-words">
               {portal.label}
-              {primary && <span className="block text-xs text-[var(--text-secondary)]">Original Portal</span>}
             </span>
-            <input type="checkbox" className="h-[18px] w-[18px] shrink-0 accent-[var(--accent-primary)]" checked={primary || selected.includes(portal.id)}
-              disabled={primary} onChange={event => {
-                const checked = event.currentTarget.checked;
-                setSelected(ids => checked ? [...ids, portal.id] : ids.filter(id => id !== portal.id));
+            <input type="checkbox" className="h-[18px] w-[18px] shrink-0 accent-[var(--accent-primary)]" checked={checked}
+              disabled={checked && selected.length === 1} onChange={event => {
+                const nextChecked = event.currentTarget.checked;
+                setSelected(ids => nextChecked ? [...new Set([...ids, portal.id])] : ids.length > 1 ? ids.filter(id => id !== portal.id) : ids);
               }} />
           </label>;
         })}

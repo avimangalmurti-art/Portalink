@@ -13,6 +13,7 @@ import { LoadingSkeleton } from '../components/ui/StateViews';
 import { useElementSize } from '../hooks/useElementSize';
 import { allocateProjectPanels, type ProjectPanel } from '../utils/projectPanelLayout';
 import { ProjectIndexList } from '../components/profile/ProjectIndexList';
+import { CreatorAvatar } from '../components/profile/CreatorAvatar';
 import { PortalChildren } from '../components/profile/PortalChildren';
 import { portalChildren } from '../features/profile/portalHierarchy';
 import { MobilePortalProjectToolbar, type MobileProjectSort } from '../components/profile/MobilePortalProjectToolbar';
@@ -21,12 +22,14 @@ import { useSavedPortalOrder } from '../features/profile/useSavedPortalOrder';
 import { DEFAULT_PAGES_PER_ROW, defaultDesktopPagesPerRow, normalizePagesPerRow } from '../features/projects/pageLayout';
 import '../components/profile/web-reader-spacing.css';
 import { projectBelongsToPortal } from '../features/projects/projectPortals';
+import type { ProjectBackSwipeUnderlay } from '../components/media/projectBackSwipeMotion';
 
 /** Uses the canonical media viewer without importing owner workspace/editors. */
-export function VisitorProjectPage({ profile, project, categoryId, loading = false, pendingProjectId, onBack, onBackToProfile, onSelect, onOpenChild, browsing, desktopNavigationStyle }: {
+export function VisitorProjectPage({ profile, project, categoryId, loading = false, pendingProjectId, onBack, onBackToProfile, onSelect, onOpenChild, browsing, desktopNavigationStyle, getBackSwipeUnderlay }: {
   profile: Profile; project: Project | null; categoryId?: string; loading?: boolean; pendingProjectId?: string; onBack: () => void; onBackToProfile: () => void; onSelect: (id: string) => void; browsing?: PortalProjectBrowsing;
   onOpenChild?: (id: string) => void;
   desktopNavigationStyle?: React.CSSProperties;
+  getBackSwipeUnderlay?: () => ProjectBackSwipeUnderlay | null;
 }) {
   const isMobile = usePresentation() === 'mobile';
   // WEB may keep confirmed index metadata while the selected media is loading.
@@ -111,8 +114,13 @@ export function VisitorProjectPage({ profile, project, categoryId, loading = fal
           aria-label={indexExpanded ? 'Close project list' : 'Project list'} aria-expanded={indexExpanded} onClick={() => changeIndex(!indexExpanded)}>
           <InterfaceIcon icon={indexExpanded ? PanelLeftCloseIcon : PanelLeftOpenIcon} mirroredInRtl />
         </button>
-        {indexExpanded && <span aria-hidden="true" className="min-w-0 flex-1" />}
+        {indexExpanded && !selectedProjectId && <span aria-hidden="true" className="min-w-0 flex-1" />}
         {indexExpanded && selectedProjectId && <ProjectPagesPerRowControl value={pagesPerRow} onChange={setPagesPerRow} />}
+        {indexExpanded && selectedProjectId && <button data-project-owner-profile="" data-ui-control="icon" data-control-size="md" data-control-variant="ghost" type="button"
+          className="side-panel-header-control side-panel-header-icon" onClick={onBackToProfile}
+          aria-label={`Open ${profile.name}'s profile`} title={`Open ${profile.name}'s profile`}>
+          <CreatorAvatar name={profile.name} avatar={profile.avatar} className="h-7 w-7" />
+        </button>}
       </div>
     </header> : indexExpanded && category ? <MobilePortalProjectToolbar category={category} onBack={onBackToProfile} sharedReadOnly browsingControls
       layout={mobileLayout} onLayout={onLayout} sort={mobileSort} onSort={onSort} />
@@ -155,7 +163,7 @@ export function VisitorProjectPage({ profile, project, categoryId, loading = fal
         sharedDesktopRailStyle={isMobile ? undefined : desktopNavigationStyle}
         processing={processing} responseRailWidth={{ ...rail, width: isMobile ? rail.width : layout.responseWidth }} singlePanel={isMobile ? null : layout.singlePanel}
         isRailOpen={isMobile ? railOpen : layout.responseOpen} onRailOpenChange={open => { setRailOpen(open); setLastPanel(open ? 'response' : null); }} isOwner={false} readOnlyShare onClose={onBack}
-        mobileNavigation={isMobile ? { indexOpener, index, isIndexOpen: indexOpen, onOpenIndex: () => changeIndex(true), onCloseIndex: () => changeIndex(false), onBack } : undefined} />
+        mobileNavigation={isMobile ? { indexOpener, index, isIndexOpen: indexOpen, onOpenIndex: () => changeIndex(true), onCloseIndex: () => changeIndex(false), onBack, getBackSwipeUnderlay } : undefined} />
         : loading ? <LoadingSkeleton kind="reader" label="Opening shared project…" />
         : hasChildren ? <p className="flex min-w-0 flex-1 items-center justify-center px-6 text-center text-[13px] text-[var(--text-secondary)]">Choose a portal from the index.</p>
         : <div className="flex min-w-0 flex-1 items-center justify-center px-6 text-center"><div className="max-w-[420px]">

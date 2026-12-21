@@ -97,7 +97,7 @@ function viewerState(value: unknown): MobileResumeViewerState | null {
   if (value.zoom !== undefined && !numberIn(value.zoom, 1, 8)) return null;
   if (value.scrollTop !== undefined && !numberIn(value.scrollTop, 0, 1000000)) return null;
   if (value.scrollLeft !== undefined && !numberIn(value.scrollLeft, 0, 1000000)) return null;
-  if (value.pagesPerRow !== undefined && !numberIn(value.pagesPerRow, 1, 9, true)) return null;
+  if (value.pagesPerRow !== undefined && !numberIn(value.pagesPerRow, 1, 13, true)) return null;
   for (const field of ['activeAttachmentId', 'focusedPageId', 'lastFocusedPageId']) {
     if (value[field] !== undefined && value[field] !== null && (typeof value[field] !== 'string' || !ID.test(value[field] as string))) return null;
   }

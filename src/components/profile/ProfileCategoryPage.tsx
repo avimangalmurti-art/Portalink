@@ -9,6 +9,7 @@ import { AlertCircleIcon, ChevronLeftIcon, FilePlusIcon, FolderPlusIcon, Grid2X2
 // Canonical domain models, not the seed module's parallel copies.
 import type { Profile, PortfolioCategory as ProfileCategory, Project } from '../../types/domain';
 import { ProjectIndexList } from './ProjectIndexList';
+import { CreatorAvatar } from './CreatorAvatar';
 import { MobilePortalProjectToolbar, type MobileProjectSort } from './MobilePortalProjectToolbar';
 import { PortalChildren } from './PortalChildren';
 import { NewCategoryDialog } from './NewCategoryDialog';
@@ -60,6 +61,8 @@ type ProfileCategoryPageProps = {
   onBack: () => void;
   /** Leaves this portal for the viewed creator's portal collection. */
   onBackToPortals: () => void;
+  /** Opens the viewed creator's profile directly, outside this Portal's history. */
+  onOpenOwnerProfile?: () => void;
   /** Keeps the existing profile identity visible only while MOBILE navigation is open. */
   onMobileIndexOpenChange?: (open: boolean) => void;
   /**
@@ -99,6 +102,7 @@ export function ProfileCategoryPage({
   readerLoading = false,
   onBack,
   onBackToPortals,
+  onOpenOwnerProfile,
   onMobileIndexOpenChange,
   onSelectProject: selectProject,
   onCreateProject,
@@ -556,6 +560,11 @@ export function ProfileCategoryPage({
                 </button>}
               {sharedReadOnly && <button data-shared-viewer-control="fullscreen" data-borderless-control="" type="button" onClick={() => void toggleProjectFullscreen()} aria-label={isProjectFullscreen ? 'Exit fullscreen presentation' : 'Open fullscreen presentation'} aria-pressed={isProjectFullscreen} className="side-panel-header-control side-panel-header-icon flex shrink-0 items-center justify-center rounded-[8px] bg-transparent text-[var(--text-secondary)] transition-colors duration-[var(--m-fast)] hover:bg-transparent hover:text-[var(--text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] active:bg-transparent">
                   <InterfaceIcon icon={isProjectFullscreen ? Minimize2Icon : Maximize2Icon} weight="medium" />
+                </button>}
+              {!isMobile && !showsOwnerTools && onOpenOwnerProfile && <button data-project-owner-profile="" data-ui-shape="icon" data-control-size="sm" type="button"
+                onClick={onOpenOwnerProfile} aria-label={`Open ${profile.name}'s profile`} title={`Open ${profile.name}'s profile`}
+                className="side-panel-header-control side-panel-header-icon flex shrink-0 items-center justify-center rounded-[8px] text-[var(--text-secondary)] transition-colors duration-[var(--m-fast)] hover:bg-[var(--control-hover-surface)] hover:text-[var(--control-hover-text)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">
+                  <CreatorAvatar name={profile.name} avatar={profile.avatar} className="h-7 w-7" />
                 </button>}
               {showsOwnerTools && createAction && <button ref={createTriggerRef} data-ui-shape="icon" data-control-size="sm" type="button"
                 onClick={desktopCreateMenuOpen ? closePortalCreateMenu : createAction} onKeyDown={authoring ? createMenuFocus.onTriggerKeyDown : undefined}

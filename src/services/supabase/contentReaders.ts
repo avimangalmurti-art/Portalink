@@ -20,6 +20,7 @@ import { attachPortalParents, readPortalParents } from './portalHierarchy';
 import { normalizeProjectCoverFrame } from '../../utils/coverFrame';
 import { normalizePublicAppearance } from '../../utils/publicAppearance';
 import { normalizeProjectGridColumns } from '../../utils/projectGridDensity';
+import { assertProfileBlockReadCurrent, readBlockedProfileIds } from './profileBlockVisibility';
 
 export const PROJECT_MEDIA_BUCKET = 'project-media';
 
@@ -381,7 +382,7 @@ async function hydrateProjects(
   }));
 }
 
-async function loadProfiles(profileId?: string, publicOnly = false, mediaMode: 'full' | 'overview' = 'full'): Promise<Profile[]> {
+async function loadProfiles(profileId?: string, publicOnly = false, mediaMode: 'full' | 'overview' = 'full', blockedProfileIds?: ReadonlySet<string>): Promise<Profile[]> {
   const client = requireSupabase();
   let profileQuery = client.from('profiles').select('*').order('created_at', { ascending: false });
   if (profileId) profileQuery = profileQuery.eq('id', profileId);
@@ -394,7 +395,8 @@ async function loadProfiles(profileId?: string, publicOnly = false, mediaMode: '
   const viewerAccountId = authData.session?.user.id ?? null;
   if (profileError) throwProfileError(profileError, 'Profiles could not be loaded.');
   const profileRows = ((profileData ?? []) as unknown as ProfileRow[])
-    .filter((row) => publicOnly ? !row.is_private : Boolean(profileId) || !row.is_private || row.account_id === viewerAccountId);
+    .filter((row) => publicOnly ? !row.is_private : Boolean(profileId) || !row.is_private || row.account_id === viewerAccountId)
+    .filter((row) => publicOnly || row.account_id === viewerAccountId || !blockedProfileIds?.has(row.id));
   if (profileRows.length === 0) return [];
 
   const profileIds = profileRows.map((row) => row.id);
@@ -552,14 +554,20 @@ async getProjectGridLayout(profileId) {
   },
 
 async getProfile(profileId) {
+    const blocked = await readBlockedProfileIds();
+    if (blocked.has(profileId.toLowerCase())) throw new ProfileServiceError('blocked', 'You blocked this creator. Unblock them in Messages → Blocked people to view their work.');
     const profiles = await loadProfiles(profileId);
+    assertProfileBlockReadCurrent(blocked);
     const profile = profiles[0];
     if (!profile) throw new ProfileServiceError('not_found', 'That creator profile could not be found.');
     return profile;
   },
 
 async getProfileOverview(profileId) {
+    const blocked = await readBlockedProfileIds();
+    if (blocked.has(profileId.toLowerCase())) throw new ProfileServiceError('blocked', 'You blocked this creator. Unblock them in Messages → Blocked people to view their work.');
     const profile = (await loadProfiles(profileId, false, 'overview'))[0];
+    assertProfileBlockReadCurrent(blocked);
     if (!profile) throw new ProfileServiceError('not_found', 'That creator profile could not be found.');
     return profile;
   },
@@ -611,7 +619,10 @@ async getProfileForAccount(accountId) {
 
 async listProfiles() {
     await requireDirectoryAccount();
-    return loadProfiles();
+    const blocked = await readBlockedProfileIds();
+    const profiles = await loadProfiles(undefined, false, 'full', blocked);
+    assertProfileBlockReadCurrent(blocked);
+    return profiles;
   }
 };
 

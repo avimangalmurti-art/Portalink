@@ -31,6 +31,7 @@ function fixture({ user = null, error = null, thrown = null } = {}) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText, {
     exports, requireDirectoryAccount, requireSupabase: () => client,
+    readBlockedProfileIds: async () => new Set(), assertProfileBlockReadCurrent() {},
     async loadProfiles(...args) { calls.push(['loadProfiles', ...args]); return client.from('profiles'); },
     async readSharedProfileBundle(received, profileId) {
       assert.equal(received, client);
@@ -58,7 +59,7 @@ test('profile directory denies missing, anonymous and failed identities before r
 test('profile directory validates a real account before loading profiles', async () => {
   const h = fixture({ user: { id: 'account', is_anonymous: false } });
   assert.deepEqual(await h.service.listProfiles(), [h.profile]);
-  assert.deepEqual(h.calls, ['getUser', ['loadProfiles'], ['from', 'profiles']]);
+  assert.deepEqual(h.calls, ['getUser', ['loadProfiles', undefined, false, 'full', new Set()], ['from', 'profiles']]);
 });
 
 test('explicit public catalogue fallback remains readable without a directory account', async () => {

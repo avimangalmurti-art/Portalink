@@ -24,7 +24,7 @@ const ids = model => [...model.primary, ...model.groups.flat()].map(action => ac
 const all = ['projectInfo','deleteChat','newProject','search','explore','refresh','settings','editProfile','share','reorder','insights','copy','follow','message','saveCreator','report','saveProject','savePage','comment','pageIndex','edit','cover','visibility','delete','select','drafts','bookmarks','list','categories','newMessage','blocked','viewProfile','mute','block','yourWorld','myCity','reset','signIn','createAccount','react','editMessage','unsend','leaveLive'];
 const handlers = Object.fromEntries(all.map(id => [id, () => id]));
 const expected = {
- home:['search','explore','viewProfile','refresh','settings','leaveLive'], profile:['follow','message','saveCreator','share','copy','report'],
+ home:['search','explore','viewProfile','refresh','settings','leaveLive'], profile:['follow','message','saveCreator','share','copy','block','report'],
  project:['savePage','share','comment','pageIndex','copy','report'], studio:['drafts','bookmarks','select'],
  messages:['newMessage','search','blocked'], conversation:['viewProfile','share','mute','deleteChat','block','report'], explore:['search','yourWorld','myCity','reset'],
  shared:['savePage','share','comment','copy','categories','settings','report'], message:['react','editMessage','unsend'], settings:[],
@@ -35,7 +35,7 @@ for (const kind of Object.keys(expected)) for (const viewer of [{signedIn:false}
    const actions = [...model.primary,...model.groups.flat()];
    assert.ok(actions.length <= (viewer.owner ? (kind === 'profile' ? 10 : kind === 'project' ? 11 : 8) : 8)); assert.ok(model.primary.length <= 3);
    assert.ok(actions.every(action => typeof action.run === 'function' && !('disabled' in action)));
-   if (!viewer.signedIn) for (const id of ['follow','saveCreator','edit','delete','mute']) assert.ok(!ids(model).includes(id));
+   if (!viewer.signedIn) for (const id of ['follow','saveCreator','edit','delete','mute','block']) assert.ok(!ids(model).includes(id));
    if (!viewer.owner) for (const id of ['editProfile','insights','reorder','edit','cover','visibility','delete']) assert.ok(!ids(model).includes(id));
    if (viewer.signedIn && !viewer.owner) assert.deepEqual(Array.from(ids(model)), expected[kind]);
    assert.equal(ids(contextActions(kind,viewer,{handlers:{}})).length,0);
@@ -45,6 +45,25 @@ test('owner maps preserve requested order; unavailable callbacks are absent', ()
  assert.deepEqual(Array.from(ids(contextActions('profile',{signedIn:true,owner:true},{handlers:{...handlers,viewAsVisitor(){throw new Error('Retired visitor preview must not run.');}}}))),['newProject','editProfile','share','reorder','insights','bookmarks','copy','settings']);
  assert.deepEqual(Array.from(ids(contextActions('project',{signedIn:true,owner:true},{handlers}))),['edit','cover','list','projectInfo','viewProfile','pageIndex','copy','visibility','delete']);
  assert.deepEqual(Array.from(ids(contextActions('home',{signedIn:true},{handlers:{newProject:handlers.newProject,explore:handlers.explore}}))),['explore']);
+});
+test('profile moderation preserves callback capabilities, guest authentication and the owner menu', () => {
+ const calls=[];
+ const moderation={block:()=>calls.push('block'),report:()=>calls.push('report'),signIn:()=>calls.push('signIn')};
+ const visitor=contextActions('profile',{signedIn:true},{handlers:moderation,labels:{block:'Block user',report:'Report user'}});
+ assert.deepEqual(Array.from(ids(visitor)),['block','report']);
+ const actions=[...visitor.primary,...visitor.groups.flat()];
+ assert.deepEqual(Array.from(actions,action=>action.label),['Block user','Report user']);
+ assert.ok(actions.every(action=>action.destructive));
+ actions.forEach(action=>action.run()); assert.deepEqual(calls,['block','report']);
+
+ // The page supplies no report mutation capability for a guest; even an
+ // accidentally retained Block callback remains protected by the model.
+ const guest=contextActions('profile',{signedIn:false},{handlers:{block:moderation.block,signIn:moderation.signIn}});
+ assert.deepEqual(Array.from(ids(guest)),['signIn']);
+ guest.groups.flat()[0].run(); assert.deepEqual(calls,['block','report','signIn']);
+ assert.deepEqual(Array.from(ids(contextActions('profile',{signedIn:true},{handlers:{report:moderation.report}}))),['report']);
+ assert.deepEqual(Array.from(ids(contextActions('profile',{signedIn:true},{handlers:{block:moderation.block}}))),['block']);
+ assert.deepEqual(Array.from(ids(contextActions('profile',{signedIn:true,owner:true},{handlers:moderation}))),[]);
 });
 test('shared visitor actions offer auth and preserve the existing return destination', () => {
  assert.deepEqual(Array.from(ids(contextActions('shared',{signedIn:false},{handlers}))),['savePage','share','signIn','createAccount','comment','copy','categories','settings']);

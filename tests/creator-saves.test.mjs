@@ -128,7 +128,7 @@ test('saved library has distinct Projects and Creators collections with a privat
 
 test('shared profile stays minimal and owner header no longer duplicates Saved', () => {
   const profile = read('../src/components/UserProfilePage.tsx');
-  assert.match(profile, /!isJourney && !showsOwnerTools && !isSharedView && <CreatorSaveButton/);
+  assert.match(profile, /showsVisitorRelationships && !showsOwnerTools && !isSharedView && <CreatorSaveButton/);
   assert.doesNotMatch(profile, /ENGAGEMENT_KINDS/);
   const accountQuery = read('../src/features/library/useAccountQuery.ts');
   assert.match(accountQuery, /result\?\.account === account && result\?\.query === query/);
@@ -245,6 +245,7 @@ function timelineActionsHarness(presentation, viewerRole = 'visitor', followStat
     if (name.endsWith('/contextActions')) return actions;
     if (name.endsWith('/MobileContextActions')) return { MobileContextButton: 'mobile-actions', useMobileScreenActions: model => { profileModel = model; }, useMobileContextPress: model => { pressModel = model; return {}; } };
     if (name.endsWith('/useProfileVisibility')) return { useProfileVisibility: () => ({ isPrivate: profilePatch.isPrivate === true }) };
+    if (name.endsWith('/useProfileModeration')) return { useProfileModeration: ({ enabled }) => ({ blocked: false, canBlock: enabled, canReport: enabled, dialog: null, openBlock: () => requests.push('block'), openReport: () => requests.push('report') }) };
     if (name.endsWith('/useFollowRequests')) return { useFollowRequests: () => ({ count: 0, requests: [] }) };
     if (name.endsWith('/useProfileConnections')) return { useProfileConnections: () => ({ counts: {}, items: [] }) };
     if (name.endsWith('/useProjectManagement')) return { useProjectManagement: () => ({ editor: { projectId: null } }) };
@@ -294,7 +295,7 @@ function assertVisitorProfileActions(h, presentation, mobileActionIds) {
 }
 
 for (const presentation of ['mobile', 'web']) {
-  test(`${presentation} another creator's Timeline omits follow and bookmark capabilities and Portfolio restores confirmed states`, () => {
+  test(`${presentation} another creator's Timeline ${presentation === 'mobile' ? 'retains' : 'omits'} top follow/bookmark controls while tab changes preserve confirmed states`, () => {
     for (const state of [{}, { isFollowing: true }, { isRequested: true }]) {
       const h = timelineActionsHarness(presentation, 'visitor', state);
       h.render(); h.openTools();
@@ -302,23 +303,31 @@ for (const presentation of ['mobile', 'web']) {
       assert.ok(initial); assert.equal(initial.props.onClick, h.follow.onToggle);
       assert.equal(initial.props['data-profile-follow'], state.isFollowing ? 'following' : '');
       const label = initial.props['aria-label'], selected = initial.props['aria-pressed'];
-      assertVisitorProfileActions(h, presentation, ['follow', 'share', 'copy']);
+      assertVisitorProfileActions(h, presentation, ['follow', 'block', 'report']);
       if (presentation === 'mobile') assert.equal(h.model.primary[0].run, h.follow.onToggle);
       assert.match(h.bookmarkHtml, /aria-label="Unsave Creator"/);
       assert.equal(h.bookmarkModel, null);
       h.select('journey');
       assert.ok(h.nodes().some(node => node.type === 'JourneyView'));
-      assert.equal(h.nodes().some(node => node.props['data-profile-follow'] !== undefined), false);
+      const timelineFollow = h.nodes().find(node => node.props['data-profile-follow'] !== undefined);
+      if (presentation === 'mobile') {
+        assert.ok(timelineFollow); assert.equal(timelineFollow.props['aria-label'], label);
+        assert.equal(timelineFollow.props['aria-pressed'], selected); assert.equal(timelineFollow.props.onClick, h.follow.onToggle);
+      } else assert.equal(timelineFollow, undefined);
       assert.equal(h.nodes().some(node => node.props.id === 'profile-navigation-tools'), false);
-      assertVisitorProfileActions(h, presentation, ['share', 'copy']);
+      assertVisitorProfileActions(h, presentation, ['block', 'report']);
       assert.equal(h.model?.target.handlers.follow, undefined, 'Timeline does not retain the Portfolio follow callback.');
-      assert.equal(h.bookmarkHtml, ''); assert.equal(h.bookmarkModel, undefined, 'An absent CreatorSaveButton cannot register a save action.');
+      if (presentation === 'mobile') {
+        assert.match(h.bookmarkHtml, /aria-label="Unsave Creator"/); assert.equal(h.bookmarkModel, null, 'The retained Bookmark does not replace profile screen actions.');
+      } else {
+        assert.equal(h.bookmarkHtml, ''); assert.equal(h.bookmarkModel, undefined, 'WEB Timeline still has no CreatorSaveButton.');
+      }
       assert.equal(h.button('Profile options'), undefined);
       assert.ok(h.button('Back to previous screen'));
       h.select('portfolio'); h.openTools();
       const restored = h.nodes().find(node => node.props['data-profile-follow'] !== undefined);
       assert.equal(restored.props['aria-label'], label); assert.equal(restored.props['aria-pressed'], selected); assert.equal(restored.props.onClick, h.follow.onToggle);
-      assertVisitorProfileActions(h, presentation, ['follow', 'share', 'copy']);
+      assertVisitorProfileActions(h, presentation, ['follow', 'block', 'report']);
       if (presentation === 'mobile') assert.equal(h.model.primary[0].run, h.follow.onToggle);
       assert.equal(h.bookmarkModel, null);
       assert.match(h.bookmarkHtml, /aria-label="Unsave Creator"/);
@@ -326,35 +335,42 @@ for (const presentation of ['mobile', 'web']) {
     }
   });
 
-  test(`${presentation} guest Timeline omits the follow sign-in control and bookmark entry until Portfolio returns`, () => {
+  test(`${presentation} guest Timeline ${presentation === 'mobile' ? 'retains' : 'omits'} sign-in follow and bookmark entries without account mutations`, () => {
     const h = timelineActionsHarness(presentation, 'guest');
-    h.render(); h.openTools(); assert.ok(h.button('Sign in to follow'));
-    assertVisitorProfileActions(h, presentation, ['share', 'copy']);
+    h.render(); h.openTools(); const originalSignIn = h.button('Sign in to follow'); assert.ok(originalSignIn);
+    assertVisitorProfileActions(h, presentation, ['signIn']);
     assert.match(h.bookmarkHtml, /data-profile-bookmark/);
     h.select('journey');
-    assert.equal(h.button('Sign in to follow'), undefined); assert.equal(h.bookmarkHtml, ''); assert.equal(h.bookmarkModel, undefined);
-    assertVisitorProfileActions(h, presentation, ['share', 'copy']);
+    if (presentation === 'mobile') {
+      assert.equal(h.button('Sign in to follow').props.onClick, originalSignIn.props.onClick);
+      assert.match(h.bookmarkHtml, /data-profile-bookmark/); assert.equal(h.bookmarkModel, null);
+    } else {
+      assert.equal(h.button('Sign in to follow'), undefined); assert.equal(h.bookmarkHtml, ''); assert.equal(h.bookmarkModel, undefined);
+    }
+    assertVisitorProfileActions(h, presentation, ['signIn']);
     assert.equal(h.model?.target.handlers.follow, undefined);
     assert.deepEqual(h.requests, []);
     h.select('portfolio'); h.openTools(); h.button('Sign in to follow').props.onClick();
-    assertVisitorProfileActions(h, presentation, ['share', 'copy']);
+    assertVisitorProfileActions(h, presentation, ['signIn']);
     assert.deepEqual(h.requests, ['follow-sign-in']);
     assert.match(h.bookmarkHtml, /data-profile-bookmark/);
   });
 
-  test(`${presentation} private Timeline with no allowed actions has no empty action button, registration, or hold model`, () => {
+  test(`${presentation} private Timeline keeps permitted moderation and ${presentation === 'mobile' ? 'retains' : 'omits'} its top relationship controls`, () => {
     for (const viewerRole of ['visitor', 'guest']) {
       const h = timelineActionsHarness(presentation, viewerRole, {}, { isPrivate: true });
       h.render(); h.openTools(); h.select('journey');
       assert.ok(h.nodes().some(node => node.type === 'JourneyView'));
-      assert.equal(h.model, null); assert.equal(h.pressModel, null);
-      assert.equal(h.bookmarkModel, undefined); assert.equal(h.bookmarkHtml, '');
-      assert.equal(h.nodes().some(node => node.type === 'mobile-actions'), false);
+      assertVisitorProfileActions(h, presentation, viewerRole === 'visitor' ? ['block', 'report'] : ['signIn']);
+      if (presentation === 'mobile') {
+        assert.equal(h.bookmarkModel, null); assert.match(h.bookmarkHtml, /data-profile-bookmark/);
+        if (viewerRole === 'visitor') assert.equal(h.nodes().find(node => node.props['data-profile-follow'] !== undefined).props['aria-label'], 'Request to follow Creator');
+        else assert.ok(h.button('Sign in to follow'));
+      } else { assert.equal(h.bookmarkModel, undefined); assert.equal(h.bookmarkHtml, ''); }
       assert.equal(h.button('Profile options'), undefined);
-      if (presentation === 'mobile') assert.equal(h.nodes().some(node => node.props['data-inline-screen-actions'] !== undefined), false, 'No empty options wrapper remains on another creator profile');
       h.select('portfolio'); h.openTools();
       assert.match(h.bookmarkHtml, /data-profile-bookmark/);
-      assertVisitorProfileActions(h, presentation, viewerRole === 'visitor' ? ['follow'] : []);
+      assertVisitorProfileActions(h, presentation, viewerRole === 'visitor' ? ['follow', 'block', 'report'] : ['signIn']);
       if (viewerRole === 'visitor' && presentation === 'mobile') assert.equal(h.model.primary[0].run, h.follow.onToggle);
       if (viewerRole === 'guest') assert.ok(h.button('Sign in to follow'));
       assert.deepEqual(h.mutations, []); assert.deepEqual(h.requests, []);
@@ -366,14 +382,20 @@ for (const presentation of ['mobile', 'web']) {
       const h = timelineActionsHarness(presentation, 'visitor', followState, { isPrivate: true });
       h.render(); h.openTools();
       assert.match(h.bookmarkHtml, /aria-label="Unsave Creator"/);
-      assert.equal(h.model, null); assert.equal(h.pressModel, null); assert.equal(h.bookmarkModel, null);
-      assert.equal(h.nodes().some(node => node.type === 'mobile-actions'), false);
+      assertVisitorProfileActions(h, presentation, ['block', 'report']); assert.equal(h.bookmarkModel, null);
       assert.equal(h.button('Profile options'), undefined);
       assert.ok(h.button('Back to previous screen'));
       h.select('journey');
-      assert.equal(h.model, null); assert.equal(h.pressModel, null); assert.equal(h.bookmarkModel, undefined);
+      assertVisitorProfileActions(h, presentation, ['block', 'report']);
+      assert.equal(h.bookmarkModel, presentation === 'mobile' ? null : undefined);
+      if (presentation === 'mobile') {
+        assert.match(h.bookmarkHtml, /aria-label="Unsave Creator"/);
+        const timelineFollow = h.nodes().find(node => node.props['data-profile-follow'] !== undefined);
+        if (followState.resolveError) assert.equal(timelineFollow, undefined);
+        else { assert.ok(timelineFollow); assert.equal(timelineFollow.props.disabled, true); }
+      } else assert.equal(h.bookmarkHtml, '');
       h.select('portfolio'); h.openTools();
-      assert.equal(h.model, null); assert.equal(h.bookmarkModel, null); assert.match(h.bookmarkHtml, /aria-label="Unsave Creator"/);
+      assertVisitorProfileActions(h, presentation, ['block', 'report']); assert.equal(h.bookmarkModel, null); assert.match(h.bookmarkHtml, /aria-label="Unsave Creator"/);
       assert.deepEqual(h.mutations, []); assert.deepEqual(h.requests, []);
     }
   });

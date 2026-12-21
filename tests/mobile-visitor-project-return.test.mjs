@@ -288,6 +288,54 @@ test('WEB leaves its existing navigation, document position and focus untouched'
   assert.equal(h.writes.length, count); assert.deepEqual(h.focus, []); assert.equal(h.frames.size, 0); h.dispose();
 });
 
+test('trusted MOBILE reader exposes only its actual retained catalogue and recorded origin without changing navigation or layout', () => {
+  const h = harness();
+  assert.equal(h.api.getBackSwipeUnderlay(), null, 'An ordinary catalogue has no reader underlay');
+  h.scroll(720, 17); h.open(); h.commit('work', 5);
+  const before = { writes: h.writes.length, navigations: h.navigations.length, focus: h.focus.length, frames: h.frames.size, history: h.window.history.state.idx };
+  const underlay = h.api.getBackSwipeUnderlay();
+  assert.equal(underlay.element, h.root, 'The underlay is the retained DOM, never a reconstructed preview');
+  assert.deepEqual({ x: underlay.x, y: underlay.y }, { x: 17, y: 720 });
+  assert.equal(h.root.hidden, true, 'The getter does not reveal or alter the retained surface itself');
+  assert.deepEqual({ writes: h.writes.length, navigations: h.navigations.length, focus: h.focus.length, frames: h.frames.size, history: h.window.history.state.idx }, before);
+  h.api.open('/creator/c/art/next', 'next'); h.commit('next', 5);
+  const next = h.api.getBackSwipeUnderlay();
+  assert.equal(next.element, h.root); assert.deepEqual({ x: next.x, y: next.y }, { x: 17, y: 720 }, 'Replacing a selected project retains the same trusted catalogue origin');
+  h.dispose(); assert.equal(h.api.getBackSwipeUnderlay(), null, 'An unmounted reader cannot retain underlay authority');
+});
+
+test('MOBILE underlays reject cold or forged entries, wrong history and disconnected or substituted retained DOM', () => {
+  for (const index of [0, 5, 9, undefined]) {
+    const direct = harness({ initialProject: 'work', index });
+    direct.state.location.state = { origin: '/creator', idx: 4 }; direct.render();
+    assert.equal(direct.api.getBackSwipeUnderlay(), null, 'A cold/deep reader has no trusted mounted catalogue'); direct.dispose();
+  }
+  for (const invalid of ['history', 'disconnected', 'substituted', 'missing']) {
+    const h = harness(); h.scroll(720); h.open(); h.commit('work', 5);
+    assert.ok(h.api.getBackSwipeUnderlay());
+    if (invalid === 'history') h.window.history.state.idx = 12;
+    if (invalid === 'disconnected') h.root.isConnected = false;
+    if (invalid === 'substituted' || invalid === 'missing') {
+      const originalQuery = h.document.querySelector;
+      h.document.querySelector = selector => selector === '[data-public-portfolio-grid]' ? invalid === 'substituted' ? h.main : null : originalQuery(selector);
+    }
+    assert.equal(h.api.getBackSwipeUnderlay(), null, invalid); h.dispose();
+  }
+});
+
+test('underlay accessors lose authority after creator, account, presentation or route departure including stale callbacks', () => {
+  for (const change of [h => { h.state.scope = 'other:guest'; h.render(); }, h => { h.state.scope = 'creator:member'; h.render(); },
+    h => { h.state.enabled = false; h.render(); }, h => h.other('/settings', 5), h => h.commit(null, 4)]) {
+    const h = harness(); h.open(); h.commit('work', 5);
+    const previous = h.api.getBackSwipeUnderlay; assert.ok(previous());
+    change(h);
+    assert.equal(h.api.getBackSwipeUnderlay(), null, 'The current departed scope has no reader underlay');
+    assert.equal(previous(), null, 'An old callback cannot expose a root now owned by another route or account'); h.dispose();
+  }
+  const web = harness({ enabled: false }); web.open(); web.commit('work', 5);
+  assert.equal(web.api.getBackSwipeUnderlay(), null, 'WEB does not participate in mobile underlay motion'); web.dispose();
+});
+
 test('missing or unpainted opener restores the recorded position and focuses the catalogue heading without scrolling it', () => {
   for (const mode of ['detached', 'zero-size', 'hidden', 'css-hidden', 'transparent', 'outside-root']) {
     const h = harness(); h.scroll(720); h.open(); h.commit('work', 5);

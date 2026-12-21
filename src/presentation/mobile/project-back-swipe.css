@@ -1,0 +1,48 @@
+/* Direct manipulation moves the existing reader and reveals its real retained
+   destination. No routing, media geometry or resting controls change here. */
+#root .codex-shell.codex-shell[data-presentation='mobile'] [data-reader-back-swipe][data-reader-back-swipe][data-reader-back-swipe] {
+  transform: translate3d(var(--reader-back-swipe-offset, 0px), 0, 0);
+  transition: none !important;
+  animation: none !important;
+  will-change: transform;
+  border-radius: 24px 0 0 24px;
+  box-shadow: -12px 0 36px rgb(0 0 0 / 16%);
+  background: var(--surface-canvas);
+  z-index: 3;
+}
+#root .codex-shell.codex-shell[data-presentation='mobile'] [data-reader-back-swipe-local] {
+  position: fixed !important;
+  inset: var(--mobile-viewport-top, 0px) 0 auto !important;
+  width: 100%;
+  height: var(--mobile-viewport-height, 100dvh) !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+}
+/* Keep viewport controls fixed to the moving screen. Only its document flow
+   carries the saved reading offset while the foreground itself stays at zero. */
+#root .codex-shell[data-presentation='mobile'] [data-reader-back-swipe] > [data-reader-back-swipe-content] {
+  position: relative !important;
+  top: calc(0px - var(--reader-back-swipe-scroll-y, 0px)) !important;
+}
+#root .codex-shell[data-presentation='mobile'] [data-reader-back-swipe-underlay] {
+  display: block !important;
+  position: fixed !important;
+  inset: var(--mobile-viewport-top, 0px) 0 auto !important;
+  height: var(--mobile-viewport-height, 100dvh) !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  pointer-events: none !important;
+  background: var(--surface-canvas);
+  z-index: 1;
+}
+#root .codex-shell[data-presentation='mobile'] [data-reader-back-swipe-underlay].flex:not([data-public-image-catalogue]) {
+  display: flex !important;
+}
+#root .codex-shell[data-presentation='mobile'] [data-reader-back-swipe-underlay][data-public-image-catalogue] {
+  display: block !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  #root .codex-shell.codex-shell[data-presentation='mobile'] [data-reader-back-swipe][data-reader-back-swipe][data-reader-back-swipe] { will-change: auto; }
+}

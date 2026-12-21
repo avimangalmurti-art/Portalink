@@ -92,6 +92,19 @@ test('actual globe descendants retain rightward touch gestures instead of arming
   assert.deepEqual(h.calls, ['mark', 'back'], 'Ordinary surrounding content retains the established Back gesture');
 });
 
+test('Timeline scrollbar descendants keep a continuous drag without arming content Back', () => {
+  const h = harness();
+  const rail = new h.Element({ attributes: { role: 'scrollbar' } });
+  const tick = new h.Element({ parentElement: rail });
+  h.start({ target: tick });
+  assert.equal(h.move(320).prevented, undefined);
+  h.end(320);
+  assert.deepEqual(h.calls, []);
+  h.start(); h.move(320); h.end(320);
+  assert.deepEqual(h.calls, ['mark', 'back'], 'Content outside the rail still supports Back.');
+  h.cleanup();
+});
+
 test('WEB installs no Back gesture listeners around the actual globe boundary', () => {
   const h = harness(false), globe = new h.Element({ attributes: globeHostAttributes('web') });
   const target = new h.Element({ parentElement: globe });

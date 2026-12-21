@@ -24,6 +24,7 @@ type Props = {
   projectTitle?: string;
   description?: string;
   typeface?: string;
+  intro?: React.ReactNode;
   details?: React.ReactNode;
   ownerActions?: React.ReactNode;
   creatorHeader?: React.ReactNode;
@@ -39,7 +40,7 @@ type Props = {
 };
 
 /** A mobile reading sheet. Authoring still belongs to the existing project boundary. */
-export function MobileProjectDescriptionSheet({ projectId, projectTitle, description, typeface, details, ownerActions, creatorHeader, editor, textEditor, contentLabel = 'Description', emptyMessage = 'This project has no description.', fullScreenEditor = false, directEditAction = false, centeredOwnerMenu = false, desktopSidePanel = false, onClose }: Props) {
+export function MobileProjectDescriptionSheet({ projectId, projectTitle, description, typeface, intro, details, ownerActions, creatorHeader, editor, textEditor, contentLabel = 'Description', emptyMessage = 'This project has no description.', fullScreenEditor = false, directEditAction = false, centeredOwnerMenu = false, desktopSidePanel = false, onClose }: Props) {
   const viewportRef = useDialogViewport();
   useDescriptionSheetScrollBoundary(viewportRef);
   const panelRef = useRef<HTMLElement>(null);
@@ -171,6 +172,7 @@ export function MobileProjectDescriptionSheet({ projectId, projectTitle, descrip
         </footer>}
       </form> : <>
         <div className="project-description-body scrollbar-overlay" tabIndex={0} aria-label={contentLabel === 'Description' ? 'Project description text' : `${contentLabel} text`}>
+          {intro}
           <FormattedText style={{ fontFamily: typeface }} text={(saved ? activeEditor.savedValue : description) || emptyMessage} />
         </div>
         {details && <div className="project-description-details project-description-footer">{details}</div>}

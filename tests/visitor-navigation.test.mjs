@@ -309,6 +309,7 @@ function hooks() {
       }];
     },
     useRef(initial) { return refs[refIndex++] ??= { current: initial }; },
+    useId() { return (refs[refIndex++] ??= { current: `fixture-id-${refIndex}` }).current; },
     useMemo(fn, deps) {
       const index = memoIndex++;
       if (!equal(memos[index]?.deps, deps)) memos[index] = { deps, value: fn() };
@@ -334,7 +335,7 @@ function hooks() {
   }
   return { react, render, dispose: () => effects.forEach(effect => effect?.cleanup?.()) };
 }
-function appHarness({ catalogueOrigin = null, timelineViewport = null, deviceAppearance = appearance, appearanceStorage, systemDark = false } = {}) {
+function appHarness({ catalogueOrigin = null, timelineViewport = null, portfolioRoot = null, deviceAppearance = appearance, appearanceStorage, systemDark = false } = {}) {
   const h = hooks(), assigned = [], replaced = [], navigations = [], queryCalls = [], requests = [], audioPreparation = [];
   const navigate = (path, options) => navigations.push([path, options]);
   let pendingIntent = null;
@@ -348,7 +349,7 @@ function appHarness({ catalogueOrigin = null, timelineViewport = null, deviceApp
     } };
   const window = { scrollX: 0, scrollY: 0, innerWidth: 420, innerHeight: 912, scrollTo() {}, addEventListener() {}, removeEventListener() {}, history: { state: { idx: 1 } }, location: { assign: path => assigned.push(path), replace: path => replaced.push(path) } };
   const document = { documentElement: { dataset: {}, style: {} }, body: { classList: { toggle() {} } },
-    querySelector: selector => selector === '[data-public-portfolio-grid]' && timelineViewport ? { closest: () => timelineViewport } : null,
+    querySelector: selector => selector === '[data-public-portfolio-grid]' ? portfolioRoot ?? (timelineViewport ? { closest: () => timelineViewport } : null) : null,
     addEventListener() {}, removeEventListener() {} };
   class ElementStub { matches() { return false; } }
   const browser = { window, document, Element: ElementStub, HTMLElement: ElementStub,
@@ -620,7 +621,8 @@ test('invalid shared URLs render not-found without reads, retries or an HTML rel
 
 function readerHarness(presentation = 'mobile', width = 390) {
   const h = hooks(), selected = [], statuses = {};
-  const state = { project: { ...profile.projects[0], attachments: [] }, width, presentation };
+  const state = { profile, project: { ...profile.projects[0], attachments: [] }, width, presentation };
+  const openProfile = () => selected.push('profile');
   const { VisitorProjectPage } = load('visitor/VisitorProjectPage.tsx', name => {
     if (name.endsWith('/projectPortals')) return projectPortals;
     if (name.endsWith('/portalHierarchy')) return portalHierarchy;
@@ -640,6 +642,7 @@ function readerHarness(presentation = 'mobile', width = 390) {
     if (name === '../components/media/ProjectPagesPerRowControl') return named('ProjectPagesPerRowControl');
     if (name === '../components/ui/InterfaceIcon') return named('InterfaceIcon');
     if (name === '../components/profile/ProjectIndexList') return named('ProjectIndexList');
+    if (name === '../components/profile/CreatorAvatar') return named('CreatorAvatar');
     if (name === '../components/profile/MobilePortalProjectToolbar') return named('MobilePortalProjectToolbar');
     if (name === '../components/profile/PortalLinkCopyButton') return named('PortalLinkCopyButton');
     if (name === '../components/profile/portalProjectBrowsing') return portalBrowsing;
@@ -648,7 +651,7 @@ function readerHarness(presentation = 'mobile', width = 390) {
     if (name === '../components/ui/StateViews') return { LoadingSkeleton: 'LoadingSkeleton' };
     throw new Error(name);
   }, { requestAnimationFrame: fn => fn() });
-  return { state, statuses, selected, render: () => h.render(() => VisitorProjectPage({ profile, project: state.project, onBack: () => selected.push('back'), onBackToProfile: () => selected.push('profile'), onSelect: id => selected.push(id) })) };
+  return { state, statuses, selected, openProfile, render: () => h.render(() => VisitorProjectPage({ profile: state.profile, project: state.project, onBack: () => selected.push('back'), onBackToProfile: openProfile, onSelect: id => selected.push(id) })) };
 }
 
 test('mobile reader exposes Back and a framed, dismissible, scrollable project list', () => {
@@ -660,6 +663,7 @@ test('mobile reader exposes Back and a framed, dismissible, scrollable project l
   assert.equal(navigation.isIndexOpen, true);
   assert.equal(navigation.index.props['data-project-index-panel'], '');
   assert.ok(one(navigation.index, 'nav').props.className.includes('overflow-y-auto'));
+  assert.equal(nodes(navigation.index).some(node => 'data-project-owner-profile' in node.props), false, 'MOBILE keeps its existing profile-return toolbar');
   const list = one(navigation.index, 'ProjectIndexList');
   assert.equal(list.props.isOwner, false); assert.equal(list.props.sharedReadOnly, true);
   assert.deepEqual(Array.from(list.props.projects, item => item.id), ['work', 'next']);
@@ -687,6 +691,37 @@ test('desktop collapsed details use a 52px rail and narrow layouts allocate one 
   assert.equal(one(tree, 'section').props.style.display, 'none');
   one(tree, 'input').props.onChange({ target: { value: 'NEXT' } }); tree = h.render();
   assert.deepEqual(one(tree, 'ProjectIndexList').props.projects.map(item => item.id), ['next']);
+});
+
+test('desktop public reader shows the viewed creator beside density and uses the public profile return', () => {
+  const h = readerHarness('web', 1200);
+  h.state.profile = { ...profile, name: 'Project owner', avatar: 'project-owner-avatar.jpg' };
+  let tree = h.render();
+  button(tree, 'Close project list').props.onClick();
+  tree = h.render();
+  assert.equal(nodes(tree).some(node => 'data-project-owner-profile' in node.props), false, 'The collapsed index retains its existing rail');
+  button(tree, 'Project list').props.onClick();
+  tree = h.render();
+  const shortcut = nodes(tree).find(node => 'data-project-owner-profile' in node.props);
+  assert.equal(shortcut.type, 'button');
+  assert.equal(shortcut.props['aria-label'], "Open Project owner's profile");
+  assert.equal(shortcut.props.onClick, h.openProfile, 'The public reader preserves its handle-aware profile-return boundary');
+  const avatar = one(shortcut, 'CreatorAvatar');
+  assert.equal(avatar.props.name, h.state.profile.name);
+  assert.equal(avatar.props.avatar, h.state.profile.avatar);
+  const toolbar = nodes(tree).find(node => 'data-project-index-toolbar' in node.props);
+  assert.ok(nodes(toolbar).indexOf(one(toolbar, 'ProjectPagesPerRowControl')) < nodes(toolbar).indexOf(shortcut), 'The creator occupies the toolbar end after density');
+  assert.equal(one(tree, 'ProjectIndexList').props.isOwner, false);
+  shortcut.props.onClick();
+  assert.deepEqual(h.selected, ['profile'], 'The shortcut opens the creator without invoking project Back or project selection');
+  h.state.profile = { ...h.state.profile, avatar: null };
+  assert.equal(one(nodes(h.render()).find(node => 'data-project-owner-profile' in node.props), 'CreatorAvatar').props.avatar, null, 'Profiles without artwork use the existing avatar fallback');
+  h.state.project = null;
+  h.state.profile = { ...h.state.profile, projects: [] };
+  tree = h.render();
+  assert.equal(nodes(tree).some(node => 'data-project-owner-profile' in node.props), false, 'An empty Portal without a selected or pending project cannot expose the reader-only owner shortcut');
+  assert.equal(one(tree, 'ProjectPagesPerRowControl'), undefined);
+  assert.deepEqual(h.selected, ['profile'], 'Clearing the reader does not navigate through its project-profile callback');
 });
 
 test('document catalog callbacks resolve truthful aggregate page counts without enabling owner density writes', () => {
@@ -906,7 +941,7 @@ test('public image catalogue repair owns only the active MOBILE grid and release
   h.state.view = 'portfolio'; h.render();
   assert.deepEqual(actions().slice(-2), ['repair', 'observe']);
   h.state.active = false;
-  assert.equal(h.render().props['data-public-image-catalogue'], undefined);
+  assert.equal(h.render().props['data-public-image-catalogue'], '', 'The inactive retained catalogue preserves its presentation while releasing scroll ownership');
   assert.equal(actions().at(-1), 'disconnect');
   const hiddenCount = h.layoutRepair.length;
   h.render(); assert.equal(h.layoutRepair.length, hiddenCount);
@@ -956,9 +991,15 @@ test('shared mobile Journey switch stays in every profile header and exits porta
   assert.ok(one(render(),'JourneyToggle'));
   assert.equal(render().props['data-web-profile-header'],undefined);
   const identity=nodes(render()).find(node=>node.props?.className?.includes('profile-identity-copy'));
-  assert.equal(one(identity,'JourneyToggle'),undefined,'The full name and city keep their identity column');
-  const navigation=nodes(render()).find(node=>node.props?.className==='mobile-shared-profile-navigation');
-  assert.ok(one(navigation,'JourneyToggle'),'The existing MOBILE tabs remain together below the profile links');
+  assert.equal(one(identity,'h1').props.children,'Creator','The full name remains in the identity column');
+  assert.equal(one(identity,'p').props.children,'London','The full city remains above the navigation');
+  const navigation=nodes(identity).find(node=>node.props?.className?.split(' ').includes('mobile-shared-profile-navigation'));
+  assert.ok(navigation.props.className.split(' ').includes('profile-identity-view'));
+  assert.ok(one(navigation,'JourneyToggle'),'The MOBILE tabs remain together inside the pinned identity');
+  const identityChildren=React.Children.toArray(identity.props.children);
+  assert.equal(identityChildren.findIndex(node=>node.props?.className?.split(' ').includes('mobile-shared-profile-navigation')),
+    identityChildren.findIndex(node=>node.type==='p')+1,'The navigation immediately follows the city');
+  assert.equal(one(one(render(),'MobileProfileHeaderDetails'),'JourneyToggle'),undefined,'The collapsing details do not contain the pinned tabs');
   assert.equal(nodes(render()).filter(node=>node.type==='JourneyToggle').length,1);
   assert.equal(button(render(), 'Profile options'), undefined);
   const tools=nodes(render()).find(node=>node.props?.id==='profile-navigation-tools');
@@ -995,6 +1036,37 @@ test('a retained inactive catalogue hides from interaction and propagates inacti
   assert.equal(one(tree, 'lazy:../features/journey/JourneyView').props.active, true);
   assert.equal(one(tree, 'lazy:../features/profile/ProfileBioSheet'), undefined, 'Reactivation cannot resurrect the earlier Biography popup.');
   assert.equal(one(tree, 'JourneyToggle').props.view, 'journey', 'Reader return retains the selected catalogue composition.');
+});
+
+test('retained MOBILE catalogue preserves density and layout markup while all activity stays inactive', () => {
+  const h = visitorProfileHarness({ presentation: 'mobile' });
+  const active = h.render();
+  const content = tree => nodes(tree).find(node => node.props.id === 'profile-content');
+  const density = tree => one(tree, 'DensitySeparator');
+  const wall = tree => one(tree, 'JustifiedImageWall');
+  const markup = tree => ({
+    catalogue: tree.props['data-public-image-catalogue'], rootClass: tree.props.className,
+    contentClass: content(tree).props.className, columns: wall(tree).props.columns,
+    itemIds: wall(tree).props.items.map(item => item.id), label: density(tree).props.label, densityColumns: density(tree).props.columns,
+  });
+  const before = markup(active);
+  h.state.active = false;
+  const retained = h.render();
+  assert.deepEqual(markup(retained), before, 'The real retained catalogue keeps the same spacing selectors, density control and wall structure');
+  assert.equal(retained.props.hidden, true); assert.equal(retained.props['aria-hidden'], true); assert.equal(retained.props.style.display, 'none');
+  assert.equal(h.profileDom.inert, true); assert.equal(retained.props.onClickCapture, undefined);
+  assert.ok(wall(retained).props.items.every(item => item.content.props.active === false));
+  assert.equal(one(retained, 'PlatformGrid').props.profileAudio.active, false);
+  assert.equal(h.layoutRepair.at(-1)[0], 'disconnect');
+  const inactiveEffects = h.layoutRepair.length;
+  h.render(); assert.equal(h.layoutRepair.length, inactiveEffects, 'Preserving markup cannot re-enable inactive catalogue effects');
+  h.state.active = true;
+  assert.deepEqual(markup(h.render()), before); assert.equal(h.profileDom.inert, false);
+  assert.deepEqual(h.layoutRepair.slice(-2).map(([action]) => action), ['repair', 'observe']); h.dispose();
+  const web = visitorProfileHarness({ presentation: 'web' });
+  assert.ok(density(web.render())); web.state.active = false;
+  assert.equal(density(web.render()), undefined, 'WEB retains its established inactive composition');
+  assert.equal(web.render().props['data-public-image-catalogue'], undefined); web.dispose();
 });
 
 test('retained project cards discard body popup state while inactive and ordinary cards remain active by default', () => {
@@ -1722,6 +1794,8 @@ test('public MOBILE project opens retain the catalogue composition and Close use
   let tree = h.render();
   assert.equal(one(tree, 'VisitorProfileGrid').props.active, false, 'The same catalogue stays mounted but inactive beneath the reader.');
   const reader = nodes(tree).find(node => node.props?.project?.id === 'work' && node.props?.onBack);
+  assert.equal(typeof reader.props.getBackSwipeUnderlay, 'function');
+  assert.equal(reader.props.getBackSwipeUnderlay(), null, 'A component-only fixture without a mounted catalogue cannot fabricate an underlay');
   const catalogueBoundary = nodes(tree).find(node => node.type === 'DeferredSurfaceBoundary' && one(node, 'VisitorProfileGrid'));
   const readerBoundary = nodes(tree).find(node => node.type === 'DeferredSurfaceBoundary' && nodes(node).includes(reader));
   assert.ok(catalogueBoundary); assert.ok(readerBoundary); assert.notEqual(catalogueBoundary, readerBoundary);
@@ -1735,6 +1809,29 @@ test('public MOBILE project opens retain the catalogue composition and Close use
   assert.equal(one(tree, 'VisitorProfileGrid').props.active, true);
 });
 
+test('VisitorApp passes the current trusted retained catalogue accessor to its MOBILE reader and revokes it on account change', () => {
+  const root = { isConnected: true, hidden: false, contains: () => false, querySelectorAll: () => [], querySelector: () => null };
+  const h = appHarness({ portfolioRoot: root }); h.state.location.key = 'catalogue';
+  const grid = one(h.render(), 'VisitorProfileGrid');
+  h.window.scrollX = 11; h.window.scrollY = 720;
+  grid.props.onOpen('portal', 'work');
+  h.state.route = { kind: 'sharedProject', profileId, categoryId: 'portal', projectId: 'work' };
+  h.state.location = { ...h.state.location, key: 'reader', pathname: `/share/${profileId}/c/portal/work` };
+  h.window.history.state.idx = 2; root.hidden = true;
+  let tree = h.render();
+  const reader = nodes(tree).find(node => node.props?.project?.id === 'work' && node.props?.onBack);
+  const previous = reader.props.getBackSwipeUnderlay;
+  const navigationCount = h.navigations.length;
+  const underlay = previous();
+  assert.equal(underlay.element, root); assert.deepEqual({ x: underlay.x, y: underlay.y }, { x: 11, y: 720 });
+  assert.equal(root.hidden, true, 'The accessor leaves presentation changes to the gesture motion owner');
+  assert.equal(h.navigations.length, navigationCount);
+  h.signedIn(); tree = h.render();
+  const current = nodes(tree).find(node => node.props?.project?.id === 'work' && node.props?.onBack);
+  assert.equal(current.props.getBackSwipeUnderlay(), null);
+  assert.equal(previous(), null, 'A retained callback cannot expose a root after the viewer account changes'); h.dispose();
+});
+
 test('direct reader Close replaces the creator catalogue on MOBILE and WEB without reopening its portal', () => {
   for (const presentation of ['mobile', 'web']) {
     const h = appHarness(); h.state.presentation = presentation;
@@ -1742,6 +1839,8 @@ test('direct reader Close replaces the creator catalogue on MOBILE and WEB witho
     h.state.location = { ...h.state.location, key: 'direct-reader', pathname: `/share/${profileId}/c/portal/work` };
     const tree = h.render();
     const reader = nodes(tree).find(node => node.props?.project?.id === 'work' && node.props?.onBack);
+    if (presentation === 'web') assert.equal(reader.props.getBackSwipeUnderlay, undefined);
+    else assert.equal(reader.props.getBackSwipeUnderlay(), null, 'A direct mobile reader has no prior catalogue underlay');
     reader.props.onBack();
     assert.deepEqual(json(h.navigations.at(-1)), [`/share/${profileId}`, { replace: true }]);
     assert.equal(one(tree, 'VisitorProfileGrid'), undefined, 'A direct reader cannot fabricate a prior retained catalogue.');

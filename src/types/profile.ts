@@ -83,7 +83,7 @@ export type HandleAvailability = {
   /** Present when unavailable, e.g. "That handle is already taken." */
   reason?: string;
 };
-export type ProfileErrorCode = 'handle_taken' | 'invalid_handle' | 'invalid_input' | 'not_found' | 'permission_denied' | 'network' | 'unknown';
+export type ProfileErrorCode = 'handle_taken' | 'invalid_handle' | 'invalid_input' | 'not_found' | 'blocked' | 'permission_denied' | 'network' | 'unknown';
 
 /** What the profile service throws. Same shape contract as `AuthServiceError`. */
 export class ProfileServiceError extends Error {

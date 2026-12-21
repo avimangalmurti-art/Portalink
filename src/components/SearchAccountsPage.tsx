@@ -3,6 +3,7 @@ import { readRecentAccounts, rememberAccount, forgetAccount } from '../features/
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeftIcon, XIcon } from 'lucide-react';
 import { useServices } from '../contexts/ServicesContext';
+import { useProfileData } from '../contexts/ProfileDataContext';
 import type { FeedCreator } from '../types/domain';
 import { CreatorAvatar } from './profile/CreatorAvatar';
 import { EmptyState, ErrorState, LoadingState } from './ui/StateViews';
@@ -17,17 +18,45 @@ export function SearchAccountsPage({ query, onQueryChange, onOpenCreator, onWarm
 }) {
   const mobile = usePresentation() === 'mobile';
   const SearchField = mobile ? 'textarea' : 'input';
-  const { discovery } = useServices();
+  const { discovery, messaging } = useServices();
+  const { scope: visibilityScope } = useProfileData();
   const auth = useAuth();
   const canSearch = auth.isAuthenticated;
   const active = useMobileScreenActive();
   const activeRef = useRef(active);
   activeRef.current = active;
-  const [, refreshRecent] = useState(0);
+  const [recentRevision, refreshRecent] = useState(0);
   const term = query.trim();
-  const recent = auth.isAuthenticated && (mobile || !term) ? readRecentAccounts(auth.user?.id) : EMPTY_ACCOUNTS;
   const account = auth.isAuthenticated ? auth.user?.id ?? null : null;
-  const scope = useMemo(() => ({ term, discovery, mobile, account, canSearch }), [term, discovery, mobile, account, canSearch]);
+  const recentScope = useMemo(() => ({ account, messaging, visibilityScope }), [account, messaging, visibilityScope]);
+  const currentRecentScope = useRef(recentScope);
+  currentRecentScope.current = recentScope;
+  const [recentAttempt, retryRecent] = useState(0);
+  const [recentBlocks, setRecentBlocks] = useState<{ scope: typeof recentScope; ids: Set<string>; failed: boolean } | null>(null);
+  useEffect(() => {
+    let current = true;
+    setRecentBlocks(null);
+    if (!account) return;
+    void Promise.resolve().then(() => messaging.listBlockedPeople()).then(people => {
+      if (current && currentRecentScope.current === recentScope) setRecentBlocks({ scope: recentScope, ids: new Set(people.map(person => person.id)), failed: false });
+    }).catch(() => {
+      if (current && currentRecentScope.current === recentScope) setRecentBlocks({ scope: recentScope, ids: new Set(), failed: true });
+    });
+    return () => { current = false; };
+  }, [account, messaging, recentScope, recentAttempt]);
+  const confirmedRecentBlocks = recentBlocks?.scope === recentScope ? recentBlocks : null;
+  const readRecents = Boolean(account) && (mobile || !term);
+  const recentRecords = useMemo(() => {
+    void recentRevision;
+    return readRecents && confirmedRecentBlocks && !confirmedRecentBlocks.failed
+      ? readRecentAccounts(account ?? undefined) : EMPTY_ACCOUNTS;
+  }, [readRecents, confirmedRecentBlocks, account, recentRevision]);
+  const recent = confirmedRecentBlocks && !confirmedRecentBlocks.failed ? recentRecords.filter(person => !confirmedRecentBlocks.ids.has(person.id)) : EMPTY_ACCOUNTS;
+  useEffect(() => {
+    if (!account || !confirmedRecentBlocks || confirmedRecentBlocks.failed) return;
+    for (const person of recentRecords) if (confirmedRecentBlocks.ids.has(person.id)) forgetAccount(account, person.id);
+  }, [account, confirmedRecentBlocks, recentRecords]);
+  const scope = useMemo(() => ({ term, discovery, mobile, account, canSearch, visibilityScope }), [term, discovery, mobile, account, canSearch, visibilityScope]);
   const scopeRef = useRef(scope);
   scopeRef.current = scope;
   const hoverWarmTimer = useRef<number | null>(null);
@@ -37,7 +66,7 @@ export function SearchAccountsPage({ query, onQueryChange, onOpenCreator, onWarm
   }, []);
   useEffect(() => cancelHoverWarm, [scope, active, onWarmCreator, cancelHoverWarm]);
   const warmOnPointer = (id: string, event: React.PointerEvent<HTMLButtonElement>) => {
-    if (!onWarmCreator) return;
+    if (!onWarmCreator || scopeRef.current !== scope || !activeRef.current) return;
     if (mobile || event.pointerType === 'touch' || event.pointerType === 'pen') { onWarmCreator(id); return; }
     cancelHoverWarm();
     hoverWarmTimer.current = window.setTimeout(() => {
@@ -168,14 +197,16 @@ export function SearchAccountsPage({ query, onQueryChange, onOpenCreator, onWarm
     </header>
     <div className="account-search-results min-h-0 flex-1 overflow-y-auto pb-24" style={mobile ? { overflowAnchor: 'none' } : undefined}>
       {!term && !recent.length && <p className="py-5 text-sm text-[var(--text-secondary)]">Search by name or handle.</p>}
+      {!term && account && !confirmedRecentBlocks && <LoadingState label="Loading recent accounts…" />}
+      {!term && confirmedRecentBlocks?.failed && <ErrorState title="Recent accounts could not be loaded" description="Check your connection and try again." onRetry={() => retryRecent(value => value + 1)} />}
 
       {loading ? <LoadingState label="Searching accounts…" /> : null}
       {current && result.status === 'error' ? <ErrorState title="Accounts could not be searched" description="Check your connection and try again." onRetry={() => { if (mobile) { const control = document.activeElement; if (control instanceof HTMLElement && section.current?.contains(control) && control.matches('button')) preserveRemovedControlFocus(control); } setAttempt(value => value + 1); }} /> : null}
       <ul ref={list} aria-label={term ? "Search results" : "Recent accounts"} data-mobile-contact-group={mobile ? '' : undefined} className="inset-row-group inset-row-group-icons account-search-list">{(term ? people : recent).map(person => {
-        const row = <><button type="button" className={`flex ${mobile ? '-my-3.5 min-w-0 flex-1 self-stretch px-0 py-3.5 focus-visible:ring-inset' : 'min-h-16 w-full rounded-xl px-2 py-3'} items-center gap-3 text-left hover:bg-[var(--surface-hover)] focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]`} onClick={() => { cancelHoverWarm(); if (auth.isAuthenticated) rememberAccount(auth.user?.id, person); onOpenCreator(person.id); }} onPointerEnter={auth.isAuthenticated ? event => warmOnPointer(person.id, event) : undefined} onPointerLeave={!mobile ? cancelHoverWarm : undefined} onFocus={auth.isAuthenticated ? () => { cancelHoverWarm(); onWarmCreator?.(person.id); } : undefined}>
+        const row = <><button type="button" className={`flex ${mobile ? '-my-3.5 min-w-0 flex-1 self-stretch px-0 py-3.5 focus-visible:ring-inset' : 'min-h-16 w-full rounded-xl px-2 py-3'} items-center gap-3 text-left hover:bg-[var(--surface-hover)] focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]`} onClick={() => { cancelHoverWarm(); if (scopeRef.current !== scope || !activeRef.current) return; if (auth.isAuthenticated) rememberAccount(account ?? undefined, person); onOpenCreator(person.id); }} onPointerEnter={auth.isAuthenticated ? event => warmOnPointer(person.id, event) : undefined} onPointerLeave={!mobile ? cancelHoverWarm : undefined} onFocus={auth.isAuthenticated ? () => { cancelHoverWarm(); if (scopeRef.current === scope && activeRef.current) onWarmCreator?.(person.id); } : undefined}>
           <span className={mobile ? 'h-10 w-10 shrink-0 text-[12px]' : 'h-11 w-11 shrink-0 overflow-hidden rounded-xl'}><CreatorAvatar name={person.name} avatar={person.avatar} className="h-full w-full" /></span>
           <span className={`min-w-0${mobile ? ' flex-1' : ''}`}><strong className={`block truncate${mobile ? ' text-[14px] font-semibold leading-5' : ''}`}>{person.name}</strong>{mobile ? <span className="mt-0.5 block truncate text-[12px] leading-4 text-[var(--text-secondary)]">{[person.kind, person.location].filter(Boolean).join(' · ')}</span> : <><span className="block truncate text-sm text-[var(--text-secondary)]">{person.kind}</span>{person.location ? <span className="block truncate text-sm text-[var(--text-secondary)]">{person.location}</span> : null}</>}</span>
-        </button>{mobile && !term && <button type="button" aria-label={`Remove ${person.name} from recent accounts`} data-ui-control="icon" data-control-size="md" data-control-variant="ghost" className="-my-0.5 shrink-0" onClick={() => { forgetAccount(auth.user?.id, person.id); refreshRecent(value => value + 1); }}><XIcon aria-hidden="true" size={20} /></button>}</>;
+        </button>{mobile && !term && <button type="button" aria-label={`Remove ${person.name} from recent accounts`} data-ui-control="icon" data-control-size="md" data-control-variant="ghost" className="-my-0.5 shrink-0" onClick={() => { if (scopeRef.current !== scope || !activeRef.current) return; forgetAccount(account ?? undefined, person.id); refreshRecent(value => value + 1); }}><XIcon aria-hidden="true" size={20} /></button>}</>;
         return <li key={person.id}>{mobile ? <div className="message-contact-row flex w-full items-center gap-3 p-2">{row}</div> : row}</li>;
       })}</ul>
       {term && current && result.status === 'ready' && !people.length ? <EmptyState title="No matching accounts" description="Try another name or username." /> : null}

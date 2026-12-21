@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import vm from 'node:vm';
 import ts from 'typescript';
 import React from 'react';
+import postcss from 'postcss';
 
 function load(path, imports = {}, globals = {}) {
   const exports = {};
@@ -90,7 +91,7 @@ function harness(fullscreen = false, mode = 'web', children = 'Comments content'
     '../../hooks/useModalFocus': { useModalFocus: (...args) => modalCalls.push(args) },
     '../../presentation/motion/useSheetMotion': { useSheetMotion: () => assert.fail('WEB must not start the MOBILE sheet lifecycle') },
     '../../presentation/motion/motion': { reducedMotion: () => false },
-    './media-comments-motion.css': {},
+    './media-comments-motion.css': {}, './mobile-comments-sheet.css': {},
   }, {
     document, window,
     requestAnimationFrame: (fn) => { frames.set(++sequence, fn); return sequence; },
@@ -190,7 +191,7 @@ function mobileSheetFixture({ fullscreen = false, reduce = false, appReduce = fa
     react, 'react-dom': { createPortal: (node, host) => ({ node, host }) }, './mediaCommentsPosition': positions,
     '../../presentation/usePresentation': { usePresentation: () => 'mobile' }, '../../hooks/useDialogViewport': dialogViewport,
     '../../hooks/useModalFocus': modal, '../../presentation/motion/useSheetMotion': sheet, '../../presentation/motion/motion': motion,
-    './media-comments-motion.css': {},
+    './media-comments-motion.css': {}, './mobile-comments-sheet.css': {},
   }, globals);
   const props = { id: 'comments-1', label: 'Comments for Page 1', anchorRef: { current: anchor }, triggerRef: { current: opener }, mobileMotion,
     onClose: () => { calls.push('close'); onClose?.(); unmount(); },
@@ -240,6 +241,19 @@ test('mobile comments retain their keyboard viewport, native fullscreen host and
   }
   h.inside(); assert.deepEqual(h.calls, []); assert.equal(h.timers.size, 0);
   h.unmount(); assert.equal(Object.hasOwn(h.frame.props, 'data-page-comments-open'), false); assert.equal(h.listeners.size, 0); assert.equal(h.windowListeners.size, 0); assert.equal(h.viewportListeners.size, 0);
+});
+
+test('opted-in MOBILE comments have one decorative handle and a sheet surface without adding a focus target', () => {
+  const h = mobileSheetFixture(), panel = h.dom('.mobile-media-comments-sheet');
+  assert.equal(panel.props['data-ui-surface'], 'sheet');
+  const handles = descendants(h.tree).filter(node => Object.hasOwn(node.props, 'data-comments-handle'));
+  assert.equal(handles.length, 1); assert.equal(handles[0].type, 'div'); assert.equal(handles[0].props['aria-hidden'], 'true');
+  assert.equal(handles[0].props.tabIndex, undefined); assert.equal(handles[0].props.role, undefined);
+  assert.equal(panel.children[0], h.dom('[data-comments-handle]'), 'The handle precedes the caller-owned header and thread');
+  assert.equal(panel.children[0].children[0].tagName, 'SPAN');
+  assert.equal(h.document.activeElement, panel, 'The decorative handle does not replace the existing dialog focus owner');
+  h.close(); h.advance(180); assert.deepEqual(h.calls, ['close']);
+  assert.equal(h.listeners.size, 0); assert.equal(h.viewportListeners.size, 0); assert.equal(h.timers.size, 0);
 });
 
 test('mobile backdrop and Close retain only a 180ms decorative fade and release reader controls/focus immediately', () => {
@@ -319,11 +333,15 @@ test('other mobile sheets keep their static children, original focus policy and 
   const h = mobileSheetFixture({ mobileMotion: false, children: React.createElement('p', null, 'Existing sheet content') });
   assert.equal(h.tree.props['data-mobile-comments-motion'], undefined); assert.equal(h.tree.props['data-reduce-motion'], undefined); assert.equal(h.tree.props['data-closing'], undefined);
   assert.equal(descendants(h.tree).find(node => node.type === 'p').props.children, 'Existing sheet content'); assert.equal(h.dom('.mobile-media-comments-sheet').focusOptions.preventScroll, false);
+  assert.equal(h.dom('.mobile-media-comments-sheet').props['data-ui-surface'], undefined);
+  assert.equal(descendants(h.tree).some(node => Object.hasOwn(node.props, 'data-comments-handle')), false, 'Engagement updates do not acquire the Comments-only header or sheet design');
   assert.equal(h.windowListeners.has('popstate'), false); h.outside(); assert.deepEqual(h.calls, ['close']); assert.equal(h.mounted, false); assert.equal(h.timers.size, 0);
 });
 
 test('desktop render-prop children receive the original immediate Close callback', () => {
   const h = harness(false, 'web', dismiss => React.createElement('button', { onClick: dismiss }, 'Existing action'));
+  assert.equal(h.node.props['data-ui-surface'], undefined);
+  assert.equal(descendants(h.node).some(node => Object.hasOwn(node.props, 'data-comments-handle')), false);
   assert.equal(h.node.props.children.props.onClick, h.closeCallback); h.node.props.children.props.onClick(); assert.equal(h.closed, 1); assert.equal(h.focused, 0); h.cleanup();
 });
 
@@ -338,6 +356,51 @@ test('comments motion CSS scopes pure fades and pointer release to opted-in MOBI
   const reduced = rules.find(rule => rule.selector.includes('[data-reduce-motion]')); assert.ok(reduced); assert.match(reduced.body, /animation:\s*none\s*!important/);
   assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)/); assert.equal(rules.filter(rule => /animation:\s*none\s*!important/.test(rule.body)).length, 2);
   assert.doesNotMatch(css, /\b(?:transform|translate|scale|width|height|padding|margin)\s*:/, 'Comments motion cannot alter the established surface geometry.');
+});
+
+test('Comments sheet design scopes one themed material, top corners and independent scroll/composer regions to its MOBILE opt-in', () => {
+  const css = postcss.parse(readFileSync(new URL('../src/features/media-interactions/mobile-comments-sheet.css', import.meta.url), 'utf8'));
+  const rules = []; css.walkRules(rule => rules.push(rule));
+  assert.ok(rules.length > 0);
+  for (const rule of rules) for (const selector of rule.selectors) {
+    assert.ok(selector.includes("[data-presentation='mobile'][data-mobile-comments-motion]"), `Unscoped comments design: ${selector}`);
+  }
+  const ruleFor = ending => rules.find(rule => rule.selectors.some(selector => selector.endsWith(ending)));
+  const value = (rule, property) => rule?.nodes.filter(node => node.type === 'decl' && node.prop === property).at(-1)?.value;
+  const overlay = ruleFor('> [data-mobile-media-comments]'), panel = ruleFor('.mobile-media-comments-sheet');
+  assert.equal(value(overlay, 'padding'), '0'); assert.equal(value(overlay, 'overflow'), 'hidden');
+  assert.equal(value(panel, 'width'), 'min(100%, 480px)');
+  assert.equal(value(panel, '--ui-floating-radius'), undefined, 'Comments inherits the same canonical surface radius as the profile action sheet');
+  assert.equal(value(panel, 'overflow'), 'hidden');
+  assert.match(value(panel, 'max-height'), /100%.*safe-area-top/);
+  assert.match(value(panel, 'padding-bottom'), /--comments-bottom-inset/);
+  assert.match(value(panel, 'background'), /var\(--surface-raised\)/, 'The same inherited theme material serves light and dark modes');
+  const handle = ruleFor('[data-comments-handle]'), close = ruleFor('[data-comments-close]'), header = ruleFor('[data-comments-header]');
+  assert.equal(value(handle, 'flex'), 'none'); assert.equal(value(handle, 'height'), '44px');
+  assert.equal(value(close, 'width'), '44px'); assert.equal(value(close, 'height'), '44px');
+  assert.equal(value(header, 'flex'), 'none'); assert.equal(value(header, 'background'), 'transparent');
+  const headerMaterial = ruleFor('[data-comments-header][data-mobile-header-underlap]::before');
+  assert.equal(value(headerMaterial, 'background'), 'transparent');
+  assert.equal(value(headerMaterial, 'backdrop-filter'), 'none', 'The title must not add a second material over the shared sheet');
+  for (const marker of ['[data-comments-list]', '[data-comments-thread-scroll]']) {
+    const scroll = ruleFor(marker);
+    assert.equal(value(scroll, 'flex'), '1 1 0px', 'A long thread takes leftover space without competing with the composer’s intrinsic size');
+    assert.equal(value(scroll, 'min-height'), '0');
+    assert.equal(value(scroll, 'overflow-y'), 'auto'); assert.equal(value(scroll, 'max-height'), 'none');
+  }
+  for (const marker of ['[data-comments-composer]', '[data-comments-thread-composer]']) {
+    const composer = ruleFor(marker);
+    assert.equal(value(composer, 'flex'), '0 1 auto');
+    assert.equal(value(composer, 'min-height'), '0'); assert.equal(value(composer, 'max-height'), '60%');
+    assert.equal(value(composer, 'overflow-y'), 'auto'); assert.equal(value(composer, 'overscroll-behavior'), 'contain');
+    assert.equal(value(composer, 'background'), undefined, 'The composer shares the sheet material');
+  }
+  const surfaces = postcss.parse(readFileSync(new URL('../src/presentation/surfaces.css', import.meta.url), 'utf8'));
+  let corners;
+  surfaces.walkRules(rule => { if (rule.selector.includes("[data-ui-surface='sheet']")) {
+    const radius = value(rule, 'border-radius'); if (radius?.endsWith('0 0')) corners = radius;
+  } });
+  assert.equal(corners, 'var(--ui-floating-radius) var(--ui-floating-radius) 0 0', 'The shared sheet shape rounds its top corners only');
 });
 
 test('popup events stay out of the page viewer and Escape returns focus to its trigger', () => {
@@ -443,13 +506,29 @@ function descendants(node) {
   return [node, ...React.Children.toArray(children).flatMap(descendants)];
 }
 
-test('the actual mobile Comments header uses animated dismissal while its parent preserves the unposted draft', () => {
+test('actual MOBILE page comments keep header, scrollable list and composer as separate siblings through keyboard resize and draft-preserving dismissal', () => {
   const env = interactionBarHarness('mobile'); env.activity.failure = null; env.activity.isResolvingEngagement = false;
   descendants(env.render()).find(node => node.props['aria-label'] === 'Show comments for Page 1').props.onClick();
   descendants(env.render()).find(node => node.type === 'textarea').props.onChange({ target: { value: 'Keep this unposted draft' } });
   const popover = descendants(env.render()).find(node => node.type === env.popover);
   assert.equal(popover.props.mobileMotion, true); assert.equal(typeof popover.props.children, 'function');
-  const h = mobileSheetFixture({ children: popover.props.children, onClose: popover.props.onClose }); h.close();
+  const h = mobileSheetFixture({ children: popover.props.children, onClose: popover.props.onClose });
+  const panel = h.dom('.mobile-media-comments-sheet'), header = h.dom('[data-comments-header]'), list = h.dom('[data-comments-list]'), composer = h.dom('[data-comments-composer]');
+  assert.equal(panel.props['data-ui-surface'], 'sheet');
+  assert.deepEqual(panel.children.slice(0, 4), [h.dom('[data-comments-handle]'), header, list, composer]);
+  assert.equal(header.parentElement, panel); assert.equal(composer.parentElement, panel);
+  assert.equal(list.contains(header), false); assert.equal(list.contains(composer), false, 'Scrolling the thread cannot scroll away the caller-owned composer');
+  const close = descendants(h.tree).filter(node => node.props['aria-label'] === 'Close comments');
+  assert.equal(close.length, 1); assert.equal(close[0].props['data-ui-shape'], 'icon');
+  assert.equal(descendants(h.tree).filter(node => node.type === 'h3' && node.props.children === 'Comments').length, 1);
+  const input = h.dom('[data-comments-input]').children.find(node => node.tagName === 'TEXTAREA');
+  input.focus({ preventScroll: true });
+  h.viewport.height = 390; h.viewport.offsetTop = 75; h.viewportEvent();
+  assert.equal(h.dom('[data-mobile-media-comments]').style['--dialog-viewport-height'], '390px');
+  assert.equal(h.dom('[data-mobile-media-comments]').style['--dialog-viewport-top'], '75px');
+  assert.equal(h.document.activeElement, input); assert.equal(input.props.value, 'Keep this unposted draft');
+  assert.equal(input.parentElement.parentElement, composer, 'The keyboard-focused input stays in the separate composer footer');
+  h.close();
   assert.deepEqual(h.calls, []); assert.equal(descendants(env.render()).find(node => node.type === 'textarea').props.value, 'Keep this unposted draft');
   h.advance(180); assert.deepEqual(h.calls, ['close']); assert.equal(descendants(env.render()).some(node => node.type === env.popover), false);
   descendants(env.render()).find(node => node.props['aria-label'] === 'Show comments for Page 1').props.onClick();

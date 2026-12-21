@@ -14,6 +14,7 @@ import {
 } from './studioModel';
 
 type PageProgress = {
+  scope: object;
   base: ResolvedSavedPageBatch;
   account: string | null;
   batch: ResolvedSavedPageBatch;
@@ -27,7 +28,7 @@ export function useStudioData(category: StudioCategory = 'bookmarks', tab: Studi
   const account = auth.user?.id ?? null;
   const services = useServices();
   const engagementStore = useEngagementStore();
-  const { revision } = useProfileData();
+  const { revision, scope: visibilityScope } = useProfileData();
   const activeCollection = category === 'bookmarks' ? tab : category;
   const visited = useMemo(() => ({ account, prioritizeActiveCollection, collections: new Set<StudioCategory | StudioBookmarkTab>() }), [account, prioritizeActiveCollection]);
   useEffect(() => {
@@ -49,7 +50,7 @@ export function useStudioData(category: StudioCategory = 'bookmarks', tab: Studi
   const savedProjects = useActivityCollection('save', auth.isAuthenticated && wants('projects'));
   const activity = useNotifications({ mobileContinuity: mobileActivity });
 
-  const scope = useMemo(() => ({ account, services, removed: new Set<string>(), pending: new Set<string>(), error: null as string | null }), [account, services]);
+  const scope = useMemo(() => ({ account, services, visibilityScope, removed: new Set<string>(), pending: new Set<string>(), error: null as string | null }), [account, services, visibilityScope]);
   const scopeRef = useRef(scope);
   scopeRef.current = scope;
   const mounted = useRef(true);
@@ -58,12 +59,14 @@ export function useStudioData(category: StudioCategory = 'bookmarks', tab: Studi
   const pageSource = useRef({ account, base: pages.data });
   pageSource.current = { account, base: pages.data };
   const pageFlight = useRef<object | null>(null);
+  const pageFlightScope = useRef(scope);
+  if (pageFlightScope.current !== scope) { pageFlightScope.current = scope; pageFlight.current = null; }
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; pageFlight.current = null; };
   }, []);
   const isCurrent = () => mounted.current && scopeRef.current === scope && Boolean(account);
-  const currentPages = pageProgress?.base === pages.data && pageProgress?.account === account ? pageProgress : null;
+  const currentPages = pageProgress?.scope === scope && pageProgress?.base === pages.data && pageProgress?.account === account ? pageProgress : null;
   const pageBatch = currentPages?.batch ?? pages.data;
   const allRows = [
     ...publishedStudioRows(published.data),
@@ -97,16 +100,16 @@ export function useStudioData(category: StudioCategory = 'bookmarks', tab: Studi
     const flight = {};
     pageFlight.current = flight;
     const batch = pageBatch ?? base;
-    setPageProgress({ base, account, batch, loading: true, error: null });
+    setPageProgress({ scope, base, account, batch, loading: true, error: null });
     try {
       const next = await loadSavedPageBatch(services.projects, cursor);
       if (!isCurrent() || pageSource.current.base !== base || pageSource.current.account !== account || pageFlight.current !== flight) return;
       const entries = new Map(batch.items.map(entry => [savedPageKey(entry.target), entry]));
       next.items.forEach(entry => entries.set(savedPageKey(entry.target), entry));
-      setPageProgress({ base, account, batch: { items: [...entries.values()], nextCursor: next.nextCursor }, loading: false, error: null });
+      setPageProgress({ scope, base, account, batch: { items: [...entries.values()], nextCursor: next.nextCursor }, loading: false, error: null });
     } catch (caught) {
       if (isCurrent() && pageSource.current.base === base && pageFlight.current === flight) {
-        setPageProgress({ base, account, batch, loading: false, error: caught instanceof Error ? caught.message : 'More saved pages could not be loaded.' });
+        setPageProgress({ scope, base, account, batch, loading: false, error: caught instanceof Error ? caught.message : 'More saved pages could not be loaded.' });
       }
     } finally {
       if (pageFlight.current === flight) pageFlight.current = null;
