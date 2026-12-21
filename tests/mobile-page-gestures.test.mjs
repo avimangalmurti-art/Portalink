@@ -11,8 +11,12 @@ function harness(overrides = {}) {
   const props = { current: 2, total: 5, zoom: 1,
     onSelect(page) { selected.push(page); props.current = page; },
     onExit: () => exits.push(true), onSingleTap: () => taps.push(true), onDoubleTap: (x, y) => doubleTaps.push([x, y]), ...overrides };
-  class Element { constructor(control = false) { this.control = control; } closest() { return this.control ? this : null; } }
-  const host = { getBoundingClientRect: () => ({ left: 0, right: 420, width: 420 }),
+  class Element {
+    constructor(control = false, { inStage = true, artwork = true } = {}) { Object.assign(this, { control, inStage, artwork }); }
+    closest() { return this.control ? this : null; }
+  }
+  const host = { contains: target => target === host || target.inStage === true,
+    getBoundingClientRect: () => ({ left: 0, right: 420, width: 420 }),
     hasPointerCapture: id => captured.has(id),
     setPointerCapture(id) { captured.add(id); pendingCaptureTargets.set(id, host); },
     releasePointerCapture(id) { captured.delete(id); pendingCaptureTargets.set(id, null); } };
@@ -56,9 +60,13 @@ function harness(overrides = {}) {
   };
   const event = (x = 210, y = 300, details = {}) => ({ clientX: x, clientY: y, pointerId: 1, pointerType: 'touch', isPrimary: true, button: 0,
     currentTarget: host, target: new Element(), preventDefault() { this.prevented = true; }, stopPropagation() { this.stopped = true; }, ...details });
-  const touch = (type, count) => {
+  const touch = (type, count, target = new Element()) => {
     const capture = listeners.get(type); assert.ok(capture); assert.equal(capture.options.capture, true); assert.equal(capture.options.passive, true);
-    capture.fn({ type, touches: Array.from({ length: count }, () => ({})) });
+    capture.fn({ type, target, touches: Array.from({ length: count }, () => ({})) });
+  };
+  const documentPointerDown = (details = {}) => {
+    const capture = listeners.get('pointerdown'); assert.ok(capture); assert.equal(capture.options.capture, true);
+    const e = event(210, 300, details); capture.fn(e); return e;
   };
   // Touch implicitly captures on its original descendant. Browser capture
   // changes are processed before the next pointer event and lost capture
@@ -75,6 +83,7 @@ function harness(overrides = {}) {
   };
   const down = (x = 210, y = 300, details) => {
     const e = event(x, y, details);
+    documentPointerDown(e);
     if (e.pointerType === 'touch') pendingCaptureTargets.set(e.pointerId, e.target);
     view.handlers.onPointerDown(e);
   };
@@ -94,7 +103,7 @@ function harness(overrides = {}) {
     captured.delete(id); pendingCaptureTargets.set(id, null); processPendingCapture(id);
   };
   render();
-  return { render, advance, down, move, up, event, touch, loseCapture, captureLosses, host, selected, exits, taps, doubleTaps, listeners, captured, timers, Element,
+  return { render, advance, down, move, up, event, touch, documentPointerDown, loseCapture, captureLosses, host, selected, exits, taps, doubleTaps, listeners, captured, timers, Element,
     get view() { return view; }, unmount() { slots.forEach(slot => slot?.cleanup?.()); } };
 }
 
@@ -209,6 +218,50 @@ test('single taps toggle controls after the double-tap window; double taps zoom 
   assert.deepEqual(h.doubleTaps, [[215, 302]]); assert.deepEqual(h.taps, [true]); assert.equal(e.prevented, true);
   h.render({ zoom: 2.5 }); h.down(); h.up(); h.advance(80); h.down(); h.up(); h.advance(300);
   assert.equal(h.doubleTaps.length, 2, 'Double-tap can return a zoomed page to fit'); assert.equal(h.taps.length, 1);
+});
+
+test('a new artwork contact pauses the pending single tap while preserving genuine double-tap zoom', () => {
+  const h = harness(); h.down(); h.up(); h.advance(200);
+  h.down(215, 302); h.touch('touchstart', 1); h.advance(100);
+  assert.deepEqual(h.taps, [], 'The earlier timer cannot hide controls with a second finger held');
+  h.up(215, 302); h.advance(400);
+  assert.deepEqual(h.doubleTaps, [[215, 302]]); assert.deepEqual(h.taps, []);
+  h.down(); h.up(); h.advance(200); h.down(); h.advance(400); h.up(); h.advance(400);
+  assert.deepEqual(h.taps, [], 'A following long press discards the deferred first tap');
+});
+
+test('controls and thumbnail contacts cancel an earlier pending tap before a scrub begins', () => {
+  for (const begin of [
+    h => h.documentPointerDown({ target: new h.Element(true, { inStage: false }) }),
+    h => h.documentPointerDown({ target: new h.Element(false, { inStage: false }) }),
+    h => h.touch('touchstart', 1, new h.Element(true, { inStage: false })),
+  ]) {
+    const h = harness(); h.down(); h.up(); h.advance(200); begin(h); h.advance(400);
+    assert.deepEqual(h.taps, []); assert.deepEqual(h.doubleTaps, []);
+    h.down(); h.up(); h.advance(300);
+    assert.deepEqual(h.taps, [true], 'The next deliberate artwork tap still works');
+  }
+});
+
+test('only eligible active artwork taps toggle controls while blank-stage swipes still turn pages', () => {
+  const h = harness({ isTapTarget: target => target.artwork });
+  const background = new h.Element(false, { artwork: false });
+  h.down(210, 300, { target: background }); h.up(); h.advance(300);
+  assert.deepEqual(h.taps, []);
+  h.down(210, 300, { target: background }); h.move(80); h.up(80); h.advance(180); h.render();
+  assert.deepEqual(h.selected, [3]); assert.deepEqual(h.taps, []);
+  h.down(); h.up(); h.advance(300); assert.deepEqual(h.taps, [true]);
+  h.down(); h.up(); h.advance(100); h.down(210, 300, { target: background }); h.up(); h.advance(400);
+  assert.deepEqual(h.taps, [true]); assert.deepEqual(h.doubleTaps, [], 'A background tap cannot complete an artwork double tap');
+});
+
+test('a pending tap followed by a swipe, boundary drag or out-and-back movement never hides controls', () => {
+  for (const [current, move] of [
+    [2, h => h.move(80)], [1, h => h.move(330)], [2, h => { h.move(100); h.move(210); }],
+  ]) {
+    const h = harness({ current }); h.down(); h.up(); h.advance(200); h.down(); move(h); h.up(); h.advance(500);
+    assert.deepEqual(h.taps, []); assert.deepEqual(h.doubleTaps, []);
+  }
 });
 
 test('controls, screen edges, long presses and mouse drags retain their interactions', () => {

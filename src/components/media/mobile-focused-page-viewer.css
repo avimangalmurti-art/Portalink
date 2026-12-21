@@ -194,7 +194,8 @@
   margin: 0;
   max-width: 100% !important;
 }
-#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell]:has(.mobile-focused-page-active :is([data-focused-page-loading], [data-project-page-ready='false'], [data-reader-media-state='pending'], [data-reader-media-state='error'])) .mobile-focused-page-actions { visibility: hidden; pointer-events: none; }
+/* Keep the action row in place while the selected page prepares or retries. */
+#root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] .mobile-focused-page-actions[aria-disabled='true'] { pointer-events: none; }
 #root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] :is(button, input):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
 #root .codex-shell[data-presentation='mobile'] [data-mobile-focused-shell] .mobile-focused-page-jump-layer {

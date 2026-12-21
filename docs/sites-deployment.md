@@ -1,3 +1,15 @@
+## 2026-12-21 — MOBILE tap-only focused controls publication pending
+
+The user authorized a focused-control visibility fix and publication for both mobile interfaces, preserving desktop. Work continues in open PR 257 from current live `0e0c0fad` / Sites 8. Page loading/retry and follow-up gestures must not hide the control row; active-image single taps own touch visibility. Existing Site/public audience/environment, worker/D1, Supabase/Auth/Storage and identifiers remain. No migrations or unrelated pending changes are included. Exact final source and publication receipt will follow after verification.
+
+## 2026-12-20 — MOBILE swipe repair and live thumbnail scrubbing published, Sites 8
+
+Published https://portalinknetworks.com from exact source `0e0c0fad1c73ce72e964ad9275b5ea27b0140133` in open [PR 257](https://github.com/avimangalmurti-art/Portalink/pull/257). The mobile page capture-transfer cancellation is fixed; dragging the focused thumbnail strip selects pages before release, supports edge autoscroll and survives file changes. Desktop remains unchanged from Sites 7.
+
+Saved version `appgprj_6b1b1629d42c8191a1c2c54c9f84042f~appgver_df20ec8c0ea481919f574a560a1074f9`, deployment `appgdep_6b28966afc408191abde4b0e1b737388`, succeeded `2026-12-21T03:01:06.440009Z`, retaining public audience, environment revision 1, existing worker/DB/r2null, Supabase configuration/accounts and user data. No SQL, backend, dependency or separate worker release ran.
+
+All five exact-source Quality 50717250287 jobs pass (4,700 Node/database tests per OS, zero failures/skips), as do 159 focused checks, typecheck, lint (zero errors/108 existing warnings), configured build and both graph guards. All 21 package gates preserve worker/457 public assets/four D1 SQL payloads byte-for-byte. Gzip SHA256 `d6fffea01654c3c3f67a09d53479aeb2e7057a4467e8f9ae8d7a29f55f778ea3`; normalized tar `sha256:128337cf7dd2cf00d2d59215b9ea6e2704c18bb72830faf6fc652071b19e540d`. Live postflight passes 48/48 checks across both domains. Chrome Mobile native touch verifies fixed image/PDF page turns and live public/mixed-file thumbnail selection; 1280 × 800 desktop geometry matches prior. Physical iPhone/Safari/PWA verification remains for the user's device. Evidence is under `logs/mobile-focused-viewer-release-20261220/logs/mobile-focused-release/`; main integration remains separate.
+
 ## 2026-12-20 — MOBILE swipe repair publication pending
 
 User authorized publication of the swipe-capture repair and continuous focused-thumbnail scrubbing in both mobile interfaces. Release continues on `codex/mobile-focused-viewer-release-20261220` in open PR 257, preserving GitHub main ancestry and Sites 7 source `7721aae8`. Desktop, the existing Site/audience, worker, Supabase configuration/accounts, Storage and D1 remain. No migrations or other pending desktop changes are part of this release. Final exact source, checks, package and deployment receipt will be recorded after publication.

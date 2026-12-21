@@ -11,6 +11,7 @@ type Gesture = {
   time: number;
   width: number;
   draggable: boolean;
+  tapEligible: boolean;
   axis?: 'x' | 'y';
   moved: boolean;
 };
@@ -22,12 +23,14 @@ export function useMobilePageGestures(options: {
   zoom: number;
   onSelect: (page: number) => void;
   onExit?: () => void;
+  isTapTarget?: (target: Element) => boolean;
   onSingleTap: () => void;
   onDoubleTap?: (x: number, y: number) => void;
 }) {
   const optionsRef = useRef(options);
   optionsRef.current = options;
   const startRef = useRef<Gesture | null>(null);
+  const stageRef = useRef<HTMLElement | null>(null);
   const multitouchRef = useRef(false);
   const settlingRef = useRef<'turn' | 'return' | null>(null);
   const offsetRef = useRef(0);
@@ -36,10 +39,20 @@ export function useMobilePageGestures(options: {
   const lastTapRef = useRef<{ time: number; x: number; y: number } | null>(null);
   const [motion, setMotion] = useState({ offset: 0, dragging: false, settling: false });
 
-  const cancelTap = () => {
+  const pauseTap = () => {
     if (tapTimerRef.current !== null) clearTimeout(tapTimerRef.current);
     tapTimerRef.current = null;
+  };
+  const cancelTap = () => {
+    pauseTap();
     lastTapRef.current = null;
+  };
+  const isTapTarget = (target: Element) => !target.closest(CONTROL_SELECTOR) && (optionsRef.current.isTapTarget?.(target) ?? true);
+  const trackInputStart = (target: EventTarget | null) => {
+    // A single tap waits for the double-tap window. The next contact owns that
+    // time, even before it moves far enough to become a swipe or scrub.
+    pauseTap();
+    if (!(target instanceof Element) || !stageRef.current?.contains(target) || !isTapTarget(target)) lastTapRef.current = null;
   };
   const reset = () => {
     startRef.current = null;
@@ -73,7 +86,12 @@ export function useMobilePageGestures(options: {
   }, [options.current, options.total]);
 
   useLayoutEffect(() => {
+    const trackPointerDown = (event: globalThis.PointerEvent) => {
+      trackInputStart(event.target);
+      if (!event.isPrimary || event.button > 0) cancelTap();
+    };
     const trackTouches = (event: TouchEvent) => {
+      if (event.type === 'touchstart') trackInputStart(event.target);
       if (event.touches.length >= 2) {
         multitouchRef.current = true;
         reset();
@@ -87,12 +105,15 @@ export function useMobilePageGestures(options: {
       }
     };
     const events = ['touchstart', 'touchmove', 'touchend', 'touchcancel'] as const;
+    document.addEventListener('pointerdown', trackPointerDown, { capture: true, passive: true });
     for (const type of events) document.addEventListener(type, trackTouches, { capture: true, passive: true });
     return () => {
+      document.removeEventListener('pointerdown', trackPointerDown, true);
       for (const type of events) document.removeEventListener(type, trackTouches, true);
       if (settleTimerRef.current !== null) clearTimeout(settleTimerRef.current);
       if (tapTimerRef.current !== null) clearTimeout(tapTimerRef.current);
       startRef.current = null;
+      stageRef.current = null;
       multitouchRef.current = false;
     };
     // The listeners use current refs so they remain installed throughout a pinch.
@@ -101,6 +122,8 @@ export function useMobilePageGestures(options: {
 
   const onPointerDown = (event: PointerEvent<HTMLElement>) => {
     const target = event.target;
+    stageRef.current = event.currentTarget;
+    trackInputStart(target);
     if (settlingRef.current === 'turn' || multitouchRef.current || !event.isPrimary ||
       !(target instanceof Element) || target.closest(CONTROL_SELECTOR) || event.button > 0) {
       startRef.current = null;
@@ -119,6 +142,7 @@ export function useMobilePageGestures(options: {
     startRef.current = {
       id: event.pointerId, x: event.clientX, y: event.clientY, time: performance.now(),
       width: Math.max(1, bounds.width), draggable: event.pointerType !== 'mouse', moved: false,
+      tapEligible: isTapTarget(target),
     };
   };
 
@@ -180,7 +204,7 @@ export function useMobilePageGestures(options: {
       onExit();
       return;
     }
-    if (start.moved || Math.max(Math.abs(dx), Math.abs(dy)) > 10 || elapsed > 350) { cancelTap(); return; }
+    if (!start.tapEligible || start.moved || Math.max(Math.abs(dx), Math.abs(dy)) > 10 || elapsed > 350) { cancelTap(); return; }
     event.stopPropagation();
     const now = performance.now();
     const previous = lastTapRef.current;

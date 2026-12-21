@@ -51,6 +51,7 @@ export function MobileFocusedPageViewer({ current, total, zoom, onSelect, onExit
 
   const { handlers, offset, dragging, settling } = useMobilePageGestures({
     current, total, zoom, onSelect, onExit,
+    isTapTarget: target => Boolean(activeRef.current?.contains(target) && target.matches('img, canvas')),
     onSingleTap: () => setControlsVisible(!controlsVisible), onDoubleTap,
   });
   const { scrubbing, isScrubbing: isThumbnailScrubbing, handlers: thumbnailScrubHandlers } =
@@ -160,12 +161,7 @@ export function MobileFocusedPageViewer({ current, total, zoom, onSelect, onExit
   return <div ref={shellRef} data-mobile-focused-shell="" data-controls-hidden={!controlsVisible ? 'true' : 'false'}
     data-active-read-state={activeReadState}
     data-has-actions={actions ? 'true' : 'false'} data-has-filmstrip={total > 1 ? 'true' : 'false'}
-    className="mobile-focused-page-viewer" onKeyDown={handleKeyDown} onKeyDownCapture={() => setControlsVisible(true)}
-    onFocusCapture={event => {
-      // Touch focus is part of the tap being recognized below. Revealing here
-      // would make that same tap immediately hide the controls again.
-      if (event.target instanceof HTMLElement && event.target.matches(':focus-visible')) setControlsVisible(true);
-    }}>
+    className="mobile-focused-page-viewer" onKeyDown={handleKeyDown} onKeyDownCapture={() => setControlsVisible(true)}>
     <div className="mobile-focused-page-stage" {...handlers} onKeyDown={handlePageKeys} tabIndex={0} role="group"
       aria-roledescription="page viewer" aria-label={`Page ${current} of ${total}. Swipe to change page. Double-tap to zoom. Tap to show or hide controls.`}
       style={{ touchAction: zoom > 1.01 ? 'pan-x pan-y' : 'none', '--focused-page-touch-action': zoom > 1.01 ? 'pan-x pan-y' : 'none' } as React.CSSProperties}>
@@ -198,7 +194,8 @@ export function MobileFocusedPageViewer({ current, total, zoom, onSelect, onExit
           </button>;
         })}
       </nav>}
-      {actions && <div className="mobile-focused-page-actions">{actions}</div>}
+      {actions && <div className="mobile-focused-page-actions" aria-disabled={activeReadState !== 'ready' || undefined}
+        ref={node => { if (node) node.inert = activeReadState !== 'ready'; }}>{actions}</div>}
     </footer>
     <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">Page {current} of {total}</span>
     {jumpOpen && <div className="mobile-focused-page-jump-layer">

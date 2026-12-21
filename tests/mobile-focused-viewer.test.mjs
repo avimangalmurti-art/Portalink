@@ -140,15 +140,24 @@ test('page jump rejects invalid input, accepts an in-range integer and returns f
   assert.equal(focusReturns, 1); assert.equal(inputFocus, 6);
 });
 
-test('tap hides chrome without remounting the active page or actions; keyboard focus reveals it', () => {
+test('an artwork tap toggles chrome while page changes preserve it and explicit keyboard input reveals it', () => {
   const h = harness();
+  const artwork = { matches: selector => selector === 'img, canvas' };
+  const background = { matches: () => false };
+  h.find(node => node.props.className === 'mobile-focused-page-active').ref.current = { contains: target => target === artwork || target === background };
+  assert.equal(h.gestures.isTapTarget(artwork), true);
+  assert.equal(h.gestures.isTapTarget(background), false);
+  assert.equal(h.gestures.isTapTarget({ matches: () => true }), false, 'A thumbnail is outside the active artwork');
   h.gestures.onSingleTap(); h.render();
   assert.equal(h.tree.props['data-controls-hidden'], 'true');
   assert.equal(h.find(node => node.props.className === 'mobile-focused-page-active').props.children, h.active);
   assert.equal(h.find(node => node.props.className === 'mobile-focused-page-actions').props.children, h.actions);
   h.gestures.onDoubleTap(150, 240);
   assert.deepEqual(h.doubleTaps, [[150, 240]]);
-  h.tree.props.onFocusCapture({ target: new h.Element() }); h.render({ zoom: 2 });
+  assert.equal(h.tree.props.onFocusCapture, undefined, 'Programmatic page focus cannot change visibility');
+  h.render({ current: 3 });
+  assert.equal(h.tree.props['data-controls-hidden'], 'true');
+  h.tree.props.onKeyDownCapture(); h.render({ zoom: 2 });
   assert.equal(h.tree.props['data-controls-hidden'], 'false');
   const stage = h.find(node => node.props.className === 'mobile-focused-page-stage');
   assert.equal(stage.props.style.touchAction, 'pan-x pan-y');
@@ -159,7 +168,7 @@ test('controlled chrome remains hidden across file shells and a touch focus does
   const changes = [];
   const h = harness({ controlsVisible: false, onControlsVisibleChange: visible => changes.push(visible) });
   assert.equal(h.tree.props['data-controls-hidden'], 'true');
-  h.tree.props.onFocusCapture({ target: new h.Element(false, false) });
+  assert.equal(h.tree.props.onFocusCapture, undefined);
   assert.deepEqual(changes, []);
   h.gestures.onSingleTap();
   assert.deepEqual(changes, [true]);
@@ -168,8 +177,9 @@ test('controlled chrome remains hidden across file shells and a touch focus does
   h.gestures.onSingleTap();
   assert.deepEqual(changes, [true, false]);
   h.render({ controlsVisible: false });
-  h.tree.props.onFocusCapture({ target: new h.Element(false, true) });
-  assert.deepEqual(changes, [true, false, true]);
+  h.scrub.scrubbing = true; h.render({ current: 3 });
+  assert.equal(h.tree.props['data-controls-hidden'], 'true');
+  assert.deepEqual(changes, [true, false], 'Scrubbing and page focus never reveal or hide chrome');
 });
 
 test('keyboard pager respects boundaries and controls, and jump dialog traps focus and Escape', () => {
@@ -210,6 +220,13 @@ test('a warmed neighbour is promoted by stable page key while only active readin
   assert.equal(h.observers[0].node, activeHost);
   assert.deepEqual(Array.from(h.observers[0].options.attributeFilter), ['data-project-page-ready', 'data-focused-page-loading', 'data-reader-media-state']);
   assert.equal(h.tree.props['data-active-read-state'], 'pending');
+  const actions = () => h.find(node => node.props.className === 'mobile-focused-page-actions');
+  const actionsHost = { inert: false };
+  actions().ref(actionsHost);
+  assert.equal(actions().props.children, h.actions, 'Loading keeps the current action row mounted');
+  assert.equal(actions().props['aria-disabled'], true);
+  assert.equal(actionsHost.inert, true);
+  assert.equal(h.tree.props['data-controls-hidden'], 'false');
   h.render({ current: 3 });
   const currentPreview = h.find(node => node.props.className?.startsWith('mobile-focused-page-loading-preview'));
   assert.equal(currentPreview.key, next.key, 'React retains the already painted neighbouring preview');
@@ -217,8 +234,15 @@ test('a warmed neighbour is promoted by stable page key while only active readin
   assert.equal(currentPreview.props.children.props.pdfDocument, pdf);
   state = 'ready'; h.observers[0].run(); h.render();
   assert.equal(h.tree.props['data-active-read-state'], 'ready');
+  actions().ref(actionsHost);
+  assert.equal(actions().props['aria-disabled'], undefined);
+  assert.equal(actionsHost.inert, false);
   state = 'error'; h.observers[0].run(); h.render();
   assert.equal(h.tree.props['data-active-read-state'], 'error', 'The active retry UI remains uncovered');
+  actions().ref(actionsHost);
+  assert.equal(actions().props.children, h.actions, 'Retry keeps the action row visible');
+  assert.equal(actionsHost.inert, true);
+  assert.equal(h.tree.props['data-controls-hidden'], 'false');
 });
 
 test('cached thumbnail readiness survives passive effects and identity changes reset before paint', () => {
