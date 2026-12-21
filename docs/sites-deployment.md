@@ -1,3 +1,11 @@
+## 2026-12-21 - Desktop profile navigation and Info counts published, Sites 12
+
+Published [Portalink](https://portalinknetworks.com/) from exact GitHub source `1bc8684a84844162efb30d2bc3d0da8c7e4816c2` in open draft [PR260](https://github.com/avimangalmurti-art/Portalink/pull/260). Desktop Catalogue/Portals/Timeline sit under name/location; existing counts appear only through Info, with their existing destinations and permissions. Compact desktop navigation remains available; MOBILE is unchanged. Published upload/mobile source is retained; main integration is separate.
+
+Version `appgprj_6b1b1629d42c8191a1c2c54c9f84042f~appgver_913d63fec9a081919af8dc85d1a9aa44`, deployment `appgdep_6b29b3af40048191b5bfa810f263272d`, succeeded `2026-12-21T23:18:14.237727Z` with public audience/environment revision1. Existing Supabase/Auth/Storage, worker/D1 DB/r2null, identifiers and data remain; no SQL/backend/dependency/independent-worker change ran.
+
+276 focused tests, typecheck, lint0errors/108existingwarnings, configured build/graph guards, independent review,29/29 archive gates and84/84 live checks across both domains pass. All5 exact-source Quality50922670576 jobs pass; Windows/Linux each pass4,778 Node/database tests,0 failures/skips/cancellations. Both full suites finished after publication. Browser fixtures establish desktop behavior and exact420x912 mobile header/Info preservation; physical iPhone/Safari/PWA and live authenticated profile interaction remain unverified. Gzip SHA256 `a799d5ae754ad96d07fd33880f0cb05cdf86ecfdfd472b9528cb09525ac855bf`; native tar `sha256:777c99eeaae48ea551d8709e2417dfc4c19d3479cca74d3f05f63b3579a12337`. Full receipts/limits are in the current handoff and task ignored `logs/desktop-header-release/`. Final receipt docs do not require a further deployment.
+
 ## 2026-12-21 — Desktop profile tabs and Info counts, release preparation
 
 User authorized desktop identity navigation (Catalogue/Portals/Timeline) and Info-only counts, preserving MOBILE, then publication. Release is isolated on codex/desktop-profile-navigation-20261221, retaining current Sites11/source503a0289 and refreshed main7c6aa4c4. Existing view routes/permissions and all backend/worker/D1/data remain. Focused checks and configured build pass; exact source/open PR, package review, native publication and live checks follow in the handoff.
