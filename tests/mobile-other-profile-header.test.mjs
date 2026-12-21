@@ -413,16 +413,21 @@ test('mobile About preserves private and guest connection gates and distinguishe
   }
 });
 
-test('WEB About keeps its existing owner editing gate and receives no mobile count introduction', () => {
+test('WEB Info keeps counts out of the header and preserves its owner editing gate', () => {
   for (const viewerRole of ['owner', 'visitor', 'guest']) {
-    const h = fixture({ presentation: 'web', viewerRole });
+    const h = fixture({ presentation: 'web', viewerRole, connectionCounts: { followers: 7, following: 11 } });
+    assert.equal(h.all().some(node => node.type?.name === 'ProfileStats'), false);
     h.all().find(node => node.type === 'PlatformGrid').props.onOpenBio();
     const bio = h.all().find(node => node.type === 'ProfileBioSheet');
     assert.ok(bio);
     assert.equal(bio.props.canEdit, viewerRole === 'owner');
-    assert.equal(bio.props.profileStats, undefined);
+    assert.ok(bio.props.profileStats);
+    const counts = h.nodes(bio.props.profileStats).filter(node => hasClass(node, 'profile-count-control'));
+    assert.deepEqual(counts.map(text), ['0 projects', '7 followers', '11 following']);
+    assert.deepEqual(counts.map(node => node.type), viewerRole === 'guest' ? ['button', 'span', 'span'] : ['button', 'button', 'button']);
     bio.props.onClose();
     assert.equal(h.all().some(node => node.type === 'ProfileBioSheet'), false);
+    assert.equal(h.all().some(node => node.type?.name === 'ProfileStats'), false);
   }
 });
 

@@ -6,6 +6,10 @@ import React from 'react';
 import ts from 'typescript';
 import { sourceModule } from './helpers/source-module.mjs';
 
+const assetTypes = sourceModule('src/features/publishing/assetTypes.ts');
+const projectPresentation = sourceModule('src/features/publishing/projectPresentation.ts', { './assetTypes': assetTypes });
+const persistedMediaAttachments = sourceModule('src/features/media/persistedMediaAttachments.ts', { '../publishing/assetTypes': assetTypes });
+
 const text = readFileSync(new URL('../src/features/publishing/usePublishProject.ts', import.meta.url), 'utf8');
 const source = ts.createSourceFile('usePublishProject.ts', text, ts.ScriptTarget.Latest, true);
 assert.equal(source.parseDiagnostics.length, 0);
@@ -81,7 +85,7 @@ function dialogHarness(presentation, changes = {}) {
   const slots = []; let cursor = 0;
   const react = { ...React, useEffect() {}, useRef: current => { const i = cursor++; return slots[i] ??= { current }; }, useState: initial => { const i = cursor++; if (!(i in slots)) slots[i] = initial; return [slots[i], value => { slots[i] = typeof value === 'function' ? value(slots[i]) : value; }]; } };
   const flow = {
-    step: 'metadata', state: 'editing', firstProjectStage: 'files', isOwner: true, isDirty: true,
+    step: 'metadata', state: 'editing', firstProjectStage: 'files', unifiedStage: 'files', isOwner: true, isDirty: true,
     draft: { id: 'draft' }, metadata: { title: 'Project', summary: '' }, fieldErrors: {}, media: { items: [{}], state: 'ready' },
     upload: {}, publish: {}, inferredRelevance: {}, discard: async () => { calls.push('discard'); return true; },
     saveLocalDraft: async () => calls.push('save'), ...changes,
@@ -126,12 +130,12 @@ test('actual dialog forwards durable recovery on both platforms while preserving
   }
 });
 
-test('an ordinary WEB draft restored at review keeps the standard desktop form rather than switching to guided presentation', async () => {
+test('an ordinary WEB draft restored at review keeps the desktop frame around the shared upload process', async () => {
   const h = dialogHarness('web', { step: 'preview', canPublish: true });
   assert.equal(h.tree.type, 'ProjectFormDialog');
   assert.equal(h.tree.props.mobileFlow, false);
   assert.equal(elements(h.tree, node => node.type === 'MobilePublishFlow').length, 0);
-  assert.equal(elements(h.tree, node => node.type === 'form' && node.props['data-web-publish'] === true).length, 1);
+  assert.equal(elements(h.tree, node => node.type === 'UnifiedPublishFlow').length, 1);
   await h.tree.props.onClose(); assert.deepEqual(h.calls, ['save', 'close']);
 });
 
@@ -172,7 +176,7 @@ test('mobile Files omits routine save status and discard but retains failed-save
 
 test('mobile Details and Review and desktop retain failed-save retry and explicit discard on failed cleanup', async () => {
   for (const [presentation, stage] of [
-    ['mobile', { firstProjectStage: 'details' }],
+    ['mobile', { unifiedStage: 'details' }],
     ['mobile', { step: 'preview' }],
     ['web', {}],
   ]) {
@@ -214,7 +218,10 @@ function durablePublishingHarness(store, services, initial = {}) {
     useState: initial => { const state = slot(() => ({ value: typeof initial === 'function' ? initial() : initial })); return [state.value, next => { state.value = typeof next === 'function' ? next(state.value) : next; }]; },
     useEffect: (fn, deps) => { const state = slot(() => ({})); if (!same(state.deps, deps)) effects.push(() => { state.cleanup?.(); state.cleanup = fn(); state.deps = deps; }); },
   };
-  const media = { items: [], get isComplete() { return this.items.length > 0; }, capability: { isAvailable: true }, restore: items => { media.items = items; }, clear: () => { media.items = []; } };
+  const media = { items: [], get isComplete() { return this.items.length > 0; }, capability: { isAvailable: true }, restore: items => { media.items = items; }, clear: () => { media.items = []; }, releaseOwnership() {},
+    assignPresentation: (plan, roles) => { media.items = media.items.map(item => ({ ...item, metadata: { ...item.metadata, projectPresentation: plan, projectRole: roles?.[item.id] ?? item.metadata?.projectRole ?? 'unassigned' } })); },
+    setPresentationMetadata: (id, patch) => { media.items = media.items.map(item => item.id === id ? { ...item, metadata: { ...item.metadata, ...patch } } : item); },
+  };
   const upload = { persisted: [], attachments: [], phase: 'idle', isBusy: false,
     reset: () => { upload.persisted = []; upload.attachments = []; },
     restore: saved => { upload.persisted = saved.persisted; upload.attachments = saved.attachments; },
@@ -228,6 +235,8 @@ function durablePublishingHarness(store, services, initial = {}) {
     '../../hooks/useAsyncAction': { useAsyncAction: run => ({ run, status: 'idle', isLoading: false }) },
     './useMediaPreparation': { useMediaPreparation: () => media }, './useMediaUpload': { useMediaUpload: (_capability, options) => { uploadOptions.push(options); return upload; } },
     './validation': { validateTitle: () => null }, '../../domain/discovery/ranking': { deriveProjectRelevance: () => initial.relevance ?? {} },
+    './projectPresentation': projectPresentation,
+    '../media/persistedMediaAttachments': persistedMediaAttachments,
   }, { structuredClone, window: { addEventListener() {}, removeEventListener() {} }, document: { visibilityState: 'visible', addEventListener() {}, removeEventListener() {} } });
   const h = { media, upload, uploadOptions, render(nextPresentation = presentation) {
     presentation = nextPresentation; cursor = 0;
@@ -256,7 +265,8 @@ test('actual WEB publishing hook checkpoints and reloads exact files, Private de
   assert.equal(creates, 1); assert.equal(reads, 1); assert.equal(output.draft.id, saved.draft.id);
   assert.equal(output.metadata.title, saved.metadata.title); assert.equal(output.metadata.summary, saved.metadata.summary);
   assert.equal(output.metadata.accessLevel, 'private'); assert.equal(output.metadata.madeOn, '2026-10-20');
-  assert.equal(output.location, saved.location); assert.equal(output.step, 'preview');
+  assert.equal(output.location, saved.location); assert.equal(output.step, 'metadata');
+  assert.equal(output.unifiedStage, 'type', 'An older review needs its first explicit project type choice');
   assert.equal(reloaded.media.items[0].id, saved.media[0].id); assert.equal(await reloaded.media.items[0].file.text(), 'art');
   assert.equal(reloaded.media.items[0].file.lastModified, 123); assert.equal(reloaded.media.items[0].isCover, true);
   assert.deepEqual(reloaded.media.items[0].metadata.coverCrop, saved.media[0].metadata.coverCrop);
@@ -484,13 +494,79 @@ test('uploaded and committed checkpoints restore the exact local files and trans
     let remoteReads = 0;
     const h = operationHarness({ readFirstProjectDraft: async () => saved, restoreUpload: transport.restore, projectService: { getDraft: async () => { remoteReads++; return saved.draft; }, createDraft: async () => assert.fail('Recovered work must not create another draft') } });
     h.initialize(); await tick(); await tick();
-    assert.equal(h.states.Draft, saved.draft); assert.equal(h.states.Metadata, saved.metadata); assert.equal(h.states.Step, 'preview');
+    assert.equal(h.states.Draft, saved.draft);
+    assert.equal(h.states.Metadata.title, saved.metadata.title); assert.equal(h.states.Metadata.summary, saved.metadata.summary);
+    assert.equal(h.states.Metadata.accessLevel, saved.metadata.accessLevel);
+    assert.equal(h.states.Step, committed ? 'preview' : 'metadata');
+    if (!committed) assert.equal(h.states.Metadata.unifiedStage, 'type');
     assert.equal(transport.getCheckpoint().attachments, saved.attachments);
     assert.equal(transport.getCheckpoint().persisted, saved.persisted);
     assert.equal(h.context.committedPublish.current, committed);
     assert.equal(remoteReads, committed ? 0 : 1);
     assert.equal(h.calls.find(([name]) => name === 'restore-media')[1][0].file, saved.media[0].file);
   }
+});
+
+test('an uncommitted legacy review returns to project type selection while preserving its originals and upload ledger', async () => {
+  for (const media of [record().media, []]) {
+    const saved = record({ media, attachments: [{ id: 'stored', storagePath: 'path' }], persisted: [{ objectId: 'stored', storagePath: 'path' }] });
+    const h = operationHarness({ readFirstProjectDraft: async () => saved });
+    h.initialize(); await tick(); await tick();
+    assert.equal(h.states.Step, 'metadata');
+    assert.equal(h.states.Metadata.unifiedStage, media.length ? 'type' : 'files');
+    assert.equal(h.states.Metadata.presentation, undefined, 'No intent is inferred for older work');
+    assert.equal(h.states.Metadata.title, saved.metadata.title);
+    assert.equal(h.states.Metadata.summary, saved.metadata.summary);
+    const restoredMedia = h.calls.find(([name]) => name === 'restore-media')[1];
+    assert.equal(restoredMedia, media);
+    assert.equal(h.calls.find(([name]) => name === 'restore-upload')[1].attachments, saved.attachments);
+    if (media.length) assert.equal(await restoredMedia[0].file.text(), 'art');
+  }
+});
+
+test('previewing an untyped draft requests project intent and cannot skip directly to publication', async () => {
+  const store = database(), saved = record(), remoteSaves = [];
+  const services = { projects: { createDraft: async () => saved.draft, updateDraft: async (...args) => { remoteSaves.push(args); return saved.draft; } }, profiles: {} };
+  const h = durablePublishingHarness(store, services); let output = await h.settle();
+  h.media.items = saved.media;
+  output.setField('title', saved.metadata.title);
+  output = h.render();
+  assert.equal(output.canPublish, false);
+  await output.goToPreview();
+  output = h.render();
+  assert.equal(output.unifiedStage, 'type');
+  assert.equal(output.step, 'metadata');
+  assert.match(output.presentationIssues.join(' '), /project type/);
+  assert.equal(remoteSaves.length, 0, 'A type choice precedes saving a review');
+  assert.equal(output.metadata.title, saved.metadata.title);
+  assert.equal(h.media.items[0].file, saved.media[0].file);
+  h.dispose();
+});
+
+test('a committed legacy checkpoint with cleared local media can finish details without choosing a type or publishing again', async () => {
+  const store = database(), saved = record({ media: [], committed: { projectId: 'published', mediaPersisted: true, creationDetailsPending: true },
+    metadata: { title: 'Already published', summary: 'Keep this description', creationDetails: { madeIn: '2026-10', field: 'Design', answers: { what: '', did: '', learned: 'A detail still to save' } } },
+  }), details = [];
+  await store.saveFirstProjectDraft(saved, saved.draft.id);
+  const services = { projects: {
+    createDraft: async () => assert.fail('Committed recovery must not create a draft'),
+    getDraft: async () => assert.fail('Committed recovery must not read a consumed remote draft'),
+    updateDraft: async () => assert.fail('Committed recovery must not save the consumed draft'),
+    publishProject: async () => assert.fail('Committed recovery must not create another project'),
+    updateProjectCreationDetails: async (id, value) => details.push([id, value]),
+  }, profiles: { getProfile: async () => ({ id: 'profile', projects: [{ id: 'published' }] }) } };
+  const h = durablePublishingHarness(store, services, { resume: saved.draft, presentation: 'mobile' }); let output = await h.settle();
+  assert.equal(output.hasCommittedProject, true);
+  assert.equal(output.unifiedStage, 'review');
+  assert.equal(output.presentation, null);
+  assert.equal(output.media.items.length, 0);
+  assert.equal(output.canPublish, true, 'The final action is a details retry, not a new publication');
+  await output.publish.run(); output = h.render();
+  assert.equal(details.length, 1); assert.equal(details[0][0], 'published');
+  assert.equal(details[0][1].answers.learned, 'A detail still to save');
+  assert.equal(output.result.projectId, 'published'); assert.equal(output.step, 'done');
+  assert.equal(await store.readFirstProjectDraft('account', 'profile', saved.draft.id), null);
+  h.dispose();
 });
 
 function publishingHarness(committed = false) {

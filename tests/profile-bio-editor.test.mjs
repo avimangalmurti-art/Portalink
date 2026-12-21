@@ -110,7 +110,7 @@ test('failed reads can retry and a cancelled or obsolete load cannot open editin
   gate.resolve(); await delayed.h.flush(); assert.equal(delayed.h.value.isEditing, false);
 });
 
-test('ProfileBioSheet forwards supplied statistics only to MOBILE reading and preserves editor permissions', () => {
+test('ProfileBioSheet forwards supplied Info statistics in both layouts and preserves editor permissions', () => {
   let presentation = 'mobile';
   const calls = [], editor = { savedValue: 'Confirmed bio' };
   const { ProfileBioSheet } = sourceModule('src/features/profile/ProfileBioSheet.tsx', {
@@ -127,7 +127,7 @@ test('ProfileBioSheet forwards supplied statistics only to MOBILE reading and pr
     assert.deepEqual(calls.at(-1), ['creator', canEdit]);
     assert.equal(tree.props.projectId, 'creator');
     assert.equal(tree.props.description, 'Confirmed bio');
-    assert.equal(tree.props.intro, presentation === 'mobile' ? profileStats : undefined);
+    assert.equal(tree.props.intro, profileStats);
     assert.equal(tree.props.textEditor, canEdit ? editor : undefined);
     assert.equal(tree.props.contentLabel, presentation === 'mobile' ? 'About' : 'Bio');
     assert.equal(tree.props.desktopSidePanel, presentation === 'web');

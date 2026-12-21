@@ -127,7 +127,7 @@ function FileThumbnails({ item, media, render }: { item: PreparedMedia; media: M
 }
 
 /** One selected page and crop shared by profile cards and discovery. */
-export function CoverFilmstrip({ media, disabled, compact = false, readOnly = false, naturalShape = false, freeShape = false, focused = false, cropInstructions, onboardingControls = false }: { media: MediaPreparation; disabled: boolean; compact?: boolean; readOnly?: boolean; naturalShape?: boolean; freeShape?: boolean; focused?: boolean; cropInstructions?: string; onboardingControls?: boolean }) {
+export function CoverFilmstrip({ media, disabled, compact = false, readOnly = false, naturalShape = false, freeShape = false, focused = false, cropInstructions, onboardingControls = false, roleBasedPresentation = false }: { media: MediaPreparation; disabled: boolean; compact?: boolean; readOnly?: boolean; naturalShape?: boolean; freeShape?: boolean; focused?: boolean; cropInstructions?: string; onboardingControls?: boolean; roleBasedPresentation?: boolean }) {
   const [editing, setEditing] = useState(false);
   const collapsed = focused || readOnly || (compact && !editing);
   const drafts = useRef(new Map<string, ProjectCoverFrame>());
@@ -169,7 +169,7 @@ export function CoverFilmstrip({ media, disabled, compact = false, readOnly = fa
           }} />;
       }} />)}
     </div>
-    {!readOnly && media.items.some(item => item.family === 'audio') && media.items.some(item => item.family === 'video') && <p data-audio-visual-hint="" className="text-[12px] leading-relaxed text-[var(--text-secondary)]">Choose a video cover to loop silently while audio plays. Profile and Explore previews loop its first 5 seconds.</p>}
+    {!readOnly && media.items.some(item => item.family === 'audio') && media.items.some(item => item.family === 'video') && <p data-audio-visual-hint={roleBasedPresentation ? undefined : ''} data-catalogue-cover-hint={roleBasedPresentation ? '' : undefined} className="text-[12px] leading-relaxed text-[var(--text-secondary)]">{roleBasedPresentation ? 'This cover is the catalogue thumbnail. Playback follows the file roles you selected.' : 'Choose a video cover to loop silently while audio plays. Profile and Explore previews loop its first 5 seconds.'}</p>}
     {!readOnly && <p id="cover-crop-help" className="sr-only">{cropInstructions ?? 'Drag or use arrow keys to reposition the selected cover. Scroll to zoom.'}</p>}
     {(!collapsed || focused) && <div className="cover-panel-controls border-t border-[var(--hairline)] pt-2">
     <label className="flex min-w-0 flex-col gap-1 text-[12px] text-[var(--text-secondary)]">{freeShape ? 'Custom proportions' : 'Cover shape'}

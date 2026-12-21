@@ -24,6 +24,8 @@ import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState
 import { UserRoundIcon, AlertCircleIcon, AudioLinesIcon, BoxIcon, ChevronLeftIcon, FileIcon, FileTextIcon, ImageIcon, InfoIcon, MessageCircleIcon, PanelRightCloseIcon, PanelRightOpenIcon, PlayIcon, XIcon } from 'lucide-react';
 import { PortalRingIcon } from '../PortalRingIcon';
 import { AttachmentRenderer } from './AttachmentRenderer';
+import { readProjectPresentation } from '../../features/publishing/projectPresentation';
+import { UnifiedProjectContent, UnifiedProjectFiles } from './UnifiedProjectContent';
 import { getAudioVisual } from '../../features/media/audioVisual';
 import { projectAudioArtwork, type ProjectAudioCover } from '../../features/media/projectAudioArtwork';
 import { MobileVideoSequence, type VideoSequenceEntry } from './MobileVideoSequence';
@@ -103,7 +105,7 @@ export function ProjectMediaViewer({
   publishedAt,
   credits = [],
   pageCount,
-  attachments,
+  attachments: allAttachments,
   contentTypefaceStack,
   pagesPerRow = 3,
   desktopMediaColumns,
@@ -142,6 +144,18 @@ export function ProjectMediaViewer({
    * desktop previews open at full width until a density is explicitly chosen.
   */
   const normalizedPagesPerRow = normalizePagesPerRow(pagesPerRow);
+  const presentationQuery = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search);
+  const directPage = presentationQuery?.get('view') === 'page' && Number.isSafeInteger(Number(presentationQuery.get('page')))
+    && Number(presentationQuery.get('page')) >= 1 && allAttachments.some(file => file.id === presentationQuery.get('media'));
+  // Opt-in metadata is never inferred for existing projects; explicit citations retain their original target.
+  const projectPresentation = directPage ? null : readProjectPresentation(allAttachments);
+  const pagePresentation = projectPresentation?.type === 'images' || projectPresentation?.type === 'reader';
+  const customPresentation = Boolean(projectPresentation && !pagePresentation);
+  const attachments = projectPresentation ? allAttachments.filter(file => {
+    const role = file.metadata?.projectRole;
+    if (pagePresentation) return role === (projectPresentation.type === 'reader' ? 'page' : 'image');
+    return ['audio', 'track', 'video', 'model', 'preview', 'section'].includes(role ?? '');
+  }) : allAttachments;
   const viewerMemoryScope = readOnlyShare ? 'shared' : 'workspace';
   const viewerMemoryKey = `${viewerMemoryScope}:project:${projectId}`;
   const attachmentIdsKey = attachments.map((attachment) => attachment.id).join('|');
@@ -263,7 +277,7 @@ export function ProjectMediaViewer({
     && attachments.some(attachment => attachment.id === deepLinkedAttachmentId);
   const isSavedSinglePage = explicitPageLink && deepLinkedAttachmentId === selected?.id;
   const imagePages = attachments.filter((item) => item.kind === 'image');
-  const orderedReading = !explicitPageLink && attachments.length > 1
+  const orderedReading = !customPresentation && !explicitPageLink && attachments.length > 1
     && attachments.some(attachment => attachment.kind === 'document')
     && attachments.every(attachment => attachment.kind === 'image' || attachment.kind === 'document');
   const active = (orderedReading ? attachments.find(attachment => attachment.kind === 'document') : undefined) ?? selected;
@@ -323,8 +337,8 @@ export function ProjectMediaViewer({
    * one piece rather than as separate files to step between — a photo essay is
    * one work, not five attachments.
    */
-  const isDocumentReading = isMobileViewer && !isSavedSinglePage && active?.kind === 'document';
-  const isVerticalReading = isMobileViewer && !isSavedSinglePage && (active?.kind === 'document' || active?.kind === 'image');
+  const isDocumentReading = !customPresentation && isMobileViewer && !isSavedSinglePage && active?.kind === 'document';
+  const isVerticalReading = !customPresentation && isMobileViewer && !isSavedSinglePage && (active?.kind === 'document' || active?.kind === 'image');
   const isReadingHeader = isVerticalReading;
   const previewScope = orderedReading ? `${projectId}:ordered-pages` : `${projectId}:${active?.id ?? ''}`;
   // Remember each reader's explicit choice for this work and file.
@@ -413,9 +427,9 @@ export function ProjectMediaViewer({
   const documentPageCount = active?.kind === 'document'
     ? Math.max(active.metadata?.renderedPages?.length ?? 0, active.metadata?.pageCount ?? 0)
     : 0;
-  const hasPageLayout = orderedReading || (active?.kind === 'image'
+  const hasPageLayout = !customPresentation && (orderedReading || (active?.kind === 'image'
     ? imagePages.length > 1
-    : active?.kind === 'document' && documentPageCount !== 1);
+    : active?.kind === 'document' && documentPageCount !== 1));
   const resolvedDocumentCount = Math.max(documentPageCount, active ? resolvedDocumentPageCounts?.[active.id] ?? 0 : 0);
   const singleDocument = active?.kind === 'document' && (resolvedDocumentCount === 1 || (
     resolvedDocumentCount === 0 && pageCount === 1 && attachments.filter(item => item.kind === 'document').length === 1));
@@ -616,7 +630,7 @@ export function ProjectMediaViewer({
           <p className="mt-1.5 text-[13px] leading-relaxed text-[var(--text-secondary)]">This project is ready for its first image, document, video, audio file, or model.</p>
         </div>
       </div>;
-  if (!active && !mobileNavigation) return emptyMedia;
+  if (!active && !mobileNavigation && !customPresentation) return emptyMedia;
   /**
    * The work and the response to it, side by side.
    *
@@ -706,20 +720,23 @@ export function ProjectMediaViewer({
     if (isImmersive && !isMobileViewer) setAreControlsVisible(false);
   }} className="flex h-full min-h-0 w-full flex-row">
       {opening && <ProjectOpeningLoader />}
-      {isMobileViewer && !mobileNavigation?.isIndexOpen && <MobileProjectPageCounter density={isVerticalReading && hasPageLayout ? { value: mobilePagesPerRow, saving: false, onPreview: previewMobileDensity, onChange: changeMobileDensity } : undefined} readingMode={isDocumentReading && !isImmersive} showProgress={isReadingHeader && !isImmersive} onSelectPage={isDocumentReading ? page => { jumpToProjectPage(pageSurfaceRef.current, page); } : undefined} onPositionChange={setContextPosition} showControl={!isImmersive} key={previewScope} surfaceRef={pageSurfaceRef} scope={previewScope} previewSources={pagePreviewSources} pdfDocument={previewPdf?.scope === previewScope ? previewPdf.document : null} readingPartPreviews={readingPartPreviews} />}
+      {!customPresentation && isMobileViewer && !mobileNavigation?.isIndexOpen && <MobileProjectPageCounter density={isVerticalReading && hasPageLayout ? { value: mobilePagesPerRow, saving: false, onPreview: previewMobileDensity, onChange: changeMobileDensity } : undefined} readingMode={isDocumentReading && !isImmersive} showProgress={isReadingHeader && !isImmersive} onSelectPage={isDocumentReading ? page => { jumpToProjectPage(pageSurfaceRef.current, page); } : undefined} onPositionChange={setContextPosition} showControl={!isImmersive} key={previewScope} surfaceRef={pageSurfaceRef} scope={previewScope} previewSources={pagePreviewSources} pdfDocument={previewPdf?.scope === previewScope ? previewPdf.document : null} readingPartPreviews={readingPartPreviews} />}
 
       {showEngagement && isMobileViewer && !isImmersive && (orderedReading || active?.kind === 'document') && pageTarget && <MediaInteractionBar key={`${pageTarget.attachmentId}:${currentPage}`} target={pageTarget} contextOnly isOwner={ownerReader} pageCount={currentPosition?.attachmentTotal ?? contextPosition?.total ?? pageCount ?? undefined} />}
       <div data-project-work-column="" style={{ display: singlePanel === 'response' ? 'none' : undefined }} className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-        {!isMobileViewer && screenActive && singlePanel !== 'response' && (active?.kind === 'image' || active?.kind === 'document') &&
+        {!customPresentation && !isMobileViewer && screenActive && singlePanel !== 'response' && (active?.kind === 'image' || active?.kind === 'document') &&
           <DesktopProjectPageCounter key={previewScope} surfaceRef={pageSurfaceRef} scope={previewScope} />}
-        <div ref={densitySurfaceRef} {...backSwipe} data-project-stage="" data-web-ordered-reading={webOrderedReading ? '' : undefined}
+        <div ref={densitySurfaceRef} {...backSwipe} data-project-stage="" data-unified-work-surface={customPresentation ? '' : undefined} data-web-ordered-reading={webOrderedReading ? '' : undefined}
           data-mobile-ordered-page-grid={mobileOrderedPageGrid ? '' : undefined} data-web-ordered-page-grid={webOrderedPageGrid ? '' : undefined} data-desktop-page-packing={webOrderedPageGrid ? '' : undefined}
           data-page-density-surface="" data-project-continuity-surface="" data-project-continuity-id={projectId}
           style={webOrderedPageGrid || mobileOrderedPageGrid ? { ...projectContinuityStyle(projectId), '--ordered-page-columns': mobileOrderedPageGrid ? mobilePagesPerRow : normalizedPagesPerRow } as React.CSSProperties : projectContinuityStyle(projectId)} className="min-h-0 flex-1">
-          {orderedReading ? isMobileViewer ? <MobileFocusedPageSequenceProvider key={viewerMemoryKey} scope={viewerMemoryKey}
+          {customPresentation && projectPresentation ? <UnifiedProjectContent key={projectId} projectId={projectId} attachments={allAttachments}
+            plan={projectPresentation} title={projectTitle} description={projectSummary} active={screenActive && !mobileNavigation?.isIndexOpen}
+            isOwner={ownerReader} onClose={onClose} onDocumentPageCountResolved={onDocumentPageCountResolved} />
+            : orderedReading ? isMobileViewer ? <MobileFocusedPageSequenceProvider key={viewerMemoryKey} scope={viewerMemoryKey}
             attachments={attachments} resolvedDocumentPageCounts={resolvedDocumentPageCounts} readingPartPreviews={readingPartPreviews}
             onFocusAttachment={handleSequenceFocusAttachment}>{orderedPages}<MobileFocusedSequenceExitFallback /></MobileFocusedPageSequenceProvider> : orderedPages
-            : isMobileViewer && active?.kind === 'video' && videoSequence && videoSequence.entries.length > 1 ? <MobileVideoSequence key={videoSequence.scope}
+            : !projectPresentation && isMobileViewer && active?.kind === 'video' && videoSequence && videoSequence.entries.length > 1 ? <MobileVideoSequence key={videoSequence.scope}
             videos={videoSequence.entries} creator={creator} activeId={`${projectId}:${active.id}`} onSelect={entry => {
               updateViewerMemory(`${viewerMemoryScope}:project:${entry.projectId}`, { activeAttachmentId: entry.attachment.id });
               if (entry.projectId === projectId) setActiveId(entry.attachment.id);
@@ -732,6 +749,7 @@ export function ProjectMediaViewer({
               } : undefined} onClose={onClose} />} /> : isMobileViewer && active?.kind === 'video' ? <div className="mobile-video-single"><MobileVideoFrame creator={creator} sourceTitle={projectTitle}>{activeMedia}</MobileVideoFrame></div>
             : desktopPreview}
         </div>
+        {pagePresentation && !isImmersive && <div data-unified-reader-files=""><UnifiedProjectFiles attachments={allAttachments} projectId={projectId} /></div>}
 
         {/* The status query itself failed — distinct from a job failing, so it says
            so and offers the query again rather than a retry of the work. It stays
@@ -748,7 +766,7 @@ export function ProjectMediaViewer({
         {/* Images collapse to a single entry, because they are now read as pages
            of one piece — listing each of them here would offer a way to step
            through something that is already continuous. */}
-        {!orderedReading && switchable.length > 1 && <nav data-project-file-strip="" data-material="toolbar" aria-label={`${projectTitle} files`} className="side-panel-control-row side-panel-content-inset shrink-0 overflow-x-auto border-t border-[var(--hairline)] py-2">
+        {!projectPresentation && !orderedReading && switchable.length > 1 && <nav data-project-file-strip="" data-material="toolbar" aria-label={`${projectTitle} files`} className="side-panel-control-row side-panel-content-inset shrink-0 overflow-x-auto border-t border-[var(--hairline)] py-2">
           {switchable.map((attachment) => {
           const Icon = KIND_ICONS[attachment.kind];
           let label = attachment.displayName;

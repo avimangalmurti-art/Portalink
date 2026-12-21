@@ -1,4 +1,5 @@
 import { sourceModule } from './helpers/source-module.mjs';
+import { projectPresentation as projectPresentationDomain, projectPresentationPages } from './helpers/project-presentation.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { setImmediate } from 'node:timers/promises';
@@ -22,6 +23,7 @@ const ProjectOpeningLoader = () => null;
 const FollowContentInfoPopup = () => null;
 const MobileVideoSequence = () => null;
 const MobileVideoFrame = () => null;
+const UnifiedProjectContent = () => null, UnifiedProjectFiles = () => null;
 const ownerActionsExports = {};
 vm.runInNewContext(ts.transpileModule(readFileSync(new URL('../src/components/media/MobileProjectPopup.tsx', import.meta.url), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true },
@@ -122,6 +124,8 @@ function harness({ signedIn = true, auth = {}, mobile = true, readOnlyShare = fa
     };
     if (name.endsWith('/MediaInteractionBar')) return { MediaInteractionBar: 'media-interaction-bar' };
     if (name.endsWith('/AttachmentRenderer')) return { AttachmentRenderer };
+    if (name.endsWith('/projectPresentation')) return projectPresentationDomain;
+    if (name.endsWith('/UnifiedProjectContent')) return { UnifiedProjectContent, UnifiedProjectFiles };
     if (name.endsWith('/audioVisual')) return audioVisual;
     if (name.endsWith('/projectAudioArtwork')) return audioArtwork;
     if (name.endsWith('/StateViews')) return { ProjectOpeningLoader };
@@ -212,6 +216,48 @@ function harness({ signedIn = true, auth = {}, mobile = true, readOnlyShare = fa
     });
   } };
 }
+
+test('opt-in source-only packages mount one composition on WEB and MOBILE without raw file tabs', () => {
+  for (const mobile of [false, true]) for (const readOnlyShare of [false, true]) {
+    const h = harness({ mobile, readOnlyShare, empty: true });
+    const files = [{ id: 'cad', kind: 'unknown', fileName: 'model.dwg', displayName: 'CAD source', typeLabel: 'CAD', order: 0, metadata: { projectRole: 'source' } }];
+    const plan = projectPresentationDomain.createPresentationPlan('package', files);
+    const attachments = projectPresentationDomain.applyProjectPresentation(plan, files);
+    const tree = h.render({ attachments });
+    const composition = nodes(tree).find(node => node.type === UnifiedProjectContent);
+    assert.ok(composition, 'A source-only package must not be mistaken for an empty project');
+    assert.equal(composition.props.attachments, attachments);
+    assert.equal(withProp(tree, 'data-project-file-strip'), undefined);
+    assert.equal(nodes(tree).find(node => node.type === AttachmentRenderer), undefined);
+    assert.ok(withProp(tree, 'data-unified-work-surface'));
+  }
+});
+
+test('reader supporting files sit outside the full-height page surface in the existing work column', () => {
+  const h = harness({ mobile: false, empty: true });
+  const files = [
+    { id: 'pdf', kind: 'document', fileName: 'portfolio.pdf', displayName: 'Portfolio', typeLabel: 'PDF', order: 0, metadata: { projectRole: 'page', pageCount: 3 } },
+    { id: 'source', kind: 'unknown', fileName: 'sources.zip', displayName: 'Sources', typeLabel: 'ZIP', order: 1, metadata: { projectRole: 'support' } },
+  ];
+  const plan = projectPresentationDomain.createPresentationPlan('reader', files);
+  const attachments = projectPresentationDomain.applyProjectPresentation(plan, files);
+  const tree = h.render({ attachments });
+  const stage = withProp(tree, 'data-project-stage'), footer = withProp(tree, 'data-unified-reader-files');
+  assert.ok(stage); assert.ok(footer);
+  assert.equal(nodes(stage).some(node => node === footer), false, 'The files cannot be clipped below a full-height document');
+  const filesControl = nodes(footer).find(node => node.type === UnifiedProjectFiles);
+  assert.equal(filesControl.props.attachments, attachments);
+  assert.equal(withProp(tree, 'data-project-file-strip'), undefined);
+});
+
+test('an explicit page citation preserves the legacy attachment target for a composed project', () => {
+  const h = harness({ mobile: false, empty: true, search: '?view=page&media=pdf&page=2' });
+  const files = [{ id: 'pdf', kind: 'document', fileName: 'intro.pdf', displayName: 'Intro', typeLabel: 'PDF', order: 0, metadata: { projectRole: 'preview', pageCount: 3 } }];
+  const attachments = projectPresentationDomain.applyProjectPresentation(projectPresentationDomain.createPresentationPlan('package', files), files);
+  const tree = h.render({ attachments });
+  assert.equal(nodes(tree).find(node => node.type === UnifiedProjectContent), undefined);
+  assert.equal(nodes(tree).find(node => node.type === AttachmentRenderer).props.attachment.id, 'pdf');
+});
 
 test('audio readers resolve only their selected video cover in WEB and MOBILE platform/shared projects', () => {
   for (const mobile of [true, false]) for (const readOnlyShare of [true, false]) {
@@ -1515,6 +1561,7 @@ test('project workspace handles mobile projects, nested Portals and Back', async
       effects[i] = deps;
     } };
   const { ProfileCategoryPage } = compile('../src/components/profile/ProfileCategoryPage.tsx', name => {
+    if (name.endsWith('/projectPresentationPages')) return projectPresentationPages;
     if (name.endsWith('/projectPortals')) return compile('../src/features/projects/projectPortals.ts', () => ({}));
     if (name.endsWith('/portalHierarchy')) return hierarchy;
     if (name.endsWith('/MobileActionSheet')) return { MobileActionSheet: addChoices };

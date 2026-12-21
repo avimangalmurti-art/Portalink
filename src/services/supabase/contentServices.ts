@@ -4,6 +4,7 @@ import { profileSharing } from './profileSharing';
 import { profileReporting } from './profileReporting';
 import { readBlockedProfileIds, assertProfileBlockReadCurrent } from './profileBlockVisibility';
 import { mergeProjectDesign, saveProjectCreationDetails, saveProjectJourneyDetails } from './projectCreationDetails';
+import { applyProjectPresentation, readPresentationPlan, readProjectPresentation, validateProjectPresentation } from '../../features/publishing/projectPresentation';
 import { hydrateProjects, throwProfileError, supabaseProfileReadService } from './contentReaders';
 import type { ProfileRow, CategoryRow, ProjectRow, AttachmentRow } from './contentReaders';
 import { supabaseProjectReadService } from './projectReaders';
@@ -580,6 +581,14 @@ export const supabaseProjectService: ProjectService = {
     if (!input.attachments?.length || input.media?.length) {
       throw new PublishServiceError('invalid_media', 'Upload at least one file before publishing.');
     }
+    if (input.metadata.presentation !== undefined) {
+      const presentation = readPresentationPlan(input.metadata.presentation);
+      const issues = validateProjectPresentation(presentation, input.attachments);
+      const stored = readProjectPresentation(input.attachments);
+      if (issues.length || !stored || JSON.stringify(stored) !== JSON.stringify(presentation)) {
+        throw new PublishServiceError('invalid_media', issues[0] ?? 'Review the file roles before publishing.');
+      }
+    }
     const categoryResult = await requireSupabase().from('portfolio_categories').select('label').eq('id', input.categoryId).eq('profile_id', input.profileId).single();
     if (categoryResult.error) throw new PublishServiceError('category_not_found', 'That catalogue category could not be found.');
     const relevance = withProjectLocation(input.relevance ?? projectRelevanceForPersistence(input.metadata, String((categoryResult.data as { label?: string }).label ?? '')), input.location);
@@ -647,6 +656,25 @@ export const supabaseProjectService: ProjectService = {
     if (!input.metadata.title.trim()) {
       throw new ProjectMutationError('invalid_metadata', 'A title is required.');
     }
+    // Existing editors can keep editing titles/covers without choosing a new
+    // presentation. Validate composed projects against their surviving originals
+    // before any mutation or storage cleanup, and retain new files as support.
+    const current = await this.getProject(input.projectId);
+    const presentation = readProjectPresentation(current.attachments ?? []);
+    let added = input.addedAttachments ?? [];
+    if (presentation) {
+      const existing = new Map((current.attachments ?? []).map(attachment => [attachment.id, attachment]));
+      if (input.attachments.some(edit => !existing.has(edit.id))) {
+        throw new ProjectMutationError('invalid_media', 'These files no longer match the project. Reopen it before saving.');
+      }
+      const kept = input.attachments.flatMap(edit => {
+        const attachment = existing.get(edit.id);
+        return attachment ? [{ ...attachment, displayName: edit.displayName, order: edit.order, isCover: edit.isCover }] : [];
+      });
+      added = applyProjectPresentation(presentation, added.map(attachment => ({ ...attachment, metadata: { ...attachment.metadata, projectRole: 'support' as const } })));
+      const issues = validateProjectPresentation(presentation, [...kept, ...added]);
+      if (issues.length) throw new ProjectMutationError('invalid_media', issues[0]);
+    }
     const { data, error } = await requireSupabase().rpc('update_project_citation_fields', {
       p_made_on: input.metadata.madeOn ?? null,
       p_access_level: input.metadata.accessLevel ?? null,
@@ -655,7 +683,7 @@ export const supabaseProjectService: ProjectService = {
       p_title: input.metadata.title.trim(),
       p_summary: input.metadata.summary.trim(),
       p_kept: input.attachments,
-      p_added: input.addedAttachments ?? [],
+      p_added: added,
       p_expected_revision: input.expectedRevision ?? null,
     });
     if (error) {

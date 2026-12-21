@@ -19,6 +19,10 @@ type AudioAttachmentProps = {
   initialPosition?: number;
   onPositionChange?: (seconds: number) => void;
   audioVisual?: ProjectAttachment;
+  /** Role-based projects may play artwork once; old projects keep looping. */
+  loopArtwork?: boolean;
+  /** New role-based projects explicitly select still artwork on both layouts. */
+  roleBasedArtwork?: boolean;
 };
 
 function formatProjectAudioTime(seconds: number) {
@@ -44,7 +48,7 @@ export function AudioAttachment({
   return <AudioFilePlayer key={`${attachment.id}:${attachment.sourceUrl ?? ''}`} attachment={attachment} active={active} {...details} />;
 }
 
-function AudioFilePlayer({ attachment, active, artwork, title, artist, initialPosition, onPositionChange, audioVisual }: AudioAttachmentProps & { active: boolean }) {
+function AudioFilePlayer({ attachment, active, artwork, title, artist, initialPosition, onPositionChange, audioVisual, loopArtwork = true, roleBasedArtwork = false }: AudioAttachmentProps & { active: boolean }) {
   const isMobile = usePresentation() === 'mobile';
   const [status, setStatus] = useState<'loading' | 'ready' | 'buffering' | 'error'>('loading');
   const [attempt, setAttempt] = useState(0);
@@ -122,7 +126,7 @@ function AudioFilePlayer({ attachment, active, artwork, title, artist, initialPo
     release?.();
   }, [clearNowPlaying]);
   const failed = status === 'error';
-  useAudioVisualPlayback(playerRef, visualRef, active, !failed && visualSource ? `${transportPresentation}:${attempt}:${visualSource}` : undefined, setVisualBlocked);
+  useAudioVisualPlayback(playerRef, visualRef, active, !failed && visualSource ? `${transportPresentation}:${attempt}:${visualSource}` : undefined, setVisualBlocked, loopArtwork);
   useLayoutEffect(() => {
     const player = playerRef.current;
     if (player?.paused) setPlaying(false);
@@ -236,7 +240,7 @@ function AudioFilePlayer({ attachment, active, artwork, title, artist, initialPo
     onSeeked={event => { if (event.currentTarget === playerRef.current) { syncTime(event.currentTarget); setStatus('ready'); } }}
     onError={event => { if (event.currentTarget === playerRef.current) { reportPosition(event.currentTarget); releasePlayback(); setPlaying(false); setStatus('error'); } }}
     className={isMobile ? 'mobile-project-audio-native' : 'mt-5 w-full'} />;
-  const visualVideo = visualSource && <video key={visualSource} ref={visualRef} src={visualSource} muted loop playsInline preload="metadata" tabIndex={-1}
+  const visualVideo = visualSource && <video key={visualSource} ref={visualRef} src={visualSource} muted loop={loopArtwork} playsInline preload="metadata" tabIndex={-1}
     poster={paired ? artwork?.url : undefined} className="h-full w-full object-contain" onLoadedMetadata={event => {
       const video = event.currentTarget;
       if (video === visualRef.current && video.videoWidth > 0 && video.videoHeight > 0) setVisualAspect(video.videoWidth / video.videoHeight);
@@ -334,7 +338,8 @@ function AudioFilePlayer({ attachment, active, artwork, title, artist, initialPo
         {visualVideo}
       </div>}
       <div className={visualSource ? 'relative z-10 mt-auto w-full max-w-[520px] rounded-[16px] bg-black/80 p-4 text-center text-white' : 'w-full max-w-[520px] text-center'}>
-        {!visualSource && <span aria-hidden="true" className="mx-auto flex h-24 w-24 items-center justify-center rounded-[12px] bg-[var(--surface-inset)] ring-1 ring-[var(--hairline)]">
+        {!visualSource && roleBasedArtwork && cover ? <img src={cover.url} alt={cover.alt || `${resolvedTitle} artwork`} className="mx-auto max-h-[40vh] max-w-full rounded-[12px] object-contain"
+          onError={() => setFailedArtwork(cover.url)} /> : !visualSource && <span aria-hidden="true" className="mx-auto flex h-24 w-24 items-center justify-center rounded-[12px] bg-[var(--surface-inset)] ring-1 ring-[var(--hairline)]">
           <AudioLinesIcon className="h-8 w-8" style={{
           color: 'var(--studio-audio)'
         }} />

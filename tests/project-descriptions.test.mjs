@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import vm from 'node:vm';
 import React from 'react';
 import ts from 'typescript';
+import { projectPresentation } from './helpers/project-presentation.mjs';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const parse = (path) => ts.createSourceFile(path, read(path), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
@@ -44,7 +45,7 @@ test('publish validation accepts long prose and still enforces the title rules',
 
 test('both create and edit description fields have no maximum length', () => {
   for (const [path, id] of [
-    ['../src/features/publishing/PublishProjectDialog.tsx', 'publish-summary'],
+    ['../src/features/publishing/UnifiedPublishFlow.tsx', 'publish-summary'],
     ['../src/features/projects/ProjectEditorDialog.tsx', 'project-summary'],
   ]) {
     const file = parse(path);
@@ -68,6 +69,7 @@ test('draft, atomic publish, and edit preserve descriptions; missing citation RP
   };
   let useFallback = false, rpcError = null;
   const { service } = execute(`exports.service = {${methods}}`, {
+    ...projectPresentation,
     PublishServiceError: class extends Error { constructor(code, message) { super(message); this.code = code; } }, ProjectMutationError: class extends Error { constructor(code,message){super(message);this.code=code;} }, draftFromRow: (row) => row,
     withProjectLocation: (relevance) => relevance,
     removeStoredMedia: async () => undefined,

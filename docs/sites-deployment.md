@@ -1,3 +1,15 @@
+## 2026-12-21 - Desktop profile navigation and Info counts published, Sites 12
+
+Published [Portalink](https://portalinknetworks.com/) from exact GitHub source `1bc8684a84844162efb30d2bc3d0da8c7e4816c2` in open draft [PR260](https://github.com/avimangalmurti-art/Portalink/pull/260). Desktop Catalogue/Portals/Timeline sit under name/location; existing counts appear only through Info, with their existing destinations and permissions. Compact desktop navigation remains available; MOBILE is unchanged. Published upload/mobile source is retained; main integration is separate.
+
+Version `appgprj_6b1b1629d42c8191a1c2c54c9f84042f~appgver_913d63fec9a081919af8dc85d1a9aa44`, deployment `appgdep_6b29b3af40048191b5bfa810f263272d`, succeeded `2026-12-21T23:18:14.237727Z` with public audience/environment revision1. Existing Supabase/Auth/Storage, worker/D1 DB/r2null, identifiers and data remain; no SQL/backend/dependency/independent-worker change ran.
+
+276 focused tests, typecheck, lint0errors/108existingwarnings, configured build/graph guards, independent review,29/29 archive gates and84/84 live checks across both domains pass. All5 exact-source Quality50922670576 jobs pass; Windows/Linux each pass4,778 Node/database tests,0 failures/skips/cancellations. Both full suites finished after publication. Browser fixtures establish desktop behavior and exact420x912 mobile header/Info preservation; physical iPhone/Safari/PWA and live authenticated profile interaction remain unverified. Gzip SHA256 `a799d5ae754ad96d07fd33880f0cb05cdf86ecfdfd472b9528cb09525ac855bf`; native tar `sha256:777c99eeaae48ea551d8709e2417dfc4c19d3479cca74d3f05f63b3579a12337`. Full receipts/limits are in the current handoff and task ignored `logs/desktop-header-release/`. Final receipt docs do not require a further deployment.
+
+## 2026-12-21 — Desktop profile tabs and Info counts, release preparation
+
+User authorized desktop identity navigation (Catalogue/Portals/Timeline) and Info-only counts, preserving MOBILE, then publication. Release is isolated on codex/desktop-profile-navigation-20261221, retaining current Sites11/source503a0289 and refreshed main7c6aa4c4. Existing view routes/permissions and all backend/worker/D1/data remain. Focused checks and configured build pass; exact source/open PR, package review, native publication and live checks follow in the handoff.
+
 ## 2026-12-21 - Confirmed mobile release and completed main integration
 
 The user confirmed the focused controls work in the iPhone Home Screen app and authorized saving the working version and merging the mobile fixes while retaining desktop. Exact published source `34987ba280385c9cc6cd573ad69558ea1fadbfe5` is preserved by annotated GitHub tag `release/mobile-viewer-iphone-confirmed-20261221` (tag object `c33d8f05dbfdda721d8718897ec0e5531bc10e1c`). [PR 257](https://github.com/avimangalmurti-art/Portalink/pull/257) merged as `b76653b1badb6b7127d8f682e2d90fa8550e7a71`. At that source-integration milestone, main and the saved release had the same Git tree, `bad7c5b10886726c9f3ab7632c8584e5779fb6f8`. Both working interfaces were preserved.
@@ -13,6 +25,10 @@ Published https://portalinknetworks.com from exact source `34987ba280385c9cc6cd5
 Saved version `appgprj_6b1b1629d42c8191a1c2c54c9f84042f~appgver_4ebfb4a66f98819191785c1e7314df47`, deployment `appgdep_6b296427d434819181244f2e4f64d574`, succeeded `2026-12-21T17:38:56.279943Z`, retaining public audience/environment revision 1, existing worker/DB/r2null, Supabase/Auth/Storage and content. No SQL, dependency or independent worker release ran.
 
 All five exact-source Quality 50858090416 jobs pass (4,709 tests per OS, zero failures/skips/cancellations), plus 109 focused checks, independent 66 hook checks, typecheck, lint zero errors/108 existing warnings, configured build/both graph guards and all 21 archive gates. Worker/457 public assets/four D1 SQL payloads are preserved byte-for-byte. Gzip SHA256 `78ee0b72e66803f393c9e44e34cb9a2549817357e7c6fb7f0880d3d77348bf14`; normalized tar `sha256:0c837eb0009f92e3efff3655222cddcbbcf7539d62771fdd1c858b748e55ff74`. After initial HTML propagation, live postflight passes 48/48 checks across both domains. Integrated fixtures reproduce the old conflict and verify 420/390 MOBILE tap/thumbnail flows and 1280 WEB preservation. Agent-run physical iPhone/Safari/PWA testing was not performed; the user later confirmed the controls in the Home Screen app; see handoff for browser input/console limits. Ignored receipts are under `logs/mobile-focused-viewer-release-20261220/logs/mobile-focused-release`; main integration is separate.
+
+## 2026-12-21 — Unified project uploads, release preparation
+
+User authorized publishing the reviewed common upload process for desktop and iPhone testing. Release remains on the existing public Site, preserving current source34987ba2, backend connections, worker/D1, data and separate presentations. The new opt-in attachment metadata needs no SQL migration; old projects keep legacy viewers. Independent review and local feature checks pass. Exact source/open draft PR, full CI, package preservation and publication receipts follow in the handoff.
 
 ## 2026-12-21 — MOBILE global/focused control handoff publication pending
 

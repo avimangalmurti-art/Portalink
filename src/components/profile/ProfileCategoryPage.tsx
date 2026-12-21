@@ -23,6 +23,7 @@ import { getTypefaceStack } from '../../data/typefaces';
 import { useElementSize } from '../../hooks/useElementSize';
 import { allocateProjectPanels, projectPanelGeometry, type ProjectPanel } from '../../utils/projectPanelLayout';
 import { ProjectMediaViewer } from '../media/ProjectMediaViewer';
+import { presentationSupportsPages, projectPresentationPageCount } from '../../features/projects/projectPresentationPages';
 import { ProjectPagesPerRowControl } from '../media/ProjectPagesPerRowControl';
 import { MobileProjectIndexPortal } from '../media/MobileProjectIndexPortal';
 import { resolveProjectAttachments } from '../../features/media/projectAttachments';
@@ -303,6 +304,8 @@ export function ProfileCategoryPage({
     if (!activeProject) {
       return null;
     }
+    const composedCount = projectPresentationPageCount(activeAttachments, id => Math.max(processing.statuses[id]?.pageCount ?? 0, resolvedDocumentPageCounts[id] ?? 0));
+    if (composedCount !== undefined) return composedCount;
     // Prefer the project's canonical count when publishing supplied one.
     if (typeof activeProject.pageCount === 'number' && activeProject.pageCount > 0) {
       return Math.max(1, Math.floor(activeProject.pageCount));
@@ -511,7 +514,7 @@ export function ProfileCategoryPage({
   /> : undefined;
   const returnToSource = isMobile ? onReturnToDiscovery : onReturnToTimeline ?? onReturnToDiscovery;
   const returnToSourceLabel = !isMobile && onReturnToTimeline ? 'Back to Timeline' : 'Back to home';
-  const showPageLayoutSlider = !sharedReadOnly && activeProject !== null && !isReaderLoading;
+  const showPageLayoutSlider = !sharedReadOnly && activeProject !== null && !isReaderLoading && presentationSupportsPages(activeAttachments);
   const projectIndexPanel = <div ref={projectIndexRef} data-resizable-panel="" data-project-index-panel="" data-mobile-profile-popup={mobileIndexOnly ? '' : undefined} data-collapsed={isIndexCollapsed} data-shared-navigation-panel={sharedReadOnly ? '' : undefined} style={{ width: `${panelLayout.indexWidth}px`, display: panelLayout.indexWidth === 0 ? 'none' : undefined }} className={`ps-panel relative flex h-full shrink-0 flex-col border-r border-[var(--hairline)] bg-transparent ${isMobile ? 'transition-[width] duration-[var(--m-base)] ease-[var(--m-enter)]' : ''} ${isIndexCollapsed ? 'w-[52px]' : ''}`}>
         {mobileIndexOnly && <button type="button" data-ui-control="icon" data-control-size="md" data-control-variant="secondary" className="mobile-profile-popup-close" aria-label="Close portal" onClick={onBack}><InterfaceIcon icon={XIcon} size="lg" weight="semibold" /></button>}
         {/* A collapsed document rail keeps its expander in the global header.
