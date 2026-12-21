@@ -4,6 +4,7 @@ import { InterfaceIcon } from '../ui/InterfaceIcon';
 import { PageThumbnail } from './MobilePageThumbnails';
 import type { PdfDocument } from './PdfPage';
 import { useMobilePageGestures } from './useMobilePageGestures';
+import { useMobileThumbnailScrub, type MobileThumbnailScrubSession } from './useMobileThumbnailScrub';
 import './mobile-focused-page-viewer.css';
 
 type MobileFocusedPageViewerProps = {
@@ -20,12 +21,13 @@ type MobileFocusedPageViewerProps = {
   actions?: React.ReactNode;
   controlsVisible?: boolean;
   onControlsVisibleChange?: (visible: boolean) => void;
+  thumbnailScrubSession?: MobileThumbnailScrubSession;
 };
 
 /** MOBILE-only presentation. The renderer still owns page identity, zoom and memory. */
 export function MobileFocusedPageViewer({ current, total, zoom, onSelect, onExit, onDoubleTap,
   previewSources, previewPages, pdfDocument = null, children, actions,
-  controlsVisible: controlledControlsVisible, onControlsVisibleChange }: MobileFocusedPageViewerProps) {
+  controlsVisible: controlledControlsVisible, onControlsVisibleChange, thumbnailScrubSession }: MobileFocusedPageViewerProps) {
   const shellRef = useRef<HTMLDivElement>(null);
   const activeRef = useRef<HTMLDivElement>(null);
   const previewDocumentIds = useRef(new WeakMap<PdfDocument, number>());
@@ -51,6 +53,8 @@ export function MobileFocusedPageViewer({ current, total, zoom, onSelect, onExit
     current, total, zoom, onSelect, onExit,
     onSingleTap: () => setControlsVisible(!controlsVisible), onDoubleTap,
   });
+  const { scrubbing, isScrubbing: isThumbnailScrubbing, handlers: thumbnailScrubHandlers } =
+    useMobileThumbnailScrub(stripRef, { current, total, onSelect }, thumbnailScrubSession);
 
   useLayoutEffect(() => {
     const active = activeRef.current;
@@ -72,6 +76,7 @@ export function MobileFocusedPageViewer({ current, total, zoom, onSelect, onExit
   }, [current]);
 
   useLayoutEffect(() => {
+    if (isThumbnailScrubbing()) return;
     const strip = stripRef.current;
     const selected = strip?.querySelector<HTMLElement>('[aria-current="page"]');
     if (!strip || !selected) return;
@@ -79,7 +84,7 @@ export function MobileFocusedPageViewer({ current, total, zoom, onSelect, onExit
     const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     strip.scrollTo({ left, behavior: initialStripPosition.current || reducedMotion ? 'instant' : 'smooth' });
     initialStripPosition.current = false;
-  }, [current, total]);
+  }, [current, total, scrubbing, isThumbnailScrubbing]);
 
   useEffect(() => {
     // Warm only immediate image neighbours. PDF neighbours reuse the already-open document below.
@@ -180,11 +185,13 @@ export function MobileFocusedPageViewer({ current, total, zoom, onSelect, onExit
       </button>
     </header>
     <footer className="mobile-focused-page-footer mobile-focused-page-chrome">
-      {total > 1 && <nav ref={stripRef} className="mobile-focused-page-filmstrip" data-mobile-page-thumbnails="" aria-label="Page thumbnails">
+      {total > 1 && <nav ref={stripRef} className="mobile-focused-page-filmstrip" data-mobile-page-thumbnails="" aria-label="Page thumbnails"
+        {...thumbnailScrubHandlers} data-scrubbing={scrubbing ? 'true' : 'false'}>
         {Array.from({ length: total }, (_, index) => {
           const page = index + 1;
           const preview = pagePreview(page);
           return <button key={page} type="button" className="mobile-focused-page-thumbnail" aria-label={`Go to page ${page}`}
+            data-focused-thumbnail-page={page}
             aria-current={page === current ? 'page' : undefined} onClick={() => selectPage(page)}>
             <PageThumbnail key={`${page}:${preview.source ?? ''}`} number={page} documentPage={preview.documentPage} source={preview.source} pdfDocument={preview.pdfDocument ?? null} />
             <span className="mobile-focused-page-thumbnail-number" aria-hidden="true">{page}</span>

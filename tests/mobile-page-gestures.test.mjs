@@ -7,12 +7,15 @@ import { readFileSync } from 'node:fs';
 function harness(overrides = {}) {
   let cursor = 0, now = 0, timerId = 0, view;
   const slots = [], pending = [], timers = new Map(), listeners = new Map(), selected = [], exits = [], taps = [], doubleTaps = [], captured = new Set();
+  const captureTargets = new Map(), pendingCaptureTargets = new Map(), captureLosses = [];
   const props = { current: 2, total: 5, zoom: 1,
     onSelect(page) { selected.push(page); props.current = page; },
     onExit: () => exits.push(true), onSingleTap: () => taps.push(true), onDoubleTap: (x, y) => doubleTaps.push([x, y]), ...overrides };
   class Element { constructor(control = false) { this.control = control; } closest() { return this.control ? this : null; } }
   const host = { getBoundingClientRect: () => ({ left: 0, right: 420, width: 420 }),
-    hasPointerCapture: id => captured.has(id), setPointerCapture: id => captured.add(id), releasePointerCapture: id => captured.delete(id) };
+    hasPointerCapture: id => captured.has(id),
+    setPointerCapture(id) { captured.add(id); pendingCaptureTargets.set(id, host); },
+    releasePointerCapture(id) { captured.delete(id); pendingCaptureTargets.set(id, null); } };
   const effect = (run, deps) => {
     const i = cursor++, previous = slots[i];
     if (!previous || deps.some((value, j) => value !== previous.deps[j])) {
@@ -57,11 +60,41 @@ function harness(overrides = {}) {
     const capture = listeners.get(type); assert.ok(capture); assert.equal(capture.options.capture, true); assert.equal(capture.options.passive, true);
     capture.fn({ type, touches: Array.from({ length: count }, () => ({})) });
   };
-  const down = (x = 210, y = 300, details) => view.handlers.onPointerDown(event(x, y, details));
-  const move = (x, y = 300) => view.handlers.onPointerMove(event(x, y));
-  const up = (x = 210, y = 300, details) => { const e = event(x, y, details); view.handlers.onPointerUp(e); return e; };
+  // Touch implicitly captures on its original descendant. Browser capture
+  // changes are processed before the next pointer event and lost capture
+  // bubbles from the previous owner to the stage.
+  const processPendingCapture = (id = 1) => {
+    if (!pendingCaptureTargets.has(id)) return;
+    const previous = captureTargets.get(id), next = pendingCaptureTargets.get(id);
+    pendingCaptureTargets.delete(id);
+    if (previous && previous !== next) {
+      captureLosses.push(previous === host ? 'stage' : 'child');
+      view.handlers.onLostPointerCapture(event(210, 300, { pointerId: id, target: previous }));
+    }
+    if (next) captureTargets.set(id, next); else captureTargets.delete(id);
+  };
+  const down = (x = 210, y = 300, details) => {
+    const e = event(x, y, details);
+    if (e.pointerType === 'touch') pendingCaptureTargets.set(e.pointerId, e.target);
+    view.handlers.onPointerDown(e);
+  };
+  const move = (x, y = 300) => {
+    processPendingCapture();
+    view.handlers.onPointerMove(event(x, y, { target: captureTargets.get(1) ?? new Element() }));
+  };
+  const up = (x = 210, y = 300, details) => {
+    processPendingCapture(details?.pointerId);
+    const e = event(x, y, { target: captureTargets.get(details?.pointerId ?? 1) ?? new Element(), ...details });
+    view.handlers.onPointerUp(e);
+    captured.delete(e.pointerId); pendingCaptureTargets.set(e.pointerId, null); processPendingCapture(e.pointerId);
+    return e;
+  };
+  const loseCapture = (id = 1) => {
+    processPendingCapture(id);
+    captured.delete(id); pendingCaptureTargets.set(id, null); processPendingCapture(id);
+  };
   render();
-  return { render, advance, down, move, up, event, touch, selected, exits, taps, doubleTaps, listeners, captured, timers, Element,
+  return { render, advance, down, move, up, event, touch, loseCapture, captureLosses, host, selected, exits, taps, doubleTaps, listeners, captured, timers, Element,
     get view() { return view; }, unmount() { slots.forEach(slot => slot?.cleanup?.()); } };
 }
 
@@ -75,6 +108,31 @@ test('a fitted page tracks the finger, completes one slide, then selects the adj
   assert.equal(view.offset, 0); assert.equal(view.settling, false); assert.equal(h.captured.size, 0);
   h.down(); h.advance(120); h.move(330); h.up(330); h.advance(180);
   assert.deepEqual(h.selected, [3, 2]);
+});
+
+test('a touch beginning on page artwork survives implicit capture transferring to the stage', () => {
+  const h = harness(); h.down(); h.advance(100); h.move(120);
+  assert.equal(h.render().offset, -90);
+  h.move(90);
+  assert.deepEqual(h.captureLosses, ['child'], 'Transfer emits a bubbling descendant capture loss before the next move');
+  assert.equal(h.render().offset, -120); assert.equal(h.view.dragging, true);
+  h.up(70);
+  assert.deepEqual(h.captureLosses, ['child', 'stage'], 'Normal release also loses stage capture after pointerup');
+  assert.equal(h.render().settling, true); h.advance(180);
+  assert.deepEqual(h.selected, [3]); assert.deepEqual(h.taps, []);
+});
+
+test('only loss of the active stage capture cancels an unfinished swipe', () => {
+  const h = harness(); h.down(); h.move(120); h.move(90);
+  h.view.handlers.onLostPointerCapture(h.event(90, 300, { target: h.host, pointerId: 2 }));
+  assert.equal(h.render().dragging, true, 'Another pointer cannot cancel the active swipe');
+  h.loseCapture();
+  assert.deepEqual(h.captureLosses, ['child', 'stage']);
+  assert.equal(h.render().offset, 0); assert.equal(h.view.dragging, false);
+  h.up(70); h.advance(500);
+  assert.deepEqual(h.selected, []); assert.deepEqual(h.taps, []); assert.deepEqual(h.exits, []);
+  h.down(); h.move(80); h.up(80); h.advance(180);
+  assert.deepEqual(h.selected, [3], 'A new gesture works after actual capture loss');
 });
 
 test('short drags snap back, quick flicks turn one page, and settling ignores extra drags', () => {
@@ -134,7 +192,7 @@ test('pinching during a settling slide, pointer cancellation and external page j
     const h = harness(); h.down(); h.move(80); h.up(80); cancel(h); h.advance(300);
     assert.deepEqual(h.selected, []); assert.equal(h.render().offset, 0);
   }
-  const h = harness(); h.down(); h.move(80); h.view.handlers.onLostPointerCapture(h.event()); h.up(80); h.advance(300);
+  const h = harness(); h.down(); h.move(80); h.loseCapture(); h.up(80); h.advance(300);
   assert.deepEqual(h.selected, []);
 });
 

@@ -11,7 +11,7 @@ const firstPdf = { id: 'first', kind: 'document', order: 1, metadata: { pageCoun
 const secondPdf = { id: 'second', kind: 'document', order: 2, metadata: { pageCount: 3 } };
 
 function harness({ presentation = 'mobile', provider = true, attachments = [secondPdf, image, firstPdf], resolvedDocumentPageCounts, readingPartPreviews, memory = new Map() } = {}) {
-  const slots = new Map(), hooks = new Map(), values = new Map(), events = [];
+  const slots = new Map(), hooks = new Map(), values = new Map(), events = [], scrubSessions = [];
   let owner, cursor, context = null, dirty = true;
   const pending = { layout: [], passive: [] };
   const same = (first, second) => first && second && first.length === second.length && first.every((value, index) => Object.is(value, second[index]));
@@ -51,6 +51,9 @@ function harness({ presentation = 'mobile', provider = true, attachments = [seco
   } }).outputText, { exports, require(name) {
     if (name === 'react') return react;
     if (name === './FocusedPageExitControl') return { FocusedPageExitControl: 'focused-exit-control' };
+    if (name === './useMobileThumbnailScrub') return { createMobileThumbnailScrubSession() {
+      const session = { destroyed: 0, destroy() { this.destroyed++; } }; scrubSessions.push(session); return session;
+    } };
     if (name === './viewerMemory') return {
       readViewerMemory: key => memory.get(key) ?? {},
       updateViewerMemory: (key, patch) => memory.set(key, { ...memory.get(key), ...patch }),
@@ -62,7 +65,7 @@ function harness({ presentation = 'mobile', provider = true, attachments = [seco
     onFocusAttachment: id => events.push(['owner', id]), children: 'unchanged children' };
   const enter = id => { owner = id; cursor = 0; if (!slots.has(id)) slots.set(id, []); };
   const api = {
-    events, props, values, hooks, memory,
+    events, props, values, hooks, memory, scrubSessions,
     fallback: () => exports.MobileFocusedSequenceExitFallback(),
     schedulePassive: callback => pending.passive.push(callback),
     dispose() { for (const state of slots.values()) for (const slot of state) slot?.cleanup?.(); },
@@ -128,6 +131,22 @@ test('a cross-file jump transfers visible ownership before exiting the old page 
   assert.equal(first.current, 1);
   assert.equal(second.current, 0);
   assert.equal(h.values.get('first').current, 2);
+});
+
+test('the project owns one scrub session across files and destroys it on exit, scope change and unmount', () => {
+  const h = harness();
+  h.add('first', { current: 1, total: 2 }); h.add('second', { total: 3 }); h.flush();
+  const session = h.values.get('first').thumbnailScrubSession;
+  assert.equal(session, h.values.get('second').thumbnailScrubSession);
+  h.values.get('first').onSelect(5); h.flush();
+  assert.equal(h.values.get('second').thumbnailScrubSession, session);
+  assert.equal(session.destroyed, 0, 'Switching files preserves the active input owner');
+  h.values.get('second').onExit(); h.flush();
+  assert.equal(session.destroyed, 1);
+  h.props.scope = 'shared:project:other'; h.flush();
+  const next = h.values.get('first').thumbnailScrubSession;
+  assert.notEqual(next, session); assert.equal(session.destroyed, 2);
+  h.dispose(); assert.equal(next.destroyed, 1);
 });
 
 test('project exit clears every focused attachment and lets a fresh overview selection open normally', () => {

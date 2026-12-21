@@ -205,7 +205,10 @@ export function useMobilePageGestures(options: {
     handlers: {
       onPointerDown, onPointerMove, onPointerUp, onPointerCancel,
       onLostPointerCapture: (event: PointerEvent<HTMLElement>) => {
-        if (startRef.current?.id === event.pointerId) onPointerCancel();
+        // Touch starts with implicit capture on the image/canvas. Its capture
+        // loss bubbles here when the stage takes over the drag; only losing
+        // the stage's own capture cancels an unfinished swipe.
+        if (event.target === event.currentTarget && startRef.current?.id === event.pointerId) onPointerCancel();
       },
     },
   };

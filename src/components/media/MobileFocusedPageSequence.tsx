@@ -5,6 +5,7 @@ import type { PdfDocument } from './PdfPage';
 import type { ReadingPartPreviews } from './MobilePageThumbnails';
 import { readViewerMemory, updateViewerMemory } from './viewerMemory';
 import { FocusedPageExitControl } from './FocusedPageExitControl';
+import { createMobileThumbnailScrubSession, type MobileThumbnailScrubSession } from './useMobileThumbnailScrub';
 
 export type MobileFocusedPagePreview = {
   source?: string | null;
@@ -25,6 +26,7 @@ type Sequence = {
   complete: (request: SequenceRequest) => void;
   controlsVisible: boolean;
   onControlsVisibleChange: (visible: boolean) => void;
+  thumbnailScrubSession: MobileThumbnailScrubSession;
 };
 
 const MobileFocusedPageSequenceContext = createContext<Sequence | null>(null);
@@ -39,6 +41,10 @@ export function MobileFocusedPageSequenceProvider({ scope, attachments, resolved
   onFocusAttachment: (attachmentId: string | null) => void;
   children: React.ReactNode;
 }) {
+  // A different project must not inherit a still-held finger from the old one.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const thumbnailScrubSession = useMemo(createMobileThumbnailScrubSession, [scope]);
+  useLayoutEffect(() => () => thumbnailScrubSession.destroy(), [thumbnailScrubSession]);
   const model = useMemo(() => {
     const parts: SequencePart[] = [];
     const previewPages: MobileFocusedPagePreview[] = [];
@@ -74,8 +80,8 @@ export function MobileFocusedPageSequenceProvider({ scope, attachments, resolved
   const controlsVisible = controlsState.scope === scope ? controlsState.visible : true;
   const serialRef = useRef(1);
   const ownedAttachmentRef = useRef<string | null>(null);
-  const latest = useRef({ scope, model, request, onFocusAttachment });
-  latest.current = { scope, model, request: request?.scope === scope ? request : null, onFocusAttachment };
+  const latest = useRef({ scope, model, request, onFocusAttachment, thumbnailScrubSession });
+  latest.current = { scope, model, request: request?.scope === scope ? request : null, onFocusAttachment, thumbnailScrubSession };
   const onControlsVisibleChange = useCallback((visible: boolean) => {
     setControlsState({ scope: latest.current.scope, visible });
   }, []);
@@ -91,6 +97,7 @@ export function MobileFocusedPageSequenceProvider({ scope, attachments, resolved
   }, []);
   const exit = useCallback(() => {
     const current = latest.current;
+    current.thumbnailScrubSession.destroy();
     ownedAttachmentRef.current = null;
     current.onFocusAttachment(null);
     setControlsState({ scope: current.scope, visible: true });
@@ -126,8 +133,8 @@ export function MobileFocusedPageSequenceProvider({ scope, attachments, resolved
   }, [exit, model, onFocusAttachment, request, scope]);
   const value = useMemo<Sequence>(() => ({
     scope, ...model, request: request?.scope === scope ? request : null, select, exit, remember, complete,
-    controlsVisible, onControlsVisibleChange,
-  }), [scope, model, request, select, exit, remember, complete, controlsVisible, onControlsVisibleChange]);
+    controlsVisible, onControlsVisibleChange, thumbnailScrubSession,
+  }), [scope, model, request, select, exit, remember, complete, controlsVisible, onControlsVisibleChange, thumbnailScrubSession]);
   return <MobileFocusedPageSequenceContext.Provider value={value}>{children}</MobileFocusedPageSequenceContext.Provider>;
 }
 
@@ -194,5 +201,6 @@ export function useMobileFocusedPageSequence({ attachmentId, current, total, pre
     onExit: sequence.exit,
     controlsVisible: sequence.controlsVisible,
     onControlsVisibleChange: sequence.onControlsVisibleChange,
+    thumbnailScrubSession: sequence.thumbnailScrubSession,
   } : { current, total, previewPages: localPreviews, onSelect, onExit };
 }

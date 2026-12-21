@@ -7,7 +7,9 @@ import ts from 'typescript';
 
 function harness(overrides = {}) {
   const states = [], refs = [], selected = [], doubleTaps = [];
-  let stateIndex = 0, refIndex = 0, gestureOptions, tree, layoutEffects = [];
+  let stateIndex = 0, refIndex = 0, gestureOptions, scrubOptions, scrubSession, tree, layoutEffects = [];
+  const scrub = { scrubbing: false, isScrubbing: () => scrub.scrubbing,
+    handlers: { onPointerDown() {}, onClickCapture() {}, onDragStart() {} } };
   const observers = [];
   class Element {
     constructor(control = false, focusVisible = true) { this.control = control; this.focusVisible = focusVisible; }
@@ -23,7 +25,8 @@ function harness(overrides = {}) {
   const exports = {};
   vm.runInNewContext(ts.transpileModule(readFileSync(new URL('../src/components/media/MobileFocusedPageViewer.tsx', import.meta.url), 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true },
-  }).outputText, { exports, Element, HTMLElement: Element, MutationObserver, document, require(name) {
+  }).outputText, { exports, Element, HTMLElement: Element, MutationObserver, document,
+    window: { matchMedia: () => ({ matches: false }) }, require(name) {
     if (name === 'react') return { ...React,
       useState(initial) {
         const index = stateIndex++;
@@ -38,6 +41,9 @@ function harness(overrides = {}) {
       return { offset: -60, dragging: true, settling: false, handlers: {} };
     } };
     if (name === './MobilePageThumbnails') return { PageThumbnail: 'PageThumbnail' };
+    if (name === './useMobileThumbnailScrub') return { useMobileThumbnailScrub: (_ref, options, session) => {
+      scrubOptions = options; scrubSession = session; return scrub;
+    } };
     if (name === '../ui/InterfaceIcon') return { InterfaceIcon: 'InterfaceIcon' };
     if (name === 'lucide-react') return { XIcon: 'XIcon' };
     assert.equal(name, './mobile-focused-page-viewer.css'); return {};
@@ -59,10 +65,31 @@ function harness(overrides = {}) {
   };
   const find = predicate => { const nodes = all(predicate); assert.ok(nodes.length, 'Expected viewer element'); return nodes[0]; };
   render();
-  return { render, all, find, selected, doubleTaps, props, active, actions, Element, document, observers,
+  return { render, all, find, selected, doubleTaps, props, active, actions, Element, document, observers, scrub,
     runLayoutEffects: () => layoutEffects.forEach(run => run()),
-    get tree() { return tree; }, get gestures() { return gestureOptions; } };
+    get tree() { return tree; }, get gestures() { return gestureOptions; }, get scrubOptions() { return scrubOptions; },
+    get scrubSession() { return scrubSession; } };
 }
+
+test('filmstrip binds live scrubbing to the same global selection and skips centering until the finger is released', () => {
+  const session = {};
+  const h = harness({ thumbnailScrubSession: session });
+  const strip = () => h.find(node => node.props.className === 'mobile-focused-page-filmstrip');
+  assert.equal(h.scrubSession, session);
+  assert.equal(h.scrubOptions.current, 2); assert.equal(h.scrubOptions.total, 4);
+  assert.equal(h.scrubOptions.onSelect, h.props.onSelect);
+  assert.equal(strip().props.onPointerDown, h.scrub.handlers.onPointerDown);
+  assert.equal(strip().props.onClickCapture, h.scrub.handlers.onClickCapture);
+  assert.deepEqual(Array.from(strip().props.children, node => node.props['data-focused-thumbnail-page']), [1, 2, 3, 4]);
+  const scrolls = [];
+  strip().ref.current = { clientWidth: 420, querySelector: () => ({ offsetLeft: 288, offsetWidth: 44 }), scrollTo: value => scrolls.push(value) };
+  h.runLayoutEffects();
+  assert.equal(scrolls.length, 1); assert.equal(scrolls[0].behavior, 'instant');
+  h.scrub.scrubbing = true; h.render({ current: 3 }); h.runLayoutEffects();
+  assert.equal(strip().props['data-scrubbing'], 'true'); assert.equal(scrolls.length, 1, 'The strip does not move away from the held finger');
+  h.scrub.scrubbing = false; h.render(); h.runLayoutEffects();
+  assert.equal(scrolls.length, 2); assert.equal(scrolls[1].behavior, 'smooth');
+});
 
 test('filmstrip keeps global page order and mixed-attachment previews use their own document page', () => {
   const first = { numPages: 2 }, second = { numPages: 10 };
