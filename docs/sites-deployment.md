@@ -1,3 +1,7 @@
+## 2026-12-21 — Desktop profile tabs and Info counts, release preparation
+
+User authorized desktop identity navigation (Catalogue/Portals/Timeline) and Info-only counts, preserving MOBILE, then publication. Release is isolated on codex/desktop-profile-navigation-20261221, retaining current Sites11/source503a0289 and refreshed main7c6aa4c4. Existing view routes/permissions and all backend/worker/D1/data remain. Focused checks and configured build pass; exact source/open PR, package review, native publication and live checks follow in the handoff.
+
 ## 2026-12-21 - Confirmed mobile release and completed main integration
 
 The user confirmed the focused controls work in the iPhone Home Screen app and authorized saving the working version and merging the mobile fixes while retaining desktop. Exact published source `34987ba280385c9cc6cd573ad69558ea1fadbfe5` is preserved by annotated GitHub tag `release/mobile-viewer-iphone-confirmed-20261221` (tag object `c33d8f05dbfdda721d8718897ec0e5531bc10e1c`). [PR 257](https://github.com/avimangalmurti-art/Portalink/pull/257) merged as `b76653b1badb6b7127d8f682e2d90fa8550e7a71`. At that source-integration milestone, main and the saved release had the same Git tree, `bad7c5b10886726c9f3ab7632c8584e5779fb6f8`. Both working interfaces were preserved.

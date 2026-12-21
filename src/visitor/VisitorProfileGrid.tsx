@@ -52,7 +52,7 @@ export function VisitorProfileGrid({ profile, categoryId, onOpen, onMessage, onB
   const journey = useJourneySelection(profile.id, auth.viewerProfileId, false, Boolean(timelineReturn));
   const [search, setSearch] = useSearchParams();
   const portalsView = !categoryId && search.get('view') === 'portals';
-  const showTimeline = profile.showJourney === true && (isMobile || (!categoryId && !portalsView));
+  const showTimeline = profile.showJourney === true && (isMobile || !categoryId);
   const openPortals = isMobile ? onOpenPortals : undefined;
   const isJourney = showTimeline && journey.view === 'journey' && !categoryId && !portalsView;
   const profilePageRef = useRef<HTMLDivElement>(null);
@@ -87,6 +87,14 @@ export function VisitorProfileGrid({ profile, categoryId, onOpen, onMessage, onB
       if (categoryId) onBack?.();
       else if (portalsView) setSearch(previous => { const next = new URLSearchParams(previous); next.delete('view'); return next; });
     }} /></div>;
+  const desktopNavigation = !isMobile && <JourneyToggle view={isJourney ? 'journey' : 'portfolio'} showTimeline={showTimeline} portalsOpen={portalsView}
+    portalsButton={!categoryId && <button type="button" aria-pressed={portalsView} onClick={() => { if (!portalsView) setSearch(previous => { const next = new URLSearchParams(previous); next.set('view', 'portals'); return next; }); }}>Portals</button>}
+    onChange={view => {
+      if (view === 'portfolio') onLeaveTimeline?.();
+      journey.select(view);
+      if (categoryId) onBack?.();
+      else if (portalsView) setSearch(previous => { const next = new URLSearchParams(previous); next.delete('view'); return next; });
+    }} />;
   const items = projects.map(project => ({ key: project.id, ratio: getProjectAspectRatio(project), content:
     <ProjectPreviewCard active={active} project={project} creator={profile} onOpen={() => onOpen(categoryId ?? project.categoryId, project.id)}
       creatorHref={buildPath('sharedProfile', { profileId: profile.id })} showCreator={false} showEngagementMetrics={false}
@@ -108,6 +116,7 @@ export function VisitorProfileGrid({ profile, categoryId, onOpen, onMessage, onB
                 active={active} scope={profile.id} />}</div> : name}
               {profile.location && <p className="mt-0.5 truncate text-[12px] font-medium leading-[1.2] text-[var(--text-secondary)]">{profile.location}</p>}
               {mobileNavigation}
+              {!isMobile && <div className="profile-identity-view">{desktopNavigation}</div>}
             </div>
           </div>
         </div>
@@ -124,13 +133,7 @@ export function VisitorProfileGrid({ profile, categoryId, onOpen, onMessage, onB
       {mobileImageCatalogue && <DensitySeparator columns={density.columns} onChange={density.setColumns} onPreview={density.previewColumns} label="Projects per row" />}
       </MobileProfileHeaderDetails>
     </div>
-    {!isMobile && <DesktopProfileHeader profile={profile} active={active}
-      navigation={<JourneyToggle view={isJourney ? 'journey' : 'portfolio'} showTimeline={showTimeline} onChange={view => {
-        if (view === 'portfolio') onLeaveTimeline?.();
-        journey.select(view);
-        if (categoryId) onBack?.();
-        else if (portalsView) setSearch(previous => { const next = new URLSearchParams(previous); next.delete('view'); return next; });
-      }} />}>
+    {!isMobile && <DesktopProfileHeader profile={profile} active={active} navigationWhenCompact navigation={desktopNavigation}>
       {imageCatalogue && <DensitySeparator columns={density.columns} onChange={density.setColumns} onPreview={density.previewColumns} label="Projects per row" />}
     </DesktopProfileHeader>}
     {active && bioOpen && <Suspense fallback={null}><ProfileBioSheet profileId={profile.id} bio={profile.headline} canEdit={false} onClose={() => setBioOpen(false)} /></Suspense>}

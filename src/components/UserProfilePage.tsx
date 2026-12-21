@@ -838,10 +838,10 @@ export function UserProfilePage({
   const mobileCatalogueSpacing = isMobile && !isSharedView && !mobileContent && !mobileProjectSelected && activeView === 'projects' && !isJourney;
   const showsWebDensity = webProfileHeader && activeView === 'projects' && !isJourney && !isReorderingProjects;
   const profileControlsDisabled = isReorderingProjects || projectManagement.editor.projectId !== null;
-  const summaryCounts = isJourney || isSharedView || (isMobile && !mobileContent && !isMobileToolsOpen) ? undefined : { projectCount, portalCount: profile.categories.length, showPortalCount: !mobilePortalTab, followers, following, expanded: isMobileToolsOpen || webProfileHeader, canViewConnections, activeView: mobileProjectIndexOpen ? 'portals' as const : activeView, onSelect: selectProfileContent, disabled: profileControlsDisabled };
-  const profileView = mobilePortalTab || (isMobile && canSeeJourney) ? <JourneyToggle view={isJourney ? 'journey' : 'portfolio'} disabled={profileControlsDisabled} showTimeline={canSeeJourney} portalsOpen={mobilePortalsOpen}
-    portalsButton={mobilePortalTab && <button type="button" aria-haspopup="dialog" aria-expanded={mobilePortalsOpen} disabled={profileControlsDisabled} onClick={() => selectProfileContent('portals')}>Portals</button>}
-    onChange={view => { selectJourneyView(view); setActiveView('projects'); }} /> : undefined;
+  const profileView = !isMobile || mobilePortalTab || (isMobile && canSeeJourney) ? <JourneyToggle view={isJourney ? 'journey' : 'portfolio'} disabled={profileControlsDisabled} showTimeline={canSeeJourney} portalsOpen={isMobile ? mobilePortalsOpen : activeView === 'portals'}
+    portalsButton={!isMobile ? <button type="button" aria-pressed={activeView === 'portals'} disabled={profileControlsDisabled} onClick={() => selectProfileContent('portals')}>Portals</button>
+      : mobilePortalTab && <button type="button" aria-haspopup="dialog" aria-expanded={mobilePortalsOpen} disabled={profileControlsDisabled} onClick={() => selectProfileContent('portals')}>Portals</button>}
+    onChange={view => { selectJourneyView(view); if (isMobile || activeView !== 'projects') setActiveView('projects'); }} /> : undefined;
   const visitorActions = showsVisitorRelationships && !isSharedView && !showsOwnerTools ? <div data-profile-visitor-actions="" style={{ display: isMobileToolsOpen ? undefined : 'none' }} className="side-panel-control-row ml-auto min-w-0 max-w-full flex-wrap justify-end">
     {/* A signed-in visitor can follow. A guest is told plainly that this
        needs an account rather than being shown a control that silently
@@ -918,8 +918,7 @@ export function UserProfilePage({
         <ProfileIdentityAndLinks profile={profile} displayName={displayName} links={profileLinks} showLinks={false} avatarPriority={isSharedView}
           nameActions={mobileVisitorHeader && screenActive && !mobileProjectSelected && canOpenProfileActions ? <div data-inline-screen-actions=""><MobileContextButton /></div> : undefined}
           profileView={profileView}
-          collapseControls={mobileVisitorHeader}
-          summaryCounts={isMobile ? undefined : summaryCounts} />
+          collapseControls={mobileVisitorHeader} />
         {isReorderingProjects && isMobile && <div data-profile-reorder-controls="" className="mobile-profile-reorder-actions" aria-label="Project order">
           <Button variant="secondary" disabled={projectOrder.isSaving} onClick={cancelReordering}>Cancel</Button>
           <Button variant="primary" isLoading={projectOrder.isSaving} onClick={() => { void finishReordering(); }}>{projectOrder.isSaving ? 'Saving…' : 'Done'}</Button>
@@ -983,17 +982,16 @@ export function UserProfilePage({
       </MobileProfileHeaderDetails>
       </div>
       {!isMobile && !isWebWorkspace && <DesktopProfileHeader profile={profile} displayName={displayName} active={screenActive}
-        navigation={<JourneyToggle view={isJourney ? 'journey' : 'portfolio'} showTimeline={canSeeJourney} disabled={profileControlsDisabled}
-          onChange={view => { selectJourneyView(view); if (activeView !== 'projects') setActiveView('projects'); }} />}
+        navigation={profileView} navigationWhenCompact
         actions={desktopProfileActions}>
         {showsWebDensity && !isSharedView && !isReorderingProjects && <DensitySeparator columns={columnsPerRow} onChange={density.setColumns} onPreview={density.previewColumns} label="Profile content per row" />}
       </DesktopProfileHeader>}
       {isBioOpen && <ProfileBioSheet key={profile.id} profileId={profile.id} bio={profile.headline}
-        profileStats={isMobile ? <div className="profile-about-counts"><ProfileStats projectCount={projectCount} portalCount={profile.categories.length}
+        profileStats={isMobile || !isSharedView ? <div className="profile-about-counts"><ProfileStats projectCount={projectCount} portalCount={profile.categories.length}
           showPortalCount={false} compact={false} followers={followers} following={following} activeView={activeView}
           canViewConnections={canViewConnections} disabled={profileControlsDisabled} onSelect={view => {
             setIsBioOpen(false);
-            if (view === 'projects') selectJourneyView('portfolio');
+            if (isMobile && view === 'projects') selectJourneyView('portfolio');
             selectProfileContent(view);
           }} /></div> : undefined}
         canEdit={showsOwnerTools && !isSharedView} onClose={() => setIsBioOpen(false)} />}

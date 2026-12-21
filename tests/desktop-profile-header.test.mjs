@@ -157,6 +157,32 @@ test('profile changes, inactive retained screens and MOBILE dispose the previous
   assert.equal(h.observers.length, 2, 'MOBILE keeps its existing header without a desktop observer');
 });
 
+test('identity navigation is absent from the expanded toolbar and returns with the same actions and density only when compact', () => {
+  const h = harness();
+  const navigation = React.createElement('button', { 'aria-pressed': true }, 'Catalogue');
+  const actions = React.createElement('button', {}, 'Profile options');
+  const density = React.createElement('input', { type: 'range', 'aria-label': 'Projects per row' });
+  const props = { navigationWhenCompact: true, navigation, actions, children: density };
+  const assertRetained = tree => {
+    assert.equal(withClass(tree, 'desktop-profile-header-actions').props.children, actions);
+    assert.equal(nodes(tree).filter(node => node.props['aria-label'] === 'Projects per row').length, 1);
+  };
+  let tree = h.render(props);
+  assert.equal(withClass(tree, 'desktop-profile-views'), undefined, 'Identity owns the one expanded navigation group');
+  assertRetained(tree);
+  h.observers[0].emit(-1);
+  tree = h.render(props);
+  assert.equal(withClass(tree, 'desktop-profile-views').props.children, navigation);
+  assertRetained(tree);
+  h.observers[0].emit(60);
+  tree = h.render(props);
+  assert.equal(withClass(tree, 'desktop-profile-views'), undefined);
+  assertRetained(tree);
+  h.setPresentation('mobile');
+  assert.equal(h.render(props), null, 'MOBILE never mounts the desktop navigation or observer');
+  assert.equal(h.observers[0].disconnected, true);
+});
+
 test('without an element scrollport, intersection observation uses the viewport boundary', () => {
   const h = harness({ scrollRoot: false, markerTop: -1 });
   assert.equal(compact(h.render()), true);
