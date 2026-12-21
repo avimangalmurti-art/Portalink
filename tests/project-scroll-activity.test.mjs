@@ -5,13 +5,14 @@ import vm from 'node:vm';
 import ts from 'typescript';
 
 class Target {
-  constructor({ stage = true, mobile = true, outgoing = false, control = false, inert = false, interactive = false } = {}) {
-    Object.assign(this, { stage, mobile, outgoing, control, inert, interactive, isConnected: true }); this.attributes = new Map();
+  constructor({ stage = true, mobile = true, outgoing = false, control = false, inert = false, interactive = false, focused = false } = {}) {
+    Object.assign(this, { stage, mobile, outgoing, control, inert, interactive, focused, isConnected: true }); this.attributes = new Map();
     this.scrollTop = this.scrollLeft = 0; this.scrollHeight = 2000; this.clientHeight = 600; this.scrollWidth = this.clientWidth = 390;
   }
   closest(selector) {
     const matches = selector === '[data-project-stage]' ? this.stage
       : selector === '[data-mobile-project-view]' ? this.mobile
+      : selector === '[data-mobile-focused-shell]' ? this.focused
       : selector.startsWith('audio,') ? this.interactive
       : selector === 'video' ? this.video
       : selector === '[data-mobile-project-page-count]' ? false
@@ -24,7 +25,7 @@ class Target {
   removeAttribute(key) { this.attributes.delete(key); }
 }
 function harness(nativeScrollEnd = false) {
-  let effect, cleanup, deps, observer, focused = false, modal = false, overview = false, pageReader = false;
+  let effect, cleanup, deps, observer, observerOptions, focused = false, modal = false, overview = false, pageReader = false, focusedReader = null;
   let now = 0, timerId = 0;
   const timers = new Map(), controlQueries = [];
   const listeners = new Map(), listenerOptions = new Map(), controls = [new Target({ control: true }), new Target({ control: true, inert: true })], floatingControls = [];
@@ -33,6 +34,11 @@ function harness(nativeScrollEnd = false) {
   frame.contains = target => target instanceof Target && target.mobile;
   frame.querySelector = selector => {
     if (selector.includes('aria-modal')) return modal;
+    if (selector.startsWith('[data-mobile-focused-shell]')) {
+      return [focusedReader, pageReader instanceof Target && pageReader.getAttribute('data-immersive') === 'true' ? pageReader : null].find(reader =>
+        reader && !reader.inert && !reader.outgoing && !reader.attributes.has('hidden') && reader.getAttribute('aria-hidden') !== 'true' &&
+        !reader.ancestor?.inert && !reader.ancestor?.outgoing && !reader.ancestor?.hidden) ?? null;
+    }
     if (selector.startsWith('[data-mobile-page-reader]')) {
       const candidate = selector.includes('data-mobile-focused-view') ? overview : pageReader;
       const reader = pageReader instanceof Target ? pageReader : candidate instanceof Target ? candidate : null;
@@ -70,12 +76,13 @@ function harness(nativeScrollEnd = false) {
       clearTimeout(id) { timers.delete(id); },
     },
     document,
-    MutationObserver: class { constructor(fn) { observer = fn; } observe() {} disconnect() { observer = undefined; } },
+    MutationObserver: class { constructor(fn) { observer = fn; } observe(_target, options) { observerOptions = options; } disconnect() { observer = undefined; } },
     require: name => name === './navigationScrollSettling' ? settling : { useEffect(fn, next) { if (!deps || next.some((v, i) => v !== deps[i])) { effect = fn; deps = next; } } },
   });
   return {
     controls, floatingControls, videos, frame, surface, document, listeners, listenerOptions, controlQueries,
     get timers() { return timers.size; },
+    get observerOptions() { return observerOptions; },
     get hidden() { return frame.attributes.has('data-project-reading'); },
     get scrolling() { return frame.attributes.has('data-project-scrolling'); },
     get persistent() { return frame.attributes.has('data-project-reading-persistent'); },
@@ -89,7 +96,7 @@ function harness(nativeScrollEnd = false) {
         preventDefault() { this.prevented = true; }, stopPropagation() { this.stopped = true; }, stopImmediatePropagation() { this.stopped = true; }, ...extra };
       listeners.get(type)?.(event); return event;
     },
-    refreshDom() { observer?.(); }, focus(value) { focused = value; }, modal(value) { modal = value; }, overview(value) { overview = value; }, pageReader(value) { pageReader = value; },
+    refreshDom() { observer?.(); }, focus(value) { focused = value; }, modal(value) { modal = value; }, overview(value) { overview = value; }, pageReader(value) { pageReader = value; }, focusedReader(value) { focusedReader = value; },
     scroll(target, top, elapsed = 16, left = 0) { this.tick(elapsed); const owner = target === document ? document.scrollingElement : target; owner.scrollTop = top; owner.scrollLeft = left; this.emit('scroll', target); },
     tick(duration) {
       const end = now + duration;
@@ -119,6 +126,113 @@ const pageCounter = () => {
   counter.matches = selector => selector === ':focus-visible' && Boolean(counter.keyboardFocus);
   return counter;
 };
+
+test('focused-page entry releases hidden overview chrome and never marks or conceals focused controls', () => {
+  const h = harness(), shell = new Target({ focused: true });
+  h.pageReader(true); h.render();
+  h.emit('pointerdown'); h.emit('pointerup');
+  assert.equal(h.hidden, true); assert.equal(h.persistent, true);
+  const previouslyMarked = new Target({ control: true });
+  h.controls.push(previouslyMarked); h.refreshDom();
+  assert.equal(previouslyMarked.inert, true);
+  assert.equal(previouslyMarked.attributes.has('data-project-reading-control'), true);
+  previouslyMarked.focused = true;
+  const toolbar = new Target({ control: true, focused: true });
+  const pendingAction = new Target({ control: true, focused: true, inert: true });
+  h.controls.push(toolbar, pendingAction);
+  h.focusedReader(shell); h.refreshDom();
+  assert.equal(h.hidden, false); assert.equal(h.persistent, false); assert.equal(h.scrolling, false);
+  assert.equal(h.timers, 0);
+  assert.equal(h.controls[0].inert, false); assert.equal(h.controls[1].inert, true);
+  assert.equal(previouslyMarked.inert, false, 'A control already claimed by the overview is released');
+  assert.equal(pendingAction.inert, true, 'The focused shell keeps its own disabled/loading state');
+  for (const control of [previouslyMarked, toolbar, pendingAction]) {
+    assert.equal(control.attributes.has('data-project-reading-control'), false);
+  }
+  h.unmount();
+  assert.equal(pendingAction.inert, true);
+});
+
+test('focused artwork taps, page swipes and filmstrip scrolling leave visibility to the shell; exiting restores overview behavior', () => {
+  const h = harness(), shell = new Target({ focused: true });
+  const artwork = new Target({ focused: true }), strip = new Target({ focused: true });
+  strip.scrollWidth = 1800; strip.scrollHeight = strip.clientHeight;
+  h.render();
+  // A still-active overview gesture must not turn a later filmstrip scroll
+  // into global reading mode, even before a DOM observer gets its next turn.
+  h.emit('pointerdown'); h.emit('pointermove', undefined, { clientY: 250 });
+  h.focusedReader(shell);
+  h.scroll(strip, 0, 16, 48);
+  assert.equal(h.hidden, false); assert.equal(h.scrolling, false);
+  for (const localHidden of ['false', 'true']) {
+    shell.setAttribute('data-controls-hidden', localHidden);
+    const down = h.emit('pointerdown', artwork), up = h.emit('pointerup', artwork);
+    assert.equal(down.stopped || up.stopped || down.prevented || up.prevented, false, 'Both events still reach the focused tap handler');
+    h.emit('pointerdown', artwork); h.emit('pointermove', artwork, { clientX: 250 }); h.emit('pointerup', artwork, { clientX: 250 });
+    h.scroll(strip, 0, 16, 144); h.emit('wheel', strip); h.refreshDom(); h.tick(1000);
+    assert.equal(h.hidden, false); assert.equal(h.scrolling, false); assert.equal(h.persistent, false);
+    assert.equal(shell.getAttribute('data-controls-hidden'), localHidden);
+    assert.equal(h.timers, 0);
+  }
+  h.focusedReader(null); h.refreshDom();
+  hide(h); h.tick(100);
+  assert.equal(h.hidden, false, 'Overview scrolling still settles normally after focused exit');
+  h.emit('pointerdown'); h.emit('pointerup');
+  assert.equal(h.hidden, true, 'Overview artwork taps retain their existing behavior');
+  h.unmount();
+});
+
+test('focused handoff preserves preowned reading markers and original inert values', () => {
+  const h = harness(), shell = new Target({ focused: true });
+  const existing = new Target({ control: true }), disabled = new Target({ control: true, inert: true });
+  existing.setAttribute('data-project-reading-control', 'existing-owner');
+  disabled.setAttribute('data-project-reading-control', 'disabled-owner');
+  h.controls.push(existing, disabled); h.render(); hide(h);
+  assert.equal(existing.getAttribute('data-project-reading-control'), 'existing-owner');
+  assert.equal(existing.inert, true);
+  existing.focused = disabled.focused = true;
+  h.focusedReader(shell); h.refreshDom();
+  assert.equal(existing.inert, false); assert.equal(disabled.inert, true);
+  assert.equal(existing.getAttribute('data-project-reading-control'), 'existing-owner');
+  assert.equal(disabled.getAttribute('data-project-reading-control'), 'disabled-owner');
+  h.unmount();
+  assert.equal(existing.getAttribute('data-project-reading-control'), 'existing-owner');
+  assert.equal(disabled.getAttribute('data-project-reading-control'), 'disabled-owner');
+});
+
+test('an immersive image or document owns controls across a cold-shell gap and attribute-only focus transitions', () => {
+  const h = harness(), reader = new Target();
+  reader.setAttribute('data-mobile-page-reader', '');
+  reader.setAttribute('data-immersive', 'false');
+  h.pageReader(reader); h.render();
+  assert.equal(h.observerOptions.attributes, true);
+  for (const name of ['data-immersive', 'hidden', 'inert', 'aria-hidden']) assert.ok(h.observerOptions.attributeFilter.includes(name));
+  h.emit('pointerdown'); h.emit('pointerup'); assert.equal(h.hidden, true);
+  reader.setAttribute('data-immersive', 'true'); h.refreshDom();
+  assert.equal(h.hidden, false, 'A cold focused PDF claims chrome before its page shell exists');
+  assert.equal(h.controls[0].inert, false);
+  h.emit('pointerdown'); h.emit('pointermove', undefined, { clientX: 220 }); h.emit('pointerup', undefined, { clientX: 220 });
+  h.scroll(h.surface, 0, 16, 80); h.tick(1000);
+  assert.equal(h.hidden, false); assert.equal(h.persistent, false); assert.equal(h.timers, 0);
+  const shell = new Target({ focused: true }); h.focusedReader(shell); h.refreshDom();
+  h.focusedReader(null); h.refreshDom();
+  assert.equal(h.hidden, false, 'Replacing the shell during file loading retains focused ownership');
+  reader.setAttribute('data-immersive', 'false'); h.refreshDom();
+  h.emit('pointerdown'); h.emit('pointerup'); assert.equal(h.hidden, true, 'Overview tap behavior resumes on attribute-only exit');
+  h.unmount();
+});
+
+test('retained hidden, inert or outgoing focused readers cannot suspend the active overview', () => {
+  for (const exclude of [reader => reader.setAttribute('hidden', ''), reader => reader.setAttribute('aria-hidden', 'true'),
+    reader => { reader.inert = true; }, reader => { reader.outgoing = true; }, reader => { reader.ancestor = { hidden: true }; },
+    reader => { reader.ancestor = { inert: true }; }, reader => { reader.ancestor = { outgoing: true }; }]) {
+    const h = harness(), reader = new Target({ focused: true });
+    reader.setAttribute('data-mobile-page-reader', ''); reader.setAttribute('data-immersive', 'true'); exclude(reader);
+    h.focusedReader(reader); h.pageReader(reader); h.render();
+    h.emit('pointerdown'); h.emit('pointerup'); assert.equal(h.hidden, true);
+    h.unmount();
+  }
+});
 
 test('scrolling disables Back and keeps the counter header usable until the momentum settles', () => {
   const h = harness(), { back, header } = readerControls(h);

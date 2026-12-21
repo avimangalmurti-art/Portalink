@@ -38,14 +38,21 @@ export function useProjectScrollActivity(enabled: boolean, pathname: string, nav
     let gesture: { id: number; x: number; y: number; time: number; moved: boolean; stage: boolean; tap: boolean;
       doubleTapState: { hidden: boolean; persistent: boolean; idleDeadline: number | undefined } | null; reveal: boolean; persistent: boolean; idleDeadline: number | undefined } | null = null;
     const controls = new Map<HTMLElement, boolean | null>();
+    const controlMarkers = new Map<HTMLElement, string | null>();
     const transientControls = new Map<HTMLElement, boolean>();
     const videos = new Map<HTMLVideoElement, boolean>();
     const activePageReader = (overview = false) => frame.querySelector<HTMLElement>(
       `[data-mobile-page-reader]${overview ? ':not(:has([data-mobile-focused-view]))' : ''}:not([inert], [inert] *, .screen-exit, .screen-exit *, [aria-hidden="true"], [aria-hidden="true"] *)`);
+    const focusedPageReader = () => {
+      const visible = ':not([hidden], [hidden] *, [inert], [inert] *, .screen-exit, .screen-exit *, [aria-hidden="true"], [aria-hidden="true"] *)';
+      // The image/document reader owns focus before a cold PDF's shell mounts.
+      // Audio and video do not carry data-mobile-page-reader.
+      return frame.querySelector<HTMLElement>(`[data-mobile-focused-shell]${visible}, [data-mobile-page-reader][data-immersive="true"]${visible}`);
+    };
     const modalOpen = () => Boolean(frame.querySelector('[aria-modal="true"], [role="menu"]'));
     const inFrame = (target: EventTarget | null): target is Element => target instanceof Element && frame.contains(target);
     const inStage = (target: EventTarget | null): target is Element => {
-      if (!inFrame(target)) return false;
+      if (!inFrame(target) || target.closest('[data-mobile-focused-shell]')) return false;
       const view = target.closest('[data-project-stage]')?.closest('[data-mobile-project-view]');
       // PDF canvases are intentionally aria-hidden inside their labelled page.
       // Only a hidden outgoing viewer excludes the artwork from scroll gestures.
@@ -55,8 +62,26 @@ export function useProjectScrollActivity(enabled: boolean, pathname: string, nav
     const tapSurface = (target: Element) => target.closest('[role="button"], [data-focused-page-scroll]') ?? target.closest('[data-project-stage]');
     const clearTap = () => { pendingTap = null; };
     const clearIdle = () => { window.clearTimeout(idleTimer); idleTimer = undefined; idleDeadline = undefined; };
+    const releaseMarker = (element: HTMLElement) => {
+      const previous = controlMarkers.get(element);
+      if (previous === undefined) return;
+      if (previous === null) element.removeAttribute('data-project-reading-control');
+      else element.setAttribute('data-project-reading-control', previous);
+      controlMarkers.delete(element);
+    };
     const syncControls = () => {
       frame.querySelectorAll<HTMLElement>(controlsSelector + (persistent ? ', .mobile-context-floating' : '')).forEach(element => {
+        // Focused pages own their tap/gesture visibility. In particular, a
+        // filmstrip scroll must never inherit this overview's hidden chrome.
+        if (element.closest('[data-mobile-focused-shell]')) {
+          const previous = controls.get(element);
+          if (previous !== undefined) {
+            if (previous !== null) element.inert = previous;
+            controls.delete(element);
+            releaseMarker(element);
+          }
+          return;
+        }
         const back = element.matches('.mobile-project-back:not(.mobile-project-portal-preview)');
         // The scrolling counter must not inherit an inert header. Its other
         // controls still hide; an explicit artwork tap keeps the old behavior.
@@ -65,7 +90,9 @@ export function useProjectScrollActivity(enabled: boolean, pathname: string, nav
           controls.set(element, null);
           if (!back) {
             if (element.matches('.mobile-context-floating')) transientControls.set(element, element.getAttribute('data-project-reading-control') !== null);
-            element.setAttribute('data-project-reading-control', '');
+            const previousMarker = element.getAttribute('data-project-reading-control');
+            controlMarkers.set(element, previousMarker);
+            if (previousMarker === null) element.setAttribute('data-project-reading-control', '');
           }
         }
         const conceal = persistent ? hidden : back ? scrolling : hidden && !keepCounter;
@@ -87,8 +114,8 @@ export function useProjectScrollActivity(enabled: boolean, pathname: string, nav
       controls.forEach((previous, element) => {
         if (previous !== null) { element.inert = previous; controls.set(element, null); }
       });
-      transientControls.forEach((wasMarked, element) => {
-        if (!wasMarked) element.removeAttribute('data-project-reading-control');
+      transientControls.forEach((_, element) => {
+        releaseMarker(element);
         controls.delete(element);
       });
       transientControls.clear();
@@ -105,6 +132,15 @@ export function useProjectScrollActivity(enabled: boolean, pathname: string, nav
       scrollingTarget = null;
       motion.reset();
       show();
+    };
+    const focusedOwnsControls = () => {
+      if (!focusedPageReader()) return false;
+      // A page may open from tap-hidden or scrolling overview chrome. Release
+      // its global inert/CSS state before the focused shell receives input.
+      gesture = null;
+      restore();
+      syncControls();
+      return true;
     };
     const settleScroll = () => {
       if (!persistent) { restore(); return; }
@@ -152,6 +188,7 @@ export function useProjectScrollActivity(enabled: boolean, pathname: string, nav
       else frame.removeAttribute('data-project-scrolling');
     };
     const scroll = (event: Event) => {
+      if (focusedOwnsControls()) return;
       const documentOverview = event.target === document && Boolean(activePageReader(true));
       if (!scrollIntent || (!documentOverview && !inStage(event.target)) || modalOpen() ||
         frame.querySelector('.mobile-project-back:focus-visible, [data-project-reading-control]:focus-visible, [data-project-reading-control] :focus-visible')) return;
@@ -169,10 +206,12 @@ export function useProjectScrollActivity(enabled: boolean, pathname: string, nav
       if (event.target === scrollingTarget && counterPress === undefined) settleScroll();
     };
     const wheel = (event: WheelEvent) => {
+      if (focusedOwnsControls()) return;
       clearTap();
       scrollIntent = !event.ctrlKey && !event.metaKey && Boolean(event.deltaX || event.deltaY) && inStage(event.target) && !modalOpen();
     };
     const down = (event: PointerEvent) => {
+      if (focusedOwnsControls()) return;
       const previous = pendingTap;
       clearTap();
       if (!event.isPrimary) { gesture = null; scrollIntent = false; return; }
@@ -208,6 +247,7 @@ export function useProjectScrollActivity(enabled: boolean, pathname: string, nav
       gesture = null;
     };
     const up = (event: PointerEvent) => {
+      if (focusedOwnsControls()) return;
       if (counterPress === event.pointerId) releaseCounter();
       const start = gesture; gesture = null;
       if (!start || !start.tap || start.id !== event.pointerId || start.moved || !inStage(event.target) || !event.target.isConnected ||
@@ -255,9 +295,14 @@ export function useProjectScrollActivity(enabled: boolean, pathname: string, nav
       // before React opens and focuses the newly requested page previews.
       if (scrolling && inFrame(event.target) && event.target.closest('[data-mobile-project-page-count]')) restore();
     };
-    syncControls();
-    const observer = new MutationObserver(() => { if (hidden && modalOpen()) restore(); syncControls(); });
-    observer.observe(frame, { childList: true, subtree: true });
+    if (!focusedOwnsControls()) syncControls();
+    const observer = new MutationObserver(() => {
+      if (focusedOwnsControls()) return;
+      if (hidden && modalOpen()) restore();
+      syncControls();
+    });
+    observer.observe(frame, { childList: true, subtree: true, attributes: true,
+      attributeFilter: ['data-immersive', 'data-mobile-page-reader', 'data-mobile-focused-shell', 'hidden', 'inert', 'aria-hidden'] });
     document.addEventListener('scroll', scroll, { capture: true, passive: true });
     document.addEventListener('scrollend', scrollEnd, { capture: true, passive: true });
     document.addEventListener('wheel', wheel, { capture: true, passive: true });
@@ -272,7 +317,7 @@ export function useProjectScrollActivity(enabled: boolean, pathname: string, nav
     document.addEventListener('click', activateCounter, true);
     return () => {
       observer.disconnect(); restore();
-      controls.forEach((_, element) => element.removeAttribute('data-project-reading-control'));
+      controls.forEach((_, element) => releaseMarker(element));
       document.removeEventListener('scroll', scroll, true);
       document.removeEventListener('scrollend', scrollEnd, true);
       document.removeEventListener('wheel', wheel, true);
