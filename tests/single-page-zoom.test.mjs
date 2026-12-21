@@ -10,7 +10,7 @@ function harness(mobile = true, { active: initialActive = true, entryReady: init
   const slots = [], pending = [], events = new Map(), motions = [], saved = [], entryAttachments = [], entryRequests = [];
   const surface = { isConnected: true, scrollLeft: 0, scrollTop: 0, clientWidth: 390, clientHeight: 600, scrollWidth: 390, scrollHeight: 600,
     getBoundingClientRect: () => ({ left: 0, top: 0 }), querySelector() { return this; }, addEventListener: (name, fn) => events.set(name, fn), removeEventListener(name, fn) { if (events.get(name) === fn) events.delete(name); } };
-  const ref = { current: mounted ? surface : null };
+  const ref = { current: mounted ? surface : null }, doubleTapRef = { current: null };
   const effect = (fn, deps) => {
     const i = cursor++, old = slots[i];
     if (!old || deps.some((dep, j) => dep !== old.deps[j])) { slots[i] = { deps, cleanup: old?.cleanup }; pending.push(() => { slots[i].cleanup?.(); slots[i].cleanup = fn(); }); }
@@ -42,10 +42,10 @@ function harness(mobile = true, { active: initialActive = true, entryReady: init
       const m = { values: [], settleCount: 0, cancelled: false, update(ratio) { this.values.push(ratio); }, settle() { this.settleCount++; }, cancel() { this.cancelled = true; } }; motions.push(m); return m;
     } };
   } });
-  function render() { cursor = 0; zoom = exports.useSinglePageZoom({ surfaceRef: ref, active, entryReady, stayFocused, inlineOverviewZoom, memoryKey: key,
+  function render() { cursor = 0; zoom = exports.useSinglePageZoom({ surfaceRef: ref, active, entryReady, stayFocused, inlineOverviewZoom, memoryKey: key, doubleTapRef,
     onEnter: (page, nextZoom) => entryRequests.push([page, nextZoom]), onExit: () => exits++ }); pending.splice(0).forEach(fn => fn()); }
   render();
-  return { render, motions, saved, events, entryAttachments, entryRequests, get zoom() { return zoom; }, get exits() { return exits; },
+  return { render, motions, saved, events, entryAttachments, entryRequests, doubleTapRef, surface, get zoom() { return zoom; }, get exits() { return exits; },
     setEntryState(next) {
       if ('active' in next) active = next.active;
       if ('entryReady' in next) entryReady = next.entryReady;
@@ -57,6 +57,22 @@ function harness(mobile = true, { active: initialActive = true, entryReady: init
     changePage() { key = 'two'; render(); }, wheel(event) { events.get('wheel')(event); },
   };
 }
+
+test('MOBILE focused double taps zoom at the tapped point, persist magnification and return to fit', () => {
+  const h = harness(); assert.equal(typeof h.doubleTapRef.current, 'function');
+  h.doubleTapRef.current(100, 200);
+  h.surface.scrollWidth = 975; h.surface.scrollHeight = 1500; h.render();
+  assert.equal(h.zoom, 2.5); assert.deepEqual(h.saved, [['one', 2.5]]);
+  assert.equal(h.surface.scrollLeft, 150); assert.equal(h.surface.scrollTop, 300);
+  h.doubleTapRef.current(100, 200);
+  h.surface.scrollWidth = 390; h.surface.scrollHeight = 600; h.render();
+  assert.equal(h.zoom, 1); assert.equal(h.exits, 0); assert.equal(h.surface.scrollLeft, 0); assert.equal(h.surface.scrollTop, 0);
+  h.unmount(); assert.equal(h.doubleTapRef.current, null);
+  assert.equal(harness(false).doubleTapRef.current, null, 'WEB receives no new double-tap action');
+  const overview = harness(true, { active: false }); assert.equal(overview.doubleTapRef.current, null);
+  overview.setEntryState({ active: true }); assert.equal(typeof overview.doubleTapRef.current, 'function');
+  overview.setEntryState({ active: false }); assert.equal(overview.doubleTapRef.current, null);
+});
 
 test('focused mobile pinch previews at finger speed and commits a single bounded zoom at release', () => {
   const h = harness(); h.event('touchstart', 100); h.event('touchmove', 173); h.render();

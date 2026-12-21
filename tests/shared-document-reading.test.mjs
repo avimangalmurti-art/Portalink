@@ -44,6 +44,7 @@ test('single-column rendered documents retain vertical reading and the existing 
   }).outputText, { exports, performance: { now: () => now }, require(name) {
     if (name === 'react') return react;
     if (name === './useSinglePageZoom') return { useSinglePageZoom: () => 1 };
+    if (name === './MobileFocusedPageSequence') return { useMobileFocusedPageSequence: options => options };
     if (name === './useDocumentReadingScroll') return { useDocumentReadingScroll() {} };
     if (name === './useDesktopPagePacking') return { useDesktopPagePacking() {} };
     if (name === './useFocusedPageSwipe') return { useFocusedPageSwipe: () => ({ isMobile: mobile, swipeStyle: {}, swipeHandlers: {} }) };
@@ -87,9 +88,30 @@ test('single-column rendered documents retain vertical reading and the existing 
   assert.equal(pageImages(render()).length, 1);
   assert.equal(writes.at(-1).patch.focusedPageNumber, 0);
   assert.match(writes.at(-1).key, /^shared:document:/);
+  const tallAttachment = { ...attachment, metadata: { renderedPages: attachment.metadata.renderedPages.map(page => ({ ...page, height: 1800 })) } };
+  const mobileFocused = pageImages(render({ attachment: tallAttachment }))[0];
+  assert.equal(mobileFocused.props.height, 1800);
+  assert.equal(mobileFocused.props.style.width, '100%');
+  assert.equal(mobileFocused.props.style.height, '100%', 'Focused MOBILE artwork fits both stage dimensions even when opened from vertical reading');
+  mobile = false;
+  assert.equal(pageImages(render({ attachment: tallAttachment }))[0].props.style.height, 'auto', 'WEB retains its existing width-based vertical-reading style');
+  mobile = true;
   const live = nodes(render({ attachment: { ...attachment, metadata: {} } })).find(node => node.type === 'live-pdf');
   assert.equal(live.props.columns, 1);
   assert.equal(live.props.verticalReading, true);
+});
+
+test('only the focused MOBILE live PDF page drops overview width-fitting; intentional reading mode and WEB remain unchanged', () => {
+  const expression = jsxExpression('../src/components/media/PdfImageDocument.tsx', 'PdfImagePage', 'readingMode');
+  const evaluate = (details = {}) => vm.runInNewContext(expression, {
+    readingMode: false, verticalReading: true, isMobile: true, focusedPageNumber: 1, pageNumber: 1, ...details,
+  });
+  assert.equal(evaluate(), false);
+  assert.equal(evaluate({ focusedPageNumber: null }), true, 'Overview retains width-based vertical reading');
+  assert.equal(evaluate({ focusedPageNumber: 2 }), true, 'Only the actual focused page switches to complete-page fitting');
+  assert.equal(evaluate({ readingMode: true }), true, 'Explicit reading mode retains its established behavior');
+  assert.equal(evaluate({ isMobile: false }), true, 'Desktop vertical reading keeps the original child property');
+  assert.equal(evaluate({ isMobile: false, verticalReading: false }), false);
 });
 
 test('live PDF overview fits width even when the page is taller than the viewport', () => {

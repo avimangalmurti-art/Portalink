@@ -17,6 +17,7 @@ import { contextActions } from '../../presentation/mobile/contextActions';
 import { copyPublicLink } from '../../utils/copyPublicLink';
 import { ProjectSharePathContext } from '../../features/media-interactions/ProjectSharePathContext';
 import { MobilePageContext } from '../../features/media-interactions/MobilePageContext';
+import { MobileFocusedPageSequenceProvider, MobileFocusedSequenceExitFallback } from './MobileFocusedPageSequence';
 import { MediaInteractionBar } from '../../features/media-interactions/MediaInteractionBar';
 import type { PagePosition } from './MobileProjectPageCounter';
 import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
@@ -165,6 +166,7 @@ export function ProjectMediaViewer({
   const [isImmersive, setIsImmersive] = useState(false);
   const [focusedReadingPart, setFocusedReadingPart] = useState<string | null>(null);
   const focusedReadingPartRef = useRef<string | null>(null);
+  const focusedSequenceOwnerRef = useRef<string | null>(null);
   const [areControlsVisible, setAreControlsVisible] = useState(true);
   const controlsTimerRef = useRef<number | null>(null);
   const viewerRootRef = useRef<HTMLDivElement>(null);
@@ -281,10 +283,15 @@ export function ProjectMediaViewer({
   useLayoutEffect(() => {
     setIsImmersive(false);
     focusedReadingPartRef.current = null;
+    focusedSequenceOwnerRef.current = null;
     setFocusedReadingPart(null);
     onPageFocusModeChange?.(false);
   }, [active?.id, viewerMemoryKey, onPageFocusModeChange, orderedReading]);
   const handleReadingPartFocus = useCallback((id: string, focused: boolean) => {
+    // Cross-file navigation has already transferred ownership; old page effects
+    // may still clean up while the incoming renderer opens its requested page.
+    const sequenceOwner = focusedSequenceOwnerRef.current;
+    if (sequenceOwner && (!focused || sequenceOwner !== id)) return;
     const previous = focusedReadingPartRef.current;
     if (focused ? previous === id : previous !== id) return;
     const next = focused ? id : null;
@@ -292,6 +299,13 @@ export function ProjectMediaViewer({
     setFocusedReadingPart(next);
     setIsImmersive(focused);
     onPageFocusModeChange?.(focused);
+  }, [onPageFocusModeChange]);
+  const handleSequenceFocusAttachment = useCallback((id: string | null) => {
+    focusedSequenceOwnerRef.current = id;
+    focusedReadingPartRef.current = id;
+    setFocusedReadingPart(id);
+    setIsImmersive(id !== null);
+    onPageFocusModeChange?.(id !== null);
   }, [onPageFocusModeChange]);
   const handlePageFocusModeChange = useCallback((focused: boolean) => {
     setIsImmersive(focused);
@@ -687,6 +701,7 @@ export function ProjectMediaViewer({
         memoryScope: isImage ? `${viewerMemoryScope}:part:${attachment.id}` : viewerMemoryScope,
       }} />;
   };
+  const orderedPages = orderedReading ? [...attachments].sort((first, second) => first.order - second.order).map(renderReadingPart) : null;
   return <ProjectSharePathContext.Provider value={sharePath}><MobilePageContext.Provider value={pageTarget}><div ref={viewerRootRef} data-premium-project-viewer="" data-mobile-page-wall={isVerticalReading || undefined} data-mobile-audio-project={mobileAudioProject || undefined} data-mobile-audio-view={isMobileViewer && active?.kind === 'audio' || undefined} data-project-opening={opening || undefined} aria-busy={opening || undefined} data-document-reading-view={isDocumentReading || undefined} data-mobile-page-reader={isMobileViewer && (active?.kind === 'document' || active?.kind === 'image') ? '' : undefined} data-mobile-combined-rail={mobileNavigation ? '' : undefined} data-read-only-share={readOnlyShare ? 'true' : 'false'} data-immersive={isImmersive ? 'true' : 'false'} data-controls-visible={areControlsVisible ? 'true' : 'false'} onPointerMove={revealControls} onPointerDown={revealControls} onFocusCapture={holdControls} onBlurCapture={revealControls} onPointerLeave={() => {
     if (isImmersive && !isMobileViewer) setAreControlsVisible(false);
   }} className="flex h-full min-h-0 w-full flex-row">
@@ -701,7 +716,9 @@ export function ProjectMediaViewer({
           data-mobile-ordered-page-grid={mobileOrderedPageGrid ? '' : undefined} data-web-ordered-page-grid={webOrderedPageGrid ? '' : undefined} data-desktop-page-packing={webOrderedPageGrid ? '' : undefined}
           data-page-density-surface="" data-project-continuity-surface="" data-project-continuity-id={projectId}
           style={webOrderedPageGrid || mobileOrderedPageGrid ? { ...projectContinuityStyle(projectId), '--ordered-page-columns': mobileOrderedPageGrid ? mobilePagesPerRow : normalizedPagesPerRow } as React.CSSProperties : projectContinuityStyle(projectId)} className="min-h-0 flex-1">
-          {orderedReading ? [...attachments].sort((first, second) => first.order - second.order).map(renderReadingPart)
+          {orderedReading ? isMobileViewer ? <MobileFocusedPageSequenceProvider key={viewerMemoryKey} scope={viewerMemoryKey}
+            attachments={attachments} resolvedDocumentPageCounts={resolvedDocumentPageCounts} readingPartPreviews={readingPartPreviews}
+            onFocusAttachment={handleSequenceFocusAttachment}>{orderedPages}<MobileFocusedSequenceExitFallback /></MobileFocusedPageSequenceProvider> : orderedPages
             : isMobileViewer && active?.kind === 'video' && videoSequence && videoSequence.entries.length > 1 ? <MobileVideoSequence key={videoSequence.scope}
             videos={videoSequence.entries} creator={creator} activeId={`${projectId}:${active.id}`} onSelect={entry => {
               updateViewerMemory(`${viewerMemoryScope}:project:${entry.projectId}`, { activeAttachmentId: entry.attachment.id });

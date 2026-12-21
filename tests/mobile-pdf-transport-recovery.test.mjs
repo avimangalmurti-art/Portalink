@@ -28,10 +28,16 @@ function cachedDocument(task, name = 'document', count = 5) {
   };
 }
 
-function fixture({ mobile = true, focusedPage = 3, observe = false } = {}) {
+function fixture({ mobile = true, focusedPage = 3, observe = false, search = '' } = {}) {
   const slots = [], effects = [], tasks = [], errors = [], memoryWrites = [], preview = [];
-  const timers = new Map(); let nextTimer = 0, cursor = 0, dirty = true, tree, mounted = true;
-  const host = { scrollTop: 321, scrollLeft: 89, focus() {} };
+  const timers = new Map(); let nextTimer = 0, cursor = 0, dirty = true, tree, mounted = true, boundRootKey;
+  const domDocument = { activeElement: null }, focusCalls = [], counter = {};
+  const stage = { focus(options) { domDocument.activeElement = stage; focusCalls.push({ target: 'stage', preventScroll: options?.preventScroll }); } };
+  const host = { scrollTop: 321, scrollLeft: 89, hasStage: false,
+    focus(options) { domDocument.activeElement = host; focusCalls.push({ target: 'root', preventScroll: options?.preventScroll }); },
+    contains: target => target === host || target === stage || target === counter,
+    querySelector(selector) { return selector === '.mobile-focused-page-stage' && this.hasStage ? stage : null; },
+  };
   const memory = { focusedPageNumber: focusedPage, scrollTop: 321, scrollLeft: 89 };
   const observers = [];
   class Observer {
@@ -67,13 +73,14 @@ function fixture({ mobile = true, focusedPage = 3, observe = false } = {}) {
   const code = ts.transpileModule(readFileSync(new URL('../src/components/media/PdfImageDocument.tsx', import.meta.url), 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true },
   }).outputText;
-  vm.runInNewContext(code, { exports, console, URLSearchParams, ...(observe ? { IntersectionObserver: Observer } : {}),
-    window: { location: { search: '' }, setTimeout(callback, delay) { timers.set(++nextTimer, { callback, delay }); return nextTimer; }, clearTimeout(id) { timers.delete(id); } },
+  vm.runInNewContext(code, { exports, console, URLSearchParams, document: domDocument, ...(observe ? { IntersectionObserver: Observer } : {}),
+    window: { document: domDocument, location: { search }, setTimeout(callback, delay) { timers.set(++nextTimer, { callback, delay }); return nextTimer; }, clearTimeout(id) { timers.delete(id); } },
     require(path) {
       if (path === 'react') return react;
       if (path === './pageRenderQueue') return sourceModule('src/components/media/pageRenderQueue.ts');
       if (path === './PdfPage') return { loadPdfJs: async () => pdfjs, pdfSourceOptions: source => ({ url: source }) };
       if (path === './useSinglePageZoom') return { useSinglePageZoom: () => 2.25 };
+      if (path === './MobileFocusedPageSequence') return { useMobileFocusedPageSequence: options => options };
       if (path === './useFocusedPageSwipe') return { useFocusedPageSwipe: () => ({ isMobile: mobile, swipeStyle: { transform: 'translate3d(0,0,0)' }, swipeHandlers: {} }) };
       if (path === './useDocumentReadingScroll') return { useDocumentReadingScroll() {} };
       if (path === './useDesktopPagePacking') return { useDesktopPagePacking() {} };
@@ -86,19 +93,54 @@ function fixture({ mobile = true, focusedPage = 3, observe = false } = {}) {
     for (let index = 0; index < 35; index++) {
       if (dirty && mounted) {
         cursor = 0; dirty = false; tree = exports.PdfImageDocument(props);
+        // React replaces keyed reader roots when the async MOBILE shell first mounts.
+        // A focused node in the removed subtree no longer belongs to the new root.
+        if (boundRootKey !== undefined && boundRootKey !== tree.key) domDocument.activeElement = null;
+        boundRootKey = tree.key;
+        host.hasStage = nodes(tree).some(node => node.type === 'stub-MobileFocusedPageViewer');
         for (const node of nodes(tree)) if (node.ref) node.ref.current = host;
         while (effects.length) effects.shift()();
       }
       await Promise.resolve();
     }
   }
-  return { tasks, errors, memoryWrites, preview, host, timers, observers, flush,
+  return { tasks, errors, memoryWrites, preview, host, timers, observers, flush, focusCalls, stage, domDocument,
+    focusCounter() { domDocument.activeElement = counter; },
     get tree() { return tree; }, pages() { return nodes(tree).filter(node => node.type?.name === 'PdfImagePage'); },
     resolve(index, name = 'document', count = 5) { const doc = cachedDocument(tasks[index], name, count); tasks[index].resolve(doc); return doc; },
     async render(next) { props = { ...props, ...next }; dirty = true; await flush(); },
     dispose() { mounted = false; for (const slot of slots) slot?.cleanup?.(); },
   };
 }
+
+test('MOBILE live PDF focuses its keyboard stage on entry and retains counter focus after a page jump; WEB keeps root focus', async () => {
+  for (const mobile of [true, false]) {
+    const f = fixture({ mobile, focusedPage: null });
+    await f.flush(); f.resolve(0); await f.flush(); assert.deepEqual(f.focusCalls, []);
+    f.pages()[0].props.onToggleFocus(2); await f.flush();
+    assert.deepEqual(f.focusCalls, [{ target: mobile ? 'stage' : 'root', preventScroll: true }]);
+    f.focusCounter(); f.pages()[0].props.onToggleFocus(3); await f.flush();
+    assert.equal(f.focusCalls.length, mobile ? 1 : 2, 'MOBILE must preserve an already focused counter rather than stealing it after the jump');
+    if (!mobile) assert.equal(f.focusCalls.at(-1).target, 'root');
+    f.dispose();
+  }
+});
+
+test('a focused live-PDF deep link moves keyboard focus into the MOBILE stage when its document finishes loading', async () => {
+  for (const mobile of [true, false]) {
+    const f = fixture({ mobile, focusedPage: null, search: '?media=pdf&page=4&view=page' });
+    await f.flush(); assert.deepEqual(f.focusCalls, [{ target: 'root', preventScroll: true }]);
+    f.resolve(0); await f.flush();
+    assert.equal(f.pages()[0].props.pageNumber, 4);
+    assert.deepEqual(f.focusCalls, mobile ? [{ target: 'root', preventScroll: true }, { target: 'stage', preventScroll: true }]
+      : [{ target: 'root', preventScroll: true }], 'Only MOBILE performs an additional focus when its async stage mounts');
+    if (mobile) assert.equal(f.domDocument.activeElement, f.stage);
+    f.focusCounter(); const calls = f.focusCalls.length;
+    f.pages()[0].props.onToggleFocus(5); await f.flush();
+    assert.equal(f.focusCalls.length, mobile ? calls : calls + 1, 'MOBILE page changes retain the contained counter focus');
+    f.dispose();
+  }
+});
 
 test('live PDF mobile overviews reach thirteen columns while WEB remains capped at nine', async () => {
   for (const [mobile, expected] of [[true, 13], [false, 9]]) {

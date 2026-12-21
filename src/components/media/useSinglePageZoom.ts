@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MutableRefObject, type RefObject } from 'react';
 import { readViewerMemory, updateViewerMemory } from './viewerMemory';
 import { usePresentation } from '../../presentation/usePresentation';
 import { beginContentPinch, touchMidpoint, type ContentPinchMotion } from './contentPinchMotion';
@@ -37,7 +37,8 @@ export function useSinglePageZoom({
   inlineOverviewZoom = true,
   stayFocused = false,
   onExit,
-  memoryKey
+  memoryKey,
+  doubleTapRef
 }: {
   surfaceRef: RefObject<HTMLElement | null>;
   active: boolean;
@@ -48,6 +49,8 @@ export function useSinglePageZoom({
   stayFocused?: boolean;
   onExit: () => void;
   memoryKey?: string;
+  /** The MOBILE focused shell owns tap recognition; zoom owns focal anchoring. */
+  doubleTapRef?: MutableRefObject<((x: number, y: number) => void) | null>;
 }) {
   const isMobile = usePresentation() === 'mobile';
   const mobileOverview = isMobile && !active && inlineOverviewZoom;
@@ -97,6 +100,18 @@ export function useSinglePageZoom({
     setZoomState(clamped);
     if (memoryKey) updateViewerMemory(memoryKey, { zoom: clamped });
   }, [memoryKey, surfaceRef]);
+
+  useLayoutEffect(() => {
+    if (!doubleTapRef || !isMobile || !active || !entryReady) return;
+    const toggleZoom = (x: number, y: number) => {
+      if (pinchStartRef.current) return;
+      setZoom(zoomRef.current > MIN_ZOOM + 0.01 ? MIN_ZOOM : 2.5, x, y);
+    };
+    doubleTapRef.current = toggleZoom;
+    return () => {
+      if (doubleTapRef.current === toggleZoom) doubleTapRef.current = null;
+    };
+  }, [active, doubleTapRef, entryReady, isMobile, setZoom]);
 
   useLayoutEffect(() => {
     if (settlingMotionRef.current) {

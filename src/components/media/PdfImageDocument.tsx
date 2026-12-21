@@ -18,6 +18,8 @@ import { FocusedPageExitControl } from './FocusedPageExitControl';
 import { FocusedPageCounter } from './FocusedPageCounter';
 import { markRumPdf, rumViewToken } from '../../features/performance/rum';
 import { useMobileMediaRecovery } from './useMobileMediaRecovery';
+import { MobileFocusedPageViewer } from './MobileFocusedPageViewer';
+import { useMobileFocusedPageSequence } from './MobileFocusedPageSequence';
 
 const MAX_RENDER_DIMENSION = 2048;
 const PDF_LOAD_TIMEOUT_MS = 30_000;
@@ -485,8 +487,11 @@ export function PdfImageDocument({ projectId, attachmentId, source, openPdfRange
       return null;
     });
   }, [memoryKey, readingMode]);
+  const doubleTapRef = useRef<((x: number, y: number) => void) | null>(null);
+  const focusedExitRef = useRef(exitFocus);
   const zoom = useSinglePageZoom({
     surfaceRef: scrollRootRef,
+    doubleTapRef,
     active: focusedPageNumber !== null, stayFocused: readingMode,
     inlineOverviewZoom: manageReadingScroll,
     entryReady: pageCount > 0,
@@ -495,7 +500,7 @@ export function PdfImageDocument({ projectId, attachmentId, source, openPdfRange
       if (nextZoom !== undefined) updateViewerMemory(`${memoryKey}:page:${pageNumber}`, { zoom: nextZoom, scrollTop: 0, scrollLeft: 0 });
       focusPage(pageNumber);
     },
-    onExit: exitFocus,
+    onExit: () => focusedExitRef.current(),
     memoryKey: focusedPageNumber ? `${memoryKey}:page:${focusedPageNumber}` : memoryKey
   });
   useEffect(() => {
@@ -599,7 +604,12 @@ export function PdfImageDocument({ projectId, attachmentId, source, openPdfRange
     const next = Math.min(pageCount, Math.max(1, focusedPageNumber + direction));
     if (next !== focusedPageNumber) focusPage(next);
   }, [focusPage, focusedPageNumber, pageCount]);
-  const { isMobile, swipeStyle, swipeHandlers } = useFocusedPageSwipe({ active: focusedPageNumber !== null, zoom, onMove: moveFocusedPage, onExit: exitFocus, readingMode });
+  const { isMobile, swipeStyle, swipeHandlers } = useFocusedPageSwipe({ active: focusedPageNumber !== null, zoom, onMove: moveFocusedPage, onExit: () => focusedExitRef.current(), readingMode });
+  const focusedSequence = useMobileFocusedPageSequence({
+    attachmentId, current: focusedPageNumber ?? 0, total: pageCount, pdfDocument: document,
+    previewSources: [], onSelect: focusPage, onExit: exitFocus,
+  });
+  focusedExitRef.current = isMobile ? focusedSequence.onExit : exitFocus;
   const columnCount = Math.min(isMobile ? normalizeMobilePagesPerRow(columns, 1) : normalizePagesPerRow(columns, 1),
     pageCount || (isMobile ? MOBILE_MAX_PAGES_PER_ROW : MAX_PAGES_PER_ROW));
   // Resizing alone must not replace the active PDF transport.
@@ -607,9 +617,13 @@ export function PdfImageDocument({ projectId, attachmentId, source, openPdfRange
   useEffect(() => {
     if (focusedPageNumber !== null && pageCount > 0 && focusedPageNumber > pageCount) exitFocus();
   }, [exitFocus, focusedPageNumber, pageCount]);
+  const mobileFocusedStageReady = isMobile && document !== null;
   useEffect(() => {
-    if (focusedPageNumber !== null) scrollRootRef.current?.focus({ preventScroll: true });
-  }, [focusedPageNumber]);
+    const root = scrollRootRef.current;
+    if (!(focusedPageNumber !== null) || !root || (isMobile && root.contains(window.document.activeElement))) return;
+    const target = isMobile ? root.querySelector<HTMLElement>('.mobile-focused-page-stage') ?? root : root;
+    target.focus({ preventScroll: true });
+  }, [focusedPageNumber, isMobile, mobileFocusedStageReady]);
   const linkedPage = linkedPageNumber();
   useDocumentReadingScroll(manageReadingScroll && isMobile && focusedPageNumber === null && pageCount > 0, scrollRootRef, memoryKey, verticalReading && linkedPage !== null ? Math.min(pageCount, linkedPage) : null);
   useLayoutEffect(() => {
@@ -625,6 +639,41 @@ export function PdfImageDocument({ projectId, attachmentId, source, openPdfRange
   const packDesktopPages = !isMobile && manageReadingScroll && focusedPageNumber === null && Boolean(document) && columnCount > 1;
   useDesktopPagePacking(pageGridRef, packDesktopPages, columnCount);
 
+  const pdfPageGrid = document && <ol ref={pageGridRef} aria-label={`${label} pages`} data-ordered-page-wrapper={orderedPageWrapper}
+      data-desktop-page-packing={packDesktopPages ? '' : undefined} className={`${focusedPageNumber === null ? 'max-w-[1600px] items-start' : 'h-full max-w-full items-center'} mx-auto grid w-full gap-[2px]`} style={{ gridTemplateColumns: `repeat(${focusedPageNumber === null ? columnCount : 1}, minmax(0, 1fr))`, ...(overviewZoom ? { width: `${zoom * 100}%`, maxWidth: 'none' } : {}) }}>
+      {pageNumbers.map((pageNumber) => <li key={isMobile && focusedPageNumber !== null ? 'focused' : pageNumber}
+        data-desktop-page-cell={!isMobile && (packDesktopPages || orderedPageWrapper !== undefined) ? '' : undefined} className={`${focusedPageNumber === pageNumber ? 'h-full min-h-0' : ''} group/media flex w-full justify-center`}>
+        <PdfImagePage
+          projectId={projectId}
+          attachmentId={attachmentId}
+          document={document}
+          pageNumber={pageNumber}
+          label={label}
+          observeOverviewPage={!isMobile && focusedPageNumber === null ? observeOverviewPage : undefined}
+          isFocused={focusedPageNumber === pageNumber} readingMode={readingMode || (verticalReading && !(isMobile && focusedPageNumber === pageNumber))}
+          retainCanvasWhileLoading={isMobile}
+          zoom={focusedPageNumber === pageNumber ? zoom : 1}
+          showMediaInteractions={showMediaInteractions && !isMobile}
+          isOwner={isOwner}
+          focusMemoryKey={focusedPageNumber === pageNumber ? `${memoryKey}:page:${pageNumber}` : undefined}
+          onToggleFocus={focusPage}
+          onRecoverDocument={isMobile ? recoverDocument : undefined}
+          recoveryKey={`${memoryKey}:${source}:${pageNumber}`}
+          presentedPages={presentedPagesRef.current}
+        />
+      </li>)}
+    </ol>;
+  if (isMobile && !readingMode && document && focusedPageNumber !== null) {
+    return <div ref={scrollRootRef} tabIndex={-1} data-mobile-focused-view="" className="relative min-h-0 flex-1 overflow-hidden outline-none">
+      <MobileFocusedPageViewer {...focusedSequence} zoom={zoom} previewSources={[]} pdfDocument={document}
+        onDoubleTap={(x, y) => doubleTapRef.current?.(x, y)}
+        actions={showMediaInteractions ? <MediaInteractionBar placement="focused" pageCount={pageCount} isOwner={isOwner} target={{
+          projectId, attachmentId, pageIndex: focusedPageNumber - 1, label,
+        }} /> : undefined}>
+        {pdfPageGrid}
+      </MobileFocusedPageViewer>
+    </div>;
+  }
   return <div key={focusedPageNumber === null ? 'pdf-grid' : isMobile ? 'pdf-focused' : `pdf-page-${focusedPageNumber}`} ref={scrollRootRef} data-ordered-page-wrapper={orderedPageWrapper} tabIndex={focusedPageNumber === null ? undefined : 0} onScroll={focusedPageNumber === null ? (event) => updateViewerMemory(memoryKey, isMobile ? { scrollLeft: event.currentTarget.scrollLeft } : { scrollTop: event.currentTarget.scrollTop }) : undefined} onKeyDown={focusedPageNumber === null ? undefined : (event) => {
     if (event.key === 'ArrowLeft') {
       event.preventDefault();
@@ -650,30 +699,7 @@ export function PdfImageDocument({ projectId, attachmentId, source, openPdfRange
       <span className="premium-media-loading-mark" aria-hidden="true" />
       <span className="sr-only">Preparing page images</span>
     </div>}
-    {document && <ol ref={pageGridRef} aria-label={`${label} pages`} data-ordered-page-wrapper={orderedPageWrapper}
-      data-desktop-page-packing={packDesktopPages ? '' : undefined} className={`${focusedPageNumber === null ? 'max-w-[1600px] items-start' : 'h-full max-w-full items-center'} mx-auto grid w-full gap-[2px]`} style={{ gridTemplateColumns: `repeat(${focusedPageNumber === null ? columnCount : 1}, minmax(0, 1fr))`, ...(overviewZoom ? { width: `${zoom * 100}%`, maxWidth: 'none' } : {}) }}>
-      {pageNumbers.map((pageNumber) => <li key={isMobile && focusedPageNumber !== null ? 'focused' : pageNumber}
-        data-desktop-page-cell={!isMobile && (packDesktopPages || orderedPageWrapper !== undefined) ? '' : undefined} className={`${focusedPageNumber === pageNumber ? 'h-full min-h-0' : ''} group/media flex w-full justify-center`}>
-        <PdfImagePage
-          projectId={projectId}
-          attachmentId={attachmentId}
-          document={document}
-          pageNumber={pageNumber}
-          label={label}
-          observeOverviewPage={!isMobile && focusedPageNumber === null ? observeOverviewPage : undefined}
-          isFocused={focusedPageNumber === pageNumber} readingMode={readingMode || verticalReading}
-          retainCanvasWhileLoading={isMobile}
-          zoom={focusedPageNumber === pageNumber ? zoom : 1}
-          showMediaInteractions={showMediaInteractions && !isMobile}
-          isOwner={isOwner}
-          focusMemoryKey={focusedPageNumber === pageNumber ? `${memoryKey}:page:${pageNumber}` : undefined}
-          onToggleFocus={focusPage}
-          onRecoverDocument={isMobile ? recoverDocument : undefined}
-          recoveryKey={`${memoryKey}:${source}:${pageNumber}`}
-          presentedPages={presentedPagesRef.current}
-        />
-      </li>)}
-    </ol>}
+    {pdfPageGrid}
     {isMobile && !readingMode && document && focusedPageNumber !== null && showMediaInteractions ? <MediaInteractionBar placement="focused" pageCount={pageCount} isOwner={isOwner} target={{
       projectId,
       attachmentId,

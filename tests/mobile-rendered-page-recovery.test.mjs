@@ -13,7 +13,7 @@ const pending = () => { let resolve; const promise = new Promise(yes => { resolv
 /** Executes the real components and their event handlers; lifecycle qualification is tested separately. */
 function componentHarness(file, name, initialProps, dependencies = {}, globals = {}, bind = () => {}) {
   const slots = [], effects = [];
-  let cursor = 0, dirty = true, tree, props = initialProps, recovery;
+  let cursor = 0, dirty = true, tree, props = initialProps, recovery, recoveryCancels = 0;
   const same = (a, b) => a && b && a.length === b.length && a.every((value, index) => Object.is(value, b[index]));
   const effect = (run, deps) => {
     const index = cursor++, prior = slots[index];
@@ -37,7 +37,8 @@ function componentHarness(file, name, initialProps, dependencies = {}, globals =
     exports, console, URL, URLSearchParams, AbortController, ...globals,
     require(path) {
       if (path === 'react') return react;
-      if (path === './useMobileMediaRecovery') return { useMobileMediaRecovery: options => { recovery = options; return () => {}; } };
+      if (path === './useMobileMediaRecovery') return { useMobileMediaRecovery: options => { recovery = options; return () => { recoveryCancels++; }; } };
+      if (path === './MobileFocusedPageSequence') return { useMobileFocusedPageSequence: options => options };
       if (Object.hasOwn(dependencies, path)) return dependencies[path];
       return new Proxy({}, { get: (_, property) => property === '__esModule' ? false : `stub-${String(property)}` });
     },
@@ -48,7 +49,7 @@ function componentHarness(file, name, initialProps, dependencies = {}, globals =
       await Promise.resolve();
     }
   };
-  return { flush, get tree() { return tree; }, get recovery() { return recovery; },
+  return { flush, get tree() { return tree; }, get recovery() { return recovery; }, get recoveryCancels() { return recoveryCancels; },
     async render(next) { props = { ...props, ...next }; dirty = true; await flush(); },
     dispose() { for (const slot of slots) slot?.cleanup?.(); },
   };
@@ -92,10 +93,40 @@ test('stale rendered image callbacks and queued retries cannot affect a replacem
   assert.equal(h.recovery.identity, 'new.png'); h.dispose();
 });
 
+test('MOBILE rendered PDF exposes a manual page retry, keeping the same source, image and zoom geometry', async () => {
+  const requests = [], states = [], timers = new Map(); let nextTimer = 0;
+  const image = { set src(value) { requests.push(value); } };
+  const h = componentHarness('DocumentAttachment.tsx', 'RecoverableDocumentImage', {
+    source: 'page-12.png', retryable: true, width: 600, height: 900, style: { width: '250%', height: '250%' },
+    onReadStateChange: (source, pending) => states.push([source, pending]),
+  }, {}, { window: { setTimeout(callback, delay) { timers.set(++nextTimer, { callback, delay }); return nextTimer; }, clearTimeout(id) { timers.delete(id); } } },
+  tree => { nodes(tree).find(node => node.type === 'img').ref.current = image; });
+  await h.flush();
+  const art = () => nodes(h.tree).find(node => node.type === 'img');
+  const error = () => nodes(h.tree).find(node => node.props.title === 'This page could not be displayed');
+  const imageRef = art().ref;
+  art().props.onError({ currentTarget: image }); await h.flush();
+  assert.ok(error()); assert.equal(art().props.style.visibility, 'hidden'); assert.equal(h.recovery.failed, true);
+  error().props.onRetry(); await h.flush();
+  assert.equal(h.recoveryCancels, 1, 'Manual retry cancels scheduled automatic recovery first');
+  assert.deepEqual(requests, ['page-12.png']); assert.equal(art().ref, imageRef);
+  assert.equal(art().props.src, 'page-12.png'); assert.equal(art().props.style.width, '250%'); assert.equal(art().props.style.height, '250%');
+  assert.equal(error(), undefined); assert.equal(h.recovery.loading, true);
+  art().props.onLoad({ currentTarget: image }); await h.flush();
+  assert.equal(h.recovery.failed, false); assert.equal(h.recovery.loading, false); assert.deepEqual(states.at(-1), ['page-12.png', false]);
+  assert.equal(timers.size, 0); h.dispose();
+});
+
 function documentHarness(mobile = true, rendered = true) {
   const writes = [], memory = { focusedPageNumber: 1, scrollTop: 321, scrollLeft: 89 };
   const focusedHost = { scrollTop: 0, scrollLeft: 0 };
-  const host = { focus() {}, querySelector: () => focusedHost, scrollTop: 0, scrollLeft: 0 };
+  const domDocument = { activeElement: null }, focusCalls = [], counter = {};
+  const stage = { focus(options) { domDocument.activeElement = stage; focusCalls.push({ target: 'stage', preventScroll: options?.preventScroll }); } };
+  const host = { scrollTop: 0, scrollLeft: 0,
+    focus(options) { domDocument.activeElement = host; focusCalls.push({ target: 'root', preventScroll: options?.preventScroll }); },
+    contains: target => target === host || target === stage || target === counter,
+    querySelector: selector => selector === '.mobile-focused-page-stage' ? stage : focusedHost,
+  };
   const attachment = { id: 'pdf', displayName: 'Report', sourceUrl: 'report.pdf', metadata: { renderedPages: rendered ? [1, 2, 3].map(index => ({ sourceUrl: `page-${index}.png`, storagePath: `page-${index}`, withinDocumentIndex: index, width: 600, height: 900 })) : [] } };
   const h = componentHarness('DocumentAttachment.tsx', 'DocumentAttachment', { attachment, projectId: 'project', memoryScope: 'shared' }, {
     './useSinglePageZoom': { useSinglePageZoom: () => 2 },
@@ -106,19 +137,34 @@ function documentHarness(mobile = true, rendered = true) {
     '../../features/performance/rum': { rumViewToken: () => null, markRumPdf() {} },
     '../../features/projects/pageLayout': sourceModule('src/features/projects/pageLayout.ts'),
     './GenericFileCard': { GenericFileCard: 'file-card' }, './PdfImageDocument': { PdfImageDocument: 'live-pdf' },
-  }, { window: { location: { search: '' } } }, tree => { for (const node of nodes(tree)) if (node.ref) node.ref.current = host; });
-  return { ...h, get tree() { return h.tree; }, get recovery() { return h.recovery; }, writes, focusedHost, attachment };
+  }, { document: domDocument, window: { document: domDocument, location: { search: '' } } }, tree => { for (const node of nodes(tree)) if (node.ref) node.ref.current = host; });
+  return { ...h, get tree() { return h.tree; }, get recovery() { return h.recovery; }, writes, focusedHost, attachment, focusCalls, stage, domDocument,
+    focusCounter() { domDocument.activeElement = counter; },
+  };
 }
+
+test('rendered MOBILE pages focus the keyboard stage on entry and preserve contained counter focus after jumping', async () => {
+  const h = documentHarness(); await h.flush();
+  assert.deepEqual(h.focusCalls, [{ target: 'stage', preventScroll: true }]); assert.equal(h.domDocument.activeElement, h.stage);
+  h.focusCounter();
+  nodes(h.tree).find(node => node.type === 'stub-MobileFocusedPageViewer').props.onSelect(3); await h.flush();
+  assert.equal(h.focusCalls.length, 1, 'The page change must not steal focus from its counter');
+  const selected = nodes(h.tree).find(node => node.type === 'li'); assert.equal(selected.props['data-project-page-number'], 3);
+  h.dispose();
+  const web = documentHarness(false); await web.flush();
+  assert.deepEqual(web.focusCalls, [{ target: 'root', preventScroll: true }]); web.dispose();
+});
 
 test('MOBILE focused rendered PDF ignores transient scroll clamping until the image is ready; WEB preserves normal writes', async () => {
   for (const mobile of [true, false]) {
     const h = documentHarness(mobile); await h.flush();
     const image = nodes(h.tree).find(node => typeof node.type === 'function' && node.props.source === 'page-2.png');
-    const reader = nodes(h.tree).find(node => node.props.onScroll && node.props.tabIndex === 0);
     const page = nodes(h.tree).find(node => node.type === 'li');
+    const reader = mobile ? page : nodes(h.tree).find(node => node.props.onScroll && node.props.tabIndex === 0);
+    assert.equal(typeof reader.props.onScroll, 'function', 'Memory follows the actual native scroll host for each presentation');
     image.props.onReadStateChange('page-2.png', true);
     const event = { currentTarget: { scrollTop: 0, scrollLeft: 0 } };
-    reader.props.onScroll(event); page.props.onScroll?.(event);
+    reader.props.onScroll(event);
     assert.equal(h.writes.length, mobile ? 0 : 1);
     image.props.onReadStateChange('page-2.png', false);
     reader.props.onScroll({ currentTarget: { scrollTop: 321, scrollLeft: 89 } });
@@ -245,7 +291,7 @@ test('rendered PDF overview returns from focused mode without replaying already 
   first.dispose();
   const page = nodes(reader.tree).find(node => node.type === 'li');
   page.props.onKeyDown({ key: 'Enter', preventDefault() {} }); await reader.flush();
-  assert.ok(nodes(reader.tree).some(node => String(node.key).endsWith('document-focused')));
+  assert.ok(nodes(reader.tree).some(node => node.props['data-mobile-focused-view'] === ''));
   exitFocus(); await reader.flush();
   const returnedPreview = nodes(reader.tree).find(node => node.props.pageNumber === 1 && node.props.presentedPages);
   assert.equal(returnedPreview.props.presentedPages, history);

@@ -5,14 +5,22 @@ import { jumpToProjectPage, type ProjectReadingPart } from './projectPageScroll'
 
 export type ReadingPartPreviews = Readonly<Record<string, { sources: readonly (string | null | undefined)[]; document?: PdfDocument | null }>>;
 
-function PageThumbnail({ number, documentPage = number, source, pdfDocument }: {
+export function PageThumbnail({ number, documentPage = number, source, pdfDocument, eager = false, maxPreviewWidth = 280, maxPreviewHeight = 360, loadingIndicator = false }: {
   number: number; documentPage?: number; source?: string | null; pdfDocument: PdfDocument | null;
+  eager?: boolean; maxPreviewWidth?: number; maxPreviewHeight?: number; loadingIndicator?: boolean;
 }) {
   const hostRef = useRef<HTMLSpanElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [nearby, setNearby] = useState(false);
+  const [nearby, setNearby] = useState(eager);
   const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
+  useLayoutEffect(() => {
+    const image = hostRef.current?.querySelector<HTMLImageElement>('img');
+    // Cached image load can precede passive effects. Reset the identity before
+    // paint and inspect the actual element instead of overwriting a ready load.
+    setStatus(nearby && source && image?.complete ? image.naturalWidth > 0 ? 'ready' : 'failed' : 'loading');
+  }, [nearby, source, pdfDocument, documentPage, maxPreviewWidth, maxPreviewHeight]);
   useEffect(() => {
+    if (eager) { setNearby(true); return; }
     const host = hostRef.current;
     if (!host) return;
     if (typeof IntersectionObserver === 'undefined') { setNearby(true); return; }
@@ -21,9 +29,8 @@ function PageThumbnail({ number, documentPage = number, source, pdfDocument }: {
     }, { root: host.closest('[data-mobile-page-thumbnails]'), rootMargin: '160px' });
     observer.observe(host);
     return () => observer.disconnect();
-  }, []);
+  }, [eager]);
   useEffect(() => {
-    setStatus('loading');
     if (!nearby || !pdfDocument || source) return;
     let cancelled = false;
     let task: ReturnType<Awaited<ReturnType<PdfDocument['getPage']>>['render']> | undefined;
@@ -34,7 +41,7 @@ function PageThumbnail({ number, documentPage = number, source, pdfDocument }: {
       const canvas = canvasRef.current;
       if (cancelled || !canvas) return;
       const native = page.getViewport({ scale: 1 });
-      const viewport = page.getViewport({ scale: Math.min(280 / native.width, 360 / native.height) });
+      const viewport = page.getViewport({ scale: Math.min(maxPreviewWidth / native.width, maxPreviewHeight / native.height) });
       canvas.width = Math.ceil(viewport.width);
       canvas.height = Math.ceil(viewport.height);
       task = page.render({ canvas, viewport, background: '#ffffff' });
@@ -44,12 +51,12 @@ function PageThumbnail({ number, documentPage = number, source, pdfDocument }: {
       if (!cancelled) { window.clearTimeout(timeout); setStatus('failed'); }
     });
     return () => { cancelled = true; window.clearTimeout(timeout); task?.cancel(); };
-  }, [nearby, documentPage, pdfDocument, source]);
+  }, [nearby, documentPage, pdfDocument, source, maxPreviewWidth, maxPreviewHeight]);
 
   return <span ref={hostRef} className="mobile-page-thumbnail-art" aria-hidden="true" data-preview-state={status}>
     {nearby && source ? <img src={source} alt="" decoding="async" onLoad={() => setStatus('ready')} onError={() => setStatus('failed')} />
       : pdfDocument ? <canvas ref={canvasRef} /> : null}
-    {status !== 'ready' && <span className="mobile-page-thumbnail-placeholder">{status === 'failed' ? 'Preview unavailable' : number}</span>}
+    {status !== 'ready' && <span className="mobile-page-thumbnail-placeholder">{status === 'failed' ? 'Preview unavailable' : loadingIndicator ? <span className="premium-media-loading-mark" /> : number}</span>}
   </span>;
 }
 
