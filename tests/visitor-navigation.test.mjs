@@ -4,6 +4,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 import React from 'react';
 import ts from 'typescript';
+import { projectPresentationPages } from './helpers/project-presentation.mjs';
 
 const source = path => readFileSync(new URL(`../src/${path}`, import.meta.url), 'utf8');
 const compiled = new Map();
@@ -624,6 +625,7 @@ function readerHarness(presentation = 'mobile', width = 390) {
   const state = { profile, project: { ...profile.projects[0], attachments: [] }, width, presentation };
   const openProfile = () => selected.push('profile');
   const { VisitorProjectPage } = load('visitor/VisitorProjectPage.tsx', name => {
+    if (name === '../features/projects/projectPresentationPages') return projectPresentationPages;
     if (name.endsWith('/projectPortals')) return projectPortals;
     if (name.endsWith('/portalHierarchy')) return portalHierarchy;
     if (name.endsWith('/useSavedPortalOrder')) return { useSavedPortalOrder: () => undefined };

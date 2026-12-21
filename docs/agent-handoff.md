@@ -1,3 +1,9 @@
+## 2026-12-21 — Unified upload legacy regression adapters corrected; final CI pending
+
+The first full Linux run against97ab6626 completed4,774 tests with10 failures, all missing source-execution dependencies/contexts or a create-field assertion still pointing at the old form. The earlier e6 local run also caught12 cover-harness dependency failures, already corrected in97ab6626. Updated the actual domain-backed test adapters for reader resume, publishing recovery, description service/form and public reader page counts, preserving all existing assertions and adding one composed-reader initialization check. All136 affected cover/resume/recovery/description/navigation tests now pass together with0 failures/skips. Runtime source/build inputs are unchanged from reviewed e6e63d30.
+
+Root retains release ownership in `codex/unified-upload-20261221` / open draft PR258. Fresh exact-source full CI and final immutable package/source receipt are required before saving/deploying. No version of this uploader has been deployed; existing Sites10/source34987ba2 remains live. The first local full suite is retained as diagnostic evidence, not a passing result. Independent review remains GO; physical iPhone/Safari/PWA and live authenticated uploads remain unverified. No SQL/backend/worker/dependency changes are included.
+
 ## 2026-12-21 — ALL unified upload release preparation
 
 The user explicitly authorized deployment/publication for desktop and iPhone testing. Root owns isolated `logs/unified-upload-20261221` / `codex/unified-upload-20261221`, based on published 34987ba2 and refreshed GitHub main55582b38. The reviewed uploader, file roles and seven composed project types retain separate WEB/MOBILE layouts and legacy project behavior. Independent read-only release review reports GO. Preserve the existing public Site, Supabase/Auth/Storage, worker/D1 and identifiers. No SQL or backend configuration change is included or authorized.
