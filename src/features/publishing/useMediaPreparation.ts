@@ -5,6 +5,8 @@ import type { MediaPreparationState, MediaRejectionCode, PreparedMedia, UploadCa
 import { readImageDimensions } from '../../utils/imageMetadata';
 import type { ProjectCoverFrame } from '../../types/domain';
 import { reorderPhotoSlots } from './reorderPhotoSlots';
+import { readPresentationMediaMetadata } from './readPresentationMediaMetadata';
+import type { ProjectFileRole, ProjectPresentationPlan } from '../../types/projectPresentation';
 
 /**
  * Universal local asset preparation. NOTHING IS UPLOADED.
@@ -66,6 +68,7 @@ export function useMediaPreparation() {
   // Ownership can be handed to a published project, which keeps its preview
   // alive; anything still owned here is revoked on unmount.
   const ownedUrlsRef = useRef<string[]>([]);
+  const preparationGenerationRef = useRef(0);
   const hasReleasedRef = useRef(false);
   useEffect(() => {
     let isCurrent = true;
@@ -79,6 +82,7 @@ export function useMediaPreparation() {
     };
   }, [mediaService]);
   useEffect(() => () => {
+    preparationGenerationRef.current += 1;
     if (hasReleasedRef.current) {
       return;
     }
@@ -98,6 +102,7 @@ export function useMediaPreparation() {
       return;
     }
     setIsSelecting(true);
+    const generation = ++preparationGenerationRef.current;
     setError(null);
     const room = replaceId ? 1 : MAX_ASSETS - items.length;
     if (chosen.length > room) {
@@ -117,6 +122,7 @@ export function useMediaPreparation() {
           preparedUrls.push(previewUrl);
         }
         const dimensions = detected.family === 'image' ? await readImageDimensions(file) : null;
+        const presentationMetadata = await readPresentationMediaMetadata(file, detected.family, previewUrl);
         return {
           id: `asset-${crypto.randomUUID()}`,
           file,
@@ -131,9 +137,10 @@ export function useMediaPreparation() {
           order: 0,
           isCover: false,
           previewUrl,
-          metadata: dimensions ?? undefined
+          metadata: { ...dimensions, ...presentationMetadata }
         };
       })).then((prepared) => {
+      if (generation !== preparationGenerationRef.current) { preparedUrls.forEach(revoke); return; }
       setItems((current) => {
         if (!replaceId) {
           return reindex([...current, ...prepared]);
@@ -152,9 +159,9 @@ export function useMediaPreparation() {
       });
     }).catch(() => {
         preparedUrls.forEach(revoke);
-        setError(rejectionMessage('unreadable', ''));
+        if (generation === preparationGenerationRef.current) setError(rejectionMessage('unreadable', ''));
       }).finally(() => {
-        setIsSelecting(false);
+        if (generation === preparationGenerationRef.current) setIsSelecting(false);
     });
   }, [items.length, revoke]);
   const remove = useCallback((mediaId: string) => {
@@ -168,6 +175,8 @@ export function useMediaPreparation() {
     })));
   }, [revoke]);
   const clear = useCallback(() => {
+    preparationGenerationRef.current += 1;
+    setIsSelecting(false);
     setError(null);
     setItems((current) => {
       current.forEach((item) => revoke(item.previewUrl));
@@ -276,6 +285,16 @@ export function useMediaPreparation() {
       displayTitle: title.trim() || item.fileName
     } : item));
   }, []);
+  const assignPresentation = useCallback((plan: ProjectPresentationPlan, roles?: Record<string, ProjectFileRole>) => {
+    setItems(current => current.map(item => ({ ...item, metadata: {
+      ...item.metadata,
+      projectPresentation: plan,
+      projectRole: roles?.[item.id] ?? item.metadata?.projectRole ?? 'unassigned',
+    } })));
+  }, []);
+  const setPresentationMetadata = useCallback((mediaId: string, patch: Pick<NonNullable<PreparedMedia['metadata']>, 'projectRole' | 'relativePath'>) => {
+    setItems(current => current.map(item => item.id === mediaId ? { ...item, metadata: { ...item.metadata, ...patch } } : item));
+  }, []);
   /**
    * Hands the previews to a published project. After this the hook stops
    * revoking them, so the work still renders for the rest of the session.
@@ -285,14 +304,35 @@ export function useMediaPreparation() {
     ownedUrlsRef.current = [];
   }, []);
   const restore = useCallback((saved: PreparedMedia[]) => {
+    preparationGenerationRef.current += 1;
+    const generation = preparationGenerationRef.current;
+    setIsSelecting(false);
     ownedUrlsRef.current.forEach(url => URL.revokeObjectURL(url));
     ownedUrlsRef.current = [];
     hasReleasedRef.current = false;
-    setItems(reindex(saved.map(item => {
+    const restored = reindex(saved.map(item => {
       const previewUrl = canPreviewLocally(item.family, item.capability) ? URL.createObjectURL(item.file) : null;
       if (previewUrl) ownedUrlsRef.current.push(previewUrl);
       return { ...item, previewUrl };
-    })));
+    }));
+    setItems(restored);
+    // Older device drafts predate role-aware metadata. Inspect their retained
+    // originals locally so selecting a soundtrack/model never requires another
+    // upload merely to learn its duration or resource references.
+    const inspect = restored.filter(item => ((item.family === 'audio' || item.family === 'video') && item.metadata?.durationSeconds === undefined)
+      || (item.family === 'model' && item.metadata?.modelResourceUris === undefined));
+    if (inspect.length) {
+      setIsSelecting(true);
+      void Promise.all(inspect.map(async item => ({ id: item.id, metadata: await readPresentationMediaMetadata(item.file, item.family, item.previewUrl) }))).then(facts => {
+        if (generation !== preparationGenerationRef.current) return;
+        const byId = new Map(facts.map(fact => [fact.id, fact.metadata]));
+        setItems(current => current.map(item => byId.has(item.id) ? { ...item, metadata: { ...byId.get(item.id), ...item.metadata,
+          ...(byId.get(item.id)?.durationSeconds !== undefined ? { durationSeconds: byId.get(item.id)?.durationSeconds } : {}),
+          ...(byId.get(item.id)?.modelResourceUris !== undefined ? { modelResourceUris: byId.get(item.id)?.modelResourceUris } : {}),
+        } } : item));
+      }).catch(() => { /* The originals stay available; role validation explains missing preview facts. */ })
+        .finally(() => { if (generation === preparationGenerationRef.current) setIsSelecting(false); });
+    }
   }, []);
   const cover = useMemo(() => items.find((item) => item.isCover) ?? null, [items]);
   const state: MediaPreparationState = error ? 'invalid' : isSelecting ? 'selecting' : items.length === 0 ? 'empty' : capability?.isAvailable ? 'ready' : 'upload-unavailable';
@@ -317,6 +357,8 @@ export function useMediaPreparation() {
     setCoverPage,
     setCoverFrame,
     rename,
+    assignPresentation,
+    setPresentationMetadata,
     releaseOwnership
   };
 }

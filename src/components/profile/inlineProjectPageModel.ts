@@ -2,8 +2,9 @@ import type { Project, ProjectAttachment } from '../../types/domain';
 import type { CataloguePagePosition } from '../../features/profile/cataloguePagePosition';
 import { resolveCataloguePageIndex } from '../../features/profile/cataloguePagePosition';
 import { navigationSwipe } from '../../presentation/mobile/useNavigationSwipe';
+import { readProjectPresentation } from '../../features/publishing/projectPresentation';
 
-export type InlineProjectSlide = CataloguePagePosition & { attachment?: ProjectAttachment };
+export type InlineProjectSlide = CataloguePagePosition & { attachment?: ProjectAttachment; composed?: boolean };
 export type InlineGestureSample = { x: number; y: number; time: number };
 type InlineProjectSource = Pick<Project, 'attachments'> & Partial<Pick<Project, 'cover' | 'coverThumbnail' | 'coverKind' | 'coverPageNumber'>>;
 
@@ -62,6 +63,7 @@ function firstCoverDuplicateKey(project: InlineProjectSource, first?: ProjectAtt
 /** Cover once, followed by ordered real content; reader page ordinals never change. */
 export function inlineProjectSlides(project: InlineProjectSource, documentCounts: Readonly<Record<string, number>> = {}): InlineProjectSlide[] {
   const slides: InlineProjectSlide[] = [{ index: 0, key: 'cover' }];
+  if (readProjectPresentation(project.attachments ?? [])) return [...slides, { index: 1, key: 'project-composition', composed: true }];
   const ordered = [...(project.attachments ?? [])].sort((left, right) => left.order - right.order);
   let imageNumber = 0;
   for (const attachment of ordered) {
@@ -86,6 +88,7 @@ export function inlineProjectSlides(project: InlineProjectSource, documentCounts
 export function normalizeInlineProjectPosition(project: InlineProjectSource, position?: CataloguePagePosition, metadataComplete = false): CataloguePagePosition | undefined {
   if (!metadataComplete || !position || project.attachments === undefined) return position;
   const cover = { index: 0, key: 'cover' };
+  if (readProjectPresentation(project.attachments ?? [])) return position.key === 'cover' ? cover : { index: 1, key: 'project-composition' };
   if (position.key === 'cover' || project.attachments.length === 0) return cover;
   const ordered = [...project.attachments].sort((left, right) => left.order - right.order);
   if (position.key === firstCoverDuplicateKey(project, ordered[0])) return cover;

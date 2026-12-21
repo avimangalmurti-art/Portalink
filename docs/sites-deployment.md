@@ -1,3 +1,7 @@
+## 2026-12-21 — Unified project uploads, release preparation
+
+User authorized publishing the reviewed common upload process for desktop and iPhone testing. Release remains on the existing public Site, preserving current source34987ba2, backend connections, worker/D1, data and separate presentations. The new opt-in attachment metadata needs no SQL migration; old projects keep legacy viewers. Independent review and local feature checks pass. Exact source/open draft PR, full CI, package preservation and publication receipts follow in the handoff.
+
 ## 2026-12-21 — MOBILE global/focused control handoff publication pending
 
 The ongoing mobile fix addresses a second reading-controls controller omitted from earlier fixtures. `useProjectScrollActivity` must release its frame/marker/inert state and defer to the focused viewer, including immersive image/PDF loading gaps; legacy overview/audio/video behavior and desktop remain. The user confirmed both symptoms in a Home Screen app project; Sites 9 is already live and fresh byte checks pass, so publication was not missing. Work continues from `029de53f` in open PR 257 with original repair/publication authorization. Existing Site/audience/environment, worker/D1, Supabase/Auth/Storage and user content are preserved; no SQL, dependency or backend change is included. Verification and exact-source publication receipt will follow.

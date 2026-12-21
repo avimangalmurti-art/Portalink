@@ -5,11 +5,25 @@ import { sourceModule } from './helpers/source-module.mjs';
 
 const navigation = sourceModule('src/presentation/mobile/useNavigationSwipe.ts');
 const position = sourceModule('src/features/profile/cataloguePagePosition.ts');
+const presentationDomain = sourceModule('src/features/publishing/projectPresentation.ts', { './assetTypes': sourceModule('src/features/publishing/assetTypes.ts') });
 const model = sourceModule('src/components/profile/inlineProjectPageModel.ts', {
   '../../presentation/mobile/useNavigationSwipe': navigation, '../../features/profile/cataloguePagePosition': position,
+  '../../features/publishing/projectPresentation': presentationDomain,
 });
 const plain = value => JSON.parse(JSON.stringify(value));
 const file = (id, kind, order, metadata = {}) => ({ id, kind, order, metadata, displayName: id, sourceUrl: `/${id}`, status: 'ready' });
+
+test('role-based mixed uploads expose one composed catalogue view while legacy attachments keep their slides', () => {
+  const plan = { ...presentationDomain.createPresentationPlan('audio', []), mode: 'audio-animated', artworkConfirmed: true };
+  const attachments = presentationDomain.applyProjectPresentation(plan, [
+    { ...file('track', 'audio', 0, { projectRole: 'audio' }), fileName: 'mix.wav', mimeType: 'audio/wav' },
+    { ...file('motion', 'video', 1, { projectRole: 'visual' }), fileName: 'art.mov', mimeType: 'video/quicktime' },
+    { ...file('sources', 'unknown', 2, { projectRole: 'support' }), fileName: 'sources.zip', mimeType: 'application/zip' },
+  ]);
+  const slides = model.inlineProjectSlides({ attachments });
+  assert.deepEqual(plain(slides), [{ index: 0, key: 'cover' }, { index: 1, key: 'project-composition', composed: true }]);
+  assert.deepEqual(plain(model.normalizeInlineProjectPosition({ attachments }, { index: 2, key: 'motion:media', attachmentId: 'motion' }, true)), { index: 1, key: 'project-composition' });
+});
 
 test('slides use the existing cover then real ordered attachments and real PDF pages without mutating input', () => {
   const image = file('image', 'image', 0), video = file('video', 'video', 2), pdf = file('pdf', 'document', 1, { pageCount: 3 });
@@ -216,6 +230,8 @@ function inlineRendererFixture({ active = true, width = 388, attachments, select
     '../../presentation/usePresentation': { usePresentation: () => presentation },
     '../media/ImageAttachment': { ImagePage: noop }, '../media/AttachmentRenderer': { AttachmentRenderer: noop },
     '../../features/media/audioVisual': { getAudioVisual: () => undefined },
+    '../../features/publishing/projectPresentation': presentationDomain,
+    '../media/UnifiedProjectContent': { UnifiedProjectContent: noop },
     '../ui/StateViews': { ErrorState: noop },
     '../../utils/projectContinuity': { getProjectContinuityArtwork: () => undefined, projectContinuityStyle: () => ({}) },
     './inlineProjectPageModel': model,

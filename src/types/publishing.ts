@@ -1,4 +1,5 @@
 import type { Id, ProjectAttachment, ProjectCoverFrame, ProjectMediaKind } from './domain';
+import type { ProjectPresentationPlan } from './projectPresentation';
 
 /**
  * Publishing domain models.
@@ -306,6 +307,10 @@ export class ProcessingServiceError extends Error {
 /* ── Draft ──────────────────────────────────────────────────────────────── */
 
 export type DraftMetadata = {
+  /** Optional on old drafts; unified publishing requires an explicit choice. */
+  presentation?: ProjectPresentationPlan;
+  /** Local recovery of the unified journey; not a second server draft. */
+  unifiedStage?: 'files' | 'type' | 'roles' | 'details' | 'review';
   madeOn?: string;
   accessLevel?: 'private' | 'public' | 'citable';
   /** Optional creator-entered tags; device drafts preserve the editable text. */

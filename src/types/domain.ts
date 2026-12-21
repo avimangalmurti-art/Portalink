@@ -11,6 +11,7 @@
 import type { AssetProcessingState } from './publishing';
 import type { ProjectRelevance } from './discovery';
 import type { ImagePosition } from './imageCrop';
+import type { ProjectFileRole, ProjectPresentationPlan } from './projectPresentation';
 export type Id = string;
 
 /* ── People ─────────────────────────────────────────────────────────────── */
@@ -239,6 +240,13 @@ export type ProjectAttachment = {
   order: number;
   /** Only what the renderer needs and the file actually told us. */
   metadata?: {
+    /** Explicit opt-in presentation; absence preserves the legacy viewer. */
+    projectPresentation?: ProjectPresentationPlan;
+    projectRole?: ProjectFileRole;
+    /** Creator-reviewed relative path used by an uploaded model resource. */
+    relativePath?: string;
+    /** Resource references actually read from a GLTF/GLB upload. */
+    modelResourceUris?: string[];
     /** Verified browser-playable copy; the original source/storage fields stay intact. */
     playbackVideo?: {
       storagePath: string;

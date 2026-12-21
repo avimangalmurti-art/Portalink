@@ -1,16 +1,11 @@
-import { ProjectCitationFields } from '../citations/ProjectCitationFields';
 import React, { useEffect, useRef, useState } from 'react';
 import { AlertCircleIcon, InfoIcon } from 'lucide-react';
 import { ProjectFormDialog, ProjectFormScreen, ProjectDiscardConfirmation } from '../../components/publishing/ProjectFormDialog';
-import { ProfileField } from '../../components/profile/ProfileField';
-import { MediaPicker } from '../../components/publishing/MediaPicker';
-import { CoverFilmstrip } from '../../components/publishing/CoverFilmstrip';
 import { Button } from '../../components/ui/Button';
 import { ErrorState, LoadingState } from '../../components/ui/StateViews';
 import { usePublishProject } from './usePublishProject';
-import { TITLE_MAX_LENGTH } from './validation';
 import { usePresentation } from '../../presentation/usePresentation';
-import { MobilePublishFlow } from './MobilePublishFlow';
+import { UnifiedPublishFlow } from './UnifiedPublishFlow';
 import type { ProjectDraft, PublishResult } from '../../types/publishing';
 
 /**
@@ -44,14 +39,11 @@ export function PublishProjectDialog({
 }: PublishProjectDialogProps) {
   const isMobile = usePresentation() === 'mobile';
   const onboarding = Boolean(initialMetadata);
-  const guided = isMobile || Boolean(firstProject) || onboarding;
   const PublishFrame = isMobile ? ProjectFormScreen : ProjectFormDialog;
   const publishFlow = usePublishProject(profileId, categoryId, isOpen, categoryLabel, isMobile, false, firstProject?.madeIn, { persist: true, resume: resumeDraft, initialMetadata, awaitProfile: isMobile });
   const isReviewing = publishFlow.hasCommittedProject || publishFlow.step === 'preview';
-  const isEditingDetails = publishFlow.firstProjectStage === 'details';
-  const isMobileFiles = isMobile && !isReviewing && !isEditingDetails;
-  const mobileTitle = isReviewing ? 'Review project' : isEditingDetails ? onboarding ? 'Project details' : 'New project' : 'Files & cover';
-  const firstFieldRef = useRef<HTMLInputElement>(null);
+  const isMobileFiles = isMobile && !isReviewing && publishFlow.unifiedStage === 'files';
+  const mobileTitle = isReviewing ? 'Review project' : 'New project';
   const errorRef = useRef<HTMLDivElement>(null);
   const uploadErrorRef = useRef<HTMLDivElement>(null);
   const announcedProjectRef = useRef<string | null>(null);
@@ -143,15 +135,7 @@ export function PublishProjectDialog({
     if (step !== 'done' && !await publishFlow.discard()) { setIsConfirmingDiscard(true); return; }
     if (publishFlow.isOpeningCurrent?.() !== false) onClose();
   }
-  const {
-    metadata,
-    fieldErrors,
-    setField
-  } = publishFlow;
-  const publishHint = !metadata.title.trim() ? 'Add a title to publish.'
-    : metadata.title.trim().length > TITLE_MAX_LENGTH ? `Keep the title within ${TITLE_MAX_LENGTH} characters.`
-    : !media.items.length ? 'Add a file to publish.'
-    : publishFlow.upload.isBusy ? 'Wait for your files to finish uploading.' : null;
+  const { metadata } = publishFlow;
   const notices = <>
               {publishFlow.isDirty && (!isMobileFiles || publishFlow.localDraftStatus === 'error') && <div className="mobile-draft-status" data-upload-draft-status="" data-presentation={isMobile ? 'mobile' : 'web'}>
                 <span role="status" aria-live="polite">{publishFlow.localDraftStatus === 'error' ? 'Not saved on this device' : publishFlow.localDraftStatus === 'saved' ? 'Saved on this device' : 'Saving on this device…'}</span>
@@ -201,45 +185,7 @@ export function PublishProjectDialog({
               {removingLocalCopy && <Button type="button" variant="secondary" size="lg" onClick={()=>setIsConfirmingDiscard(true)}>Remove saved copy</Button>}
             </div> : (!publishFlow.draft && !firstProject) || publishFlow.restoringDraft ? <div className="project-form-content scrollbar-slim">
               <LoadingState label="Starting a draft" />
-            </div> : guided ? <MobilePublishFlow onboarding={onboarding} closing={isClosing} detailsFirst={Boolean(initialMetadata) || Boolean(isMobile && resumeDraft && metadata.title.trim())} flow={publishFlow} editingStep={isEditingDetails ? 'details' : 'files'} onEditingStepChange={publishFlow.setFirstProjectStage} firstProject={Boolean(firstProject)} categoryLabel={categoryLabel} notices={notices} /> : <form onSubmit={(event) => {
-          event.preventDefault();
-          if (publishFlow.canPublish && !publishFlow.isSavingDraft) {
-            void publishFlow.publish.run();
-          }
-        }} noValidate aria-describedby={publishHint ? 'publish-hint' : undefined} data-mobile-publish={isMobile || undefined} data-web-publish={!isMobile || undefined} className="project-form-content scrollbar-slim">
-              {notices}
-
-              {/* One portrait-oriented reading order at every viewport size:
-               files first, followed by every public detail and the action. */}
-              <div className="project-form-fields">
-                  {/* The picker receives transport state and callbacks only. It
-                 knows nothing about storage. */}
-                  <MediaPicker compact={isMobile} media={media} upload={publishFlow.upload} disabled={isPublishing || publishFlow.isSavingDraft || publishFlow.hasCommittedProject} />
-                  <CoverFilmstrip compact={isMobile} media={media} disabled={isPublishing || publishFlow.isSavingDraft || publishFlow.hasCommittedProject || publishFlow.upload.isBusy || publishFlow.upload.phase === 'uploaded'} />
-                  <section className="project-form-details" aria-labelledby="publish-details-label">
-                    <h3 id="publish-details-label" className={isMobile ? 'sr-only' : 'text-[13px] font-semibold text-[var(--text-primary)]'}>Project details</h3>
-                    {/* Everything a visitor will see is entered here. Nothing is
-                   pre-filled or derived, so no public metadata is invented
-                   on the creator's behalf. */}
-                    <ProfileField ref={firstFieldRef} id="publish-title" label="Title" required value={metadata.title} maxLength={TITLE_MAX_LENGTH} placeholder="Project title" error={fieldErrors.title} disabled={isPublishing || publishFlow.isSavingDraft || publishFlow.hasCommittedProject} onChange={(value) => setField('title', value)} />
-                     <ProfileField id="publish-summary" label="Description" formatting={isMobile} optional optionalParentheses multiline value={metadata.summary} placeholder="Describe the work" error={fieldErrors.summary} disabled={isPublishing || publishFlow.isSavingDraft || publishFlow.hasCommittedProject} onChange={(value) => setField('summary', value)} />
-                    <ProjectCitationFields metadata={metadata} disabled={isPublishing || publishFlow.hasCommittedProject} onChange={publishFlow.setCitationFields}/>
-                    {isMobile ? <ProfileField id="publish-location" label="Location" optional value={publishFlow.location} maxLength={80} placeholder="City or place" disabled={isPublishing || publishFlow.isSavingDraft || publishFlow.hasCommittedProject} onChange={publishFlow.setLocation} /> : publishFlow.inferredRelevance.contentGeography ? <div className="rounded-[9px] border border-[var(--hairline)] px-3 py-2 text-[11px] leading-relaxed text-[var(--text-secondary)]">
-                        <p>Project relevance: <strong className="font-semibold text-[var(--text-primary)]">{publishFlow.inferredRelevance.contentGeography.label}</strong>. This describes the work; Portalink city pages use the city chosen on your profile.</p>
-                        <button type="button" disabled={publishFlow.hasCommittedProject} onClick={() => publishFlow.setIgnoreInferredLocation(!publishFlow.ignoreInferredLocation)} className="mt-1 font-semibold text-[var(--accent-text)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">
-                          {publishFlow.ignoreInferredLocation ? 'Use the place mentioned in the project' : 'This project is not location-specific'}
-                        </button>
-                      </div> : null}
-                  </section>
-                </div>
-
-              <div className="project-form-actions flex flex-col items-end gap-1.5">
-                {publishHint ? <p id="publish-hint" role="status" className={isMobile ? 'w-full text-[13px] text-[var(--text-secondary)]' : 'text-[12px] text-[var(--text-secondary)]'}>{publishHint}</p> : null}
-                <Button type="submit" variant="primary" size="lg" isLoading={isPublishing} disabled={!publishFlow.canPublish || publishFlow.isSavingDraft}>
-                  {isPublishing ? 'Publishing…' : publishFlow.hasCommittedProject ? 'Finish saving details' : 'Publish'}
-                </Button>
-              </div>
-            </form>}
+            </div> : <UnifiedPublishFlow flow={publishFlow} categoryLabel={categoryLabel} notices={notices} closing={isClosing} />}
 
           {/* Keep the prototype warning truthful without showing it in a
            configured deployment where projects and files are persisted. */}

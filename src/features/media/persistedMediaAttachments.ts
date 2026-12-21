@@ -43,6 +43,12 @@ export function attachmentsFromPersistedMedia(prepared: PreparedMedia[], persist
       metadata: item.metadata || stored.metadata ? {
         ...item.metadata,
         ...stored.metadata,
+        // These are creator-reviewed roles and original relative resource names;
+        // an earlier upload checkpoint must never replace a later decision.
+        ...(item.metadata?.projectPresentation ? { projectPresentation: item.metadata.projectPresentation } : {}),
+        ...(item.metadata?.projectRole !== undefined ? { projectRole: item.metadata.projectRole } : {}),
+        ...(item.metadata?.relativePath !== undefined ? { relativePath: item.metadata.relativePath } : {}),
+        ...(item.metadata?.modelResourceUris !== undefined ? { modelResourceUris: item.metadata.modelResourceUris } : {}),
       } : undefined
     };
   }).filter((attachment): attachment is PersistedAttachment => attachment !== null).map((attachment, index) => ({

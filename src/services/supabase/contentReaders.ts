@@ -1,5 +1,6 @@
 import { readEmployerFields } from '../../features/employer/employer';
 import { readCreationDetails } from '../../features/publishing/firstProject';
+import { normalizeProjectResourcePath, readModelResourceUris, readPresentationPlan, readProjectFileRole } from '../../features/publishing/projectPresentation';
 import { readThenNow, readJourneyCaption } from '../../features/journey/journey';
 import { readVideoPlayback } from '../../features/media/videoPlayback';
 import { resolveStoredMediaKind } from '../../features/publishing/assetTypes';
@@ -153,6 +154,10 @@ function renderedPagePaths(value: unknown): string[] {
 function asMetadata(value: unknown, urls: Map<string, string>): ProjectAttachment['metadata'] {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
   const candidate = value as {
+    projectPresentation?: unknown;
+    projectRole?: unknown;
+    relativePath?: unknown;
+    modelResourceUris?: unknown;
     multipart?: unknown;
     durationSeconds?: unknown;
     pageCount?: unknown;
@@ -166,6 +171,14 @@ function asMetadata(value: unknown, urls: Map<string, string>): ProjectAttachmen
     renderedPages?: unknown;
   };
   const metadata: NonNullable<ProjectAttachment['metadata']> = {};
+  const presentation = candidate.projectPresentation === undefined ? null : readPresentationPlan(candidate.projectPresentation);
+  if (presentation) metadata.projectPresentation = presentation;
+  const role = candidate.projectRole === undefined ? null : readProjectFileRole(candidate.projectRole);
+  if (role) metadata.projectRole = role;
+  const relativePath = candidate.relativePath === undefined ? null : normalizeProjectResourcePath(candidate.relativePath);
+  if (relativePath) metadata.relativePath = relativePath;
+  const modelResourceUris = candidate.modelResourceUris === undefined ? null : readModelResourceUris(candidate.modelResourceUris);
+  if (modelResourceUris) metadata.modelResourceUris = modelResourceUris;
   const multipart = readMultipartSpec(candidate.multipart);
   if (multipart) metadata.multipart = multipart;
   if (typeof candidate.durationSeconds === 'number') metadata.durationSeconds = candidate.durationSeconds;

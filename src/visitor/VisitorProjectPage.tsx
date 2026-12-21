@@ -3,6 +3,7 @@ import { ChevronLeftIcon, ListIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, Searc
 import type { Profile, Project } from '../types/domain';
 import { usePresentation } from '../presentation/usePresentation';
 import { ProjectMediaViewer } from '../components/media/ProjectMediaViewer';
+import { presentationSupportsPages, projectPresentationPageCount } from '../features/projects/projectPresentationPages';
 import { ProjectPagesPerRowControl } from '../components/media/ProjectPagesPerRowControl';
 import { useResizablePanelWidth } from '../components/ui/ResizablePanelHandle';
 import { useAssetProcessing } from '../features/media/useAssetProcessing';
@@ -71,6 +72,8 @@ export function VisitorProjectPage({ profile, project, categoryId, loading = fal
   const processing = useAssetProcessing([]);
   const rail = useResizablePanelWidth({ id: 'shared-project-details-standard', defaultWidth: panelLayoutDefaults.sharedDetails, minWidth: 240, maxWidth: 440, viewportReserve: 420 });
   const pageCount = useMemo(() => {
+    const composedCount = projectPresentationPageCount(attachments, id => Math.max(processing.statuses[id]?.pageCount ?? 0, resolvedCounts[id] ?? 0));
+    if (composedCount !== undefined) return composedCount;
     if (pendingProject) {
       const count = pendingProject.pageCount;
       return typeof count === 'number' && Number.isFinite(count) && count > 0 ? count : null;
@@ -115,7 +118,7 @@ export function VisitorProjectPage({ profile, project, categoryId, loading = fal
           <InterfaceIcon icon={indexExpanded ? PanelLeftCloseIcon : PanelLeftOpenIcon} mirroredInRtl />
         </button>
         {indexExpanded && !selectedProjectId && <span aria-hidden="true" className="min-w-0 flex-1" />}
-        {indexExpanded && selectedProjectId && <ProjectPagesPerRowControl value={pagesPerRow} onChange={setPagesPerRow} />}
+        {indexExpanded && selectedProjectId && presentationSupportsPages(attachments) && <ProjectPagesPerRowControl value={pagesPerRow} onChange={setPagesPerRow} />}
         {indexExpanded && selectedProjectId && <button data-project-owner-profile="" data-ui-control="icon" data-control-size="md" data-control-variant="ghost" type="button"
           className="side-panel-header-control side-panel-header-icon" onClick={onBackToProfile}
           aria-label={`Open ${profile.name}'s profile`} title={`Open ${profile.name}'s profile`}>
