@@ -8,6 +8,8 @@ import { motionMs } from '../../presentation/motion/motion';
 import { ImagePage } from '../media/ImageAttachment';
 import { AttachmentRenderer } from '../media/AttachmentRenderer';
 import { getAudioVisual } from '../../features/media/audioVisual';
+import { readProjectPresentation } from '../../features/publishing/projectPresentation';
+import { UnifiedProjectContent } from '../media/UnifiedProjectContent';
 import { ErrorState } from '../ui/StateViews';
 import { getProjectContinuityArtwork, projectContinuityStyle } from '../../utils/projectContinuity';
 import { inlineDocumentCount, inlineDocumentCountKey, inlineDotLimit, inlineDotWindow, inlineKeyboardPage, inlinePositionMatches, inlineProjectSlides, type InlineProjectSlide } from './inlineProjectPageModel';
@@ -36,7 +38,7 @@ function slidePosition(slide: InlineProjectSlide): CataloguePagePosition {
 }
 
 function interactiveSlide(slide: InlineProjectSlide): boolean {
-  return Boolean(slide.attachment && slide.attachment.kind !== 'image' && slide.attachment.kind !== 'document');
+  return Boolean(slide.composed || slide.attachment && slide.attachment.kind !== 'image' && slide.attachment.kind !== 'document');
 }
 
 function slideArtwork(project: Project, slide: InlineProjectSlide): string | undefined {
@@ -47,7 +49,7 @@ function slideArtwork(project: Project, slide: InlineProjectSlide): string | und
 }
 
 function slideDescription(project: Project, slide: InlineProjectSlide, total: number): string {
-  const description = !slide.attachment ? 'Cover' : slide.attachment.kind === 'document'
+  const description = slide.composed ? 'Project view' : !slide.attachment ? 'Cover' : slide.attachment.kind === 'document'
     ? `${slide.attachment.displayName}, page ${slide.page}` : slide.attachment.displayName;
   return `${description}. Slide ${slide.index + 1} of ${total} in ${project.title}.`;
 }
@@ -57,6 +59,8 @@ function InlineAttachmentPage({ project, slide, current, active, onCount }: {
   project: Project; slide: InlineProjectSlide; current: boolean; active: boolean; onCount: (attachment: ProjectAttachment, count: number) => void;
 }) {
   const isMobile = usePresentation() === 'mobile';
+  if (slide.composed) return current ? <UnifiedProjectContent projectId={project.id} attachments={project.attachments ?? []}
+    title={project.title} active={active} compact preview showFiles={false} /> : null;
   const attachment = slide.attachment;
   if (!attachment) return null;
   if (attachment.kind === 'image') return <ol className="inline-project-image-list" data-inline-photo=""><ImagePage
@@ -92,7 +96,7 @@ export function InlineProjectPages({ project, active, cover, position, onSelect,
   const [announcement, setAnnouncement] = useState('');
   const slides = useMemo(() => inlineProjectSlides(metadataComplete ? project : {}, documentCounts), [project, documentCounts, metadataComplete]);
   const keys = slides.map(slide => slide.key);
-  const unknownDocuments = (metadataComplete ? project.attachments ?? [] : []).filter(attachment => attachment.kind === 'document' && attachment.sourceUrl
+  const unknownDocuments = (metadataComplete && !readProjectPresentation(project.attachments ?? []) ? project.attachments ?? [] : []).filter(attachment => attachment.kind === 'document' && attachment.sourceUrl
     && inlineDocumentCount(attachment, documentCounts[inlineDocumentCountKey(attachment)]) === undefined);
   const unresolved = !metadataComplete || unknownDocuments.length > 0;
   const selected = unresolved && position && !keys.includes(position.key) ? 0 : resolveCataloguePageIndex(keys, position);
@@ -168,7 +172,7 @@ export function InlineProjectPages({ project, active, cover, position, onSelect,
       {slides.filter(slide => Math.abs(slide.index - selected) <= 1).map(slide => {
         const current = slide.index === selected;
         const interactive = interactiveSlide(slide);
-        const content = slide.attachment ? <InlineAttachmentPage project={project} slide={slide} current={current} active={active && current} onCount={onCount} /> : cover;
+        const content = slide.attachment || slide.composed ? <InlineAttachmentPage project={project} slide={slide} current={current} active={active && current} onCount={onCount} /> : cover;
         const openProps = { 'data-inline-project-open': '', 'data-preview-open': current ? '' : undefined, 'data-project-continuity-surface': '',
           'data-project-continuity-id': project.id, 'data-project-continuity-owner': ownerId, 'data-project-continuity-artwork': slideArtwork(project, slide),
           style: projectContinuityStyle(project.id), 'aria-label': label, tabIndex: active && current ? 0 : -1,

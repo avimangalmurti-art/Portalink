@@ -1,0 +1,88 @@
+/* Shared authoring rules; the surrounding WEB and MOBILE layouts stay distinct. */
+.unified-publish-flow[data-unified-upload] { min-width:0; min-height:0; margin:0; overflow:hidden; gap:0; }
+.unified-publish-flow * { box-sizing:border-box; }
+.unified-upload-body { min-width:0; min-height:0; overflow:auto; overscroll-behavior:contain; display:flex; flex-direction:column; gap:22px; }
+.unified-upload-body > * { flex-shrink:0; }
+.unified-upload-heading { display:grid; gap:8px; }
+.unified-upload-heading > span { color:var(--text-secondary); font-size:12px; }
+.unified-upload-heading h2 { color:var(--text-primary); font-size:22px; line-height:1.25; font-weight:600; margin:0; }
+.unified-upload-heading p,.unified-upload-cover > p,.unified-upload-note,.unified-upload-settings > p { color:var(--text-secondary); font-size:13px; line-height:1.55; margin:0; }
+.unified-upload-progress ol { display:flex; list-style:none; padding:0; margin:0; }
+.unified-upload-progress li { min-width:0; }
+.unified-upload-progress button { display:flex; gap:10px; align-items:center; width:100%; text-align:left; color:var(--text-secondary); border-radius:10px; }
+.unified-upload-progress [aria-current='step'] button { background:var(--navigation-surface); color:var(--accent-text); font-weight:600; }
+.unified-upload-progress button:disabled { cursor:default; }
+.unified-upload-progress button:focus-visible,.unified-upload-types input:focus-visible { outline:2px solid var(--focus-ring); outline-offset:3px; }
+.unified-upload-step-mark { width:24px; height:24px; display:grid; place-items:center; flex-shrink:0; border:1px solid var(--hairline-strong); border-radius:50%; font-size:12px; font-variant-numeric:tabular-nums; }
+.unified-upload-process-note { font-size:12px; line-height:1.5; color:var(--text-secondary); margin:18px 12px 0; }
+.unified-upload-types { min-width:0; padding:0; border:0; margin:0; display:grid; gap:10px; }
+.unified-upload-type { display:flex; align-items:flex-start; gap:12px; padding:16px; border:1px solid var(--hairline-strong); border-radius:12px; cursor:pointer; }
+.unified-upload-type[data-selected] { border-color:var(--accent-text); background:var(--navigation-surface); }
+.unified-upload-type input { flex-shrink:0; accent-color:var(--accent-text); margin:4px 0 0; }
+.unified-upload-type > span { display:flex; flex-wrap:wrap; gap:4px 10px; min-width:0; }
+.unified-upload-type strong { color:var(--text-primary); font-size:14px; font-weight:600; }
+.unified-upload-type small { color:var(--accent-text); font-size:11px; align-self:center; }
+.unified-upload-type > span > span { flex-basis:100%; color:var(--text-secondary); font-size:13px; line-height:1.5; }
+.unified-upload-field { display:grid; gap:6px; min-width:0; font-size:12px; line-height:1.4; color:var(--text-secondary); }
+.unified-upload-field :is(input,select) { width:100%; min-width:0; min-height:42px; padding:9px 12px; color:var(--text-primary); background:var(--input-surface,var(--surface-canvas)); border:1px solid var(--hairline-strong); border-radius:9px; font:inherit; font-size:14px; }
+.unified-upload-field :is(input,select):focus-visible { outline:2px solid var(--focus-ring); outline-offset:2px; }
+.unified-upload-field :is(input,select):disabled { opacity:.55; }
+.unified-upload-field input[readonly] { color:var(--text-secondary); }
+.unified-upload-role-list { list-style:none; margin:0; padding:0; display:grid; gap:0; border-top:1px solid var(--hairline); }
+.unified-upload-role-row { min-width:0; display:grid; gap:14px; padding:18px 0; border-bottom:1px solid var(--hairline); }
+.unified-upload-file-identity { display:flex; gap:10px; align-items:center; min-width:0; }
+.unified-upload-file-identity > svg { flex-shrink:0; color:var(--text-secondary); }
+.unified-upload-file-identity > div { min-width:0; display:grid; gap:3px; }
+.unified-upload-file-identity strong { font-size:14px; font-weight:500; overflow-wrap:anywhere; }
+.unified-upload-file-identity span { font-size:12px; line-height:1.4; color:var(--text-secondary); }
+.unified-upload-file-controls { display:grid; grid-template-columns:minmax(140px,1fr) minmax(0,1.2fr) auto; align-items:end; gap:12px; }
+.unified-upload-order { display:flex; gap:4px; }
+.unified-upload-settings { display:grid; gap:16px; }
+.unified-upload-settings > label:not(.unified-upload-field) { display:flex; gap:10px; align-items:flex-start; color:var(--text-primary); font-size:13px; line-height:1.5; }
+.unified-upload-settings input[type='checkbox'] { margin-top:3px; flex-shrink:0; accent-color:var(--accent-text); }
+.unified-upload-resource-refs { padding:12px; background:var(--navigation-surface); border-radius:8px; font-size:12px; color:var(--text-secondary); overflow-wrap:anywhere; }
+.unified-upload-resource-refs ul { padding-left:18px; margin:6px 0 0; }
+.unified-upload-error { color:var(--status-danger); font-size:13px; line-height:1.5; margin:0; }
+.unified-upload-error ul { padding-left:18px; margin:0; }
+.unified-upload-cover { display:grid; gap:10px; }
+.unified-upload-cover h3 { margin:0; font-size:15px; font-weight:600; }
+.unified-upload-review-actions { display:flex; justify-content:flex-end; gap:8px; flex-wrap:wrap; }
+.unified-upload-actions { display:grid; align-content:center; gap:8px; border-top:1px solid var(--hairline); background:var(--surface-canvas); }
+.unified-upload-actions > div { display:flex; justify-content:space-between; gap:12px; }
+.unified-upload-actions > p { color:var(--text-secondary); font-size:12px; margin:0; }
+.unified-upload-body .project-form-media { flex:0 0 auto; }
+.unified-publish-flow[data-unified-upload] .unified-upload-body .project-media-selection { flex:0 0 auto; height:auto; min-height:0; overflow:visible; }
+.unified-publish-flow[data-unified-upload] .unified-upload-body .project-media-selection .project-media-list { flex:none; height:auto; min-height:0; max-height:none; overflow:visible; }
+.unified-upload-body .project-media-dropzone { min-height:180px; }
+
+/* WEB uses a persistent step list beside the active authoring screen. */
+#root .codex-shell[data-presentation='web'] [data-project-creation] > .unified-publish-flow[data-unified-upload] { display:grid; grid-template-columns:180px minmax(0,1fr); grid-template-rows:minmax(0,1fr) auto; width:100%; max-width:1100px; padding:20px 28px 0; margin-inline:auto; flex:1; }
+.unified-publish-flow[data-presentation='web'] .unified-upload-progress { grid-column:1; grid-row:1/3; border-right:1px solid var(--hairline); padding:0 16px 20px 0; }
+.unified-publish-flow[data-presentation='web'] .unified-upload-progress ol { flex-direction:column; gap:8px; }
+.unified-publish-flow[data-presentation='web'] .unified-upload-progress button { min-height:48px; padding:10px 12px; font-size:13px; }
+.unified-publish-flow[data-presentation='web'] .unified-upload-body { grid-column:2; grid-row:1; padding:0 8px 28px 32px; }
+.unified-publish-flow[data-presentation='web'] .unified-upload-actions { grid-column:2; grid-row:2; padding:16px 8px 20px 32px; }
+
+/* MOBILE keeps the current stage compact and form actions within thumb reach. */
+#root .codex-shell[data-presentation='mobile'] [data-project-creation] > .unified-publish-flow[data-unified-upload] { display:flex; flex-direction:column; flex:1; width:100%; max-width:none; margin:0; padding:0; }
+.unified-publish-flow[data-presentation='mobile'] .unified-upload-progress { flex:0 0 auto; padding:0 16px 12px; }
+.unified-publish-flow[data-presentation='mobile'] .unified-upload-progress ol { gap:8px; justify-content:space-between; }
+.unified-publish-flow[data-presentation='mobile'] .unified-upload-progress button { min-width:44px; min-height:44px; justify-content:center; padding:4px; }
+.unified-publish-flow[data-presentation='mobile'] .unified-upload-progress button > span:last-child { display:none; }
+.unified-publish-flow[data-presentation='mobile'] .unified-upload-step-mark { width:30px; height:30px; }
+.unified-publish-flow[data-presentation='mobile'] .unified-upload-body { flex:1; gap:20px; padding:4px 20px 24px; }
+.unified-publish-flow[data-presentation='mobile'] .unified-upload-heading h2 { font-size:21px; }
+.unified-publish-flow[data-presentation='mobile'] .unified-upload-file-controls { grid-template-columns:minmax(0,1fr) auto; }
+.unified-publish-flow[data-presentation='mobile'] .unified-upload-file-controls > label:first-child { grid-column:1/-1; }
+.unified-publish-flow[data-presentation='mobile'] .unified-upload-type { padding:16px 12px; }
+.unified-publish-flow[data-presentation='mobile'] .unified-upload-field :is(input,select) { min-height:44px; font-size:16px; }
+.unified-publish-flow[data-presentation='mobile'] .unified-upload-order button { min-width:44px; min-height:44px; }
+/* ProjectFormScreen owns the bottom safe-area inset around this footer. */
+.unified-publish-flow[data-presentation='mobile'] .unified-upload-actions { flex:0 0 auto; padding:12px 20px; }
+.unified-publish-flow[data-presentation='mobile'] .unified-upload-actions > div > button:last-child { flex:1; }
+.unified-publish-flow[data-presentation='mobile'] .unified-upload-settings > label:not(.unified-upload-field) { min-height:44px; padding-block:8px; }
+
+@media (max-width:850px) {
+  .unified-publish-flow[data-presentation='web'] .unified-upload-file-controls { grid-template-columns:minmax(0,1fr) auto; }
+  .unified-publish-flow[data-presentation='web'] .unified-upload-file-controls > label:first-child { grid-column:1/-1; }
+}

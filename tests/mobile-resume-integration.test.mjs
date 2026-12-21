@@ -343,14 +343,16 @@ test('actual bootstrap leaves explicit incoming links, welcome/Auth actions, gue
   }
 });
 
-function initialDocumentMode(destination, remembered) {
+function initialDocumentMode(destination, remembered, { customPresentation = false } = {}) {
   const source = ts.createSourceFile('ProjectMediaViewer.tsx', readFileSync(new URL('../src/components/media/ProjectMediaViewer.tsx', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const component = source.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'ProjectMediaViewer');
   const names = ['mediaQuery', 'deepLinkedAttachmentId', 'singlePageNumber', 'explicitPageLink', 'isSavedSinglePage', 'isVerticalReading'];
   const declarations = component.body.statements.filter(ts.isVariableStatement).flatMap(statement => [...statement.declarationList.declarations]);
   const code = names.map(name => 'const ' + declarations.find(item => item.name.getText(source) === name).getText(source) + ';').join('\n');
   const attachment = { id: 'pdf', kind: 'document' };
-  const context = { active: attachment, selected: attachment, attachments: [attachment], isMobileViewer: true, window: { location: { search: new URL(destination, 'https://portalinknetworks.com').search } }, URLSearchParams };
+  // The existing resume scenarios are legacy page readers. Composed projects
+  // explicitly opt out of their vertical-reading initialization.
+  const context = { active: attachment, selected: attachment, attachments: [attachment], isMobileViewer: true, customPresentation, window: { location: { search: new URL(destination, 'https://portalinknetworks.com').search } }, URLSearchParams };
   const vertical = vm.runInNewContext(code + '\nisVerticalReading;', context);
   const documentSource = ts.createSourceFile('DocumentAttachment.tsx', readFileSync(new URL('../src/components/media/DocumentAttachment.tsx', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const deepLink = documentSource.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'deepLinkedDocumentPage').getText(documentSource);
@@ -361,6 +363,11 @@ function initialDocumentMode(destination, remembered) {
   const focused = vm.runInNewContext(output, { ...context, verticalReading: vertical, attachment: { id: 'pdf' }, readViewerMemory: () => remembered, memoryKey: 'workspace:document:project:pdf:rendered', readingMode: false });
   return { vertical, focused };
 }
+
+test('a composed project does not initialize the vertical page reader for a PDF preview', () => {
+  assert.equal(initialDocumentMode(project, { focusedPageNumber: 6 }).vertical, true);
+  assert.equal(initialDocumentMode(project, { focusedPageNumber: 6 }, { customPresentation: true }).vertical, false);
+});
 
 test('plain-project cold resume preserves actual focused reader initialization after the URL originally had no page query', () => {
   const d = device(), r = runtime(d), core = r.load('src/presentation/mobile/mobileResumeState.ts');

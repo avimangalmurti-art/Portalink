@@ -6,6 +6,7 @@ import ts from 'typescript';
 import { Upload as TusUpload } from 'tus-js-client';
 import * as core from '../public/portalink-media-core.js';
 import { sourceModule } from './helpers/source-module.mjs';
+import { presentationAssetTypes, projectPresentation } from './helpers/project-presentation.mjs';
 
 const endpoint = 'https://test.storage.supabase.co/storage/v1/upload/resumable';
 const tick = async () => { for (let i = 0; i < 16; i++) await new Promise(setImmediate); };
@@ -429,6 +430,8 @@ test('publishing recovery stays latched when a caller changes its opt-in during 
     '../../hooks/useAsyncAction': { useAsyncAction: run => ({ run, status: 'idle', isLoading: false }) },
     './useMediaPreparation': { useMediaPreparation: () => media }, './useMediaUpload': { useMediaUpload: (_cap, options) => { uploadOptions.push(options); return upload; } },
     './validation': { validateTitle: () => null }, '../../domain/discovery/ranking': { deriveProjectRelevance: () => ({}) },
+    './projectPresentation': projectPresentation,
+    '../media/persistedMediaAttachments': sourceModule('src/features/media/persistedMediaAttachments.ts', { '../publishing/assetTypes': presentationAssetTypes }),
     '../../presentation/usePresentation': { usePresentation: () => presentation },
   }, { structuredClone, window: { addEventListener() {}, removeEventListener() {} }, document: { visibilityState: 'visible', addEventListener() {}, removeEventListener() {} } });
   const render = () => {

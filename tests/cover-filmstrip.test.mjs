@@ -212,3 +212,34 @@ test('touch crop instructions reach the editable thumbnail and help while the sh
   assert.equal(walk(strip).find(node=>node.props.id==='cover-crop-help').props.children,instructions??'Drag or use arrow keys to reposition the selected cover. Scroll to zoom.');
  }
 });
+
+test('role-based catalogue cover copy is opt-in and never changes legacy artwork guidance or file roles', () => {
+  const source = read('components/publishing/CoverFilmstrip.tsx'), exports = {};
+  const react = { ...React, useState: value => [value, () => undefined], useRef: value => ({ current: value }), useEffect() {} };
+  vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true } }).outputText, { exports, require(name) {
+    if (name === 'react') return react;
+    if (name.endsWith('/assetTypes')) return { canBeCover: family => family === 'video' };
+    if (name.endsWith('/coverFrame')) return { normalizeProjectCoverFrame: frame => ({ x: .5, y: .5, zoom: 1, ...frame }) };
+    return new Proxy({}, { get: (_, key) => key });
+  } });
+  const walk = node => React.isValidElement(node) ? [node, ...React.Children.toArray(node.props.children).flatMap(walk)] : [];
+  const media = { items: [
+    { id: 'audio', family: 'audio', isCover: false, metadata: { projectRole: 'audio' } },
+    { id: 'video', family: 'video', isCover: true, displayTitle: 'Artwork', metadata: { projectRole: 'visual' } },
+  ] };
+  const before = JSON.stringify(media);
+  for (const roleBasedPresentation of [undefined, false, true]) {
+    const props = { media, disabled: false, ...(roleBasedPresentation === undefined ? {} : { roleBasedPresentation }) };
+    const nodes = walk(exports.CoverFilmstrip(props));
+    if (roleBasedPresentation) {
+      assert.equal(nodes.find(node => node.props['data-audio-visual-hint'] !== undefined), undefined);
+      assert.equal(nodes.find(node => node.props['data-catalogue-cover-hint'] !== undefined).props.children, 'This cover is the catalogue thumbnail. Playback follows the file roles you selected.');
+    } else {
+      assert.equal(nodes.find(node => node.props['data-catalogue-cover-hint'] !== undefined), undefined);
+      assert.equal(nodes.find(node => node.props['data-audio-visual-hint'] !== undefined).props.children, 'Choose a video cover to loop silently while audio plays. Profile and Explore previews loop its first 5 seconds.');
+    }
+    const readOnly = walk(exports.CoverFilmstrip({ ...props, readOnly: true }));
+    assert.equal(readOnly.some(node => node.props['data-audio-visual-hint'] !== undefined || node.props['data-catalogue-cover-hint'] !== undefined), false);
+    assert.equal(JSON.stringify(media), before);
+  }
+});

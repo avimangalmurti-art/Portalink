@@ -356,6 +356,17 @@ test('MOBILE has native-backed custom controls and supplied artwork/details whil
   assert.equal(nodes(web.tree).some(node => node.type === 'img'), false);
 });
 
+test('explicit role artwork is shown on both layouts without changing legacy WEB audio or replacing its native transport', t => {
+  for (const presentation of ['web', 'mobile']) {
+    const h = harness({ presentation, roleBasedArtwork: true, artwork: { url: '/selected-art.jpg', alt: 'Selected artwork' } });
+    t.after(() => h.unmount()); const native = h.audio;
+    assert.equal(nodes(h.tree).find(node => node.type === 'img').props.src, '/selected-art.jpg');
+    h.update({ artwork: { url: '/changed-art.jpg', alt: 'Changed artwork' } });
+    assert.equal(nodes(h.tree).find(node => node.type === 'img').props.src, '/changed-art.jpg');
+    assert.equal(h.audio, native); assert.equal(native.playCalls, 0);
+  }
+});
+
 test('MOBILE play/pause and buffering reflect real media events without autoplay or duplicate soundtrack holds', async t => {
   const h = harness({ presentation: 'mobile' }); t.after(() => h.unmount());
   const audio = h.audio;

@@ -47,7 +47,7 @@ function harness(presentation = 'web') {
     currentFlow = {
       discard:async()=>true, step: 'metadata', state: 'editing', isDirty: true, isOwner: true, draft: {}, isSavingDraft: false,
       media: { items: [] }, firstProject: false, location: '', metadata: { title: ' Wet Paint ', summary: '' }, fieldErrors: {},
-      inferredRelevance: {}, upload: {}, publish: {}, ...changes,
+      inferredRelevance: {}, upload: {}, publish: {}, unifiedStage: changes.unifiedStage ?? changes.firstProjectStage ?? 'files', ...changes,
     };
     cursor = 0;
     effects = [];
@@ -59,22 +59,48 @@ function harness(presentation = 'web') {
 }
 function nodes(tree) {
   if (!tree || typeof tree !== 'object') return [];
-  return [tree, ...React.Children.toArray(tree.props?.children).flatMap(nodes)];
+  return [tree, ...React.Children.toArray(tree.props?.children).flatMap(nodes), ...React.Children.toArray(tree.props?.notices).flatMap(nodes)];
 }
 const published = { projectId: 'new-project', mediaPersisted: true, sessionOnly: false };
+const assetTypes = sourceModule('src/features/publishing/assetTypes.ts');
+const presentationModel = sourceModule('src/features/publishing/projectPresentation.ts', { './assetTypes': assetTypes });
+const previewModel = sourceModule('src/features/publishing/unifiedUploadPreview.ts', { './assetTypes': assetTypes });
+function renderUnified(tree, presentation = 'web') {
+  const child = nodes(tree).find(node => node.type === 'UnifiedPublishFlow');
+  assert.ok(child, 'The dialog delegates to the common authoring flow.');
+  const original = child.props.flow;
+  const flow = { ...original,
+    presentation: original.presentation ?? null, presentationIssues: original.presentationIssues ?? [],
+    isSavingDraft: Boolean(original.isSavingDraft), isDiscarding: Boolean(original.isDiscarding), hasCommittedProject: Boolean(original.hasCommittedProject),
+    media: { ...original.media, items: (original.media.items ?? []).map((file, index) => ({ id: `file-${index}`, fileName: `image-${index}.png`, displayTitle: 'Image', family: 'image', capability: 'native', mimeType: 'image/png', processingState: 'ready', sizeBytes: 10, order: index, metadata: {}, ...file })) },
+    upload: { isBusy: false, isCleaningUp: false, phase: 'idle', ...original.upload },
+  };
+  const react = { ...React, useRef: value => ({ current: value }), useEffect() {}, useMemo: fn => fn(), useState: value => [value, () => undefined] };
+  const api = sourceModule('src/features/publishing/UnifiedPublishFlow.tsx', {
+    react, 'lucide-react': new Proxy({}, { get: (_, key) => key }),
+    '../../components/publishing/MediaPicker': { MediaPicker: 'MediaPicker' }, '../../components/publishing/CoverFilmstrip': { CoverFilmstrip: 'CoverFilmstrip' },
+    '../../components/profile/ProfileField': { ProfileField: 'ProfileField' }, '../../components/ui/Button': { Button: 'Button' }, '../../components/ui/ModalPortal': { ModalPortal: 'ModalPortal' },
+    '../../components/media/UnifiedProjectContent': { UnifiedProjectContent: 'UnifiedProjectContent' }, '../citations/ProjectCitationFields': { ProjectCitationFields: 'ProjectCitationFields' },
+    '../../hooks/useDialogViewport': {}, '../../hooks/useModalFocus': {}, '../../presentation/usePresentation': { usePresentation: () => presentation },
+    './projectPresentation': presentationModel, './mediaRules': { formatFileSize: value => String(value) }, './validation': { TITLE_MAX_LENGTH: 80 }, './unifiedUploadPreview': previewModel, './unified-publish-flow.css': {},
+  });
+  return api.UnifiedPublishFlow({ ...child.props, flow });
+}
+const nodeText = tree => typeof tree === 'string' ? tree : Array.isArray(tree) ? tree.map(nodeText).join('') : React.isValidElement(tree) ? nodeText(tree.props.children) : '';
+const actionButton = (tree, label) => nodes(tree).find(node => (node.type === 'Button' || node.type === 'button') && nodeText(node) === label);
 
-test('mobile delegates to the guided flow while WEB keeps its existing form', () => {
+test('MOBILE and WEB delegate to one authoring flow while retaining separate presentation frames', () => {
   const flow = { location: 'Oakland', inferredRelevance: { contentGeography: { label: 'San Francisco' } }, media: { items: [{}] } };
   const tree = harness('mobile').render(flow);
   assert.equal(tree.props.mobileFlow, true);
-  const guided = nodes(tree).find(node => node.type === 'MobilePublishFlow');
-  assert.equal(guided.props.editingStep, 'files');
+  const guided = nodes(tree).find(node => node.type === 'UnifiedPublishFlow');
+  assert.equal(guided.props.flow.unifiedStage, 'files');
   assert.equal(guided.props.flow.location, 'Oakland');
   assert.equal(guided.props.flow.media, flow.media);
-  const web = nodes(harness().render(flow));
-  assert.ok(!web.some(node => node.type === 'MobilePublishFlow'));
-  assert.ok(!web.some(node => node.props?.id === 'publish-location'));
-  assert.equal(web.find(node => node.type === 'MediaPicker').props.compact, false);
+  const web = harness().render(flow);
+  assert.equal(web.type, 'ProjectFormDialog'); assert.equal(tree.type, 'ProjectFormScreen');
+  assert.equal(nodes(renderUnified(web)).find(node => node.type === 'MediaPicker').props.compact, false);
+  assert.equal(nodes(renderUnified(tree, 'mobile')).find(node => node.type === 'MediaPicker').props.compact, true);
 });
 
 test('the real dialog requests a fresh-profile completion handoff only for MOBILE', () => {
@@ -102,7 +128,7 @@ test('MOBILE retains Review while a committed project awaits its profile and ann
   assert.equal(h.calls.length, 0);
   const failed = h.render({ step: 'preview', state: 'failed', hasCommittedProject: true, publish: { status: 'error', error: 'Try again to open the updated catalogue.' } });
   assert.equal(failed.props.title, 'Review project');
-  const notices = nodes(failed).find(node => node.type === 'MobilePublishFlow').props.notices;
+  const notices = nodes(failed).find(node => node.type === 'UnifiedPublishFlow').props.notices;
   assert.ok(nodes(notices).some(node => node.props?.role === 'alert'));
   assert.equal(h.calls.length, 0);
   assert.equal(h.render({ step: 'done', state: 'published', result: published }), null);
@@ -111,27 +137,27 @@ test('MOBILE retains Review while a committed project awaits its profile and ann
   assert.equal(h.calls[0].result, published);
 });
 
-test('actual MOBILE parent titles follow Files, Details and Review including restored and committed drafts',()=>{
+test('actual MOBILE parent keeps New project through editing and Review during committed recovery',()=>{
  const h=harness('mobile');
- for(const [flow,expected,editingStep] of [
-  [{},'Files & cover','files'],
-  [{firstProjectStage:'files',media:{items:[{id:'file'}]}},'Files & cover','files'],
-  [{firstProjectStage:'details'},'New project','details'],
-  [{step:'preview',firstProjectStage:'details'},'Review project','details'],
-  [{hasCommittedProject:true,firstProjectStage:'files'},'Review project','files'],
-  [{hasCommittedProject:true,firstProjectStage:'details',state:'failed'},'Review project','details'],
+ for(const [flow,expected,stage] of [
+  [{unifiedStage:'files'},'New project','files'],
+  [{unifiedStage:'type'},'New project','type'],
+  [{unifiedStage:'roles'},'New project','roles'],
+  [{unifiedStage:'details'},'New project','details'],
+  [{step:'preview',unifiedStage:'details'},'Review project','details'],
+  [{hasCommittedProject:true,unifiedStage:'files'},'Review project','files'],
+  [{hasCommittedProject:true,unifiedStage:'details',state:'failed'},'Review project','details'],
  ]){
   const tree=h.render(flow,{firstProject:{madeIn:'2026-05'}});
   assert.equal(tree.type,'ProjectFormScreen');assert.equal(tree.props.title,expected);
   assert.equal(tree.props.titleId,'publish-dialog-title');
-  const guided=nodes(tree).find(node=>node.type==='MobilePublishFlow');
-  assert.equal(guided.props.firstProject,true);
-  assert.equal(guided.props.editingStep,editingStep);
-  assert.equal(guided.props.flow.hasCommittedProject,flow.hasCommittedProject);
+  const unified=nodes(tree).find(node=>node.type==='UnifiedPublishFlow');
+  assert.equal(unified.props.flow.unifiedStage,stage);
+  assert.equal(unified.props.flow.hasCommittedProject,flow.hasCommittedProject);
  }
- const setupEntry=h.render({firstProjectStage:'files'},{initialMetadata:{title:'Title from setup',summary:''}});
- assert.equal(setupEntry.props.title,'Files & cover');
- assert.equal(nodes(setupEntry).find(node=>node.type==='MobilePublishFlow').props.detailsFirst,true);
+ const setupEntry=h.render({unifiedStage:'files'},{initialMetadata:{title:'Title from setup',summary:''}});
+ assert.equal(setupEntry.props.title,'New project');
+ assert.equal(nodes(setupEntry).find(node=>node.type==='UnifiedPublishFlow').props.flow.unifiedStage,'files');
 });
 
 test('WEB parent keeps New project or its existing made-in year title across all stages',()=>{
@@ -173,11 +199,11 @@ test('mobile cannot close while details are saving, files preparing or cleanup i
 });
 
 test('draft saving stays protected after resizing to WEB and cleanup locks recovery actions', () => {
-  const web = harness().render({ isSavingDraft: true, canPublish: true });
+  const web = harness().render({ unifiedStage:'details', isSavingDraft: true, canPublish: true });
   assert.equal(web.props.closeDisabled, true);
-  assert.equal(nodes(web).find(node => node.props?.type === 'submit').props.disabled, true);
+  assert.equal(nodes(renderUnified(web)).find(node => node.props?.type === 'submit').props.disabled, true);
   const mobile = harness('mobile').render({ upload: { isCleaningUp: true, failure: { message: 'Failed' } } });
-  const notices = nodes(mobile).find(node=>node.type==='MobilePublishFlow').props.notices;
+  const notices = nodes(mobile).find(node=>node.type==='UnifiedPublishFlow').props.notices;
   assert.ok(nodes(notices).filter(node=>node.type==='button').every(node=>node.props.disabled));
 });
 
@@ -203,37 +229,37 @@ test('cover framing stays locked while uploading and after files are stored', ()
     { phase: 'cancelling', isBusy: true },
     { phase: 'uploaded', isBusy: false },
   ]) {
-    const tree = harness().render({ state: 'editing', upload });
-    assert.equal(nodes(tree).find((node) => node.type === 'CoverFilmstrip').props.disabled, true);
+    const tree = renderUnified(harness().render({ unifiedStage:'details', state: 'editing', upload }));
+    assert.equal(nodes(tree).find(node => node.type === 'CoverFilmstrip').props.disabled, true);
   }
-  const tree = harness().render({ upload: { phase: 'idle', isBusy: false } });
-  assert.equal(nodes(tree).find((node) => node.type === 'CoverFilmstrip').props.disabled, false);
+  const tree = renderUnified(harness().render({ unifiedStage:'details', upload: { phase: 'idle', isBusy: false } }));
+  assert.equal(nodes(tree).find(node => node.type === 'CoverFilmstrip').props.disabled, false);
 });
 
-test('disabled Publish explains the missing detail, then clears the helper when ready', () => {
-  for (const presentation of ['web']) {
-  for (const [title, summary, expected] of [
-    ['  ', '', 'Add a title to publish.'],
-  ]) {
-    const tree = harness(presentation).render({ metadata: { title, summary }, canPublish: false, media: { items: [{}] } });
-    assert.ok(nodes(tree).some((node) => node.props?.id === 'publish-hint' && node.props.role === 'status' && node.props.children === expected));
-    assert.equal(nodes(tree).find((node) => node.props?.type === 'submit').props.disabled, true);
-  }
-  const tree = harness(presentation).render({ firstProject: false, metadata: { title: 'My project', summary: '' }, canPublish: true, media: { items: [{}] } });
-  assert.equal(nodes(tree).find((node) => node.props?.type === 'submit').props.disabled, false);
-  assert.ok(!nodes(tree).some((node) => node.props?.id === 'publish-hint'));
-  assert.ok(nodes(tree).some((node) => node.props?.id === 'publish-details-label' && node.props.children === 'Project details'));
+test('missing project choices explain blocked Continue and missing titles retain field validation', () => {
+  for(const presentation of ['web','mobile']){
+    const missing=renderUnified(harness(presentation).render({unifiedStage:'type',presentation:null}),presentation);
+    assert.equal(actionButton(missing,'Continue').props.disabled,true);
+    assert.ok(nodes(missing).some(node=>node.props?.role==='status'&&nodeText(node)==='Choose a project type to continue.'));
+    const chosen=presentationModel.createPresentationPlan('images',[]);
+    const ready=renderUnified(harness(presentation).render({unifiedStage:'type',presentation:chosen}),presentation);
+    assert.equal(actionButton(ready,'Continue').props.disabled,false);
+    assert.ok(!nodes(ready).some(node=>node.props?.role==='status'&&nodeText(node)==='Choose a project type to continue.'));
+    const details=renderUnified(harness(presentation).render({unifiedStage:'details',metadata:{title:' ',summary:''},fieldErrors:{title:'Add a title to publish.'}}),presentation);
+    assert.equal(nodes(details).find(node=>node.props?.id==='publish-title').props.error,'Add a title to publish.');
+    const review=renderUnified(harness(presentation).render({step:'preview',canPublish:false,metadata:{title:' ',summary:''}}),presentation);
+    assert.equal(actionButton(review,'Publish project').props.disabled,true);
   }
 });
 
 test('publishing accepts the complete long description without an input cap', () => {
   const summary = 'First paragraph — café 🌍\n\nSecond paragraph.\n'.repeat(2500);
-  const tree = harness().render({ firstProject: false, metadata: { title: 'Long-form project', summary } });
-  const fields = nodes(tree);
-  const description = fields.find((node) => node.props?.id === 'publish-summary');
-  assert.equal(description.props.maxLength, undefined);
-  assert.equal(description.props.value, summary);
-  assert.equal(fields.find((node) => node.props?.id === 'publish-title').props.maxLength, 80);
+  for(const presentation of ['web','mobile']){
+    const fields = nodes(renderUnified(harness(presentation).render({ unifiedStage:'details', metadata: { title: 'Long-form project', summary } }),presentation));
+    const description = fields.find(node => node.props?.id === 'publish-summary');
+    assert.equal(description.props.maxLength, undefined);assert.equal(description.props.value, summary);
+    assert.equal(fields.find(node => node.props?.id === 'publish-title').props.maxLength,80);
+  }
 });
 
 test('upload and publication errors keep the dialog and recovery message', () => {
@@ -266,11 +292,12 @@ test('a later publication can announce and prototype results retain their warnin
   assert.equal(h.calls[1].result, prototype);
 });
 
-test('first-project dashed-tile reentry resumes the saved Details step instead of resetting to Files', () => {
-  const tree = harness('mobile').render({firstProjectStage:'details',metadata:{title:'Saved title',summary:'',creationDetails:{madeIn:'2024-05',field:'Design',answers:{what:'Saved answer',did:'',learned:''}}}, media:{items:[{id:'saved-file'}]}}, {firstProject:{}});
-  const guided=nodes(tree).find(node=>node.type==='MobilePublishFlow');
-  assert.equal(guided.props.editingStep,'details');assert.equal(guided.props.flow.metadata.creationDetails.answers.what,'Saved answer');assert.equal(guided.props.flow.media.items[0].id,'saved-file');
+test('first-project dashed-tile reentry keeps the recovered unified stage, source files and earlier answers', () => {
+  const tree = harness('mobile').render({unifiedStage:'details',metadata:{title:'Saved title',summary:'',creationDetails:{madeIn:'2024-05',field:'Design',answers:{what:'Saved answer',did:'',learned:''}}}, media:{items:[{id:'saved-file'}]}}, {firstProject:{}});
+  const unified=nodes(tree).find(node=>node.type==='UnifiedPublishFlow');
+  assert.equal(unified.props.flow.unifiedStage,'details');assert.equal(unified.props.flow.metadata.creationDetails.answers.what,'Saved answer');assert.equal(unified.props.flow.media.items[0].id,'saved-file');
 });
+
 test('first-project close waits for discard cleanup and retains the draft on failure', async () => {
   let closed=0;
   const tree=harness('mobile').render({discard:async()=>false}, {firstProject:{},onClose:()=>closed++});
@@ -282,44 +309,34 @@ test('first-project recovery retains safe close and locked fields after switchin
   let saved=0,closed=0;
   const tree=harness('web').render({hasCommittedProject:true,saveLocalDraft:async()=>{saved++;},discard:async()=>assert.fail('A committed project must preserve its recovery checkpoint'),canPublish:true,media:{items:[{}]}},{firstProject:{},onClose:()=>closed++});
   await tree.props.onClose();assert.equal(saved,1);assert.equal(closed,1);
-  const guided = nodes(tree).find(node => node.type === 'MobilePublishFlow');
-  assert.equal(guided.props.flow.hasCommittedProject, true);
-  const exports = {};
-  const compiledFlow = ts.transpileModule(readFileSync(new URL('../src/features/publishing/MobilePublishFlow.tsx', import.meta.url), 'utf8'), {
-    compilerOptions: {jsx: ts.JsxEmit.React, module: ts.ModuleKind.CommonJS, esModuleInterop: true},
-  }).outputText;
-  vm.runInNewContext(compiledFlow, {exports, require(name) {
-    if (name === 'react') return {...React, useRef: value => ({current:value}), useEffect() {}};
-    if (name.endsWith('/usePresentation')) return {usePresentation:()=> 'web'};
-    if (name === './firstProject') return {EMPTY_CREATION:{answers:{what:'',did:'',learned:''}}};
-    return new Proxy({}, {get:(_,key)=>key});
-  }});
-  const review = nodes(exports.MobilePublishFlow(guided.props));
-  assert.equal(review.find(node=>node.props?.['aria-label']==='Edit project details').props.disabled,true);
-  assert.equal(review.find(node=>node.props?.['aria-label']==='Edit cover').props.disabled,true);
-  assert.equal(review.find(node=>node.props?.type==='submit').props.disabled,false);
-  assert.ok(React.Children.toArray(review.find(node=>node.props?.type==='submit').props.children).includes('Finish saving details'));
+  const unified = nodes(tree).find(node => node.type === 'UnifiedPublishFlow');
+  assert.equal(unified.props.flow.hasCommittedProject,true);
+  const review=renderUnified(tree);
+  assert.equal(actionButton(review,'Edit details & cover').props.disabled,true);
+  assert.equal(actionButton(review,'Edit file roles').props.disabled,true);
+  assert.equal(actionButton(review,'Finish saving details').props.disabled,false);
 });
 
-test('shared setup opts WEB and MOBILE into Files, Details and Review while legacy WEB remains unchanged',()=>{
+test('shared setup and ordinary WEB/MOBILE entrypoints use the same recovered upload stages',()=>{
  const initialMetadata={title:'Creator idea',summary:'Creator note'};
  for(const presentation of ['mobile','web']){
   const h=harness(presentation);
   for(const [flow,title,stage] of [
-   [{firstProjectStage:'files'},'Files & cover','files'],
-   [{firstProjectStage:'details'},'Project details','details'],
-   [{step:'preview',firstProjectStage:'files'},'Review project','files'],
-   [{hasCommittedProject:true,firstProjectStage:'details',state:'failed'},'Review project','details'],
+   [{unifiedStage:'files'},'New project','files'],
+   [{unifiedStage:'type'},'New project','type'],
+   [{unifiedStage:'roles'},'New project','roles'],
+   [{unifiedStage:'details'},'New project','details'],
+   [{step:'preview',unifiedStage:'details'},'Review project','details'],
+   [{hasCommittedProject:true,unifiedStage:'details',state:'failed'},'Review project','details'],
   ]){
-   const tree=h.render(flow,{initialMetadata}),guided=nodes(tree).find(node=>node.type==='MobilePublishFlow');
+   const tree=h.render(flow,{initialMetadata}),unified=nodes(tree).find(node=>node.type==='UnifiedPublishFlow');
    assert.equal(tree.type,presentation==='mobile'?'ProjectFormScreen':'ProjectFormDialog');
    assert.equal(tree.props.onboarding,true);assert.equal(tree.props.mobileFlow,true);assert.equal(tree.props.title,title);
-   assert.equal(guided.props.onboarding,true);assert.equal(guided.props.detailsFirst,true);assert.equal(guided.props.editingStep,stage);
-   assert.equal(guided.props.flow.metadata.title,' Wet Paint ');
+   assert.equal(unified.props.flow.unifiedStage,stage);assert.equal(unified.props.flow.metadata.title,' Wet Paint ');
   }
+  const normal=h.render();assert.equal(normal.props.title,'New project');assert.equal(normal.props.onboarding,false);
+  assert.ok(nodes(normal).some(node=>node.type==='UnifiedPublishFlow'));
  }
- const legacy=harness('web').render();assert.equal(legacy.props.title,'New project');assert.equal(legacy.props.onboarding,false);
- assert.equal(nodes(legacy).some(node=>node.type==='MobilePublishFlow'),false);
 });
 
 test('onboarding WEB preparing files locks close and preserves separate upload and publication retry actions',async()=>{
@@ -327,11 +344,11 @@ test('onboarding WEB preparing files locks close and preserves separate upload a
  const h=harness('web'),preparing=h.render({media:{items:[],state:'selecting'},discard:async()=>{discarded++;return true;}},{initialMetadata,onClose:()=>closed++});
  assert.equal(preparing.props.closeDisabled,true);await preparing.props.onClose();assert.equal(closed,0);assert.equal(discarded,0);
  const upload=h.render({state:'failed',upload:{failure:{message:'Upload refused'}},retryUpload:()=>uploadRetries++},{initialMetadata});
- let notices=nodes(upload).find(node=>node.type==='MobilePublishFlow').props.notices;
+ let notices=nodes(upload).find(node=>node.type==='UnifiedPublishFlow').props.notices;
  nodes(notices).find(node=>node.type==='button'&&node.props.children==='Retry upload').props.onClick();
  assert.equal(uploadRetries,1);assert.equal(publishRetries,0);assert.equal(h.calls.length,0);
  const publish=h.render({state:'failed',publish:{status:'error',error:'Publish refused'},retryPublish:()=>publishRetries++},{initialMetadata});
- notices=nodes(publish).find(node=>node.type==='MobilePublishFlow').props.notices;
+ notices=nodes(publish).find(node=>node.type==='UnifiedPublishFlow').props.notices;
  nodes(notices).find(node=>node.type==='button'&&node.props.children==='Try again').props.onClick();
  assert.equal(uploadRetries,1);assert.equal(publishRetries,1);assert.equal(h.calls.length,0);
 });

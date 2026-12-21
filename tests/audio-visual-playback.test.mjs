@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { sourceModule } from './helpers/source-module.mjs';
 
-function fixture({ active = true, playing = false, videoDuration = 20 } = {}) {
+function fixture({ active = true, playing = false, videoDuration = 20, loop = true } = {}) {
   const document = new EventTarget(); document.visibilityState = 'visible';
   class Media extends EventTarget {
     paused = true; ended = false; error = null; seeking = false;
@@ -15,7 +15,7 @@ function fixture({ active = true, playing = false, videoDuration = 20 } = {}) {
   const audio = new Media(), video = new Media(); audio.paused = !playing;
   const { linkAudioVisualPlayback } = sourceModule('src/components/media/useAudioVisualPlayback.ts', { react: {} }, { document });
   const blocked = [];
-  const stop = linkAudioVisualPlayback(audio, video, active, value => blocked.push(value));
+  const stop = linkAudioVisualPlayback(audio, video, active, value => blocked.push(value), loop);
   return { audio, video, document, stop, blocked, link: linkAudioVisualPlayback, async settled() { await Promise.resolve(); await Promise.resolve(); } };
 }
 
@@ -23,6 +23,14 @@ test('a paused audio track never starts its muted visual or the audio itself', (
   const h = fixture();
   assert.equal(h.video.playCalls, 0); assert.equal(h.audio.playCalls, 0);
   assert.equal(h.video.muted, true); assert.equal(h.video.defaultMuted, true); h.stop();
+});
+
+test('explicit non-looping artwork freezes at its end while the original audio continues', async () => {
+  const h = fixture({ loop: false });
+  h.audio.emit('play', { paused: false, currentTime: 10 }); await h.settled(); assert.equal(h.video.paused, false);
+  h.audio.emit('timeupdate', { currentTime: 49 }); assert.equal(h.video.currentTime, 20); assert.equal(h.video.paused, true);
+  assert.equal(h.audio.paused, false); assert.equal(h.audio.playCalls, 0);
+  h.audio.emit('seeked', { currentTime: 3 }); await h.settled(); assert.equal(h.video.currentTime, 3); assert.equal(h.video.paused, false); h.stop();
 });
 
 test('audio play and pause own the visual, with full-video modulo looping across a long track', async () => {

@@ -37,8 +37,8 @@ test('desktop saves dirty work on close and retains the editor if saving fails',
 });
 
 test('mobile Details explicitly confirms discard separately from saving and closing',async()=>{
- const h=harness('mobile',{firstProjectStage:'details'}),tree=h.render();
- const guided=nodes(tree).find(node=>node.type==='MobilePublishFlow');
+ const h=harness('mobile',{unifiedStage:'details'}),tree=h.render();
+ const guided=nodes(tree).find(node=>node.type==='UnifiedPublishFlow');
  const discard=nodes(guided.props.notices).find(node=>node.type==='button'&&node.props.children==='Discard draft');
  discard.props.onClick();
  const confirmation=h.render().props.confirmation;

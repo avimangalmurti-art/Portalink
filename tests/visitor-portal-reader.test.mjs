@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import React from 'react';
 import { sourceModule } from './helpers/source-module.mjs';
+import { projectPresentationPages } from './helpers/project-presentation.mjs';
 
 const panels = sourceModule('src/utils/projectPanelLayout.ts');
 const portalBrowsing = sourceModule('src/components/profile/portalProjectBrowsing.ts');
@@ -39,6 +40,7 @@ function fixture(presentation = 'web', { empty = false } = {}) {
     useCallback(callback, dependencies) { return react.useMemo(() => callback, dependencies); },
   };
   const { VisitorProjectPage } = sourceModule('src/visitor/VisitorProjectPage.tsx', {
+    '../features/projects/projectPresentationPages': projectPresentationPages,
     '../features/projects/projectPortals': sourceModule('src/features/projects/projectPortals.ts'),
     '../features/profile/portalHierarchy': sourceModule('src/features/profile/portalHierarchy.ts'),
     '../features/profile/useSavedPortalOrder': { useSavedPortalOrder: (_profile, _category, enabled) => enabled ? state.savedOrder : undefined },

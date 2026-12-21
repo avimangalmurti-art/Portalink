@@ -12,6 +12,9 @@ import { validateTitle } from './validation';
 import type { Id } from '../../types/domain';
 import type { DraftMetadata, DraftState, PersistedAttachment, ProjectDraft, PublishResult } from '../../types/publishing';
 import { deriveProjectRelevance } from '../../domain/discovery/ranking';
+import { allowedFileRoles, applyProjectPresentation, createPresentationPlan, PROJECT_PRESENTATION_TYPES, readPresentationPlan, suggestPresentationRoles, validateProjectPresentation } from './projectPresentation';
+import { attachmentsFromPersistedMedia } from '../media/persistedMediaAttachments';
+import type { ProjectFileRole, ProjectPresentationMode, ProjectPresentationPlan, ProjectPresentationType } from '../../types/projectPresentation';
 
 /**
  * The publishing feature boundary.
@@ -175,7 +178,14 @@ export function usePublishProject(profileId: Id | null, categoryId: Id | null, i
         setHasChosenLocation(typeof saved.hasChosenLocation === 'boolean' ? saved.hasChosenLocation : true);
         setIgnoreInferredLocation(saved.ignoreInferredLocation === true);
         restoreMedia(saved.media); restoreUpload(saved, saved.media);
-        setFirstProjectStage(saved.stage); setStep(saved.stage === 'review' ? 'preview' : 'metadata');
+        if (!saved.committed && (!saved.metadata.presentation || !readPresentationPlan(saved.metadata.presentation))) {
+          // A draft created by the previous uploader still owns its originals.
+          // Ask for intent once, rather than stranding an old review screen.
+          setMetadata({ ...saved.metadata, unifiedStage: saved.media.length ? 'type' : 'files' });
+          setFirstProjectStage('files'); setStep('metadata');
+        } else {
+          setFirstProjectStage(saved.stage); setStep(saved.stage === 'review' ? 'preview' : 'metadata');
+        }
         committedPublish.current = saved.committed;
         setHasCommittedProject(Boolean(saved.committed));
         setCheckpointStatus('saved');
@@ -240,6 +250,57 @@ export function usePublishProject(profileId: Id | null, categoryId: Id | null, i
   const setCreationDetails = useCallback((details: NonNullable<DraftMetadata['creationDetails']>) => {
     setMetadata(current => ({ ...current, creationDetails: details, summary: JSON.stringify(current.creationDetails?.answers) === JSON.stringify(details.answers) ? current.summary : composeProjectDescription(details.answers) }));
   }, []);
+  const presentation = readPresentationPlan(metadata.presentation);
+  const presentationIssues = useMemo(() => validateProjectPresentation(presentation, media.items), [presentation, media.items]);
+  const unifiedStage = hasCommittedProject || step === 'preview' ? 'review' : metadata.unifiedStage ?? 'files';
+  const setUnifiedStage = useCallback((value: NonNullable<DraftMetadata['unifiedStage']>) => {
+    if (hasCommittedProject || upload.isBusy || isSavingDraft) return;
+    setSaveDraftError(null);
+    setMetadata(current => ({ ...current, unifiedStage: value }));
+    setFirstProjectStage(value === 'details' ? 'details' : 'files');
+    setStep(value === 'review' ? 'preview' : 'metadata');
+  }, [hasCommittedProject, upload.isBusy, isSavingDraft]);
+  const updatePresentation = useCallback((next: ProjectPresentationPlan) => {
+    if (hasCommittedProject || upload.isBusy || isSavingDraft) return;
+    const roles = metadata.presentation ? Object.fromEntries(media.items.map(item => {
+      const existing = item.metadata?.projectRole ?? 'unassigned';
+      return [item.id, allowedFileRoles(item, next).includes(existing) ? existing : 'unassigned'];
+    })) : suggestPresentationRoles(next, media.items);
+    media.assignPresentation(next, roles);
+    setMetadata(current => ({ ...current, presentation: next }));
+    setSaveDraftError(null);
+  }, [hasCommittedProject, upload.isBusy, isSavingDraft, metadata.presentation, media]);
+  const setProjectType = useCallback((type: ProjectPresentationType) => {
+    if (presentation?.type === type) return;
+    updatePresentation(createPresentationPlan(type, media.items));
+  }, [presentation, updatePresentation, media.items]);
+  const setPresentationMode = useCallback((mode: ProjectPresentationMode) => {
+    if (!presentation || presentation.mode === mode || !PROJECT_PRESENTATION_TYPES[presentation.type].modes.includes(mode)) return;
+    updatePresentation({ ...presentation, mode, artworkConfirmed: false, soundtrackConfirmed: false, modelResourcesConfirmed: false });
+  }, [presentation, updatePresentation]);
+  type Setting = Exclude<keyof ProjectPresentationPlan, 'version' | 'type' | 'mode'>;
+  const setPresentationSetting = useCallback(<K extends Setting>(key: K, value: ProjectPresentationPlan[K]) => {
+    if (!presentation) return;
+    const next = { ...presentation, [key]: value };
+    if (key === 'soundtrackStartSeconds') next.soundtrackConfirmed = false;
+    updatePresentation(next);
+  }, [presentation, updatePresentation]);
+  const setFileRole = useCallback((id: string, role: ProjectFileRole) => {
+    if (!presentation || hasCommittedProject || upload.isBusy || isSavingDraft) return;
+    const item = media.items.find(asset => asset.id === id);
+    if (!item || !allowedFileRoles(item, presentation).includes(role)) return;
+    const next = { ...presentation, artworkConfirmed: false, soundtrackConfirmed: false, modelResourcesConfirmed: false };
+    media.assignPresentation(next);
+    media.setPresentationMetadata(id, { projectRole: role });
+    setMetadata(current => ({ ...current, presentation: next }));
+  }, [presentation, hasCommittedProject, upload.isBusy, isSavingDraft, media]);
+  const setResourcePath = useCallback((id: string, relativePath: string) => {
+    if (!presentation || hasCommittedProject || upload.isBusy || isSavingDraft) return;
+    const next = { ...presentation, modelResourcesConfirmed: false };
+    media.assignPresentation(next);
+    media.setPresentationMetadata(id, { relativePath });
+    setMetadata(current => ({ ...current, presentation: next }));
+  }, [presentation, hasCommittedProject, upload.isBusy, isSavingDraft, media]);
   const workspaceNow = {draft, metadata, location, hasChosenLocation, ignoreInferredLocation, stage:step === 'preview' ? 'review' as const : firstProjectStage, media:media.items, restoringDraft};
   const latestWorkspace = useRef(workspaceNow);
   latestWorkspace.current = workspaceNow;
@@ -338,8 +399,12 @@ export function usePublishProject(profileId: Id | null, categoryId: Id | null, i
       setStep('metadata');
       throw new Error('Some details still need attention.');
     }
-    if (media.items.length === 0) {
+    if (!committedPublish.current && media.items.length === 0) {
       throw new Error('Add at least one file before publishing.');
+    }
+    if (!committedPublish.current && metadata.presentation) {
+      const problems = validateProjectPresentation(metadata.presentation, media.items);
+      if (problems.length) throw new Error(problems[0]);
     }
     isPublishingRef.current = true;
     try {
@@ -375,6 +440,14 @@ export function usePublishProject(profileId: Id | null, categoryId: Id | null, i
         attachments = uploaded;
         assertCurrentOpening();
       }
+      if (!committedPublish.current && metadata.presentation && canPersist) {
+        // Rebuild authoring facts from the current files and the synchronous
+        // confirmed transport checkpoint. A publish-only retry must retain new
+        // role decisions without re-uploading or confusing prepared/stored IDs.
+        const canonical = attachmentsFromPersistedMedia(media.items, getUploadCheckpoint().persisted);
+        if (canonical.length !== media.items.length) throw new Error('Some project files are not ready. Retry the upload before publishing.');
+        attachments = applyProjectPresentation(metadata.presentation, canonical);
+      }
       // Read the synchronous transport checkpoint before asking the server to
       // publish; React may not have rendered the completed upload yet.
       await saveLocalDraft();
@@ -397,7 +470,7 @@ export function usePublishProject(profileId: Id | null, categoryId: Id | null, i
         ...(attachments.length > 0 ? {
           attachments
         } : {
-          media: media.items
+          media: metadata.presentation ? applyProjectPresentation(metadata.presentation, media.items) : media.items
         })
       });
       assertCurrentOpening();
@@ -450,6 +523,19 @@ export function usePublishProject(profileId: Id | null, categoryId: Id | null, i
   });
   const goToPreview = useCallback(async () => {
     const isMetadataValid = validate();
+    if (!committedPublish.current && !metadata.presentation) {
+      setMetadata(current => ({ ...current, unifiedStage: media.items.length ? 'type' : 'files' }));
+      setStep('metadata');
+      return;
+    }
+    if (metadata.presentation) {
+      const problems = validateProjectPresentation(metadata.presentation, media.items);
+      if (problems.length) {
+        setSaveDraftError(problems[0]);
+        setMetadata(current => ({ ...current, unifiedStage: 'roles' }));
+        return;
+      }
+    }
     if (!media.isComplete) {
       // A project is its files; there is nothing to review without them. Flagged
       // rather than silently ignored, so the reason is announced and focused.
@@ -477,7 +563,7 @@ export function usePublishProject(profileId: Id | null, categoryId: Id | null, i
     } finally {
       setIsSavingDraft(false);
     }
-  }, [validate, media.isComplete, draft, projectService, metadata]);
+  }, [validate, media.isComplete, media.items, draft, projectService, metadata]);
   // Choosing a file answers the objection, so the notice clears itself.
   useEffect(() => {
     if (media.isComplete) {
@@ -590,6 +676,15 @@ export function usePublishProject(profileId: Id | null, categoryId: Id | null, i
     draft,
     draftError,
     metadata,
+    presentation,
+    presentationIssues,
+    unifiedStage,
+    setUnifiedStage,
+    setProjectType,
+    setPresentationMode,
+    setPresentationSetting,
+    setFileRole,
+    setResourcePath,
     location,
     setLocation,
     inferredRelevance,
@@ -631,7 +726,7 @@ export function usePublishProject(profileId: Id | null, categoryId: Id | null, i
     // missing on the fields themselves, rather than disabling the only way
     // forward and leaving the person to guess.
     canPreview: !publish.isLoading && !isSavingDraft && !upload.isBusy,
-    canPublish: Boolean(draft) && isMetadataComplete && media.isComplete && !publish.isLoading && !upload.isBusy,
+    canPublish: Boolean(draft) && isMetadataComplete && (hasCommittedProject || media.isComplete && presentationIssues.length === 0) && !publish.isLoading && !upload.isBusy,
     /**
      * An upload in flight must not be abandoned silently by Escape or a backdrop
      * click: the dialog asks for confirmation, or requires cancellation first.

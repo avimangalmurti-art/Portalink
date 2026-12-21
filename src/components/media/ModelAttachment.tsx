@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ErrorState, LoadingState } from '../ui/StateViews';
 import type { ProjectAttachment } from '../../types/domain';
+import { createModelResourceResolver } from './modelResourceUrls';
 
 /**
  * The 3D presentation boundary.
@@ -11,14 +12,16 @@ import type { ProjectAttachment } from '../../types/domain';
  * loading, ready, and failure are all stated.
  */
 export function ModelAttachment({
-  attachment, mobileProjectReader = false
+  attachment, mobileProjectReader = false, resources
 
 
-}: {attachment: ProjectAttachment;mobileProjectReader?: boolean;}) {
+}: {attachment: ProjectAttachment;mobileProjectReader?: boolean;resources?: readonly ProjectAttachment[];}) {
   const mountRef = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [attempt, setAttempt] = useState(0);
   const source = attachment.sourceUrl;
+  const resourceKey = resources ? JSON.stringify([attachment.metadata?.relativePath, attachment.metadata?.modelResourceUris,
+    resources.map(file => [file.id, file.sourceUrl, file.metadata?.relativePath, file.fileName])]) : undefined;
   useEffect(() => {
     if (!source) {
       return undefined;
@@ -43,6 +46,8 @@ export function ModelAttachment({
         if (disposed) {
           return;
         }
+        const manager = new THREE.LoadingManager();
+        if (resources) manager.setURLModifier(createModelResourceResolver(attachment, resources));
         const renderer = new THREE.WebGLRenderer({
           antialias: true,
           alpha: true
@@ -62,9 +67,29 @@ export function ModelAttachment({
         const controls = new OrbitControls(camera, renderer.domElement);
         controls.enableDamping = true;
         controls.listenToKeyEvents?.(renderer.domElement);
-        const gltf = await new GLTFLoader().loadAsync(source);
-        if (disposed) {
+        let observer: ResizeObserver | null = null;
+        let cleaned = false;
+        cleanup = () => {
+          if (cleaned) return;
+          cleaned = true;
+          cancelAnimationFrame(frame);
+          observer?.disconnect();
+          controls.dispose();
+          scene.traverse(object => {
+            const mesh = object as import('three').Mesh;
+            mesh.geometry?.dispose();
+            const materials = mesh.material ? Array.isArray(mesh.material) ? mesh.material : [mesh.material] : [];
+            for (const material of materials) {
+              for (const value of Object.values(material)) if (value instanceof THREE.Texture) value.dispose();
+              material.dispose();
+            }
+          });
           renderer.dispose();
+          renderer.domElement.remove();
+        };
+        const gltf = await new GLTFLoader(manager).loadAsync(source);
+        if (disposed) {
+          cleanup();
           return;
         }
         const model = gltf.scene;
@@ -88,7 +113,7 @@ export function ModelAttachment({
           camera.updateProjectionMatrix();
           renderer.setSize(mount.clientWidth, mount.clientHeight);
         };
-        const observer = new ResizeObserver(resize);
+        observer = new ResizeObserver(resize);
         observer.observe(mount);
         const render = () => {
           controls.update();
@@ -97,14 +122,8 @@ export function ModelAttachment({
         };
         render();
         setStatus('ready');
-        cleanup = () => {
-          cancelAnimationFrame(frame);
-          observer.disconnect();
-          controls.dispose();
-          renderer.dispose();
-          renderer.domElement.remove();
-        };
       } catch {
+        cleanup?.();
         if (!disposed) {
           setStatus('error');
         }
@@ -115,7 +134,9 @@ export function ModelAttachment({
       cancelAnimationFrame(frame);
       cleanup?.();
     };
-  }, [source, attempt, attachment.displayName]);
+    // resourceKey contains the complete resource identity; caller arrays may be freshly derived.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [source, attempt, attachment.displayName, resourceKey]);
   if (!source) {
     return <div className="flex h-full items-center justify-center p-8">
         <ErrorState title="This model cannot be shown yet" description={`${attachment.displayName} needs conversion before it can be viewed.`} />
@@ -127,7 +148,9 @@ export function ModelAttachment({
           {status === 'loading' ? mobileProjectReader
             ? <span role="status" aria-label={`Loading ${attachment.displayName}`} className="flex justify-center"><span className="premium-media-loading-mark" aria-hidden="true" /></span>
             : <LoadingState label={`Loading ${attachment.displayName}`} />
-            : <ErrorState title="This model could not be loaded" description={attachment.fileName} onRetry={() => setAttempt((current) => current + 1)} />}
+            : <div><ErrorState title="This model could not be loaded" description={attachment.fileName} onRetry={() => setAttempt((current) => current + 1)} />
+              {resources && source && <a className="mt-3 block text-center underline" href={source} target="_blank" rel="noopener noreferrer">Open original model</a>}
+            </div>}
         </div>}
     </div>;
 }

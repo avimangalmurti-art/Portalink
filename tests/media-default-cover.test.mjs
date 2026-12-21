@@ -23,6 +23,9 @@ function harness() {
     './assetTypes': assets,
     './reorderPhotoSlots': photoOrder,
     '../../utils/imageMetadata': { readImageDimensions: async () => ({ widthPixels: 1200, heightPixels: 900 }) },
+    // Cover-only fixtures retain the original path without inventing decoded
+    // duration/model metadata; the decoder has its own focused tests.
+    './readPresentationMediaMetadata': { readPresentationMediaMetadata: async original => ({ relativePath: original.webkitRelativePath || original.name }) },
   }, { URL: PreviewURL });
   return { ...h, created, revoked,
     get value() { return h.value; },
