@@ -476,7 +476,7 @@ export function UserProfilePage({
     if (requestedPair) setSearchParams(previous => { const next = new URLSearchParams(previous); next.delete('journeyPair'); return next; }, { replace: true });
   };
   const requestedView = searchParams.get('view');
-  const activeView: ProfileContentView = isMobile && mobileContent && mobileContentView ? mobileContentView : (requestedView === 'portals' || (!isSharedView && auth.isAuthenticated && (requestedView === 'followers' || requestedView === 'following'))) ? requestedView : 'projects';
+  const activeView: ProfileContentView = isMobile && mobileContent && mobileContentView ? mobileContentView : ((isMobile && requestedView === 'portals') || (!isSharedView && auth.isAuthenticated && (requestedView === 'followers' || requestedView === 'following'))) ? requestedView : 'projects';
   const isJourney = canSeeJourney && journey.view === 'journey' && activeView === 'projects' && !mobileContent;
   const setActiveView = (view: ProfileContentView) => {
     if (isMobile && onMobileViewChange) {
@@ -838,10 +838,9 @@ export function UserProfilePage({
   const mobileCatalogueSpacing = isMobile && !isSharedView && !mobileContent && !mobileProjectSelected && activeView === 'projects' && !isJourney;
   const showsWebDensity = webProfileHeader && activeView === 'projects' && !isJourney && !isReorderingProjects;
   const profileControlsDisabled = isReorderingProjects || projectManagement.editor.projectId !== null;
-  const profileView = !isMobile || mobilePortalTab || (isMobile && canSeeJourney) ? <JourneyToggle view={isJourney ? 'journey' : 'portfolio'} disabled={profileControlsDisabled} showTimeline={canSeeJourney} portalsOpen={isMobile ? mobilePortalsOpen : activeView === 'portals'}
-    portalsButton={!isMobile ? <button type="button" aria-pressed={activeView === 'portals'} disabled={profileControlsDisabled} onClick={() => selectProfileContent('portals')}>Portals</button>
-      : mobilePortalTab && <button type="button" aria-haspopup="dialog" aria-expanded={mobilePortalsOpen} disabled={profileControlsDisabled} onClick={() => selectProfileContent('portals')}>Portals</button>}
-    onChange={view => { selectJourneyView(view); if (isMobile || activeView !== 'projects') setActiveView('projects'); }} /> : undefined;
+  const profileView = !isMobile || mobilePortalTab || (isMobile && canSeeJourney) ? <JourneyToggle view={isJourney ? 'journey' : 'portfolio'} disabled={profileControlsDisabled} showTimeline={canSeeJourney} portalsOpen={isMobile && mobilePortalsOpen}
+    portalsButton={mobilePortalTab && <button type="button" aria-haspopup="dialog" aria-expanded={mobilePortalsOpen} disabled={profileControlsDisabled} onClick={() => selectProfileContent('portals')}>Portals</button>}
+    onChange={view => { selectJourneyView(view); if (isMobile || activeView !== 'projects' || requestedView === 'portals') setActiveView('projects'); }} /> : undefined;
   const visitorActions = showsVisitorRelationships && !isSharedView && !showsOwnerTools ? <div data-profile-visitor-actions="" style={{ display: isMobileToolsOpen ? undefined : 'none' }} className="side-panel-control-row ml-auto min-w-0 max-w-full flex-wrap justify-end">
     {/* A signed-in visitor can follow. A guest is told plainly that this
        needs an account rather than being shown a control that silently

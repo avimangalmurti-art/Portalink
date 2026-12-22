@@ -172,7 +172,7 @@ test('inactive retained catalogues gate appearance and audio while WEB keeps its
   const desktopNavigation = withClass(withClass(tree, 'profile-identity-copy'), 'profile-identity-view');
   assert.ok(desktopNavigation, 'WEB navigation follows the name and location');
   const desktopToggle = nodes(desktopNavigation).find(node => node.type === 'journey-toggle');
-  assert.deepEqual(nodes(JourneyToggle(desktopToggle.props)).filter(node => node.type === 'button').map(node => node.props.children), ['Catalogue', 'Portals', 'Timeline']);
+  assert.deepEqual(nodes(JourneyToggle(desktopToggle.props)).filter(node => node.type === 'button').map(node => node.props.children), ['Catalogue', 'Timeline']);
   assert.equal(nodes(tree).find(node => node.type === 'desktop-header').props.navigationWhenCompact, true);
   assert.equal(React.Children.toArray(withClass(tree, 'profile-identity-copy').props.children)[0].type, 'h1');
   assert.deepEqual(nodes(tree).filter(node => node.type === 'appearance-switch').map(node => node.props.label), ['High Contrast', 'Translucency']);
