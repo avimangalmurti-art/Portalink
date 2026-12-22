@@ -330,6 +330,17 @@
   justify-content: center;
 }
 
+/* Page actions keep light ink on their dark overlay in every control state. */
+#root .codex-shell[data-presentation='web'] .media-item-engagement-bar {
+  --text-primary: #fff;
+  --surface-selected: rgba(255, 255, 255, 0.18);
+  --control-hover-surface: rgba(255, 255, 255, 0.1);
+  --control-hover-text: #fff;
+  --control-pressed-surface: rgba(255, 255, 255, 0.2);
+  --control-pressed-text: #fff;
+  color: #fff;
+}
+
 .codex-shell:where([data-presentation='web']) [data-web-gallery-controls] {
   display: flex;
 }

@@ -1,3 +1,9 @@
+## 2026-12-22 - WEB page engagement contrast fix, release in progress
+
+User explicitly authorized fixing the dark desktop Save/Comments/Cite/Share icons, preserving MOBILE, then deploying/publishing. Root owns isolated `logs/desktop-engagement-contrast-20261222` / `codex/desktop-engagement-contrast-20261222`, created from refreshed main `2d741020243393ca46b22bfbe3f03ddfe09c0990`. Its runtime matches live Sites12/source1bc8684a; only historical handoff/deployment documentation differs. Shared desktop branch47b1cc3e and other pending/private files remain untouched.
+
+The bar has a permanent dark background while inheriting light-theme dark ink; selected/hover/pressed global control paint must retain matching foreground/surface pairs. The minimal fix is confined to scoped WEB toolbar styles in `src/presentation/web/web.css`. No toolbar behavior, dimensions, shared/mobile source, backend, worker/D1, SQL, dependency or data change is authorized. Existing ignored production environment/dependencies are linked, not copied or overwritten. A coordinated agent owns only ignored actual-component QA fixture files. Browser paint/mobile preservation checks, configured build, exact source/open draft PR and package/publication receipts remain to complete. Sites12 remains live until the final receipt. Root retains write/release ownership.
+
 ## 2026-12-21 - Duplicate mobile viewer changes safely absorbed
 
 The user authorized cleanup of the older alignment worktree's duplicate mobile viewer changes while preserving unrelated work and both working interfaces. On `codex/shared-design-alignment-20261220`, all 18 duplicate viewer/test files were verified against saved source `7721aae8ec3b648d33f35e1354d79a6bffba7470`, already an ancestor of current main. The branch fast-forwarded from `6eebf0df` to `7721aae8` after staging only those exact target blobs. No new source commit, push, merge to main, deployment, dependency or backend/data operation ran.
