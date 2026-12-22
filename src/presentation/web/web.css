@@ -120,6 +120,14 @@
   border-inline-end: 0;
   background: transparent;
 }
+/* Explore has no profile panel header; keep its destinations on the main rail. */
+#root .codex-shell[data-presentation='web'] .sidebar-tools-rail[data-explore-navigation] {
+  inset-block-start: 0;
+  padding-block-start: calc(
+    var(--codex-workspace-inset) + var(--codex-workspace-border-width)
+    + (var(--side-panel-header-height) - var(--sidebar-primary-control)) / 2
+  );
+}
 #root .codex-shell[data-presentation='web'] .sidebar-rail-destinations {
   min-height: 0;
   width: 100%;

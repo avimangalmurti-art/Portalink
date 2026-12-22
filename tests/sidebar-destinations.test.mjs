@@ -152,6 +152,55 @@ test('Upload project opens the upload flow once from the expanded WEB rail', () 
   assert.equal(named(h.render({ isCollapsed: true }), 'Upload project'), undefined);
 });
 
+test('WEB Explore hides profile context while retaining destinations and upload without changing the saved sidebar preference', () => {
+  const profile = { id: 'owner', name: 'Owner', categories: [{ id: 'portal-a', label: 'Portal A', projects: [] }] };
+  for (const collapsed of [false, true]) {
+    const h = harness({ collapsed });
+    const context = { viewedProfile: profile, isOwnerMode: true };
+    let tree = h.render({ ...context, isHomeActive: true });
+    const aside = nodes(tree).find(node => node.type === 'aside');
+    assert.match(aside.props.className, /w-\[48px\]/);
+    assert.equal(aside.props.style, undefined);
+    assert.equal(main(tree).props['data-explore-navigation'], '');
+    assert.equal(nodes(tree).some(node => node.props['aria-label'] === 'Navigation and work' || node.type === 'resize-handle'), false);
+    assert.equal(named(tree, 'Expand sidebar'), undefined);
+    assert.equal(named(tree, 'Collapse sidebar'), undefined);
+    assert.equal(named(tree, 'Add portal'), undefined);
+    assert.equal(named(tree, 'Open Home').props['aria-current'], 'page');
+    assert.equal(named(tree, 'Open your profile').props.href, '/p/owner');
+    assert.equal(named(tree, 'Open Saved').props.href, '/saved');
+    assert.equal(named(tree, 'Open Studio').props.href, '/studio');
+    assert.equal(named(tree, 'Upload project').type, 'button');
+    assert.deepEqual(h.calls, [], 'Opening Explore does not persist a collapse preference');
+    named(tree, 'Upload project').props.onClick();
+    assert.deepEqual(h.calls, ['upload']);
+
+    tree = h.render({ ...context, isHomeActive: false, isProfileActive: true });
+    assert.equal(main(tree).props['data-explore-navigation'], undefined);
+    assert.equal(Boolean(named(tree, 'Expand sidebar')), collapsed);
+    assert.equal(Boolean(named(tree, 'Collapse sidebar')), !collapsed);
+    assert.equal(nodes(tree).some(node => node.props['aria-label'] === 'Navigation and work'), !collapsed);
+    assert.equal(nodes(tree).some(node => node.type === 'resize-handle'), !collapsed);
+    assert.deepEqual(h.calls, ['upload'], 'Leaving Explore restores the existing preference without writing it');
+
+    tree = h.render({ ...context, isHomeActive: true, liveShow: 'Fictional live session' });
+    assert.ok(named(tree, 'Leave live session: Fictional live session'));
+    assert.equal(named(tree, 'Expand sidebar'), undefined);
+  }
+});
+
+test('MOBILE Explore keeps its existing navigation dock for either saved desktop preference', () => {
+  for (const collapsed of [false, true]) {
+    const h = harness({ collapsed, presentation: 'mobile', pathname: '/' });
+    const tree = h.render({ isHomeActive: true });
+    assert.deepEqual(controls(tree).map(label), ['Explore', 'Messages', 'Portal search', 'Studio', 'Profile']);
+    assert.equal(named(tree, 'Explore').props['aria-current'], 'page');
+    assert.equal(main(tree), undefined);
+    assert.equal(nodes(tree).some(node => node.type === 'aside' || node.props['data-explore-navigation'] !== undefined), false);
+    assert.deepEqual(h.calls, []);
+  }
+});
+
 test('signed-out WEB keeps unavailable slots in their categories without exposing personal destination links', () => {
   for (const collapsed of [false, true]) {
     const h = harness({ collapsed, authenticated: false }), tree = h.render({ isInsightsActive: true, isActivityActive: true, isStudioActive: true, isPortalSearchActive: true });
