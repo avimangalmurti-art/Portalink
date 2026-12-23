@@ -1,6 +1,6 @@
 import { composeProjectDescription, EMPTY_CREATION } from './firstProject';
 import { readFirstProjectDraft, saveFirstProjectDraft, clearFirstProjectDraft, clearDraftWorkspace, draftWorkspaceFingerprint, type FirstProjectDraft, type FirstProjectStage } from './firstProjectDraft';
-import { readSetupDraft, clearSetupDraft } from './setupDraft';
+import { readSetupDraft, clearSetupDraft, type SetupDraft } from './setupDraft';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useServices } from '../../contexts/ServicesContext';
 import { useProfileData } from '../../contexts/ProfileDataContext';
@@ -37,7 +37,7 @@ const EMPTY_METADATA: DraftMetadata = {
 };
 /** The order fields are validated and focused in — the order they are read. */
 const FIELD_ORDER: Array<'title' | 'summary'> = ['title', 'summary'];
-export function usePublishProject(profileId: Id | null, categoryId: Id | null, isOpen: boolean, categoryLabel = '', manualLocation = false, firstProject = false, presetMadeIn = '', workspace?: { initialMetadata?: Pick<DraftMetadata, 'title' | 'summary'>; persist: boolean; resume?: ProjectDraft; activation?: boolean; awaitProfile?: boolean }) {
+export function usePublishProject(profileId: Id | null, categoryId: Id | null, isOpen: boolean, categoryLabel = '', manualLocation = false, firstProject = false, presetMadeIn = '', workspace?: { initialMetadata?: Pick<DraftMetadata, 'title' | 'summary'> & { sourceSetup?: SetupDraft }; persist: boolean; resume?: ProjectDraft; activation?: boolean; awaitProfile?: boolean; deferPortalSelection?: boolean }) {
   const {
     projects: projectService, profiles: profileService
   } = useServices();
@@ -45,6 +45,7 @@ export function usePublishProject(profileId: Id | null, categoryId: Id | null, i
     invalidateProfiles, cacheProfile
   } = useProfileData();
   const auth = useAuth();
+  const deferPortalSelection = workspace?.deferPortalSelection === true;
   const recoveryOpening = useRef({ accountId: auth.user?.id, profileId, categoryId, enabled: false, resumeId: undefined as string | undefined, wasOpen: false });
   if (recoveryOpening.current.accountId !== auth.user?.id || recoveryOpening.current.profileId !== profileId || recoveryOpening.current.categoryId !== categoryId) {
     recoveryOpening.current = { accountId: auth.user?.id, profileId, categoryId, enabled: false, resumeId: undefined, wasOpen: false };
@@ -104,9 +105,13 @@ export function usePublishProject(profileId: Id | null, categoryId: Id | null, i
   const [saveDraftError, setSaveDraftError] = useState<string | null>(null);
   const [isDiscarding, setIsDiscarding] = useState(false);
   const [discardError, setDiscardError] = useState<string | null>(null);
+  const [isChangingPortal, setIsChangingPortal] = useState(false);
+  const [portalError, setPortalError] = useState<string | null>(null);
+  const [selectedPortalLabel, setSelectedPortalLabel] = useState<string | null>(null);
   const persistWorkspace = Boolean(workspace?.persist || uploadRecoveryScope.enabled);
   const activation = Boolean(workspace?.activation);
   const initialTitle = workspace?.initialMetadata?.title, initialSummary = workspace?.initialMetadata?.summary;
+  const sourceSetup = workspace?.initialMetadata?.sourceSetup;
   const checkpointSignature = useRef<string | null>(null);
   const [checkpointStatus, setCheckpointStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
   const [draftAttempt, setDraftAttempt] = useState(0);
@@ -114,8 +119,13 @@ export function usePublishProject(profileId: Id | null, categoryId: Id | null, i
   const currentOpening = useRef(opening);
   currentOpening.current = opening;
   const initializedOpening = useRef<{opening: typeof opening; draftId: string} | null>(null);
+  const changingPortal = useRef<typeof opening | null>(null);
+  const pendingLocalRetirement = useRef<{opening: typeof opening; draftId: string} | null>(null);
   useEffect(() => {
     opening.active = true;
+    setIsChangingPortal(false);
+    setPortalError(null);
+    setSelectedPortalLabel(null);
     return () => { opening.active = false; };
   }, [opening]);
   const isOwner = Boolean(profileId) && auth.viewerProfileId === profileId;
@@ -128,7 +138,7 @@ export function usePublishProject(profileId: Id | null, categoryId: Id | null, i
 
   // A draft exists before anything is published, and only for an owner.
   useEffect(() => {
-    if (!isOpen || !profileId || !categoryId || !isOwner) {
+    if (!isOpen || !profileId || (!categoryId && !deferPortalSelection) || !isOwner) {
       return undefined;
     }
     const requestKey = `${auth.user?.id}:${profileId}:${categoryId}:${resumeId ?? ''}:${draftAttempt}`;
@@ -150,19 +160,26 @@ export function usePublishProject(profileId: Id | null, categoryId: Id | null, i
           if (resumeId && saved?.draft.id !== resumeId) saved = null;
         }
         if (saved) {
+          if (saved.draft.localOnly) {
+            if (!deferPortalSelection || saved.draft.categoryId || saved.committed || saved.persisted.length || saved.attachments.length) throw new Error('This saved preparation cannot be opened here. Your files remain on this device.');
+            return { existing: saved.draft, saved };
+          }
           const existing = saved.committed ? saved.draft : await projectService.getDraft(saved.draft.id);
           // A publish can remove its remote draft before its acknowledgement
           // reaches the phone. Never recreate it and risk duplicate publishing.
-          if (!existing || existing.profileId !== profileId || existing.categoryId !== categoryId) {
+          if (!existing || existing.profileId !== profileId || (!deferPortalSelection && existing.categoryId !== categoryId)) {
             throw new Error('This draft is no longer available. Your saved work remains on this device. Check your catalogue before trying again.');
           }
           return { existing, saved };
         }
         if (resumeId) {
+          if (workspace?.resume?.localOnly) throw new Error('The saved files for this preparation could not be opened. Keep its saved copy and try again.');
           const existing = await projectService.getDraft(resumeId);
-          if (!existing || existing.profileId !== profileId || existing.categoryId !== categoryId) throw new Error('This draft is no longer available.');
+          if (!existing || existing.profileId !== profileId || (!deferPortalSelection && existing.categoryId !== categoryId)) throw new Error('This draft is no longer available.');
           return { existing, saved: null };
         }
+        if (!categoryId && deferPortalSelection) return { existing: { id: crypto.randomUUID(), profileId, categoryId: '', localOnly: true as const, metadata: { ...EMPTY_METADATA }, createdAt: new Date().toISOString() }, saved: null };
+        if (!categoryId) throw new Error('Choose a Portal for this project.');
         return { existing: await projectService.createDraft(profileId, categoryId), saved: null };
       })() };
     }
@@ -171,7 +188,8 @@ export function usePublishProject(profileId: Id | null, categoryId: Id | null, i
       initializedOpening.current = {opening, draftId:existing.id};
       setDraft(existing);
       if (saved) {
-        checkpointSignature.current = draftWorkspaceFingerprint({metadata:saved.metadata,location:saved.location,hasChosenLocation:saved.hasChosenLocation,ignoreInferredLocation:saved.ignoreInferredLocation,stage:saved.stage,media:saved.media,persisted:saved.persisted,attachments:saved.attachments,committed:saved.committed});
+        checkpointSignature.current = draftWorkspaceFingerprint({draft:deferPortalSelection?existing:undefined,metadata:saved.metadata,location:saved.location,hasChosenLocation:saved.hasChosenLocation,ignoreInferredLocation:saved.ignoreInferredLocation,stage:saved.stage,media:saved.media,persisted:saved.persisted,attachments:saved.attachments,committed:saved.committed});
+        if (existing.categoryId !== saved.draft.categoryId) checkpointSignature.current = null;
         setMetadata(saved.metadata); updateLocation(saved.location);
         // Legacy checkpoints restored a manual location choice, including an
         // empty MOBILE field. New records preserve untouched WEB inference.
@@ -202,7 +220,7 @@ export function usePublishProject(profileId: Id | null, categoryId: Id | null, i
     return () => {
       isCurrent = false;
     };
-  }, [isOpen, profileId, categoryId, isOwner, projectService, firstProject, presetMadeIn, auth.user?.id, restoreMedia, restoreUpload, resumeId, activation, initialTitle, initialSummary, opening, draftAttempt]);
+  }, [isOpen, profileId, categoryId, isOwner, projectService, firstProject, presetMadeIn, auth.user?.id, restoreMedia, restoreUpload, resumeId, activation, initialTitle, initialSummary, opening, draftAttempt, deferPortalSelection, workspace?.resume?.localOnly]);
   useEffect(() => {
     if (!isOpen) {
       setDraft(null);
@@ -230,6 +248,9 @@ export function usePublishProject(profileId: Id | null, categoryId: Id | null, i
       setSaveDraftError(null);
       setIsDiscarding(false);
       setDiscardError(null);
+      setIsChangingPortal(false);
+      setPortalError(null);
+      setSelectedPortalLabel(null);
       upload.reset();
       draftRequestRef.current = null;
       isPublishingRef.current = false;
@@ -309,7 +330,7 @@ export function usePublishProject(profileId: Id | null, categoryId: Id | null, i
     const current = () => opening.active && currentOpening.current === opening && !draftCompleted.current;
     if ((!firstProject && !persistWorkspace) || !auth.user?.id || !profileId || !current()) return;
     const snapshot = latestWorkspace.current;
-    if (snapshot.restoringDraft || !snapshot.draft || initializedOpening.current?.opening !== opening || initializedOpening.current.draftId !== snapshot.draft.id || snapshot.draft.profileId !== profileId || snapshot.draft.categoryId !== categoryId) {
+    if (snapshot.restoringDraft || !snapshot.draft || initializedOpening.current?.opening !== opening || initializedOpening.current.draftId !== snapshot.draft.id || snapshot.draft.profileId !== profileId || (!deferPortalSelection && snapshot.draft.categoryId !== categoryId)) {
       throw new Error('Your draft is still opening. Wait a moment before leaving.');
     }
     if (!snapshot.metadata.title.trim() && !snapshot.metadata.summary.trim() && !snapshot.location.trim() && !snapshot.media.length && !committedPublish.current && checkpointSignature.current === null) return;
@@ -317,7 +338,7 @@ export function usePublishProject(profileId: Id | null, categoryId: Id | null, i
     try {
       const confirmed = getUploadCheckpoint();
       const contents = {metadata:snapshot.metadata,location:snapshot.location,hasChosenLocation:snapshot.hasChosenLocation,ignoreInferredLocation:snapshot.ignoreInferredLocation,stage:snapshot.stage,media:snapshot.media,...confirmed,committed:committedPublish.current};
-      const signature = draftWorkspaceFingerprint(contents);
+      const signature = draftWorkspaceFingerprint({ ...contents, draft: deferPortalSelection ? snapshot.draft : undefined });
       if (checkpointSignature.current !== signature) {
         setCheckpointStatus('saving');
         await saveFirstProjectDraft({updatedAt:new Date().toISOString(),version:1,accountId:auth.user.id,profileId,draft:snapshot.draft,...contents},firstProject && !resumeId ? undefined : snapshot.draft.id);
@@ -325,20 +346,69 @@ export function usePublishProject(profileId: Id | null, categoryId: Id | null, i
       if (!current() || revision !== checkpointRevision.current) return;
       checkpointSignature.current = signature;
       setCheckpointStatus('saved'); setLocalDraftError(null);
+      const retirement = pendingLocalRetirement.current;
+      if (retirement?.opening === opening && retirement.draftId !== snapshot.draft.id && !snapshot.draft.localOnly) {
+        // Only retire the preparation copy after its replacement, including all
+        // original files, has committed to IndexedDB under the real draft id.
+        await clearDraftWorkspace(auth.user.id, profileId, retirement.draftId);
+        if (current() && pendingLocalRetirement.current === retirement) {
+          pendingLocalRetirement.current = null;
+          setPortalError(null);
+        }
+      }
       // The lightweight setup copy remains until files/details have a durable
       // workspace. Never clear an unrelated setup created in another tab.
       if (initialTitle !== undefined) {
         try {
           const setup = readSetupDraft(auth.user.id, profileId);
-          if (setup?.portal === categoryId && setup.title.trim() === initialTitle.trim() && setup.summary.trim() === (initialSummary??'').trim()) clearSetupDraft(auth.user.id, profileId);
+          const matches = deferPortalSelection
+            ? sourceSetup && JSON.stringify(setup) === JSON.stringify(sourceSetup)
+            : setup?.portal === categoryId && setup.title.trim() === initialTitle.trim() && setup.summary.trim() === (initialSummary??'').trim();
+          if (matches) clearSetupDraft(auth.user.id, profileId);
         } catch { /* Keeping an extra setup copy cannot lose this saved work. */ }
       }
-      if (flushMetadata && !committedPublish.current) await projectService.updateDraft(snapshot.draft.id, snapshot.metadata);
+      if (flushMetadata && !committedPublish.current && !snapshot.draft.localOnly) await projectService.updateDraft(snapshot.draft.id, snapshot.metadata);
     } catch (error) {
       if (current() && revision === checkpointRevision.current) setLocalDraftError(error instanceof Error ? error.message : 'Your draft could not be saved on this device.');
       throw error;
     }
-  }, [firstProject, persistWorkspace, resumeId, auth.user?.id, profileId, categoryId, opening, getUploadCheckpoint, projectService, initialTitle, initialSummary]);
+  }, [firstProject, persistWorkspace, resumeId, auth.user?.id, profileId, categoryId, opening, getUploadCheckpoint, projectService, initialTitle, initialSummary, sourceSetup, deferPortalSelection]);
+
+  const setPortal = useCallback(async (nextCategoryId: string, nextCategoryLabel?: string): Promise<boolean> => {
+    const current = () => opening.active && currentOpening.current === opening && !draftCompleted.current;
+    const snapshot = latestWorkspace.current;
+    if (!deferPortalSelection || !current() || !isOwner || !profileId || !auth.user?.id || !nextCategoryId.trim() || !snapshot.draft || snapshot.restoringDraft || changingPortal.current === opening || hasCommittedProject || committedPublish.current || isSavingDraft || isDiscarding || media.state === 'selecting' || upload.isBusy || upload.isCleaningUp || upload.hasPersistedMedia || upload.persisted.length > 0 || upload.phase === 'uploaded') return false;
+    changingPortal.current = opening;
+    setIsChangingPortal(true); setPortalError(null);
+    try {
+      if (snapshot.draft.localOnly || snapshot.draft.categoryId !== nextCategoryId) {
+        // Checkpoint the old workspace before asking for any destination change.
+        await saveLocalDraft();
+        if (!current()) return false;
+        const saved = snapshot.draft.localOnly
+          ? await projectService.createDraft(profileId, nextCategoryId)
+          : await projectService.setDraftCategory(snapshot.draft.id, profileId, nextCategoryId);
+        if (!current()) return false;
+        if (saved.localOnly || saved.profileId !== profileId || saved.categoryId !== nextCategoryId) throw new Error('That Portal could not be confirmed. Your files are still here.');
+        if (snapshot.draft.localOnly) pendingLocalRetirement.current = { opening, draftId: snapshot.draft.id };
+        initializedOpening.current = { opening, draftId: saved.id };
+        checkpointSignature.current = null;
+        latestWorkspace.current = { ...latestWorkspace.current, draft: saved };
+        setDraft(saved);
+      }
+      if (nextCategoryLabel !== undefined) setSelectedPortalLabel(nextCategoryLabel);
+      await saveLocalDraft();
+      if (!current()) return false;
+      setPortalError(null);
+      return true;
+    } catch (error) {
+      if (current()) setPortalError(error instanceof Error ? error.message : 'The Portal could not be saved. Your files and details are still here.');
+      return false;
+    } finally {
+      if (changingPortal.current === opening) changingPortal.current = null;
+      if (current()) setIsChangingPortal(false);
+    }
+  }, [deferPortalSelection, opening, isOwner, profileId, auth.user?.id, hasCommittedProject, isSavingDraft, isDiscarding, media.state, upload, saveLocalDraft, projectService]);
   useEffect(() => {
     if (isOpen && draft && !restoringDraft) void saveLocalDraft().catch(() => undefined);
   }, [isOpen, draft, metadata, location, hasChosenLocation, ignoreInferredLocation, step, firstProjectStage, media.items, upload.persisted, upload.attachments, hasCommittedProject, restoringDraft, saveLocalDraft]);
@@ -354,8 +424,8 @@ export function usePublishProject(profileId: Id | null, categoryId: Id | null, i
   const inferredRelevance = useMemo(() => deriveProjectRelevance({
     title: metadata.title,
     summary: metadata.summary,
-    categoryLabel,
-  }), [categoryLabel, metadata.summary, metadata.title]);
+    categoryLabel: selectedPortalLabel ?? categoryLabel,
+  }), [categoryLabel, selectedPortalLabel, metadata.summary, metadata.title]);
   const validate = useCallback(() => {
     const nextErrors = {
       title: validateTitle(metadata.title),
@@ -386,7 +456,7 @@ export function usePublishProject(profileId: Id | null, categoryId: Id | null, i
       if (!opening.active || currentOpening.current !== opening) throw new Error('This publishing session has changed. Reopen your saved project to continue.');
     };
     assertCurrentOpening();
-    if (!draft || !profileId || !categoryId) {
+    if (!draft || !profileId || (deferPortalSelection ? !draft.categoryId : !categoryId) || draft.localOnly || isChangingPortal || changingPortal.current === opening) {
       throw new Error('No draft to publish.');
     }
     if (isPublishingRef.current) {
@@ -522,6 +592,7 @@ export function usePublishProject(profileId: Id | null, categoryId: Id | null, i
     }
   });
   const goToPreview = useCallback(async () => {
+    if (isChangingPortal || changingPortal.current === opening) return;
     const isMetadataValid = validate();
     if (!committedPublish.current && !metadata.presentation) {
       setMetadata(current => ({ ...current, unifiedStage: media.items.length ? 'type' : 'files' }));
@@ -549,6 +620,11 @@ export function usePublishProject(profileId: Id | null, categoryId: Id | null, i
     if (!draft) {
       return;
     }
+    if (draft.localOnly || (deferPortalSelection && !draft.categoryId)) {
+      setPortalError('Choose a Portal before reviewing this project.');
+      setMetadata(current => ({ ...current, unifiedStage: 'details' }));
+      return;
+    }
     // Metadata is saved to the draft BEFORE review, so the service holds the same
     // values the preview shows. If that save is refused the preview would be
     // showing something the store never accepted, so the flow stays on the
@@ -556,6 +632,7 @@ export function usePublishProject(profileId: Id | null, categoryId: Id | null, i
     setIsSavingDraft(true);
     setSaveDraftError(null);
     try {
+      if (deferPortalSelection) await saveLocalDraft();
       if (!committedPublish.current) setDraft(await projectService.updateDraft(draft.id, metadata));
       setStep('preview');
     } catch (caught) {
@@ -563,7 +640,7 @@ export function usePublishProject(profileId: Id | null, categoryId: Id | null, i
     } finally {
       setIsSavingDraft(false);
     }
-  }, [validate, media.isComplete, media.items, draft, projectService, metadata]);
+  }, [validate, media.isComplete, media.items, draft, projectService, metadata, isChangingPortal, deferPortalSelection, saveLocalDraft, opening]);
   // Choosing a file answers the objection, so the notice clears itself.
   useEffect(() => {
     if (media.isComplete) {
@@ -578,9 +655,21 @@ export function usePublishProject(profileId: Id | null, categoryId: Id | null, i
    * it. Local previews are only released once the service has agreed.
    */
   const discard = useCallback(async (): Promise<boolean> => {
+    if (changingPortal.current === opening) return false;
     if (committedPublish.current) { setDiscardError('This project has already been published. Its files cannot be discarded as a draft.'); return false; }
     setIsDiscarding(true);
     setDiscardError(null);
+    if (draft?.localOnly) {
+      try {
+        if (auth.user?.id && profileId) await clearDraftWorkspace(auth.user.id, profileId, draft.id, true);
+        draftCompleted.current = true;
+        media.clear(); upload.reset();
+        return true;
+      } catch {
+        setDiscardError('Your saved files could not be removed from this device. Your preparation is still here. Try again.');
+        return false;
+      } finally { setIsDiscarding(false); }
+    }
     // If remote removal succeeded but clearing this device failed, retry only
     // that final local cleanup. There is no longer a remote draft to edit.
     if (remoteDiscarded.current && draft && auth.user?.id && profileId) {
@@ -611,7 +700,7 @@ export function usePublishProject(profileId: Id | null, categoryId: Id | null, i
       return true;
     }
     try {
-      await projectService.discardDraft(draft.id);
+      if (!draft.localOnly) await projectService.discardDraft(draft.id);
       draftCompleted.current = true;
       remoteDiscarded.current = true;
       setHasDiscardedDraft(true);
@@ -625,7 +714,7 @@ export function usePublishProject(profileId: Id | null, categoryId: Id | null, i
     } finally {
       setIsDiscarding(false);
     }
-  }, [draft, media, projectService, upload, firstProject, persistWorkspace, auth.user?.id, profileId]);
+  }, [draft, media, projectService, upload, firstProject, persistWorkspace, auth.user?.id, profileId, opening]);
   const removeLocalDraft = useCallback(async () => {
     const current = () => opening.active && currentOpening.current === opening;
     if (!current() || !resumeId || !auth.user?.id || !profileId || draft || !draftError) return false;
@@ -645,7 +734,7 @@ export function usePublishProject(profileId: Id | null, categoryId: Id | null, i
   }, [publish]);
   /** Retrying after an UPLOAD failure re-sends the same files, and nothing else. */
   const retryUpload = useCallback(async () => {
-    if (!draft || !profileId) {
+    if (!draft || !profileId || draft.localOnly || changingPortal.current === opening) {
       return;
     }
     const uploaded = await upload.retry({
@@ -657,7 +746,7 @@ export function usePublishProject(profileId: Id | null, categoryId: Id | null, i
       // captured upload state may still be empty until React renders again.
       await publish.run(uploaded);
     }
-  }, [draft, profileId, upload, publish]);
+  }, [draft, profileId, upload, publish, opening]);
   const isMetadataComplete = !validateTitle(metadata.title);
   // Stated plainly rather than leaving a disabled control unexplained.
   const blockingReason = !media.isComplete ? 'Add at least one file to continue.' : validateTitle(metadata.title);
@@ -667,9 +756,14 @@ export function usePublishProject(profileId: Id | null, categoryId: Id | null, i
    */
   const willPersistMedia = media.capability?.isAvailable === true;
   const localDraftStatus = !firstProject && !persistWorkspace ? 'disabled' : localDraftError ? 'error'
-    : !isDirty ? 'idle' : checkpointStatus === 'saved' && checkpointSignature.current === draftWorkspaceFingerprint({metadata,location,hasChosenLocation,ignoreInferredLocation,stage:step === 'preview' ? 'review' : firstProjectStage,media:media.items,persisted:upload.persisted,attachments:upload.attachments,committed:committedPublish.current}) ? 'saved' : 'saving';
+    : !isDirty ? 'idle' : checkpointStatus === 'saved' && checkpointSignature.current === draftWorkspaceFingerprint({draft:deferPortalSelection?draft??undefined:undefined,metadata,location,hasChosenLocation,ignoreInferredLocation,stage:step === 'preview' ? 'review' : firstProjectStage,media:media.items,persisted:upload.persisted,attachments:upload.attachments,committed:committedPublish.current}) ? 'saved' : 'saving';
   return {
     isOwner,
+    categoryId: draft?.categoryId || null,
+    setPortal,
+    isChangingPortal,
+    portalError,
+    canChoosePortal: deferPortalSelection && isOwner && Boolean(draft) && !hasCommittedProject && !isSavingDraft && !isDiscarding && !isChangingPortal && media.state !== 'selecting' && !upload.isBusy && !upload.isCleaningUp && !upload.hasPersistedMedia && upload.persisted.length === 0 && upload.phase !== 'uploaded',
     isOpeningCurrent: () => opening.active && currentOpening.current === opening,
     presetMadeIn, hasCommittedProject, hasDiscardedDraft, firstProject, firstProjectStage, setFirstProjectStage, restoringDraft, localDraftError, localDraftStatus, saveLocalDraft, setCreationDetails,
     retryStartDraft: () => setDraftAttempt(value=>value+1),
@@ -725,8 +819,8 @@ export function usePublishProject(profileId: Id | null, categoryId: Id | null, i
     // Review is always reachable: submitting runs validation and reports what is
     // missing on the fields themselves, rather than disabling the only way
     // forward and leaving the person to guess.
-    canPreview: !publish.isLoading && !isSavingDraft && !upload.isBusy,
-    canPublish: Boolean(draft) && isMetadataComplete && (hasCommittedProject || media.isComplete && presentationIssues.length === 0) && !publish.isLoading && !upload.isBusy,
+    canPreview: !publish.isLoading && !isSavingDraft && !upload.isBusy && !isChangingPortal,
+    canPublish: Boolean(draft) && (!deferPortalSelection || Boolean(draft?.categoryId)) && !draft?.localOnly && isMetadataComplete && (hasCommittedProject || media.isComplete && presentationIssues.length === 0) && !publish.isLoading && !upload.isBusy && !isChangingPortal,
     /**
      * An upload in flight must not be abandoned silently by Escape or a backdrop
      * click: the dialog asks for confirmation, or requires cancellation first.

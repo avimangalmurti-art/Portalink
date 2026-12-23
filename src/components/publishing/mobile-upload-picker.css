@@ -1,0 +1,68 @@
+/* Opt-in only: the unified upload's first MOBILE screen. */
+#root .codex-shell[data-presentation='mobile'] [data-mobile-upload-picker].project-form-media {
+  display:flex; flex:none; flex-direction:column; gap:12px; min-width:0; min-height:0;
+  height:auto; overflow:visible;
+}
+#root .codex-shell[data-presentation='mobile'] [data-mobile-upload-picker] .mobile-upload-preview {
+  position:relative; display:grid; flex:none; place-items:center; width:100%;
+  height:clamp(240px,36dvh,330px); min-height:240px; overflow:hidden;
+  border-radius:14px; background:var(--surface-sunken); color:var(--text-primary);
+}
+[data-mobile-upload-picker] :is(.mobile-upload-preview-image,.mobile-upload-preview-video) {
+  display:block; width:100%; height:100%; min-height:0; object-fit:contain;
+}
+#root .codex-shell[data-presentation='mobile'] [data-mobile-upload-picker] > .mobile-upload-files-toolbar {
+  display:flex; flex:none; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px;
+}
+#root .codex-shell[data-presentation='mobile'] [data-mobile-upload-picker] .mobile-upload-files-toolbar button { min-height:44px; }
+#root .codex-shell[data-presentation='mobile'] [data-mobile-upload-picker] .mobile-upload-files-toolbar .mobile-upload-select-files {
+  width:100%; height:52px; min-height:52px;
+}
+[data-mobile-upload-picker] .mobile-upload-select-hint { margin:0; color:var(--text-secondary); font-size:13px; line-height:1.5; text-align:center; }
+#root .codex-shell[data-presentation='mobile'] [data-mobile-upload-picker] > .project-media-selection {
+  flex:none; height:auto; min-height:0; overflow:visible;
+}
+#root .codex-shell[data-presentation='mobile'] [data-mobile-upload-picker] .mobile-file-reorder-grid {
+  display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); flex:none; gap:8px;
+  min-width:0; min-height:0; margin:0; padding:0; overflow:visible;
+}
+#root .codex-shell[data-presentation='mobile'] [data-mobile-upload-picker] .mobile-file-grid-preview {
+  --mobile-component-radius:12px;
+  aspect-ratio:1; border-radius:12px; background:var(--surface-inset);
+}
+#root .codex-shell[data-presentation='mobile'] [data-mobile-upload-picker] [data-preview-selected] .mobile-file-grid-preview {
+  border:2px solid var(--accent-primary) !important;
+}
+#root .codex-shell[data-presentation='mobile'] [data-mobile-upload-picker] .mobile-file-grid-position {
+  inset-inline-start:auto; inset-inline-end:6px; inset-block-start:6px; justify-content:center;
+  width:26px; min-width:26px; height:26px; min-height:26px; padding:0;
+  font-size:13px; font-weight:600;
+}
+#root .codex-shell[data-presentation='mobile'] [data-mobile-upload-picker] [data-preview-selected] .mobile-file-grid-position {
+  background:var(--accent-primary); color:var(--accent-foreground); border-color:var(--accent-primary);
+}
+[data-mobile-upload-picker] .mobile-upload-file-tile {
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px;
+  width:100%; height:100%; min-width:0; min-height:0; padding:24px 8px 10px;
+  color:var(--text-primary); pointer-events:none;
+}
+[data-mobile-upload-picker] .mobile-upload-file-tile > svg { flex:none; color:var(--text-secondary); }
+[data-mobile-upload-picker] .mobile-upload-file-tile > strong {
+  display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden;
+  max-width:100%; overflow-wrap:anywhere; font-size:12px; line-height:1.2; font-weight:500;
+}
+[data-mobile-upload-picker] .mobile-upload-file-tile > span { max-width:100%; color:var(--text-secondary); font-size:10px; line-height:1.2; }
+[data-mobile-upload-picker] .mobile-upload-grid-hint { margin:0; color:var(--text-secondary); font-size:12px; line-height:1.5; text-align:center; }
+[data-mobile-upload-picker] :is(button):focus-visible { outline:2px solid var(--focus-ring); outline-offset:-2px; }
+[data-mobile-upload-picker] :is(.mobile-upload-file-preview,.mobile-upload-audio-preview) {
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px;
+  width:100%; min-width:0; height:100%; min-height:0; padding:24px 20px; text-align:center;
+}
+[data-mobile-upload-picker] :is(.mobile-upload-file-preview,.mobile-upload-audio-preview) strong {
+  display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden;
+  max-width:100%; overflow-wrap:anywhere; font-size:16px; line-height:1.4; font-weight:500;
+}
+[data-mobile-upload-picker] .mobile-upload-file-preview :is(span,p) {
+  margin:0; color:var(--text-secondary); font-size:13px; line-height:1.5;
+}
+[data-mobile-upload-picker] audio { display:block; width:min(100%,320px); }

@@ -23,6 +23,7 @@ function harness({ retryResult = [{ id: 'stored', storagePath: 'confirmed/path' 
   let complete;
   const context = vm.createContext({
     opening: {active:true}, committedPublish: { current: undefined }, setHasCommittedProject: () => {}, saveLocalDraft: async () => {}, draftCompleted: { current: false }, firstProject, workspace: { persist: false, awaitProfile }, persistWorkspace: false, resumeId: undefined, auth: {},
+    deferPortalSelection: false, isChangingPortal: false, changingPortal: { current: null }, pendingLocalRetirement: { current: null },
     draft: { id: 'draft', categoryId: 'portal' }, profileId: 'owner', categoryId: 'portal', isPublishingRef: { current: false }, validate: () => true,
     metadata: { title: 'Project', summary: 'Description' }, manualLocation: true, hasChosenLocation: true, location: 'London',
     ignoreInferredLocation: false, inferredRelevance: {},

@@ -80,6 +80,7 @@ function publishing({ valid = true, checkpointComplete = true, committed = false
   const stored = selected.map(item => ({ preparedId: item.id, objectId: `private/${item.id}`, storagePath: `private/${item.id}`, sourceUrl: `https://files.example/${item.id}`, fileName: item.fileName, mimeType: item.mimeType, sizeBytes: item.sizeBytes, processingState: 'ready' }));
   const calls = [], opening = { active: true };
   const context = vm.createContext({ ...plans, ...persisted, result: null, opening, currentOpening: { current: opening },
+    deferPortalSelection: false, isChangingPortal: false, changingPortal: { current: null }, pendingLocalRetirement: { current: null },
     draft: { id: 'draft', categoryId: 'portal' }, profileId: 'owner', categoryId: 'portal', isPublishingRef: { current: false }, validate: () => true,
     metadata: { title: 'My project', summary: 'Description', presentation: plan },
     committedPublish: { current: committed ? { projectId: 'confirmed-project' } : undefined }, setHasCommittedProject() {},

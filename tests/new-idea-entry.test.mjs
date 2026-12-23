@@ -54,6 +54,8 @@ function harness(options = {}) {
   const recovery = options.recovery ?? null;
   const context = {
     presentation: options.presentation ?? 'web',
+    mobileContentFirstSession: options.contentFirst ?? options.presentation === 'mobile',
+    readSetupDraft: () => { if(options.setupError) throw Error('Storage blocked'); return options.setupDraft ?? null; },
     isGlobalCreatePending: options.pending ?? true,
     isOwnerMode: options.owner ?? true,
     viewedProfile: { id: 'profile', projects: options.projects ?? [], categories },
@@ -64,7 +66,7 @@ function harness(options = {}) {
     drafts: {
       async readFirstProjectDraft(...args) { calls.legacy.push(args); return options.readLegacy ? options.readLegacy(...args) : options.saved ?? null; },
       async listDeviceDrafts(...args) { calls.list.push(args); if (options.recoveryError) throw Error('Unavailable'); return options.readDevice ? options.readDevice(...args) : recovery ? [recovery] : []; },
-      latestDeviceDraft(records, categoryIds) { calls.latest.push([records, categoryIds]); return records[0] ?? null; },
+      latestDeviceDraft(records, categoryIds, allowUnassigned) { calls.latest.push([records, categoryIds, allowUnassigned]); return records[0] ?? null; },
     },
     async createFirstProjectCategory(...args) { calls.create.push(args); return { id: 'created', label: args[0] }; },
     setProjectSetupAccountId: value => { state.setup = value; },
@@ -152,25 +154,49 @@ test('WEB Journey entry keeps the existing direct path and default-Portal prepar
   assert.deepEqual(empty.calls.create, [['Work', 'Grid2X2Icon']]);
 });
 
-test('MOBILE recovery keeps account/profile scope and enters setup without a WEB legacy lookup', async () => {
+test('MOBILE recovery is offered inside files without a WEB legacy lookup or automatic resume', async () => {
   const recovery = { draft: { id: 'saved-mobile', profileId: 'profile', categoryId: 'work' }, metadata: { title: 'Saved title', summary: '' } };
   const h = harness({ presentation: 'mobile', categories: [{ id: 'work' }], recovery }); await h.settle();
-  assert.equal(h.state.setup, 'account');
+  assert.equal(h.state.setup, null);
   assert.equal(h.state.recovery, recovery);
   assert.equal(h.state.recoveryError, '');
-  assert.equal(h.state.open, false);
+  assert.equal(h.state.open, true);
+  assert.equal(h.state.target, null);
+  assert.equal(h.calls.latest[0][2], true);
+  assert.equal(h.state.resume, undefined);
   assert.deepEqual(h.calls.list, [['account', 'profile', true]]);
   assert.deepEqual(h.calls.latest[0][1], ['work']);
   assert.equal(h.calls.legacy.length, 0);
   assert.equal(h.calls.create.length, 0);
 });
 
-test('MOBILE recovery failure retains the existing explicit error and still opens editable setup', async () => {
+test('MOBILE recovery failure retains the explicit error while opening the file workspace', async () => {
   const h = harness({ presentation: 'mobile', recoveryError: true }); await h.settle();
-  assert.equal(h.state.setup, 'account');
+  assert.equal(h.state.setup, null);
   assert.equal(h.state.recovery, null);
   assert.match(h.state.recoveryError, /Saved upload drafts could not be checked/);
-  assert.equal(h.state.open, false);
+  assert.equal(h.state.open, true);
+});
+
+test('MOBILE entry preserves legacy setup text without forcing its old Portal or changing the active route prefill',async()=>{
+ const setupDraft={title:'An unfinished title',summary:'Saved note',portal:'old',name:''};
+ for(const activeCategory of [null,{id:'chosen'}]){
+  const h=harness({presentation:'mobile',setupDraft,activeCategory,categories:[{id:'old'},{id:'chosen'}]});await h.settle();
+  assert.deepEqual(JSON.parse(JSON.stringify(h.state.metadata)),{title:setupDraft.title,summary:setupDraft.summary,sourceSetup:setupDraft});
+  assert.equal(h.state.metadata.sourceSetup,setupDraft,'Keep the exact imported setup for compare-before-clear after the durable checkpoint.');
+  assert.equal(h.state.target,activeCategory?.id??null);assert.equal(h.state.open,true);assert.deepEqual(h.calls.create,[]);
+ }
+ const unavailable=harness({presentation:'mobile',setupError:true});await unavailable.settle();
+ assert.equal(unavailable.state.open,true);assert.match(unavailable.state.recoveryError,/Saved project details could not be opened/);
+ const portalOnly=harness({presentation:'mobile',setupDraft:{title:'',summary:'',portal:'new',name:'An unfinished Portal'}});await portalOnly.settle();
+ assert.equal(portalOnly.state.metadata,undefined,'Unimported Portal creation work must remain outside setup cleanup.');
+});
+
+test('MOBILE recovery accepts an explicitly offered unassigned local draft without automatically resuming it',async()=>{
+ const recovery={draft:{id:'local-pending',profileId:'profile',categoryId:'',localOnly:true},metadata:{title:'Pending files',summary:''}};
+ const h=harness({presentation:'mobile',categories:[],recovery});await h.settle();
+ assert.equal(h.state.recovery,recovery);assert.equal(h.calls.latest[0][2],true);
+ assert.equal(h.state.target,null);assert.equal(h.state.resume,undefined);assert.equal(h.state.open,true);
 });
 
 test('WEB offers an ordinary device draft without creating a new draft or Portal', async () => {
@@ -231,7 +257,7 @@ function publicationHarness(options = {}) {
   const calls = [], initial = { categoryId:'work',categoryLabel:'Work',title:'Original idea',summary:'Original story' };
   let saved = options.saved === undefined ? { portal:'work',title:'  Original idea ',summary:' Original story  ',name:'' } : options.saved;
   const context = {
-    presentation:options.presentation ?? 'web',
+    presentation:options.presentation ?? 'web',mobileContentFirstSession:options.contentFirst??false,setMobileContentFirstSession(){},
     publishTargetCategoryId:'work',publishAccountId:'account',projectSetupMetadata:initial,publishResumeDraft:undefined,
     auth:{user:{id:'account'},viewerProfileId:'profile',isAuthenticated:true},isOwnerMode:true,
     viewedProfile:{id:'profile',isPrivate:false,categories:[{id:'work'}]},firstProjectPublisher:false,isFirstProjectPublish:false,
@@ -385,7 +411,7 @@ test('completion render and actions reject a changed account or profile before r
 test('account reset clears a completion snapshot and its old toast while an unchanged account retains it',()=>{
  const h=publicationHarness();h.run();const snapshot=h.context.postPublishIdea;
  Object.assign(h.context,{publishingAccountRef:{current:'account'},defaultCategoryRequest:{current:null},deferredIntentRef:{current:{kind:'route'}},
-  setGlobalCreateAccountId(){},setProjectSetupAccountId(){},setMobileRecoveryDraft(){},setMobileRecoveryError(){},setPublishResumeDraft(){},setGlobalCreateError(){},setFirstProjectPublisher(){},setPublishAccountId(){},
+  setGlobalCreateAccountId(){},setProjectSetupAccountId(){},setMobileRecoveryDraft(){},setMobileRecoveryError(){},setMobileContentFirstSession(){},setPublishResumeDraft(){},setGlobalCreateError(){},setFirstProjectPublisher(){},setPublishAccountId(){},
  });
  h.resetAccount();assert.equal(h.context.postPublishIdea,snapshot);
  h.context.auth.user={id:'next-account'};h.context.publishConfirmation={message:'Old result'};h.resetAccount();

@@ -6,7 +6,7 @@ const model=sourceModule('src/features/studio/workbenchModel.ts');
 const draft={id:'draft',metadata:{title:'Draft'},stage:'review',createdAt:'2026-10-01'};
 const nodes=n=>React.isValidElement(n)?[n,...React.Children.toArray(n.props.children).flatMap(nodes)]:[];
 function harness(status='ready',drafts=[draft],options={}){
- const calls=[],workbenchEnabled=[],state=[];let registered,stateIndex=0;
+ const calls=[],workbenchEnabled=[],workbenchUnassigned=[],state=[];let registered,stateIndex=0;
  const fake={...React,useEffect(){},useRef:initial=>({current:initial}),useCallback:callback=>callback,useState(initial){
   const index=stateIndex++;
   if(!(index in state))state[index]=typeof initial==='function'?initial():initial;
@@ -27,7 +27,7 @@ function harness(status='ready',drafts=[draft],options={}){
   './discardStudioDraft':{},'./StudioBookmarksList':{StudioPage:'bookmarks'},'./StudioDraftsList':{StudioDraftsList:'drafts'},
   '../library/PersonalPages':{InsightsPage:'insights'},
   './StudioOverview':{StudioOverview:'overview'},'./StudioWorkbenchView':{StudioWorkbenchHeader:'hub-header'},
-  './workbenchModel':model,'./useWorkbench':{useWorkbench:enabled=>{workbenchEnabled.push(enabled);return{loading:status==='loading',error:status==='error'?'Offline':undefined,data:{profile:{id:'owner',projects:[],categories:[]},drafts,material:[]},retry(){calls.push(['retry']);}};}},
+  './workbenchModel':model,'./useWorkbench':{useWorkbench:(enabled,includeUnassigned)=>{workbenchEnabled.push(enabled);workbenchUnassigned.push(includeUnassigned);return{loading:status==='loading',error:status==='error'?'Offline':undefined,data:{profile:{id:'owner',projects:[],categories:[]},drafts,material:[],draftsUnavailable:options.draftsUnavailable===true},retry(){calls.push(['retry']);}};}},
   './studio-workbench.css':{},
  };
  const Page=sourceModule('src/features/studio/StudioPage.tsx',dependencies,{window:{history:{state:{idx:0}}}}).StudioPage;
@@ -37,13 +37,14 @@ function harness(status='ready',drafts=[draft],options={}){
    onPublishedProject:(result,title)=>calls.push(['published',result,title]),savedRoute:options.savedRoute});
  };
  const tree=render();
- return{calls,registered,render,tree,workbenchEnabled};
+ return{calls,registered,render,tree,workbenchEnabled,workbenchUnassigned};
 }
 test('Overview resumes the exact saved draft and Add work uses the existing creation flow',()=>{
  const withDraft=harness('ready',[draft],{presentation:'web'}),overview=nodes(withDraft.tree).find(n=>n.type==='overview');
  assert.equal(overview.props.draft,draft);
  overview.props.onContinue(overview.props.draft);
- assert.deepEqual(withDraft.calls,[['state',draft]]);
+ assert.deepEqual(withDraft.calls,[['state',false],['state',draft]]);
+ assert.equal(nodes(withDraft.render()).find(n=>n.type==='publish-dialog').props.deferPortalSelection,false);
  assert.equal(overview.props.onAttention,undefined);
  const withoutDraft=harness('ready',[],{presentation:'web'}),empty=nodes(withoutDraft.tree).find(n=>n.type==='overview');
  assert.equal(empty.props.draft,null);empty.props.onNew();
@@ -59,14 +60,14 @@ test('a resumed publication closes and refreshes Studio before notifying the mob
   assert.equal(publisher.props.resumeDraft,draft);
   h.calls.length=0;
   publisher.props.onPublished(result,'Published work');
-  const expected=[['state',null],['retry']];
+  const expected=[['state',null],['state',false],['retry']];
   if(presentation==='mobile')expected.push(['published',result,'Published work']);
   assert.deepEqual(h.calls,expected);
   assert.equal(nodes(h.render()).some(node=>node.type==='publish-dialog'),false);
   drafts.props.onResume(draft);
   h.calls.length=0;
   nodes(h.render()).find(node=>node.type==='publish-dialog').props.onClose();
-  assert.deepEqual(h.calls,[['state',null],['retry']]);
+  assert.deepEqual(h.calls,[['state',null],['state',false],['retry']]);
  }
 });
 test('existing Studio action shortcuts reach Bookmarks and Insights in ready, loading and error states',()=>{
@@ -98,5 +99,32 @@ test('both platforms load only overview/drafts workbench data and let independen
   const saved=harness('loading',[draft],{presentation,savedRoute:true});
   assert.deepEqual(saved.workbenchEnabled,[false]);
   assert.ok(nodes(saved.tree).some(node=>node.type==='bookmarks'&&node.props.savedRoute));
+ }
+});
+
+test('mobile pending resumes keep their content-first destination workflow across viewport changes',()=>{
+ const pending={...draft,id:'pending',profileId:'owner',categoryId:'',localOnly:true};
+ const options={presentation:'mobile',search:'collection=drafts'},h=harness('ready',[pending],options);
+ assert.deepEqual(h.workbenchUnassigned,[true]);
+ nodes(h.tree).find(node=>node.type==='drafts').props.onResume(pending);
+ options.presentation='web';
+ const publisher=nodes(h.render()).find(node=>node.type==='publish-dialog');
+ assert.equal(publisher.props.resumeDraft,pending);assert.equal(publisher.props.deferPortalSelection,true);
+ assert.equal(publisher.props.categoryId,null);assert.equal(publisher.props.categoryLabel,'Choose a Portal');
+ const web=harness('ready',[draft],{presentation:'web',search:'collection=drafts'});
+ assert.deepEqual(web.workbenchUnassigned,[false]);
+ nodes(web.tree).find(node=>node.type==='drafts').props.onResume(draft);
+ assert.equal(nodes(web.render()).find(node=>node.type==='publish-dialog').props.deferPortalSelection,false);
+});
+
+test('mobile can open its pending device drafts while honestly reporting an unavailable server draft list',()=>{
+ const pending={...draft,id:'pending',profileId:'owner',categoryId:'',localOnly:true};
+ const mobile=harness('ready',[pending],{presentation:'mobile',search:'collection=drafts',draftsUnavailable:true});
+ assert.ok(nodes(mobile.tree).some(node=>node.type==='drafts'));
+ assert.ok(nodes(mobile.tree).some(node=>node.props.role==='status'&&String(node.props.children).includes('Cloud drafts could not load')));
+ for(const [presentation,drafts] of [['web',[pending]],['mobile',[]]]){
+  const h=harness('ready',drafts,{presentation,search:'collection=drafts',draftsUnavailable:true});
+  assert.ok(nodes(h.tree).some(node=>node.type==='error'&&node.props.title==='Drafts could not load'));
+  assert.equal(nodes(h.tree).some(node=>node.type==='drafts'),false);
  }
 });

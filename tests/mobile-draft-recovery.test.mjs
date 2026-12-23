@@ -61,6 +61,8 @@ function operationHarness(overrides = {}) {
     Error, result: undefined, isOpen: true, profileId: 'profile', categoryId: 'portal', isOwner: true,
     auth: { user: { id: 'account' }, loginSession: {} }, firstProject: false, persistWorkspace: true, resumeId: 'draft',
     initialTitle: undefined, initialSummary: undefined, presetMadeIn: '', activation: false, draftAttempt: 0,
+    workspace: { persist: true }, deferPortalSelection: false, isChangingPortal: false,
+    changingPortal: { current: null }, pendingLocalRetirement: { current: null },
     opening, currentOpening: { current: opening }, draftRequestRef: { current: null }, draftCompleted: { current: false },
     initializedOpening: { current: { opening, draftId: saved.draft.id } }, remoteDiscarded: { current: false },
     checkpointSignature: { current: null }, checkpointRevision: { current: 0 }, committedPublish: { current: undefined },

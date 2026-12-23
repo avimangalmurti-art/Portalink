@@ -1,0 +1,11 @@
+/* Mounted only by the mobile details presentation; portals keep shared logic. */
+[data-mobile-upload-portal] { display:grid; gap:8px; min-width:0; }
+[data-mobile-upload-portal] > label { color:var(--text-primary); font-size:15px; line-height:1.4; font-weight:500; }
+[data-mobile-upload-portal] > select { width:100%; min-width:0; min-height:44px; padding:10px 12px; border:1px solid var(--hairline-strong); border-radius:10px; color:var(--text-primary); background:var(--input-surface,var(--surface-canvas)); font:inherit; font-size:16px; }
+[data-mobile-upload-portal] > select:disabled { opacity:.6; }
+[data-mobile-upload-portal] .mobile-upload-portal-hint { margin:0; color:var(--text-secondary); font-size:13px; line-height:1.5; }
+[data-mobile-upload-portal] .mobile-upload-new-portal { justify-self:start; min-height:44px; padding:8px 0; color:var(--accent-text); font-size:14px; font-weight:500; }
+[data-mobile-upload-portal] .mobile-upload-portal-error { display:grid; gap:4px; margin:0; color:var(--status-danger); font-size:13px; line-height:1.5; }
+[data-mobile-upload-portal] .mobile-upload-portal-error > p { margin:0; }
+[data-mobile-upload-portal] .mobile-upload-portal-error > button { justify-self:start; min-height:44px; padding:8px 0; color:var(--accent-text); }
+[data-mobile-upload-portal] :is(select,button):focus-visible { outline:2px solid var(--focus-ring); outline-offset:2px; }

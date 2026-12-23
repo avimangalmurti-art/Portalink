@@ -327,6 +327,8 @@ export type ProjectDraft = {
   id: Id;
   profileId: Id;
   categoryId: Id;
+  /** Device-only preparation workspace before a Portal is chosen. Never sent to a service. */
+  localOnly?: true;
   metadata: DraftMetadata;
   createdAt: string;
   updatedAt?: string;

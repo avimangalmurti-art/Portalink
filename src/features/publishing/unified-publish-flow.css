@@ -86,3 +86,80 @@
   .unified-publish-flow[data-presentation='web'] .unified-upload-file-controls { grid-template-columns:minmax(0,1fr) auto; }
   .unified-publish-flow[data-presentation='web'] .unified-upload-file-controls > label:first-child { grid-column:1/-1; }
 }
+
+/* Step 1 has one scrollport. Keeping its frame in normal grid flow also keeps
+   the global scrolling-header material from pulling progress under the title. */
+#root .codex-shell[data-presentation='mobile'] .project-form-screen:has(> .unified-publish-flow[data-mobile-upload-compact]) {
+  display:grid; grid-template-rows:auto minmax(0,1fr);
+}
+#root .codex-shell[data-presentation='mobile'] .project-form-screen:has(> .unified-publish-flow[data-mobile-upload-compact]) > header {
+  display:grid; grid-template-columns:76px minmax(0,1fr) 76px; align-items:center;
+  width:100%; max-width:none; gap:8px; padding:8px 16px 12px; margin:0;
+}
+#root .codex-shell[data-presentation='mobile'] .project-form-screen:has(> .unified-publish-flow[data-mobile-upload-compact]) > header > button {
+  --mobile-component-radius:50%;
+  width:44px; height:44px; border-radius:50% !important; background:var(--navigation-surface) !important;
+}
+#root .codex-shell[data-presentation='mobile'] .project-form-screen:has(> .unified-publish-flow[data-mobile-upload-compact]) > header h1 {
+  position:static; transform:none; width:auto; max-width:none; margin:0;
+  text-align:center; font-size:20px; line-height:1.25; font-weight:600;
+}
+#root .codex-shell[data-presentation='mobile'] .project-form-screen:has(> .unified-publish-flow[data-mobile-upload-compact]) > header > .project-form-header-action {
+  display:flex; align-items:center; justify-content:flex-end; width:auto; height:auto;
+}
+#root .codex-shell[data-presentation='mobile'] .project-form-screen:has(> .unified-publish-flow[data-mobile-upload-compact]) .project-form-header-action > button {
+  --ps-radius:999px; min-width:70px; min-height:44px; padding:8px 16px; font-size:16px;
+}
+#root .codex-shell[data-presentation='mobile'] .project-form-screen:has(> .unified-publish-flow[data-mobile-upload-compact]) .project-form-header-action > button:disabled {
+  background:var(--surface-sunken) !important; color:var(--text-tertiary) !important;
+  border-color:var(--hairline); opacity:1;
+}
+#root .codex-shell[data-presentation='mobile'] .project-form-screen:has(> .unified-publish-flow[data-mobile-upload-compact]) > .unified-publish-flow[data-unified-upload] {
+  display:grid; grid-template-rows:minmax(0,1fr);
+  width:auto; min-height:0; padding:0; gap:0;
+}
+#root .codex-shell[data-presentation='mobile'] [data-mobile-upload-stage='files'] .unified-upload-body {
+  min-height:0; overflow-x:hidden; overflow-y:auto; gap:12px;
+  padding:16px 16px 20px; scroll-padding-block:12px;
+}
+#root .codex-shell[data-presentation='mobile'] [data-mobile-upload-stage='files'] .project-form-media[data-mobile-file-manager] {
+  flex:none; order:0; min-height:0; height:auto; overflow:visible; gap:12px;
+}
+#root .codex-shell[data-presentation='mobile'] [data-mobile-upload-stage='files'] [data-mobile-file-manager] > .project-media-selection,
+#root .codex-shell[data-presentation='mobile'] [data-mobile-upload-stage='files'] [data-mobile-file-manager] .project-media-list {
+  flex:none; min-height:0; height:auto; max-height:none; overflow:visible;
+}
+#root .codex-shell[data-presentation='mobile'] [data-mobile-upload-stage='files'] [data-mobile-file-manager] .project-media-list { padding:0; gap:8px; }
+#root .codex-shell[data-presentation='mobile'] [data-mobile-upload-stage='files'] [data-mobile-file-manager] [data-file-manager-header] { padding-inline:0; }
+#root .codex-shell[data-presentation='mobile'] [data-mobile-upload-stage='files'] .project-media-dropzone {
+  flex:none; min-height:200px; padding:24px 20px; gap:14px; border-radius:16px;
+}
+#root .codex-shell[data-presentation='mobile'] [data-mobile-upload-stage='files'] .project-media-dropzone button { min-height:48px; padding-inline:20px; }
+#root .codex-shell[data-presentation='mobile'] [data-mobile-upload-stage='files'] .project-media-dropzone p { max-width:28ch; font-size:14px; line-height:1.5; }
+#root .codex-shell[data-presentation='mobile'] [data-mobile-upload-stage='files'] [data-media-file-row] { padding:10px 12px; border-radius:16px; }
+
+/* Details shares the compact creation frame; later stages keep their existing layout. */
+#root .codex-shell[data-presentation='mobile'] .project-form-screen > .unified-publish-flow[data-mobile-upload-stage='details'] {
+  grid-template-rows:minmax(0,1fr) auto;
+}
+#root .codex-shell[data-presentation='mobile'] [data-mobile-upload-stage='details'] .unified-upload-body {
+  padding:16px 20px 24px; gap:18px;
+}
+#root .codex-shell[data-presentation='mobile'] [data-mobile-upload-stage='details'] .project-form-details {
+  display:grid; gap:16px;
+}
+#root .codex-shell[data-presentation='mobile'] [data-mobile-upload-stage='details'] #publish-summary {
+  min-height:88px !important; height:104px; max-height:180px; font-size:16px;
+}
+.mobile-upload-recovery { display:flex; align-items:center; justify-content:space-between; gap:12px; font-size:13px; }
+.mobile-upload-recovery > span { min-width:0; overflow-wrap:anywhere; }
+.unified-upload-more-details > summary { min-height:44px; padding-block:12px; color:var(--text-secondary); font-size:14px; cursor:pointer; }
+.unified-upload-more-details[open] { display:grid; gap:16px; }
+#root .codex-shell[data-presentation='mobile'] [data-mobile-upload-stage='details'] .project-citation-fields { display:grid; grid-template-columns:minmax(0,1fr); }
+.unified-publish-flow[data-presentation='mobile'] .mobile-draft-status {
+  display:flex; align-items:center; justify-content:space-between; gap:12px;
+  color:var(--text-secondary); font-size:12px; line-height:1.4;
+}
+.unified-publish-flow[data-presentation='mobile'] .mobile-draft-status button {
+  min-height:44px; padding:0 4px; flex-shrink:0;
+}
