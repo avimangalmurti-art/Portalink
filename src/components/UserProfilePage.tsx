@@ -447,6 +447,7 @@ export function UserProfilePage({
   isSharedView = false
 }: UserProfilePageProps) {
   const [timelineToolbarHost,setTimelineToolbarHost] = useState<HTMLDivElement|null>(null);
+  const [desktopHeaderCompact, setDesktopHeaderCompact] = useState(false);
   const isMobile = usePresentation() === 'mobile';
   const mobilePortalTab = isMobile && !isSharedView;
   const webProfileHeader = !isMobile && !isSharedView && !mobileContent;
@@ -455,6 +456,7 @@ export function UserProfilePage({
   const showsOwnerTools = canAuthor(viewerRole) && !isSharedView;
   const mobileVisitorHeader = isMobile && !showsOwnerTools && !isSharedView;
   const webVisitorHeader = webProfileHeader && !showsOwnerTools;
+  const expandedDesktopActions = webProfileHeader && !webVisitorHeader;
   const auth = useAuth();
   const journey = useJourneySelection(profile.id, auth.viewerProfileId, false, Boolean(timelineReturn));
   const selectJourneyView = (view: 'portfolio' | 'journey') => {
@@ -918,6 +920,7 @@ export function UserProfilePage({
           nameActions={mobileVisitorHeader && screenActive && !mobileProjectSelected && canOpenProfileActions ? <div data-inline-screen-actions=""><MobileContextButton /></div> : undefined}
           profileView={profileView}
           collapseControls={mobileVisitorHeader} />
+        {expandedDesktopActions && !desktopHeaderCompact && desktopProfileActions}
         {isReorderingProjects && isMobile && <div data-profile-reorder-controls="" className="mobile-profile-reorder-actions" aria-label="Project order">
           <Button variant="secondary" disabled={projectOrder.isSaving} onClick={cancelReordering}>Cancel</Button>
           <Button variant="primary" isLoading={projectOrder.isSaving} onClick={() => { void finishReordering(); }}>{projectOrder.isSaving ? 'Saving…' : 'Done'}</Button>
@@ -982,7 +985,8 @@ export function UserProfilePage({
       </div>
       {!isMobile && !isWebWorkspace && <DesktopProfileHeader profile={profile} displayName={displayName} active={screenActive}
         navigation={profileView} navigationWhenCompact
-        actions={desktopProfileActions}>
+        actions={!expandedDesktopActions || desktopHeaderCompact ? desktopProfileActions : undefined}
+        onCompactChange={expandedDesktopActions ? setDesktopHeaderCompact : undefined}>
         {showsWebDensity && !isSharedView && !isReorderingProjects && <DensitySeparator columns={columnsPerRow} onChange={density.setColumns} onPreview={density.previewColumns} label="Profile content per row" />}
       </DesktopProfileHeader>}
       {isBioOpen && <ProfileBioSheet key={profile.id} profileId={profile.id} bio={profile.headline}

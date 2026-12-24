@@ -11,10 +11,11 @@ type Props = {
   children?: ReactNode;
   active?: boolean;
   navigationWhenCompact?: boolean;
+  onCompactChange?: (compact: boolean) => void;
 };
 
 /** The expanded identity scrolls away; this navigation keeps its place. */
-export function DesktopProfileHeader({ profile, displayName = profile.name, navigation, actions, children, active = true, navigationWhenCompact = false }: Props) {
+export function DesktopProfileHeader({ profile, displayName = profile.name, navigation, actions, children, active = true, navigationWhenCompact = false, onCompactChange }: Props) {
   const isMobile = usePresentation() === 'mobile';
   const markerRef = useRef<HTMLDivElement>(null);
   const [compact, setCompact] = useState(false);
@@ -55,18 +56,20 @@ export function DesktopProfileHeader({ profile, displayName = profile.name, navi
     };
   }, [profile.id, isMobile, active]);
 
+  useLayoutEffect(() => { onCompactChange?.(compact); }, [compact, onCompactChange]);
+
   if (isMobile) return null;
   return <>
     <div ref={markerRef} className="desktop-profile-header-marker" data-desktop-profile-header-marker="" aria-hidden="true" />
     <header className="desktop-profile-header" data-compact={compact ? '' : undefined} data-profile-id={profile.id}>
-      <div className="desktop-profile-header-row">
+      {(compact || actions || (navigation && !navigationWhenCompact)) && <div className="desktop-profile-header-row">
         <div className="desktop-profile-condensed-identity" aria-hidden={!compact}>
           <CreatorAvatar name={displayName} avatar={profile.avatar} shape="squircle" className="desktop-profile-condensed-avatar" />
           <span className="desktop-profile-condensed-name">{displayName}</span>
         </div>
         {navigation && (!navigationWhenCompact || compact) && <div className="desktop-profile-views">{navigation}</div>}
         {actions && <div className="desktop-profile-header-actions">{actions}</div>}
-      </div>
+      </div>}
       {children}
     </header>
   </>;

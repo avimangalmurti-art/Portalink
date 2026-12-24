@@ -294,9 +294,6 @@
   flex: none;
   margin-inline-start: auto;
 }
-#root .codex-shell[data-presentation='web'] .desktop-profile-header-actions:has(> .profile-header-options[aria-haspopup='menu']) {
-  margin-inline-start: 0;
-}
 #root .codex-shell[data-presentation='web'] .desktop-profile-header-actions .profile-header-options {
   position: static;
   width: 40px;
@@ -304,7 +301,7 @@
 }
 
 /* A real flow row keeps the desktop slider clear of the first project card. */
-#root .codex-shell[data-presentation='web'] [data-web-profile-header] > .profile-header-region:has(> .density-separator) > #profile-navigation-tools::after {
+#root .codex-shell[data-presentation='web'] [data-web-profile-header]:has(> .desktop-profile-header > .density-separator) > .profile-header-region #profile-navigation-tools::after {
   content: none;
 }
 #root .codex-shell[data-presentation='web'] [data-web-profile-header] .density-separator {
@@ -316,9 +313,10 @@
   margin: 0 12px;
   background: linear-gradient(var(--slider-edge, var(--hairline)), var(--slider-edge, var(--hairline))) center / 100% 1px no-repeat !important;
 }
-#root .codex-shell[data-presentation='web'] [data-web-profile-header] .density-separator::-webkit-slider-thumb { width: 18px; height: 18px; }
-#root .codex-shell[data-presentation='web'] [data-web-profile-header] .density-separator::-moz-range-thumb { width: 18px; height: 18px; }
+#root .codex-shell[data-presentation='web'] [data-web-profile-header] .density-separator::-webkit-slider-thumb { width: 30px; height: 18px; border-radius: 999px; }
+#root .codex-shell[data-presentation='web'] [data-web-profile-header] .density-separator::-moz-range-thumb { width: 30px; height: 18px; border-radius: 999px; }
 #root .codex-shell[data-presentation='web'] [data-web-profile-header] .density-separator-ticks {
+  --density-thumb-width: 30px;
   position: relative;
   inset: auto;
   top: -18px;
