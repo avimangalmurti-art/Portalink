@@ -83,6 +83,69 @@ test('one common journey requires an explicit type and role review before visito
   await h.submit(tree); assert.equal(h.calls.filter(call => call === 'publish').length, 1);
 });
 
+test('mobile preview-first files use the header submit form while later steps and WEB retain their existing controls', () => {
+  const mobile = harness();
+  let tree = mobile.render();
+  assert.equal(tree.props['data-mobile-upload-stage'], 'files');
+  assert.equal(tree.props.id, 'mobile-upload-files-form');
+  assert.equal(button(tree, 'Back'), undefined);
+  assert.equal(button(tree, 'Continue'), undefined, 'The parent header owns the single forward action.');
+  assert.equal(nodes(tree).find(node => node.type === 'nav'), undefined);
+  assert.equal(nodes(tree).find(node => node.type === 'footer'), undefined);
+  assert.equal(nodes(tree).find(node => node.type === 'h2'), undefined);
+  assert.equal(component(tree, 'MediaPicker').props.previewFirst, true);
+  assert.equal(component(tree, 'MediaPicker').props.media, mobile.flow.media);
+  assert.match(text(tree), /Transport notice/, 'Recovery notices remain visible beside the picker.');
+  for (const stage of ['type', 'roles', 'details', 'review']) {
+    mobile.flow.unifiedStage = stage;
+    mobile.flow.presentation = helpers.createPresentationPlan('audio', mobile.flow.media.items);
+    tree = mobile.render();
+    assert.equal(tree.props.id, undefined);
+    if (stage === 'details') {
+      assert.equal(button(tree, 'Back'), undefined, 'Details uses the frame header return action.');
+      assert.equal(nodes(tree).find(node => node.type === 'nav'), undefined);
+      assert.match(text(tree), /Project details/);
+      assert.match(text(tree), /More details/);
+    } else {
+      assert.ok(button(tree, 'Back'), `${stage} retains its return action`);
+      assert.ok(nodes(tree).find(node => node.type === 'nav'), `${stage} retains step navigation`);
+    }
+    assert.ok(nodes(tree).find(node => node.type === 'footer'), `${stage} retains footer actions`);
+  }
+  const web = harness({}, 'web').render();
+  assert.equal(web.props['data-mobile-upload-stage'], undefined);
+  assert.equal(web.props.id, undefined);
+  assert.equal(component(web, 'MediaPicker').props.previewFirst, false);
+  assert.equal(button(web, 'Back').props.disabled, true);
+  assert.ok(button(web, 'Continue'));
+  assert.ok(nodes(web).find(node => node.type === 'nav'));
+  assert.ok(nodes(web).find(node => node.type === 'footer'));
+  assert.match(text(web), /Bring together the files that make up this project\. Choose how they work together next\./);
+});
+
+test('mobile header form submission keeps the file readiness and busy guards without replacing the draft or files', async () => {
+  for (const override of [
+    { media: { items: [], isComplete: false, state: 'empty' } },
+    { media: { items: [audio], isComplete: false, state: 'invalid' } },
+    { media: { items: [audio], isComplete: true, state: 'selecting' } },
+    { isSavingDraft: true }, { isDiscarding: true },
+    { upload: { phase: 'uploading', isBusy: true } },
+    { upload: { phase: 'idle', isCleaningUp: true } },
+  ]) {
+    const h = harness(override);
+    await h.submit(h.render());
+    assert.equal(h.flow.unifiedStage, 'files');
+    assert.equal(h.calls.some(call => Array.isArray(call) && call[0] === 'stage'), false);
+    assert.equal(h.calls.includes('publish'), false);
+  }
+  const h = harness(), draft = h.flow.draft, files = h.flow.media.items;
+  await h.submit(h.render());
+  assert.equal(h.flow.unifiedStage, 'type');
+  assert.equal(h.flow.draft, draft);
+  assert.equal(h.flow.media.items, files);
+  assert.equal(h.calls.includes('publish'), false);
+});
+
 test('source-executing preview mapping preserves roles and independent cover identity without storage claims', () => {
   const h = harness(), plan = helpers.createPresentationPlan('audio', [audio, artwork]);
   const attachments = previewHelpers.preparedPreviewAttachments([audio, artwork], plan);
@@ -123,7 +186,37 @@ test('stored uploads lock file/type/role edits but retain retryable final metada
   const tree = h.render(); assert.equal(button(tree, 'Edit file roles').props.disabled, true); assert.equal(button(tree, 'Edit details & cover').props.disabled, false);
   button(tree, 'Edit details & cover').props.onClick();
   const details = h.render(); assert.equal(component(details, 'CoverFilmstrip').props.disabled, true);
-  assert.equal(button(details, 'Back').props.disabled, true);
+  assert.equal(button(details, 'Back'), undefined, 'The mobile Details frame owns return navigation and hides it for stored files.');
+  const web = harness({ unifiedStage: 'details', upload: { phase: 'uploaded' } }, 'web').render();
+  assert.equal(button(web, 'Back').props.disabled, true, 'WEB retains its locked footer Back action.');
+});
+
+test('Portal choice is deferred until Details and the confirmed destination is shown in Review', () => {
+  const h = harness(), field = React.createElement('PortalChoice', { value: 'chosen-portal' });
+  assert.equal(component(h.render({ portalField: field }), 'PortalChoice'), undefined);
+  h.flow.unifiedStage = 'details';
+  const details = h.render({ portalField: field });
+  assert.equal(component(details, 'PortalChoice').props.value, 'chosen-portal');
+  const citation = component(details, 'ProjectCitationFields');
+  assert.equal(citation.props.fields, 'access');
+  assert.equal(citation.props.accessLabel, 'Visibility');
+  const extras = nodes(details).find(node => node.type === 'details');
+  assert.equal(component(extras, 'ProjectCitationFields').props.fields, 'date');
+  h.flow.step = 'preview';
+  assert.match(text(h.render({ portalField: field, categoryLabel: 'Design Studies' })), /Portal: Design Studies/);
+  const web = harness({ unifiedStage: 'details' }, 'web').render();
+  assert.equal(component(web, 'ProjectCitationFields').props.fields, 'all');
+  assert.equal(component(web, 'ProjectCitationFields').props.accessLabel, 'Access');
+  assert.ok(nodes(web).some(node => node.type === 'input' && node.props.readOnly && node.props.value === 'ModeShapes'));
+});
+
+test('binding a Portal blocks form advancement and keeps binding errors visible', async () => {
+  const h = harness({ unifiedStage: 'details', isChangingPortal: true, portalError: 'Could not choose this Portal.' });
+  const tree = h.render();
+  assert.equal(button(tree, 'Preview project').props.disabled, true);
+  await h.submit(tree);
+  assert.equal(h.calls.includes('save'), false);
+  assert.ok(nodes(tree).some(node => node.props.role === 'alert' && text(node).includes('Could not choose this Portal.')));
 });
 
 test('platform is selected from the existing presentation context and new geometry is scoped', () => {

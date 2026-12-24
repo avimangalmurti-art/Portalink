@@ -1,3 +1,9 @@
+## 2026-12-23 - MOBILE upload screen publication authorized, preparation
+
+User authorized publication of Select files as the main MOBILE action and Portal selection/New Portal in Details for both mobile interfaces, preserving the published desktop. Release branch `codex/mobile-upload-release-20261223` retains current main2d741020 and live Sites15 source123e0679/PR263 ancestry. Desktop source and regression files are unchanged; the original mobile worktree and unrelated shared-checkout work are preserved.
+
+Integrated focused checks394/394, typecheck, lint0errors/108existing warnings and disposable draft-destination policy coverage8/8 pass. Exact source/open PR, configured build/graph guards, final CI, archive audit and native publication are pending. Keep the existing public Site, environment revision1, worker/D1 DB/r2null,457 public assets/four SQL payloads and Supabase services/accounts/data. No SQL, dependency, backend configuration or independent worker operation is part of this release. Physical iPhone/Safari/PWA and live authenticated uploads remain unverified. Full scope/checks are in the current handoff.
+
 ## 2026-12-21 - Desktop profile navigation and Info counts published, Sites 12
 
 Published [Portalink](https://portalinknetworks.com/) from exact GitHub source `1bc8684a84844162efb30d2bc3d0da8c7e4816c2` in open draft [PR260](https://github.com/avimangalmurti-art/Portalink/pull/260). Desktop Catalogue/Portals/Timeline sit under name/location; existing counts appear only through Info, with their existing destinations and permissions. Compact desktop navigation remains available; MOBILE is unchanged. Published upload/mobile source is retained; main integration is separate.

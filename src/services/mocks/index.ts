@@ -693,6 +693,14 @@ export const mockProjectService: ProjectService = {
     drafts.set(draftId, next);
     return resolve(next, 140);
   },
+  async setDraftCategory(draftId, profileId, categoryId) {
+    const current = drafts.get(draftId);
+    if (!current || current.profileId !== profileId) throw new PublishServiceError('draft_not_found', 'That draft is no longer available.');
+    if (!getProfileById(profileId).categories.some(category => category.id === categoryId)) throw new PublishServiceError('category_not_found', 'That Portal does not belong to this profile.');
+    const next = { ...current, categoryId, updatedAt: new Date().toISOString() };
+    drafts.set(draftId, next);
+    return resolve(next, 140);
+  },
   async discardDraft(draftId) {
     drafts.delete(draftId);
     return resolve(undefined, 120);

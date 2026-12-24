@@ -120,6 +120,14 @@
   border-inline-end: 0;
   background: transparent;
 }
+/* Explore has no profile panel header; keep its destinations on the main rail. */
+#root .codex-shell[data-presentation='web'] .sidebar-tools-rail[data-explore-navigation] {
+  inset-block-start: 0;
+  padding-block-start: calc(
+    var(--codex-workspace-inset) + var(--codex-workspace-border-width)
+    + (var(--side-panel-header-height) - var(--sidebar-primary-control)) / 2
+  );
+}
 #root .codex-shell[data-presentation='web'] .sidebar-rail-destinations {
   min-height: 0;
   width: 100%;
@@ -328,6 +336,17 @@
 }
 #root .codex-shell[data-presentation='web'] [data-project-page-number] > .media-item-engagement :is([data-media-controls-row], .media-item-engagement-bar) {
   justify-content: center;
+}
+
+/* Page actions keep light ink on their dark overlay in every control state. */
+#root .codex-shell[data-presentation='web'] .media-item-engagement-bar {
+  --text-primary: #fff;
+  --surface-selected: rgba(255, 255, 255, 0.18);
+  --control-hover-surface: rgba(255, 255, 255, 0.1);
+  --control-hover-text: #fff;
+  --control-pressed-surface: rgba(255, 255, 255, 0.2);
+  --control-pressed-text: #fff;
+  color: #fff;
 }
 
 .codex-shell:where([data-presentation='web']) [data-web-gallery-controls] {

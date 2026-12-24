@@ -88,7 +88,7 @@ function harness({ presentation: initialPresentation = 'web', observer = true, m
 }
 
 test('WEB observes its nearest scrolling ancestor and starts expanded below the scrollport edge', () => {
-  const h = harness(), tree = h.render();
+  const h = harness(), tree = h.render({ actions: React.createElement('button', {}, 'Back') });
   assert.equal(compact(tree), false);
   assert.equal(h.observers.length, 1);
   assert.equal(h.observers[0].options.root, h.page, 'An intervening overflow-hidden layout is not the page scroller');
@@ -143,7 +143,7 @@ test('profile changes, inactive retained screens and MOBILE dispose the previous
   const first = h.observers[0];
   h.marker.top = 80;
   const nextProfile = { id: 'creator-two', name: 'Creator Two', avatar: '/creator-two.png' };
-  let tree = h.render({ profile: nextProfile });
+  let tree = h.render({ profile: nextProfile, actions: React.createElement('button', {}, 'Back') });
   assert.equal(first.disconnected, true);
   assert.equal(compact(tree), false);
   assert.equal(nodes(tree).find(node => node.type === 'creator-avatar').props.avatar, nextProfile.avatar);
@@ -181,6 +181,29 @@ test('identity navigation is absent from the expanded toolbar and returns with t
   h.setPresentation('mobile');
   assert.equal(h.render(props), null, 'MOBILE never mounts the desktop navigation or observer');
   assert.equal(h.observers[0].disconnected, true);
+});
+
+test('expanded density has no empty toolbar row and reports when sticky navigation takes over', () => {
+  const h = harness(), changes = [];
+  const props = { navigationWhenCompact: true,
+    navigation: React.createElement('button', {}, 'Catalogue'),
+    children: React.createElement('input', { type: 'range', 'aria-label': 'Projects per row' }),
+    onCompactChange: value => changes.push(value) };
+  let tree = h.render(props);
+  assert.equal(withClass(tree, 'desktop-profile-header-row'), undefined, 'The expanded header reserves no empty menu/navigation band');
+  assert.equal(nodes(tree).filter(node => node.props['aria-label'] === 'Projects per row').length, 1);
+  assert.equal(changes.at(-1), false);
+  h.observers[0].emit(-1);
+  tree = h.render(props);
+  assert.ok(withClass(tree, 'desktop-profile-header-row'));
+  assert.equal(withClass(tree, 'desktop-profile-views').props.children, props.navigation);
+  assert.equal(changes.at(-1), true);
+  h.observers[0].emit(60);
+  tree = h.render(props);
+  assert.equal(withClass(tree, 'desktop-profile-header-row'), undefined);
+  assert.deepEqual(changes, [false, true, false]);
+  h.setPresentation('mobile');
+  assert.equal(h.render(props), null);
 });
 
 test('without an element scrollport, intersection observation uses the viewport boundary', () => {

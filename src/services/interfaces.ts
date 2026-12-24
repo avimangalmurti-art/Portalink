@@ -238,6 +238,8 @@ export interface ProjectService {
   updateProjectJourneyDetails(projectId: Id, details: import('../types/domain').ProjectCreationDetails, caption: string): Promise<void>;
   updateProjectCreationDetails(projectId: Id, details: import('../types/domain').ProjectCreationDetails): Promise<void>;
   updateDraft(draftId: Id, metadata: DraftMetadata): Promise<ProjectDraft>;
+  /** Owner-only destination change for an unpublished draft, preserving its identity. */
+  setDraftCategory(draftId: Id, profileId: Id, categoryId: Id): Promise<ProjectDraft>;
   discardDraft(draftId: Id): Promise<void>;
   /**
    * Publishes a draft. Media is still local, so the result reports

@@ -17,6 +17,7 @@ import { positionAnchoredMenu } from '../../utils/anchoredMenu';
 import { usePresentation } from '../../presentation/usePresentation';
 import { MobileReorderList, type MobileReorderActivator } from '../../presentation/mobile/MobileReorderList';
 import './onboarding-files-manager.css';
+import './mobile-upload-picker.css';
 
 const WEB_MEDIA_REORDER_TYPE = 'application/x-portalink-media-index';
 const hasFileDrop = (transfer: DataTransfer) => transfer.files.length > 0 || Array.from(transfer.types).includes('Files');
@@ -68,6 +69,8 @@ type MediaPickerProps = {
   reorderGrid?: boolean;
   /** Scoped control geometry for the first-idea file manager and its portals. */
   onboardingFiles?: boolean;
+  /** Preview-first presentation for the mobile unified upload's file step. */
+  previewFirst?: boolean;
 };
 export function MediaPicker({
   media,
@@ -77,12 +80,14 @@ export function MediaPicker({
   expanded = false,
   mobileFileManager = false,
   reorderGrid = false,
-  onboardingFiles = false
+  onboardingFiles = false,
+  previewFirst = false
 }: MediaPickerProps) {
   const presentation = usePresentation();
   const isWeb = presentation === 'web';
   const fileManager = mobileFileManager && !isWeb;
-  const showReorderGrid = fileManager && reorderGrid;
+  const previewPicker = fileManager && previewFirst;
+  const showReorderGrid = fileManager && (reorderGrid || previewPicker);
   const filesLabelId = showReorderGrid ? 'mobile-publish-reorder-label' : 'publish-files-label';
   const addRef = useRef<HTMLInputElement>(null);
   const replaceRef = useRef<HTMLInputElement>(null);
@@ -90,6 +95,7 @@ export function MediaPicker({
   const [isDragOver, setIsDragOver] = useState(false);
   const [showsFiles, setShowsFiles] = useState(false);
   const [showsFormats, setShowsFormats] = useState(false);
+  const [previewId, setPreviewId] = useState<string | null>(null);
   const fileOptionsRef = useRef<HTMLButtonElement>(null);
   const requirementsRef = useRef<HTMLDivElement>(null);
   const {
@@ -98,6 +104,10 @@ export function MediaPicker({
     state,
     capability,
   } = media;
+  // Selection is local presentation state; reordering never changes which file
+  // is being previewed. Removing it selects the next neighbour, or the previous
+  // neighbour when the selected item was last in the order.
+  const previewItem = items.find(item => item.id === previewId) ?? items[0];
   const [isRemovingAll, setIsRemovingAll] = useState(false);
   useEffect(() => {
     if (!showsFormats) return;
@@ -107,21 +117,35 @@ export function MediaPicker({
   // Editing the list is impossible while its bytes are being sent.
   const isTransferring = upload?.phase === 'uploading' || upload?.phase === 'cancelling';
   const isLocked = disabled || isTransferring || upload?.phase === 'uploaded';
+  const removePreviewItem = () => {
+    if (isLocked || !previewItem) return;
+    const selectedIndex = items.indexOf(previewItem);
+    setPreviewId((items[selectedIndex + 1] ?? items[selectedIndex - 1])?.id ?? null);
+    media.remove(previewItem.id);
+  };
+  const reorderPreviewFiles = (from: number, to: number) => {
+    if (isLocked || from === to || from < 0 || to < 0 || from >= items.length || to >= items.length) return;
+    // Preserve the initial first-file preview as well as explicit tap selection.
+    setPreviewId(previewItem?.id ?? null);
+    media.reorder(from, to);
+  };
   const percent = upload?.fraction === null || upload?.fraction === undefined ? null : Math.round(upload.fraction * 100);
   const requestReplace = (mediaId: string) => {
     replaceTargetRef.current = mediaId;
     replaceRef.current?.click();
   };
-  const collapsed = compact && !expanded && items.length > 0 && !showsFiles;
+  const collapsed = !previewPicker && compact && !expanded && items.length > 0 && !showsFiles;
   const renderAsset = (item: PreparedMedia, index: number, gridActivator?: MobileReorderActivator) => <AssetRow key={item.id}
     asset={item} index={index} total={items.length} disabled={isLocked} webDragEnabled={isWeb} mobileFileManager={fileManager} gridActivator={gridActivator}
-    onboardingFiles={onboardingFiles} presentation={presentation} transport={upload ? {
+    onboardingFiles={onboardingFiles} presentation={presentation} previewFirst={previewPicker} selected={previewPicker && previewItem?.id === item.id}
+    onPreview={previewPicker ? () => setPreviewId(item.id) : undefined} transport={upload ? {
       phase: upload.phase,
       item: upload.itemProgress[item.id] ?? null
-    } : null} onReorder={media.reorder} onSetCover={() => media.setCoverPage(item.id, item.metadata?.coverPageNumber ?? 1, item.metadata?.pageCount)}
-    onReplace={() => requestReplace(item.id)} onRename={title => media.rename(item.id, title)} onRemove={() => media.remove(item.id)} />;
-  return <section aria-labelledby={filesLabelId} data-compact-files={compact || undefined} data-mobile-file-manager={fileManager || undefined}
-    data-mobile-file-grid={showReorderGrid || undefined} data-onboarding-files-manager={onboardingFiles || undefined} data-presentation={onboardingFiles ? presentation : undefined}
+    } : null} onReorder={previewPicker ? reorderPreviewFiles : media.reorder}
+    onSetCover={() => { if (!previewPicker || !isLocked) media.setCoverPage(item.id, item.metadata?.coverPageNumber ?? 1, item.metadata?.pageCount); }}
+    onReplace={() => { if (!previewPicker || !isLocked) requestReplace(item.id); }} onRename={title => { if (!previewPicker || !isLocked) media.rename(item.id, title); }} onRemove={() => { if (!previewPicker || !isLocked) media.remove(item.id); }} />;
+  return <section aria-label={previewPicker ? 'Project files' : undefined} aria-labelledby={previewPicker ? undefined : filesLabelId} data-compact-files={compact || undefined} data-mobile-file-manager={fileManager || undefined}
+    data-mobile-file-grid={showReorderGrid || undefined} data-mobile-upload-picker={previewPicker || undefined} data-onboarding-files-manager={onboardingFiles || undefined} data-presentation={onboardingFiles || previewPicker ? presentation : undefined}
     data-web-file-picker={isWeb ? '' : undefined} data-file-drag-over={isWeb && isDragOver && !isLocked && !media.isFull ? '' : undefined}
     onDragOverCapture={isWeb ? (event) => {
       if (!hasFileDrop(event.dataTransfer)) return;
@@ -144,33 +168,47 @@ export function MediaPicker({
       if (!isLocked && !media.isFull && event.dataTransfer.files.length > 0) media.select(event.dataTransfer.files);
     } : undefined}
     className={`project-form-media ${items.length > 0 ? 'project-form-media--populated' : ''}`}>
-      {compact && !expanded && items.length > 0 ? <div className="flex items-center justify-between gap-3">
+      {previewPicker && <div className="mobile-upload-preview" data-empty={!previewItem || undefined} data-preview-family={previewItem?.family}>
+        {previewItem && <LocalAssetPreview key={`${previewItem.id}:${previewItem.previewUrl}`} asset={previewItem} />}
+      </div>}
+      {previewPicker && <div className="mobile-upload-files-toolbar">
+        <Button id="publish-add-files" type="button" variant={previewItem ? 'secondary' : 'primary'} size={previewItem ? 'sm' : 'lg'} fullWidth={!previewItem} className={previewItem ? undefined : 'mobile-upload-select-files'} disabled={isLocked || media.isFull} onClick={() => addRef.current?.click()}>{previewItem && <PlusIcon size={18} aria-hidden="true" />}{previewItem ? 'Add more files' : 'Select files'}</Button>
+        {previewItem && <Button type="button" variant="ghost" size="sm" disabled={isLocked} aria-label={`Remove ${previewItem.displayTitle}`} onClick={removePreviewItem}>Remove</Button>}
+        {previewItem && items.length > 1 && <>
+          <button type="button" className="sr-only focus:not-sr-only" disabled={isLocked || items.indexOf(previewItem) === 0} aria-label={`Move ${previewItem.displayTitle} earlier`} onClick={() => reorderPreviewFiles(items.indexOf(previewItem), items.indexOf(previewItem) - 1)}>Move earlier</button>
+          <button type="button" className="sr-only focus:not-sr-only" disabled={isLocked || items.indexOf(previewItem) === items.length - 1} aria-label={`Move ${previewItem.displayTitle} later`} onClick={() => reorderPreviewFiles(items.indexOf(previewItem), items.indexOf(previewItem) + 1)}>Move later</button>
+        </>}
+      </div>}
+      {previewPicker && !previewItem && <p className="mobile-upload-select-hint">Images, videos, audio, documents and more.</p>}
+      {!previewPicker && compact && !expanded && items.length > 0 ? <div className="flex items-center justify-between gap-3">
         <span id={collapsed ? filesLabelId : undefined} className="text-[13px] text-[var(--text-secondary)]">{items.length} {items.length === 1 ? 'file' : 'files'} selected</span>
         <button id="publish-add-files" type="button" aria-expanded={showsFiles} onClick={() => setShowsFiles((open) => !open)} className="shape-compact min-h-11 px-3 text-[14px] font-medium text-[var(--accent-text)] focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">{showsFiles ? 'Done' : disabled ? 'View files' : 'Edit files'}</button>
       </div> : null}
       {!collapsed && <>
-      <div className="flex items-center justify-between gap-3" data-file-manager-header={fileManager || undefined}>
+      {!previewPicker && <div className="flex items-center justify-between gap-3" data-file-manager-header={fileManager || undefined}>
         <h3 id={filesLabelId} className="text-[13px] font-semibold text-[var(--text-primary)]">{showReorderGrid ? `${items.length} ${items.length === 1 ? 'file' : 'files'} selected` : 'Project files'}</h3>
         <div className="flex items-center gap-1" data-onboarding-files-header-actions={onboardingFiles || undefined}>
           {items.length > 0 && <Button variant="secondary" size="sm" disabled={isLocked || media.isFull} onClick={() => addRef.current?.click()}><InterfaceIcon icon={PlusIcon} size="sm" weight="medium" />Add</Button>}
           <ProjectFilesMenu triggerRef={fileOptionsRef} hasFiles={items.length > 0} locked={isLocked} showsRequirements={showsFormats} onRequirements={() => setShowsFormats((open) => !open)} onRemoveAll={() => setIsRemovingAll(true)} onboardingFiles={onboardingFiles} reorderGrid={showReorderGrid} presentation={presentation}/>
         </div>
-      </div>
-      {showReorderGrid && items.length > 1 && <p className="mobile-file-grid-hint">Hold and drag to reorder.</p>}
-      {isRemovingAll && <ConfirmationDialog title="Remove all files?" description="All selected files will be removed from this draft. Your published projects will stay unchanged." confirmLabel="Remove all files" cancelLabel="Keep files" variant="destructive" confirmDisabled={isLocked} onCancel={()=>setIsRemovingAll(false)} onConfirm={()=>{media.clear();setIsRemovingAll(false);}}/>}
+      </div>}
+      {showReorderGrid && !previewPicker && items.length > 1 && <p className="mobile-file-grid-hint">Hold and drag to reorder.</p>}
+      {isRemovingAll && <ConfirmationDialog title="Remove all files?" description="All selected files will be removed from this draft. Your published projects will stay unchanged." confirmLabel="Remove all files" cancelLabel="Keep files" variant="destructive" confirmDisabled={isLocked} onCancel={()=>setIsRemovingAll(false)} onConfirm={()=>{if (previewPicker && isLocked) return; media.clear();setIsRemovingAll(false);}}/>}
 
       {/* One hidden input for adding, one for replacing a specific row. */}
-      <input ref={addRef} type="file" multiple className="sr-only" aria-labelledby={filesLabelId} disabled={disabled} onChange={(event) => {
+      <input ref={addRef} type="file" multiple className="sr-only" aria-label={previewPicker ? 'Add project files' : undefined} aria-labelledby={previewPicker ? undefined : filesLabelId} disabled={previewPicker ? isLocked || media.isFull : disabled} onChange={(event) => {
+      if (previewPicker && (isLocked || media.isFull)) return;
       media.select(event.target.files);
       event.target.value = '';
     }} />
-      <input ref={replaceRef} type="file" className="sr-only" tabIndex={-1} aria-hidden="true" disabled={disabled} onChange={(event) => {
+      <input ref={replaceRef} type="file" className="sr-only" tabIndex={-1} aria-hidden="true" disabled={previewPicker ? isLocked : disabled} onChange={(event) => {
+      if (previewPicker && isLocked) return;
       media.select(event.target.files, replaceTargetRef.current ?? undefined);
       replaceTargetRef.current = null;
       event.target.value = '';
     }} />
 
-      {items.length === 0 ? <div onDragOver={(event) => {
+      {items.length === 0 ? previewPicker ? null : <div onDragOver={(event) => {
       event.preventDefault();
       setIsDragOver(true);
     }} onDragLeave={() => setIsDragOver(false)} onDrop={(event) => {
@@ -188,13 +226,14 @@ export function MediaPicker({
         </div> : <div className="project-media-selection">
           {showReorderGrid ? <MobileReorderList items={items} label="Project files, in presentation order" layout="grid" disabled={isLocked}
             className="mobile-file-reorder-grid scrollbar-slim" itemClassName="mobile-file-grid-item"
-            onReorder={(_reordered, { from, to }) => media.reorder(from, to)}
+            onReorder={(_reordered, { from, to }) => { if (previewPicker) reorderPreviewFiles(from, to); else media.reorder(from, to); }}
             renderItem={(item, activator) => renderAsset(item, items.indexOf(item), activator)} /> :
           <ul aria-label="Project files, in presentation order" className="project-media-list scrollbar-slim m-0 flex list-none flex-col gap-1.5 p-0">
             {items.map((item, index) => renderAsset(item, index))}
           </ul>}
           {isWeb && !isLocked && !media.isFull && <p className="mt-2 text-[13px] text-[var(--text-secondary)]">Drop more files here, or choose Add.</p>}
         </div>}
+      {previewPicker && items.length > 1 && <p className="mobile-upload-grid-hint">Hold to reorder</p>}
 
       {showsFormats && <div ref={requirementsRef} tabIndex={-1} role="group" aria-label="File requirements" className="rounded-[10px] border border-[var(--hairline)] bg-[var(--surface-inset)] p-3 outline-none">
         <div className="mb-2 flex items-center justify-between gap-2"><p className="text-[12px] font-semibold text-[var(--text-secondary)]">File requirements</p><button type="button" aria-label="Close file requirements" data-ui-shape={onboardingFiles ? 'icon' : undefined} data-control-size={onboardingFiles ? 'sm' : undefined} onClick={() => { setShowsFormats(false); fileOptionsRef.current?.focus(); }} className="shape-compact flex h-6 w-6 items-center justify-center text-[var(--text-tertiary)] hover:bg-[var(--surface-hover)] focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"><XIcon className="h-3.5 w-3.5" aria-hidden="true" /></button></div>
@@ -265,6 +304,26 @@ export function MediaPicker({
         </p>}
     </section>;
 }
+/** Render only previews the browser can actually decode; originals stay intact. */
+function LocalAssetPreview({ asset }: { asset: PreparedMedia }) {
+  const [failed, setFailed] = useState(false);
+  const video = useRef<HTMLVideoElement>(null);
+  const audio = useRef<HTMLAudioElement>(null);
+  useEffect(() => {
+    // Detached audio can outlive its element. Pause the exact mounted player
+    // when changing files or leaving this screen.
+    const player = video.current ?? audio.current;
+    return () => player?.pause();
+  }, []);
+  const Icon = FAMILY_ICONS[asset.family] ?? FileIcon;
+  if (asset.previewUrl && !failed) {
+    if (asset.family === 'image') return <ResponsiveImage src={asset.previewUrl} alt={`Local preview of ${asset.displayTitle}`} className="mobile-upload-preview-image" onError={() => setFailed(true)} />;
+    if (asset.family === 'video') return <video ref={video} className="mobile-upload-preview-video" src={asset.previewUrl} aria-label={`Local preview of ${asset.displayTitle}`} controls playsInline preload="metadata" onError={() => setFailed(true)} />;
+    if (asset.family === 'audio') return <div className="mobile-upload-audio-preview"><MusicIcon size={48} aria-hidden="true" /><strong>{asset.displayTitle}</strong><audio ref={audio} src={asset.previewUrl} aria-label={`Local preview of ${asset.displayTitle}`} controls preload="metadata" onError={() => setFailed(true)} /></div>;
+  }
+  return <div className="mobile-upload-file-preview"><Icon size={48} strokeWidth={1.5} aria-hidden="true" /><strong>{asset.displayTitle}</strong><span>{asset.typeLabel} · {formatFileSize(asset.sizeBytes)}</span><p>Preview unavailable here.<br />Your original file is kept.</p></div>;
+}
+
 /** How one file's transport state reads. Empty while nothing is being sent. */
 function transportLabel(phase: MediaUpload['phase'] | undefined, item: {
   fraction: number;
@@ -312,6 +371,9 @@ function AssetRow({
   webDragEnabled,
   mobileFileManager,
   gridActivator,
+  previewFirst = false,
+  selected = false,
+  onPreview,
   onboardingFiles,
   presentation,
   transport,
@@ -337,7 +399,7 @@ function AssetRow({
 
 
 
-}: {asset: PreparedMedia;index: number;total: number;disabled: boolean;webDragEnabled: boolean;mobileFileManager: boolean;gridActivator?: MobileReorderActivator;onboardingFiles: boolean;presentation: 'mobile' | 'web';transport: {phase: MediaUpload['phase'];item: {fraction: number;state: UploadItemState;} | null;} | null;onReorder: (fromIndex: number, toIndex: number) => void;onSetCover: () => void;onReplace: () => void;onRename: (title: string) => void;onRemove: () => void;}) {
+}: {asset: PreparedMedia;index: number;total: number;disabled: boolean;webDragEnabled: boolean;mobileFileManager: boolean;gridActivator?: MobileReorderActivator;previewFirst?: boolean;selected?: boolean;onPreview?: () => void;onboardingFiles: boolean;presentation: 'mobile' | 'web';transport: {phase: MediaUpload['phase'];item: {fraction: number;state: UploadItemState;} | null;} | null;onReorder: (fromIndex: number, toIndex: number) => void;onSetCover: () => void;onReplace: () => void;onRename: (title: string) => void;onRemove: () => void;}) {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const rowRef = useRef<HTMLLIElement>(null);
   const tileRef = useRef<HTMLDivElement>(null);
@@ -403,7 +465,7 @@ function AssetRow({
         ? <span className="mobile-file-grid-options-icon"><InterfaceIcon icon={MoreHorizontalIcon} size="sm" weight="medium" /></span>
         : <InterfaceIcon icon={MoreHorizontalIcon} weight="medium" />}
     </button>
-    {isMenuOpen && <ModalPortal><div ref={menuRef} tabIndex={-1} role="menu" aria-label={optionsLabel} data-onboarding-files-manager={onboardingFiles || undefined}
+    {isMenuOpen && <ModalPortal><div ref={menuRef} tabIndex={-1} role="menu" aria-label={optionsLabel} data-onboarding-files-manager={onboardingFiles || undefined} data-mobile-upload-picker={previewFirst || undefined}
       data-presentation={usesMenuShapes ? presentation : undefined} data-ui-shape={usesMenuShapes ? 'popup' : undefined} style={menuPosition ?? { visibility: 'hidden' }}
       className={`fixed z-[100] w-[184px] max-w-[calc(100vw-16px)] overflow-y-auto rounded-[10px] border border-[var(--hairline-strong)] bg-[var(--surface-raised)] py-1 shadow-[0_12px_28px_rgba(15,23,42,0.2)] outline-none ${isGridTile ? 'mobile-file-options-menu' : ''}`}>
       {isGridTile && index > 0 && <MenuAction label="Move earlier" useRowShape={usesMenuShapes} onSelect={() => { onReorder(index, index - 1); setIsMenuOpen(false); }} />}
@@ -419,13 +481,18 @@ function AssetRow({
     </div></ModalPortal>}
   </>;
 
-  if (gridActivator) return <div ref={tileRef} className="mobile-file-grid-tile">
-    <button {...gridActivator} type="button" className="mobile-file-grid-preview" disabled={disabled || total < 2}
-      aria-label={`${index + 1} of ${total}: ${asset.displayTitle}`}>
-      {asset.previewUrl && asset.family === 'image' ? <ResponsiveImage src={asset.previewUrl} decorative /> : <Icon aria-hidden="true" size={28} />}
-      <span className="mobile-file-grid-position" aria-hidden="true"><InterfaceIcon icon={GripVerticalIcon} size="xs" weight="medium" />{index + 1}</span>
+  if (gridActivator) return <div ref={tileRef} className="mobile-file-grid-tile" data-preview-selected={previewFirst && selected || undefined}>
+    <button {...gridActivator} type="button" className="mobile-file-grid-preview" disabled={disabled || (!previewFirst && total < 2)}
+      onClick={previewFirst ? onPreview : gridActivator.onClick} aria-pressed={previewFirst ? selected : undefined}
+      aria-label={`${previewFirst ? 'Preview ' : ''}${index + 1} of ${total}: ${asset.displayTitle}`}>
+      {asset.previewUrl && asset.family === 'image' ? <ResponsiveImage src={asset.previewUrl} decorative /> : previewFirst ? <span className="mobile-upload-file-tile" data-asset-family={asset.family}>
+        <Icon aria-hidden="true" size={24} />
+        <strong title={asset.fileName}>{asset.fileName}</strong>
+        <span>{asset.typeLabel}</span>
+      </span> : <Icon aria-hidden="true" size={28} />}
+      <span className="mobile-file-grid-position" aria-hidden="true">{!previewFirst && <InterfaceIcon icon={GripVerticalIcon} size="xs" weight="medium" />}{index + 1}</span>
     </button>
-    {options}
+    {!previewFirst && options}
   </div>;
 
   return <li ref={rowRef} data-media-file-row={mobileFileManager || undefined} data-onboarding-file-row={onboardingFiles || undefined} data-ui-shape={onboardingFiles ? 'row' : undefined} draggable={!disabled} onDragStart={(event) => {

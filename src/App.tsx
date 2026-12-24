@@ -633,6 +633,7 @@ function AppContent({ homeStartupPending = false, homeStartupAttempt = 0, onHome
   const [journeyMadeIn, setJourneyMadeIn] = useState<string | null>(null);
   const [firstProjectPublisher, setFirstProjectPublisher] = useState(false);
   const [publishResumeDraft, setPublishResumeDraft] = useState<import('./types/publishing').ProjectDraft | undefined>();
+  const [mobileContentFirstSession, setMobileContentFirstSession] = useState(false);
   const mobilePublishOpener = useRef<HTMLElement | null>(null);
   const [publishConfirmation, setPublishConfirmation] = useState<{ projectId: string; message: string } | null>(null);
   const [postPublishIdea, setPostPublishIdea] = useState<{ accountId: string; profileId: string; categoryId: string; projectId: string } | null>(null);
@@ -644,12 +645,13 @@ function AppContent({ homeStartupPending = false, homeStartupAttempt = 0, onHome
   const [projectSetupAccountId, setProjectSetupAccountId] = useState<string | null>(null);
   const [mobileRecoveryDraft, setMobileRecoveryDraft] = useState<import('./features/publishing/firstProjectDraft').DeviceDraft | null>(null);
   const [mobileRecoveryError, setMobileRecoveryError] = useState('');
-  const [projectSetupMetadata, setProjectSetupMetadata] = useState<{categoryId:string;categoryLabel:string;title:string;summary:string} | undefined>();
+  const [projectSetupMetadata, setProjectSetupMetadata] = useState<{categoryId?:string;categoryLabel?:string;title:string;summary:string;sourceSetup?:import('./features/publishing/setupDraft').SetupDraft} | undefined>();
   const [publishTargetCategoryId, setPublishTargetCategoryId] = useState<string | null>(null);
   const [publishAccountId, setPublishAccountId] = useState<string | null>(null);
   const [globalCreateAccountId, setGlobalCreateAccountId] = useState<string | null>(null);
   const isGlobalCreatePending = globalCreateAccountId !== null && globalCreateAccountId === auth.user?.id;
   function setIsGlobalCreatePending(pending: boolean) {
+    if (pending) setMobileContentFirstSession(presentation === 'mobile');
     setGlobalCreateAccountId(pending ? auth.user?.id ?? null : null);
   }
   const defaultCategoryRequest = useRef<{ key: string; promise: Promise<unknown> } | null>(null);
@@ -669,6 +671,7 @@ function AppContent({ homeStartupPending = false, homeStartupAttempt = 0, onHome
     setProjectSetupMetadata(undefined);
     setIsPublishOpen(false);
     setPublishResumeDraft(undefined);
+    setMobileContentFirstSession(false);
     setPublishTargetCategoryId(null);
     setPublishConfirmation(null);
     setPostPublishIdea(null);
@@ -1092,14 +1095,15 @@ function AppContent({ homeStartupPending = false, homeStartupAttempt = 0, onHome
     }
     setIsFirstProjectPublish(viewedProfile?.projects.length === 0);
     setFirstProjectPublisher(false);
+    setMobileContentFirstSession(false);
     setPublishTargetCategoryId(activeCategory.id);
     setPublishAccountId(auth.user?.id ?? null);
     setIsPublishOpen(true);
   }
   /**
    * Create is a primary action, independent of where the viewer happens to be.
-   * It returns to the authenticated creator context. Mobile collects project
-   * details and an explicit portal choice before starting the draft lifecycle.
+   * It returns to the authenticated creator context. Mobile starts with local
+   * file preparation and confirms its Portal later in project Details.
    */
   function requestMobilePublish() {
     // The dock hides while a modal is open, before the modal can capture it.
@@ -1114,6 +1118,7 @@ function AppContent({ homeStartupPending = false, homeStartupAttempt = 0, onHome
     if (firstProjectPublisher && auth.viewerProfileId) nav.profile(auth.viewerProfileId);
     setIsPublishOpen(false);
     setPublishResumeDraft(undefined);
+    setMobileContentFirstSession(false);
     setPublishTargetCategoryId(null);
     setFirstProjectPublisher(false);
     setJourneyMadeIn(null);
@@ -1138,7 +1143,7 @@ function AppContent({ homeStartupPending = false, homeStartupAttempt = 0, onHome
   }
   function returnToPublishedProfile(result: PublishResult) {
     if (auth.viewerProfileId) {
-      if (presentation === 'mobile' && result.projectId) nav.profile(auth.viewerProfileId, result.projectId);
+      if ((presentation === 'mobile' || mobileContentFirstSession) && result.projectId) nav.profile(auth.viewerProfileId, result.projectId);
       else nav.profile(auth.viewerProfileId);
     }
   }
@@ -1190,23 +1195,37 @@ function AppContent({ homeStartupPending = false, homeStartupAttempt = 0, onHome
     if (!isGlobalCreatePending || !isOwnerMode || !viewedProfile) {
       return;
     }
-    if (presentation === 'mobile') {
+    if (mobileContentFirstSession) {
       let current = true;
       const accountId = auth.user?.id;
       void (async () => {
         let recoverable: import('./features/publishing/firstProjectDraft').DeviceDraft | null = null;
         let recoveryError = '';
+        let initialMetadata: { title: string; summary: string; sourceSetup?: import('./features/publishing/setupDraft').SetupDraft } | undefined;
         try {
           const {listDeviceDrafts, latestDeviceDraft} = await import('./features/publishing/firstProjectDraft');
-          if (accountId) recoverable = latestDeviceDraft(await listDeviceDrafts(accountId, viewedProfile.id, true), viewedProfile.categories.map(category=>category.id));
+          if (accountId) recoverable = latestDeviceDraft(await listDeviceDrafts(accountId, viewedProfile.id, true), viewedProfile.categories.map(category=>category.id), true);
         } catch {
           recoveryError = 'Saved upload drafts could not be checked. Your work has not been removed. Close and reopen New project to try again.';
         }
+        try {
+          const setup = accountId ? readSetupDraft(accountId, viewedProfile.id) : null;
+          if (setup && (setup.title || setup.summary)) initialMetadata = { title: setup.title, summary: setup.summary, sourceSetup: setup };
+        } catch {
+          recoveryError = `${recoveryError ? `${recoveryError} ` : ''}Saved project details could not be opened. Your work has not been removed.`;
+        }
         if (!current) return;
+        const target = viewedProfile.categories.find(category => category.id === activeCategory?.id);
         setMobileRecoveryDraft(recoverable);
         setMobileRecoveryError(recoveryError);
-        setProjectSetupAccountId(accountId ?? null);
-        setProjectSetupMetadata(undefined);
+        setProjectSetupAccountId(null);
+        setProjectSetupMetadata(initialMetadata);
+        setIsFirstProjectPublish(viewedProfile.projects.length === 0);
+        setFirstProjectPublisher(journeyMadeIn !== null);
+        setPublishResumeDraft(undefined);
+        setPublishTargetCategoryId(target?.id ?? null);
+        setPublishAccountId(accountId ?? null);
+        setIsPublishOpen(true);
         setGlobalCreateAccountId(null);
       })();
       return () => { current = false; };
@@ -1273,16 +1292,19 @@ function AppContent({ homeStartupPending = false, homeStartupAttempt = 0, onHome
       setGlobalCreateAccountId(null);
     })();
     return () => { current = false; };
-  }, [activeCategory, auth.user?.id, isGlobalCreatePending, isOwnerMode, viewedProfile, presentation, journeyMadeIn, createFirstProjectCategory]);
+  }, [activeCategory, auth.user?.id, isGlobalCreatePending, isOwnerMode, viewedProfile, presentation, mobileContentFirstSession, journeyMadeIn, createFirstProjectCategory]);
   useEffect(() => {
     if (presentation === 'mobile' && isOwnerMode && viewedProfile && viewedProfileQuery.status === 'ready' && route.kind === 'profile' && new URLSearchParams(search).get('firstUpload') === '1') {
-      if (shouldStartFirstProject(true, viewedProfile.projects.length)) setGlobalCreateAccountId(auth.user?.id ?? null);
+      if (shouldStartFirstProject(true, viewedProfile.projects.length)) {
+        setMobileContentFirstSession(true);
+        setGlobalCreateAccountId(auth.user?.id ?? null);
+      }
       nav.to(buildPath('profile', { profileId: viewedProfile.id }), true);
     }
   }, [presentation, isOwnerMode, viewedProfile, viewedProfileQuery.status, route.kind, search, auth.user?.id, nav]);
   const canShowPublisher = isPublishOpen && isOwnerMode && publishAccountId !== null
     && publishAccountId === auth.user?.id
-    && Boolean(viewedProfile?.categories.some(category => category.id === publishTargetCategoryId));
+    && (mobileContentFirstSession || Boolean(viewedProfile?.categories.some(category => category.id === publishTargetCategoryId)));
   const immediateNavigator = useContext(ImmediateNavigationContext);
   useMobileAuthoringHistory({
     enabled: presentation === 'mobile' && !isSharedRoute && Boolean(auth.user?.id && auth.viewerProfileId),
@@ -1698,8 +1720,19 @@ function AppContent({ homeStartupPending = false, homeStartupAttempt = 0, onHome
         setProjectSetupAccountId(null);
         setIsPublishOpen(true);
       }}/></DeferredDialog>}
-      <DeferredDialog key={auth.user?.id ?? 'guest'} active={canShowPublisher} onClose={closePublisher}><PublishProjectDialog initialMetadata={projectSetupMetadata} resumeDraft={publishResumeDraft} firstProject={firstProjectPublisher ? { madeIn: journeyMadeIn ?? undefined } : undefined} isOpen={canShowPublisher} profileId={auth.viewerProfileId} categoryId={publishTargetCategoryId} categoryLabel={projectSetupMetadata?.categoryLabel ?? viewedProfile?.categories.find((category) => category.id === publishTargetCategoryId)?.label ?? 'Work'} onClose={closePublisher} onPublished={(result, title) => {
+      <DeferredDialog key={auth.user?.id ?? 'guest'} active={canShowPublisher} onClose={closePublisher}><PublishProjectDialog initialMetadata={projectSetupMetadata} resumeDraft={publishResumeDraft} deferPortalSelection={mobileContentFirstSession} recoveryDraft={mobileContentFirstSession ? mobileRecoveryDraft?.draft : undefined} recoveryTitle={mobileContentFirstSession ? mobileRecoveryDraft?.metadata.title : undefined} recoveryCommitted={mobileContentFirstSession ? Boolean(mobileRecoveryDraft?.committed) : undefined} recoveryError={mobileContentFirstSession ? mobileRecoveryError : undefined} onResumeDraft={mobileContentFirstSession ? draft => {
+        if (!isOwnerMode || !auth.user?.id || publishAccountId !== auth.user.id || draft.profileId !== auth.viewerProfileId) return;
+        if (draft.localOnly === true ? draft.categoryId !== '' : !viewedProfile?.categories.some(category => category.id === draft.categoryId)) return;
+        setProjectSetupMetadata(undefined);
+        setPublishResumeDraft(draft);
+        setIsFirstProjectPublish(viewedProfile?.projects.length === 0);
+        setPublishTargetCategoryId(draft.categoryId || null);
+        setFirstProjectPublisher(false);
+        setMobileRecoveryDraft(null);
+        setMobileRecoveryError('');
+      } : undefined} firstProject={firstProjectPublisher ? { madeIn: journeyMadeIn ?? undefined } : undefined} isOpen={canShowPublisher} profileId={auth.viewerProfileId} categoryId={publishTargetCategoryId} categoryLabel={projectSetupMetadata?.categoryLabel ?? viewedProfile?.categories.find((category) => category.id === publishTargetCategoryId)?.label ?? 'Work'} onClose={closePublisher} onPublished={(result, title) => {
         const targetCategoryId = publishTargetCategoryId;
+        setMobileContentFirstSession(false);
         if (presentation === 'web' && result.projectId && result.mediaPersisted && !result.sessionOnly
           && publishAccountId && publishAccountId === auth.user?.id && auth.viewerProfileId
           && isOwnerMode && viewedProfile?.id === auth.viewerProfileId
@@ -1727,7 +1760,7 @@ function AppContent({ homeStartupPending = false, homeStartupAttempt = 0, onHome
           ? { accountId: publishAccountId, profileId: auth.viewerProfileId, categoryId: targetCategoryId, projectId: result.projectId }
           : null;
         setIsPublishOpen(false);
-        if (presentation === 'web') setProjectSetupMetadata(undefined);
+        if (presentation === 'web' || mobileContentFirstSession) setProjectSetupMetadata(undefined);
         setPublishTargetCategoryId(null);
         setJourneyMadeIn(null);
         if (completedIdea) {
@@ -1736,7 +1769,7 @@ function AppContent({ homeStartupPending = false, homeStartupAttempt = 0, onHome
         } else showPublishConfirmation(result, title);
         // Mobile finishes on the complete profile, where identity and the refreshed
         // catalogue stay together. WEB retains its existing project-reader return.
-        if ((presentation === 'mobile' || firstProjectPublisher) && auth.viewerProfileId) {
+        if ((presentation === 'mobile' || mobileContentFirstSession || firstProjectPublisher) && auth.viewerProfileId) {
           if (firstProjectPublisher && isFirstProjectPublish && result.mediaPersisted && !result.sessionOnly && !viewedProfile?.isPrivate) rememberLivePortfolio(auth.viewerProfileId, result.projectId);
           returnToPublishedProfile(result);
           return;

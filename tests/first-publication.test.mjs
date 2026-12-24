@@ -34,7 +34,7 @@ function harness() {
     mobileRecoveryDraft: null, mobileRecoveryError: '',
     setMobileRecoveryDraft: value => { context.mobileRecoveryDraft = value; },
     setMobileRecoveryError: value => { context.mobileRecoveryError = value; },
-    React, result: null, setPostPublishIdea() {}, setPublishConfirmation() {}, projectSetupMetadata:undefined, projectSetupAccountId:null, setOptionalSetupAccount() {}, setProjectSetupAccountId:value=>context.projectSetupAccountId=value, setProjectSetupMetadata:value=>context.projectSetupMetadata=value, presentation: 'web', journeyMadeIn: null, firstProjectPublisher: false, isFirstProjectPublish: false, setFirstProjectPublisher: value => { context.firstProjectPublisher=value; }, setJourneyMadeIn: value => { context.journeyMadeIn=value; }, setIsFirstProjectPublish: value => { context.isFirstProjectPublish=value; }, require(name) { assert.equal(name, './features/publishing/firstProjectDraft'); return drafts; }, setGlobalCreateError() {}, defaultCategoryRequest: {current:null}, createFirstProjectCategory:async(label,icon)=>{calls.push(['createPortal',label,icon]);return{id:'work',label};}, auth: { phase: 'unauthenticated', isAuthenticated: false, viewerProfileId: null, user: null,
+    React, result: null, mobileContentFirstSession: false, setMobileContentFirstSession:value=>context.mobileContentFirstSession=value, readSetupDraft:()=>null, setPostPublishIdea() {}, setPublishConfirmation() {}, projectSetupMetadata:undefined, projectSetupAccountId:null, setOptionalSetupAccount() {}, setProjectSetupAccountId:value=>context.projectSetupAccountId=value, setProjectSetupMetadata:value=>context.projectSetupMetadata=value, presentation: 'web', journeyMadeIn: null, firstProjectPublisher: false, isFirstProjectPublish: false, setFirstProjectPublisher: value => { context.firstProjectPublisher=value; }, setJourneyMadeIn: value => { context.journeyMadeIn=value; }, setIsFirstProjectPublish: value => { context.isFirstProjectPublish=value; }, require(name) { assert.equal(name, './features/publishing/firstProjectDraft'); return drafts; }, setGlobalCreateError() {}, defaultCategoryRequest: {current:null}, createFirstProjectCategory:async(label,icon)=>{calls.push(['createPortal',label,icon]);return{id:'work',label};}, auth: { phase: 'unauthenticated', isAuthenticated: false, viewerProfileId: null, user: null,
       requestAuthenticatedDestination(intent) { pendingIntent = intent; calls.push(['auth', plain(intent)]); },
       consumePendingIntent() { const intent = pendingIntent; pendingIntent = null; return intent; },
     },
@@ -290,17 +290,35 @@ test('public Home work stays visible for a mobile owner who has not published ye
  const wall=nodes(h.tree).find(node=>node.type==='JustifiedImageWall');assert.ok(wall);assert.equal(wall.props.items[0].key,'public-work');
 });
 
- test('mobile creation enters details before creating a draft', async () => {
+ test('mobile creation opens files with its explicitly active Portal as a prefill', async () => {
   const h = harness(); h.authenticate(); h.ownerProfile([{ id: 'first' }, { id: 'chosen' }]);
   h.context.presentation = 'mobile'; h.context.activeCategory = { id: 'chosen' };
   h.homeAction().onClick(); await h.progress();
-  assert.equal(h.context.projectSetupAccountId,'account');
-  assert.equal(h.context.publishTargetCategoryId,null);
-  assert.equal(h.context.isPublishOpen,false);
+  assert.equal(h.context.projectSetupAccountId,null);
+  assert.equal(h.context.publishTargetCategoryId,'chosen');
+  assert.equal(h.context.isPublishOpen,true);
+  assert.equal(h.context.mobileContentFirstSession,true);
   assert.doesNotMatch(read('src/App.tsx'), /ProjectPortalChoice|setPortalChoice/);
 });
 
 test('prepared metadata never bypasses current portal membership or account scope',()=>{const h=harness();h.authenticate();h.ownerProfile();Object.assign(h.context,{isPublishOpen:true,publishAccountId:'account',publishTargetCategoryId:'work',projectSetupMetadata:{categoryId:'work'}});assert.equal(h.canShowPublisher(),true);h.context.viewedProfile.categories=[];assert.equal(h.canShowPublisher(),false);h.context.viewedProfile.categories=[{id:'work'}];h.context.auth.user={id:'next-account'};assert.equal(h.canShowPublisher(),false);});
+
+test('mobile launch mode survives resizing before entry and never silently chooses a Portal',async()=>{
+ const h=harness();h.authenticate();h.ownerProfile([]);h.context.presentation='mobile';
+ h.homeAction().onClick();assert.equal(h.context.mobileContentFirstSession,true);
+ h.context.presentation='web';await h.progress();
+ assert.equal(h.context.projectSetupAccountId,null);assert.equal(h.context.publishTargetCategoryId,null);
+ assert.equal(h.context.isPublishOpen,true);assert.equal(h.canShowPublisher(),true);
+ assert.equal(h.context.firstProjectPublisher,false);assert.deepEqual(h.calls,[]);
+ h.context.auth.user={id:'other'};assert.equal(h.canShowPublisher(),false);
+ h.context.auth.user={id:'account'};h.context.isOwnerMode=false;assert.equal(h.canShowPublisher(),false);
+});
+
+test('WEB launch mode keeps Portal-first setup even if presentation changes while entry is pending',async()=>{
+ const h=harness();h.authenticate();h.ownerProfile([]);h.homeAction().onClick();
+ assert.equal(h.context.mobileContentFirstSession,false);h.context.presentation='mobile';await h.progress();
+ assert.equal(h.context.projectSetupAccountId,'account');assert.equal(h.context.isPublishOpen,false);
+});
 
 
 test('portal confirmation invalidates before reading and rejects missing or wrong-owner portals',async()=>{

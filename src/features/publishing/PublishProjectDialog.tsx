@@ -6,7 +6,9 @@ import { ErrorState, LoadingState } from '../../components/ui/StateViews';
 import { usePublishProject } from './usePublishProject';
 import { usePresentation } from '../../presentation/usePresentation';
 import { UnifiedPublishFlow } from './UnifiedPublishFlow';
+import { MobilePortalField } from './MobilePortalField';
 import type { ProjectDraft, PublishResult } from '../../types/publishing';
+import type { SetupDraft } from './setupDraft';
 
 /**
  * Creating a project inside a category the signed-in account owns.
@@ -16,9 +18,15 @@ import type { ProjectDraft, PublishResult } from '../../types/publishing';
  * re-checked by the service — hiding this dialog is UX, not authorization.
  */
 type PublishProjectDialogProps = {
-  initialMetadata?: {title:string;summary:string};
+  initialMetadata?: {title:string;summary:string;sourceSetup?:SetupDraft};
   resumeDraft?: ProjectDraft;
   firstProject?: { madeIn?: string };
+  deferPortalSelection?: boolean;
+  recoveryDraft?: ProjectDraft;
+  recoveryTitle?: string;
+  recoveryCommitted?: boolean;
+  recoveryError?: string;
+  onResumeDraft?: (draft: ProjectDraft) => void;
   isOpen: boolean;
   profileId: string | null;
   categoryId: string | null;
@@ -31,6 +39,12 @@ export function PublishProjectDialog({
   resumeDraft,
   isOpen,
   firstProject,
+  deferPortalSelection,
+  recoveryDraft,
+  recoveryTitle,
+  recoveryCommitted,
+  recoveryError,
+  onResumeDraft,
   profileId,
   categoryId,
   categoryLabel,
@@ -38,9 +52,14 @@ export function PublishProjectDialog({
   onPublished
 }: PublishProjectDialogProps) {
   const isMobile = usePresentation() === 'mobile';
+  const portalSession = useRef({ profileId, enabled: false });
+  if (!isOpen || portalSession.current.profileId !== profileId) portalSession.current = { profileId, enabled: false };
+  if (isOpen && (deferPortalSelection ?? isMobile)) portalSession.current.enabled = true;
+  const choosesPortal = portalSession.current.enabled;
+  const [selectedPortalLabel, setSelectedPortalLabel] = useState(categoryLabel);
   const onboarding = Boolean(initialMetadata);
   const PublishFrame = isMobile ? ProjectFormScreen : ProjectFormDialog;
-  const publishFlow = usePublishProject(profileId, categoryId, isOpen, categoryLabel, isMobile, false, firstProject?.madeIn, { persist: true, resume: resumeDraft, initialMetadata, awaitProfile: isMobile });
+  const publishFlow = usePublishProject(profileId, categoryId, isOpen, selectedPortalLabel, isMobile, false, firstProject?.madeIn, { persist: true, resume: resumeDraft, initialMetadata, awaitProfile: isMobile, deferPortalSelection: choosesPortal });
   const isReviewing = publishFlow.hasCommittedProject || publishFlow.step === 'preview';
   const isMobileFiles = isMobile && !isReviewing && publishFlow.unifiedStage === 'files';
   const mobileTitle = isReviewing ? 'Review project' : 'New project';
@@ -57,7 +76,10 @@ export function PublishProjectDialog({
   } = publishFlow;
   const isPublishing = state === 'publishing';
   const removingLocalCopy = Boolean(resumeDraft) && Boolean(publishFlow.draftError) && !publishFlow.draft;
-  const isRecovering = isClosing || isPublishing || publishFlow.isSavingDraft || publishFlow.isDiscarding || publishFlow.upload.isBusy || publishFlow.upload.isCleaningUp || media.state === 'selecting';
+  const isRecovering = isClosing || isPublishing || publishFlow.isSavingDraft || publishFlow.isDiscarding || publishFlow.isChangingPortal || publishFlow.upload.isBusy || publishFlow.upload.isCleaningUp || media.state === 'selecting';
+  useEffect(() => {
+    if (!choosesPortal || !publishFlow.categoryId || publishFlow.categoryId === categoryId) setSelectedPortalLabel(categoryLabel);
+  }, [isOpen, profileId, categoryId, resumeDraft?.id, categoryLabel, choosesPortal, publishFlow.categoryId]);
   useEffect(() => {
     if (!isOpen) {
       setIsConfirmingDiscard(false);
@@ -136,7 +158,21 @@ export function PublishProjectDialog({
     if (publishFlow.isOpeningCurrent?.() !== false) onClose();
   }
   const { metadata } = publishFlow;
+  async function resumeSavedDraft() {
+    if (isRecovering || closeFlight.current || !recoveryDraft || !onResumeDraft) return;
+    closeFlight.current = true;
+    setIsClosing(true);
+    try {
+      if (publishFlow.isDirty) await publishFlow.saveLocalDraft();
+      if (publishFlow.isOpeningCurrent?.() !== false) onResumeDraft(recoveryDraft);
+    } catch { /* The current workspace retains its files and exposes the save error. */ }
+    finally { closeFlight.current = false; setIsClosing(false); }
+  }
   const notices = <>
+              {choosesPortal && isMobileFiles && recoveryDraft && recoveryDraft.id !== publishFlow.draft?.id && onResumeDraft && <div className="mobile-upload-recovery" role="group" aria-label="Saved project">
+                <span>{recoveryTitle || 'Saved project'}</span><Button variant="secondary" size="sm" disabled={isRecovering} onClick={() => void resumeSavedDraft()}>{recoveryCommitted ? 'Finish published project' : 'Continue saved project'}</Button>
+              </div>}
+              {choosesPortal && isMobileFiles && recoveryError && <p role="alert" className="unified-upload-error">{recoveryError}</p>}
               {publishFlow.isDirty && (!isMobileFiles || publishFlow.localDraftStatus === 'error') && <div className="mobile-draft-status" data-upload-draft-status="" data-presentation={isMobile ? 'mobile' : 'web'}>
                 <span role="status" aria-live="polite">{publishFlow.localDraftStatus === 'error' ? 'Not saved on this device' : publishFlow.localDraftStatus === 'saved' ? 'Saved on this device' : 'Saving on this device…'}</span>
                 {publishFlow.localDraftStatus === 'error' && <button type="button" disabled={isRecovering} onClick={()=>void publishFlow.saveLocalDraft().catch(()=>undefined)}>Retry save</button>}
@@ -169,7 +205,9 @@ export function PublishProjectDialog({
                 </div>}
 
   </>;
-  return <PublishFrame fullScreen mobileFlow={isMobile || onboarding} onboarding={onboarding} title={isMobile || onboarding ? mobileTitle : firstProject?.madeIn ? `Add work from ${(metadata.creationDetails?.madeIn || firstProject.madeIn).slice(0, 4)}` : "New project"} titleId="publish-dialog-title" description={onboarding || (isMobile && firstProject) ? undefined : <>Adding to {categoryLabel}</>} onClose={requestClose} closeDisabled={isRecovering || publishFlow.hasUploadInFlight} confirmation={isConfirmingDiscard ? <ProjectDiscardConfirmation title={removingLocalCopy ? 'Remove saved copy?' : publishFlow.hasDiscardedDraft ? 'Finish removing this draft?' : 'Discard this draft?'} description={removingLocalCopy ? 'This removes the saved files and details from this device. Published work and uploaded files remain in your account.' : publishFlow.hasDiscardedDraft ? 'The draft was removed from your account. Try again to clear its saved copy on this device.' : 'Your details and selected files will be lost.'} confirmLabel={removingLocalCopy ? 'Remove saved copy' : undefined} error={publishFlow.discardError} busy={publishFlow.isDiscarding} keepLabel={publishFlow.hasDiscardedDraft ? 'Close' : undefined} onKeep={() => {
+  const headerAction = isMobileFiles && publishFlow.isOwner && !publishFlow.draftError && !publishFlow.restoringDraft && (publishFlow.draft || firstProject)
+    ? <Button type="submit" form="mobile-upload-files-form" variant={isRecovering || !media.isComplete ? 'secondary' : 'primary'} size="sm" disabled={isRecovering || !media.isComplete}>Next</Button> : undefined;
+  return <PublishFrame fullScreen mobileFlow={isMobile || onboarding} onboarding={onboarding} headerAction={headerAction} onBack={isMobile && !isReviewing && publishFlow.unifiedStage === 'details' && !publishFlow.hasCommittedProject && publishFlow.upload.phase !== 'uploaded' ? () => { if (isRecovering) return; publishFlow.upload.dismissFailure(); publishFlow.publish.reset(); publishFlow.dismissSaveDraftError(); publishFlow.setUnifiedStage('roles'); } : undefined} title={isMobile || onboarding ? mobileTitle : firstProject?.madeIn ? `Add work from ${(metadata.creationDetails?.madeIn || firstProject.madeIn).slice(0, 4)}` : "New project"} titleId="publish-dialog-title" description={onboarding || (isMobile && firstProject) ? undefined : <>Adding to {categoryLabel}</>} onClose={requestClose} closeDisabled={isRecovering || publishFlow.hasUploadInFlight} confirmation={isConfirmingDiscard ? <ProjectDiscardConfirmation title={removingLocalCopy ? 'Remove saved copy?' : publishFlow.hasDiscardedDraft ? 'Finish removing this draft?' : 'Discard this draft?'} description={removingLocalCopy ? 'This removes the saved files and details from this device. Published work and uploaded files remain in your account.' : publishFlow.hasDiscardedDraft ? 'The draft was removed from your account. Try again to clear its saved copy on this device.' : 'Your details and selected files will be lost.'} confirmLabel={removingLocalCopy ? 'Remove saved copy' : undefined} error={publishFlow.discardError} busy={publishFlow.isDiscarding} keepLabel={publishFlow.hasDiscardedDraft ? 'Close' : undefined} onKeep={() => {
     if (publishFlow.hasDiscardedDraft) { onClose(); return; }
     publishFlow.dismissDiscardError();
     setIsConfirmingDiscard(false);
@@ -185,7 +223,8 @@ export function PublishProjectDialog({
               {removingLocalCopy && <Button type="button" variant="secondary" size="lg" onClick={()=>setIsConfirmingDiscard(true)}>Remove saved copy</Button>}
             </div> : (!publishFlow.draft && !firstProject) || publishFlow.restoringDraft ? <div className="project-form-content scrollbar-slim">
               <LoadingState label="Starting a draft" />
-            </div> : <UnifiedPublishFlow flow={publishFlow} categoryLabel={categoryLabel} notices={notices} closing={isClosing} />}
+            </div> : <UnifiedPublishFlow flow={publishFlow} categoryLabel={choosesPortal ? selectedPortalLabel : categoryLabel} notices={notices} closing={isClosing}
+              portalField={choosesPortal && profileId ? <MobilePortalField profileId={profileId} value={publishFlow.categoryId ?? null} disabled={Boolean(isRecovering || !publishFlow.canChoosePortal)} onChange={publishFlow.setPortal} onLabelChange={setSelectedPortalLabel} /> : undefined} />}
 
           {/* Keep the prototype warning truthful without showing it in a
            configured deployment where projects and files are persisted. */}

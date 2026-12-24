@@ -433,7 +433,8 @@ export function Sidebar({
 }: SidebarProps) {
   const isMobile = usePresentation() === 'mobile';
   const compactNavigation = useCompactNavigation(preferredSidebarCollapsed, onCollapsedChange);
-  const isSidebarCollapsed = compactNavigation.collapsed;
+  const isExploreRail = !isMobile && isHomeActive;
+  const isSidebarCollapsed = isExploreRail || compactNavigation.collapsed;
   const mainSidebarWidth = useResizablePanelWidth({
     id: 'main-navigation',
     defaultWidth: panelLayoutDefaults.navigation,
@@ -634,7 +635,7 @@ export function Sidebar({
     </button>;
   if (isMobile) return <MobileNavigation onMessages={fromDock=>onMessagesOpen(undefined,fromDock)}
     onProfile={onProfileOpen} profileHref={profileHref} isProfileActive={isProfileActive} />;
-  const desktopNavigation = <nav className="sidebar-tools-rail" data-collapsed={isSidebarCollapsed ? '' : undefined} aria-label="Main destinations">
+  const desktopNavigation = <nav className="sidebar-tools-rail" data-collapsed={isSidebarCollapsed ? '' : undefined} data-explore-navigation={isExploreRail ? '' : undefined} aria-label="Main destinations">
     {liveShow && isSidebarCollapsed && <button type="button" onClick={onLeaveShow} aria-label={`Leave live session: ${liveShow}`} title={`Live — ${liveShow}`} data-static-icon="" className="sidebar-rail-slot shape-compact shrink-0 focus:outline-none">
       <Disc3Icon data-keep-color="" className="h-4 w-4" aria-hidden="true" style={{ color: 'var(--live-accent)' }} />
     </button>}
@@ -650,7 +651,7 @@ export function Sidebar({
         {isAuthenticated ? <PersonalNavigationTile destination="insights" active={isInsightsActive} /> : <PortalNetworkTile />}
         {isAuthenticated && <>
           <PersonalNavigationTile destination="studio" active={isStudioActive} />
-          {!isSidebarCollapsed && <button type="button" onClick={onUploadProject} aria-label="Upload project" title="Upload project" className="nav-button sidebar-rail-slot shape-compact flex shrink-0 items-center justify-center transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">
+          {(!isSidebarCollapsed || isExploreRail) && <button type="button" onClick={onUploadProject} aria-label="Upload project" title="Upload project" className="nav-button sidebar-rail-slot shape-compact flex shrink-0 items-center justify-center transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">
             <InterfaceIcon icon={PlusIcon} size="sm" weight="medium" />
           </button>}
         </>}
@@ -689,7 +690,7 @@ export function Sidebar({
         <div data-material="navigation" className={`ps-panel sidebar-surface relative z-10 flex h-full min-h-0 flex-col overflow-hidden border-r pb-2 ${isSidebarCollapsed ? 'px-0' : 'side-panel-content-inset'}`}>
           {/* Collapsed, the rail owns the rhythm: brand, then destinations, all
              on one axis with one gap. Expanded, this is the header row. */}
-          <div className={`global-control-header shrink-0 ${isSidebarCollapsed ? 'sidebar-rail sidebar-rail-brand justify-center' : 'justify-between gap-1.5'}`}>
+          {!isExploreRail && <div className={`global-control-header shrink-0 ${isSidebarCollapsed ? 'sidebar-rail sidebar-rail-brand justify-center' : 'justify-between gap-1.5'}`}>
             {isSidebarCollapsed && sidebarToggle}
             {!isSidebarCollapsed && <span className="cdx-dense-label min-w-0 flex-1 pl-2 pr-1 text-[12px] font-semibold text-[var(--text-primary)]">Portalink Networks</span>}
             {!isSidebarCollapsed && <div className="side-panel-control-row ml-auto min-w-0 shrink">
@@ -702,7 +703,7 @@ export function Sidebar({
             </div>}
             {/* Last in the row, matching the project sidebar's panel-close control. */}
             {!isSidebarCollapsed && sidebarToggle}
-          </div>
+          </div>}
 
           {desktopNavigation}
           {!isSidebarCollapsed && <div className="flex min-h-0 flex-1 flex-col overflow-hidden" aria-label="Navigation and work">

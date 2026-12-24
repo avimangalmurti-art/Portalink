@@ -569,6 +569,16 @@ export const supabaseProjectService: ProjectService = {
     return draftFromRow(data as unknown as DraftRow);
   },
 
+  async setDraftCategory(draftId, profileId, categoryId) {
+    if (!draftId || !profileId || !categoryId) throw new PublishServiceError('category_not_found', 'Choose a Portal for this project.');
+    // Existing draft RLS checks the authenticated owner and that the destination
+    // belongs to this same profile. Keep both identities in the UPDATE filter.
+    const { data, error } = await requireSupabase().from('project_drafts')
+      .update({ category_id: categoryId }).eq('id', draftId).eq('profile_id', profileId).select('*').single();
+    if (error) throw new PublishServiceError(error.code === 'PGRST116' ? 'draft_not_found' : error.code === '42501' ? 'not_owner' : 'network', error.message);
+    return draftFromRow(data as unknown as DraftRow);
+  },
+
   async discardDraft(draftId) {
     const { error } = await requireSupabase().from('project_drafts').delete().eq('id', draftId);
     if (error) throw new PublishServiceError('network', error.message);

@@ -5,6 +5,11 @@ export async function discardStudioDraft(services: Pick<Services,'projects'|'med
  const local=await readFirstProjectDraft(accountId,profileId,draftId)??await readFirstProjectDraft(accountId,profileId);
  let saved=local?.draft.id===draftId?local:null;
  if(saved?.committed)throw new Error('This draft has been published. Refresh Studio before discarding it.');
+ if(saved?.draft.localOnly){
+  if(saved.draft.categoryId!==''||saved.accountId!==accountId||saved.profileId!==profileId||saved.draft.profileId!==profileId||saved.persisted.length||saved.attachments.length)throw new Error('This local draft could not be safely removed. Open it before trying again.');
+  await clearDraftWorkspace(accountId,profileId,draftId,true);
+  return;
+ }
  const draft=await services.projects.getDraft(draftId);
  if(draft&&draft.profileId!==profileId)throw new Error('Only the creator can discard this draft.');
  if(draft&&saved)for(const item of [...saved.persisted]) {

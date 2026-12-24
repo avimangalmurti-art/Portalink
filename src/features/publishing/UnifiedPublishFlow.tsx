@@ -40,15 +40,17 @@ function usePreviewAttachments(items: PreparedMedia[], plan: ProjectPresentation
   return useMemo(() => preparedPreviewAttachments(items, plan, originals), [items, plan, originals]);
 }
 
-export function UnifiedPublishFlow({ flow, categoryLabel, notices, closing = false }: {
-  flow: Flow; categoryLabel: string; notices: React.ReactNode; closing?: boolean;
+export function UnifiedPublishFlow({ flow, categoryLabel, notices, portalField, closing = false }: {
+  flow: Flow; categoryLabel: string; notices: React.ReactNode; portalField?: React.ReactNode; closing?: boolean;
 }) {
   const presentation = usePresentation();
   const mobile = presentation === 'mobile';
   const stage: UploadStage = flow.hasCommittedProject || flow.step === 'preview' ? 'review' : flow.unifiedStage;
   const index = STAGES.findIndex(item => item.id === stage);
+  const mobileFiles = mobile && stage === 'files';
+  const mobileDetails = mobile && stage === 'details';
   const plan = flow.presentation;
-  const busy = closing || flow.state === 'publishing' || flow.isSavingDraft || flow.isDiscarding || flow.upload.isCleaningUp || flow.upload.isBusy || flow.media.state === 'selecting';
+  const busy = closing || flow.state === 'publishing' || flow.isSavingDraft || flow.isDiscarding || flow.isChangingPortal || flow.upload.isCleaningUp || flow.upload.isBusy || flow.media.state === 'selecting';
   const filesLocked = flow.hasCommittedProject || flow.upload.phase === 'uploaded';
   const heading = useRef<HTMLHeadingElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -56,7 +58,11 @@ export function UnifiedPublishFlow({ flow, categoryLabel, notices, closing = fal
   const attachments = usePreviewAttachments(flow.media.items, plan);
   const suggestion = suggestedPresentationType(flow.media.items);
   const issues = flow.presentationIssues;
-  useEffect(() => { body.current?.scrollTo({ top: 0 }); heading.current?.focus({ preventScroll: true }); }, [stage]);
+  useEffect(() => {
+    body.current?.scrollTo({ top: 0 });
+    const target = mobileFiles ? document.getElementById('publish-dialog-title') : heading.current;
+    target?.focus({ preventScroll: true });
+  }, [stage, mobileFiles]);
   useEffect(() => { if (stage === 'details' && flow.invalidField) document.getElementById(`publish-${flow.invalidField}`)?.focus(); }, [stage, flow.invalidField, flow.fieldErrors]);
 
   const edit = (next: UploadStage) => {
@@ -84,28 +90,29 @@ export function UnifiedPublishFlow({ flow, categoryLabel, notices, closing = fal
   const label = stage === 'review' ? flow.hasCommittedProject ? 'Finish saving details' : 'Publish project' : stage === 'details' ? 'Preview project' : 'Continue';
   const selectSetting = (mode: ProjectPresentationMode) => flow.setPresentationMode(mode);
 
-  return <form className="project-form-content unified-publish-flow" data-unified-upload="" data-presentation={presentation} data-mobile-publish={mobile || undefined} onSubmit={event => { event.preventDefault(); void advance(); }} noValidate>
-    <nav className="unified-upload-progress" aria-label="Upload steps">
+  return <form id={mobileFiles ? 'mobile-upload-files-form' : undefined} className="project-form-content unified-publish-flow" data-unified-upload="" data-presentation={presentation} data-mobile-publish={mobile || undefined} data-mobile-upload-stage={mobile ? stage : undefined} data-mobile-upload-compact={mobileFiles || mobileDetails || undefined} onSubmit={event => { event.preventDefault(); void advance(); }} noValidate>
+    {!mobileFiles && !mobileDetails && <nav className="unified-upload-progress" aria-label="Upload steps">
       <ol>{STAGES.map((item, itemIndex) => <li key={item.id} aria-current={stage === item.id ? 'step' : undefined}>
         <button type="button" aria-label={`Step ${itemIndex + 1}: ${item.label}`} disabled={busy || itemIndex > index || flow.hasCommittedProject || (filesLocked && itemIndex < 3)} onClick={() => edit(item.id)}>
           <span className="unified-upload-step-mark" aria-hidden="true">{itemIndex < index ? <CheckIcon size={14} /> : itemIndex + 1}</span><span>{item.label}</span>
         </button>
       </li>)}</ol>
       {!mobile && <p className="unified-upload-process-note">One project, with original files preserved.</p>}
-    </nav>
+    </nav>}
     <div ref={body} className="unified-upload-body scrollbar-slim">
-      <header className="unified-upload-heading"><span>Step {index + 1} of {STAGES.length}</span><h2 ref={heading} tabIndex={-1}>{HEADINGS[stage]}</h2>
-        <p>{stage === 'files' ? 'Bring together the files that make up this project. Choose how they work together next.'
+      {!mobileFiles && <header className="unified-upload-heading">{!mobileDetails && <span>Step {index + 1} of {STAGES.length}</span>}<h2 ref={heading} tabIndex={-1}>{mobileDetails ? 'Project details' : HEADINGS[stage]}</h2>
+        {!mobileDetails && <p>{stage === 'files' ? 'Bring together the files that make up this project. Choose how they work together next.'
           : stage === 'type' ? 'The file formats help suggest a type. You choose the experience and confirm the file roles.'
           : stage === 'roles' ? 'Confirm the suggested roles or change them. Every file needs a place in the project.'
           : stage === 'details' ? 'Add the project details and choose its catalogue cover separately.'
-          : 'Check the combined experience before publishing one project.'}</p>
-      </header>
+          : 'Check the combined experience before publishing one project.'}</p>}
+      </header>}
       {notices}
       {flow.saveDraftError && <p role="alert" className="unified-upload-error">{flow.saveDraftError} Your files and details are still here.</p>}
       {flow.localDraftError && <p role="alert" className="unified-upload-error">{flow.localDraftError}</p>}
+      {flow.portalError && <p role="alert" className="unified-upload-error">{flow.portalError}</p>}
 
-      {stage === 'files' && <MediaPicker compact={mobile} expanded mobileFileManager={mobile} media={flow.media} upload={flow.upload} disabled={busy || filesLocked} />}
+      {stage === 'files' && <MediaPicker compact={mobile} expanded mobileFileManager={mobile} previewFirst={mobile} media={flow.media} upload={flow.upload} disabled={busy || filesLocked} />}
 
       {stage === 'type' && <fieldset className="unified-upload-types" disabled={busy || filesLocked}>
         <legend className="sr-only">Project type</legend>
@@ -143,26 +150,30 @@ export function UnifiedPublishFlow({ flow, categoryLabel, notices, closing = fal
         <section className="project-form-details" aria-label="Project details">
           <ProfileField id="publish-title" label="Title" required value={flow.metadata.title} maxLength={TITLE_MAX_LENGTH} placeholder="Project title" error={flow.fieldErrors.title} disabled={busy || flow.hasCommittedProject} onChange={value => flow.setField('title', value)} />
           <ProfileField id="publish-summary" label="Description" formatting optional optionalParentheses multiline value={flow.metadata.summary} placeholder="Describe the work" error={flow.fieldErrors.summary} disabled={busy || flow.hasCommittedProject} onChange={value => flow.setField('summary', value)} />
-          <label className="unified-upload-field">Portal<input readOnly value={categoryLabel} /></label>
-          <ProjectCitationFields metadata={flow.metadata} disabled={busy || flow.hasCommittedProject} onChange={flow.setCitationFields} />
-          <ProfileField id="publish-location" label="Location" optional value={flow.location} maxLength={80} placeholder="City or place" disabled={busy || flow.hasCommittedProject} onChange={flow.setLocation} />
+          {portalField ?? <label className="unified-upload-field">Portal<input readOnly value={categoryLabel} /></label>}
+          <ProjectCitationFields metadata={flow.metadata} disabled={busy || flow.hasCommittedProject} onChange={flow.setCitationFields} fields={mobileDetails ? 'access' : 'all'} accessLabel={mobileDetails ? 'Visibility' : 'Access'} />
+          {mobileDetails ? <details className="unified-upload-more-details"><summary>More details</summary>
+            <ProjectCitationFields metadata={flow.metadata} disabled={busy || flow.hasCommittedProject} onChange={flow.setCitationFields} fields="date" />
+            <ProfileField id="publish-location" label="Location" optional value={flow.location} maxLength={80} placeholder="City or place" disabled={busy || flow.hasCommittedProject} onChange={flow.setLocation} />
+          </details> : <ProfileField id="publish-location" label="Location" optional value={flow.location} maxLength={80} placeholder="City or place" disabled={busy || flow.hasCommittedProject} onChange={flow.setLocation} />}
           {!mobile && flow.inferredRelevance.contentGeography && <div className="unified-upload-note"><p>Project relevance: <strong>{flow.inferredRelevance.contentGeography.label}</strong>. Portalink city pages use the city chosen on your profile.</p><Button variant="ghost" size="sm" disabled={busy || flow.hasCommittedProject} onClick={() => flow.setIgnoreInferredLocation(!flow.ignoreInferredLocation)}>{flow.ignoreInferredLocation ? 'Use the place mentioned in the project' : 'This project is not location-specific'}</Button></div>}
         </section>
         <section className="unified-upload-cover" aria-label="Catalogue cover"><h3>Catalogue cover</h3><p>This is the catalogue tile. Choosing a cover does not change file roles, playback or reading order.</p><CoverFilmstrip roleBasedPresentation compact={mobile} media={flow.media} disabled={busy || filesLocked} /></section>
       </>}
 
       {stage === 'review' && <>
+        {portalField && <p className="unified-upload-note" data-upload-review-portal="">Portal: <strong>{categoryLabel}</strong></p>}
         {flow.hasCommittedProject && <p role="status" className="unified-upload-note">Your project is published. Finish saving its details.</p>}
         <div className="unified-upload-review-actions"><Button size="sm" variant="ghost" disabled={busy || filesLocked} onClick={() => edit('roles')}>Edit file roles</Button><Button size="sm" variant="ghost" disabled={busy || flow.hasCommittedProject} onClick={() => edit('details')}>Edit details & cover</Button></div>
         {plan ? <UnifiedProjectContent projectId={flow.draft?.id ?? 'draft-preview'} attachments={attachments} plan={plan} title={flow.metadata.title.trim()} description={flow.metadata.summary} categoryLabel={categoryLabel} preview showMediaInteractions={false} onDocumentPageCountResolved={flow.media.setPageCount} /> : <p>{flow.metadata.title}</p>}
         <p className="unified-upload-note">{flow.media.items.length} original {flow.media.items.length === 1 ? 'file is' : 'files are'} preserved in one project. Visibility: {flow.metadata.accessLevel ?? 'public'}.</p>
       </>}
     </div>
-    <footer className="unified-upload-actions">
+    {!mobileFiles && <footer className="unified-upload-actions">
       {stage === 'type' && !plan && <p role="status">Choose a project type to continue.</p>}
       {stage === 'files' && !flow.media.isComplete && <p role="status">Choose at least one file to continue.</p>}
-      <div><Button variant="secondary" size="lg" disabled={busy || index === 0 || flow.hasCommittedProject || (filesLocked && index < 4)} onClick={() => edit(STAGES[index - 1].id)}><ArrowLeftIcon size={18} aria-hidden="true" />Back</Button><Button type="submit" variant="primary" size="lg" disabled={busy || !ready} isLoading={flow.state === 'publishing' || flow.isSavingDraft}>{label}<ArrowRightIcon size={18} aria-hidden="true" /></Button></div>
-    </footer>
+      <div>{!mobileDetails && <Button variant="secondary" size="lg" disabled={busy || index === 0 || flow.hasCommittedProject || (filesLocked && index < 4)} onClick={() => edit(STAGES[index - 1].id)}><ArrowLeftIcon size={18} aria-hidden="true" />Back</Button>}<Button type="submit" variant="primary" size="lg" disabled={busy || !ready} isLoading={flow.state === 'publishing' || flow.isSavingDraft}>{label}<ArrowRightIcon size={18} aria-hidden="true" /></Button></div>
+    </footer>}
     {flow.state === 'publishing' && <UnifiedPublishingProgress flow={flow} />}
   </form>;
 }

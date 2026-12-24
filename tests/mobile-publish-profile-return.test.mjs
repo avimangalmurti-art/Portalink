@@ -60,7 +60,7 @@ function harness({ presentation = 'mobile', path = '/p/owner?view=portals#old-wo
   }, { window: { history } });
   const states = { isPublishOpen: true, publishTargetCategoryId: 'work', journeyMadeIn: firstProjectPublisher ? '2024-01' : null };
   const context = vm.createContext({
-    presentation, firstProjectPublisher, isFirstProjectPublish,
+    presentation, mobileContentFirstSession:false,setMobileContentFirstSession(){}, firstProjectPublisher, isFirstProjectPublish,
     publishResumeDraft: resume ? { id: 'saved-draft' } : undefined,
     projectSetupMetadata:fromSetup?{categoryId:'work',title:'New idea',summary:''}:undefined,publishAccountId:'account',isOwnerMode:true,
     publishTargetCategoryId: 'work', auth: { viewerProfileId: profileId,user:{id:'account'},isAuthenticated:true },

@@ -101,20 +101,31 @@ export async function listDeviceDrafts(accountId: string, profileId: string, inc
 }
 
 /** Offer only work in this creator's current Portals; never delete unavailable work. */
-export function latestDeviceDraft(drafts: DeviceDraft[], categoryIds: string[]): DeviceDraft | null {
- return [...drafts].filter(row=>categoryIds.includes(row.draft.categoryId))
+export function latestDeviceDraft(drafts: DeviceDraft[], categoryIds: string[], allowUnassigned = false): DeviceDraft | null {
+ return [...drafts].filter(row=>categoryIds.includes(row.draft.categoryId) || (allowUnassigned && row.draft.localOnly === true && row.draft.categoryId === '' && !row.committed))
   .sort((a,b)=>Number(Boolean(b.committed))-Number(Boolean(a.committed))||(b.updatedAt??b.draft.createdAt).localeCompare(a.updatedAt??a.draft.createdAt))[0]??null;
 }
 
 /** Clear the legacy first-project alias only when it belongs to this draft. */
-export async function clearDraftWorkspace(accountId:string,profileId:string,draftId:string) {
- retiredDrafts.add(keyFor(accountId,profileId,draftId));
- await clearFirstProjectDraft(accountId,profileId,draftId);
- const legacy=await readFirstProjectDraft(accountId,profileId);
- if(legacy?.draft.id===draftId)await clearFirstProjectDraft(accountId,profileId);
+export async function clearDraftWorkspace(accountId:string,profileId:string,draftId:string, restoreOnFailure = false) {
+ const identity=keyFor(accountId,profileId,draftId);
+ retiredDrafts.add(identity);
+ try {
+  await clearFirstProjectDraft(accountId,profileId,draftId);
+  const legacy=await readFirstProjectDraft(accountId,profileId);
+  if(legacy?.draft.id===draftId)await clearFirstProjectDraft(accountId,profileId);
+ } catch(error) {
+  // A device-only draft still exists if its removal failed. It must remain
+  // editable/saveable; remote-deleted drafts keep their resurrection guard.
+  if(restoreOnFailure)retiredDrafts.delete(identity);
+  throw error;
+ }
 }
 
 /** File bytes and temporary URLs are not edits; authored content and reached step are. */
-export function draftWorkspaceFingerprint(value: Pick<FirstProjectDraft,'metadata'|'location'|'hasChosenLocation'|'ignoreInferredLocation'|'stage'|'media'|'persisted'|'attachments'|'committed'>) {
- return JSON.stringify({...value,media:value.media.map(({file,previewUrl,...item})=>{void previewUrl;return {...item,lastModified:file.lastModified};})});
+export function draftWorkspaceFingerprint(value: Pick<FirstProjectDraft,'metadata'|'location'|'hasChosenLocation'|'ignoreInferredLocation'|'stage'|'media'|'persisted'|'attachments'|'committed'> & {draft?: Pick<ProjectDraft,'id'|'categoryId'|'localOnly'>}) {
+ const {draft,...contents}=value;
+ // Checkpoint writes and restored/status snapshots may insert draft in a
+ // different position. Its identity must serialize in one stable position.
+ return JSON.stringify({...(draft?{draft:{id:draft.id,categoryId:draft.categoryId,localOnly:draft.localOnly}}:{}),...contents,media:value.media.map(({file,previewUrl,...item})=>{void previewUrl;return {...item,lastModified:file.lastModified};})});
 }

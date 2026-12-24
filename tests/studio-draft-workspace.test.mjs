@@ -7,3 +7,35 @@ test('clearing a checkpoint removes its matching legacy alias without deleting a
 test('discard cleans persisted uploads first, retains recoverable files on failure, and refuses committed work',async()=>{const db=fixture(),calls=[];const saved={...record('one','review'),persisted:[{objectId:'o1',storagePath:'path1'},{objectId:'o2',storagePath:'path2'}],attachments:[{id:'o1'},{id:'o2'}]};await db.saveFirstProjectDraft(saved,'one');let fail=true;const services={projects:{getDraft:async()=>saved.draft,discardDraft:async()=>calls.push('discard')},media:{deleteMedia:async id=>{calls.push(id);if(id==='o2'&&fail)throw Error('network');}}};const {discardStudioDraft}=sourceModule('src/features/studio/discardStudioDraft.ts',{'../publishing/firstProjectDraft':db});await assert.rejects(discardStudioDraft(services,'account','profile','one'),/network/);assert.deepEqual(calls,['o1','o2']);assert.equal((await db.readFirstProjectDraft('account','profile','one')).persisted.length,1);fail=false;await discardStudioDraft(services,'account','profile','one');assert.deepEqual(calls,['o1','o2','o2','discard']);assert.equal(await db.readFirstProjectDraft('account','profile','one'),null);await db.saveFirstProjectDraft({...saved,draft:{...saved.draft,id:'committed'},committed:{projectId:'published'}},'committed');await assert.rejects(discardStudioDraft(services,'account','profile','committed'),/published/);assert.equal(calls.length,4);});
 
 test('reopening a checkpoint does not count temporary URL restoration as another edit',()=>{const db=fixture(),saved=record('one','details');const {metadata,location,stage,media,persisted,attachments,committed}=saved;const content={metadata,location,stage,media,persisted,attachments,committed};assert.equal(db.draftWorkspaceFingerprint(content),db.draftWorkspaceFingerprint({...content,media:media.map(item=>({...item,previewUrl:null}))}));assert.notEqual(db.draftWorkspaceFingerprint(content),db.draftWorkspaceFingerprint({...content,stage:'review'}));});
+
+test('discarding a pending local draft clears only its account-scoped device files and never calls server or Storage',async()=>{
+ const db=fixture(),pending={...record('pending','files'),draft:{...record('pending','files').draft,categoryId:'',localOnly:true}};
+ await db.saveFirstProjectDraft(pending,'pending');await db.saveFirstProjectDraft(record('other','files'),'other');
+ const forbidden=()=>assert.fail('Pending local work has no server draft or uploaded media.');
+ const services={projects:{getDraft:forbidden,discardDraft:forbidden},media:{deleteMedia:forbidden}};
+ const {discardStudioDraft}=sourceModule('src/features/studio/discardStudioDraft.ts',{'../publishing/firstProjectDraft':db});
+ await discardStudioDraft(services,'account','profile','pending');
+ assert.equal(await db.readFirstProjectDraft('account','profile','pending'),null);
+ assert.equal((await db.readFirstProjectDraft('account','profile','other')).draft.id,'other');
+});
+
+test('malformed pending records with possible persisted media are retained without server cleanup',async()=>{
+ const db=fixture(),pending={...record('pending-unsafe','files'),draft:{...record('pending-unsafe','files').draft,categoryId:'',localOnly:true},persisted:[{objectId:'stored',storagePath:'path'}]};
+ await db.saveFirstProjectDraft(pending,'pending-unsafe');
+ const forbidden=()=>assert.fail('Malformed local markers cannot authorize server work.');
+ const {discardStudioDraft}=sourceModule('src/features/studio/discardStudioDraft.ts',{'../publishing/firstProjectDraft':db});
+ await assert.rejects(discardStudioDraft({projects:{getDraft:forbidden,discardDraft:forbidden},media:{deleteMedia:forbidden}},'account','profile','pending-unsafe'),/safely removed/);
+ assert.equal((await db.readFirstProjectDraft('account','profile','pending-unsafe')).persisted.length,1);
+});
+
+test('local-only discard opts in to preserving the editable workspace after a failed device clear',async()=>{
+ const pending={...record('pending-retry','files'),draft:{...record('pending-retry','files').draft,categoryId:'',localOnly:true}},calls=[];
+ let saved=pending;
+ const local={readFirstProjectDraft:async()=>saved,clearDraftWorkspace:async(...args)=>{calls.push(args);if(calls.length===1)throw Error('Device storage failed');saved=null;}};
+ const forbidden=()=>assert.fail('A local-only retry cannot contact the server or Storage.');
+ const services={projects:{getDraft:forbidden,discardDraft:forbidden},media:{deleteMedia:forbidden}};
+ const {discardStudioDraft}=sourceModule('src/features/studio/discardStudioDraft.ts',{'../publishing/firstProjectDraft':local});
+ await assert.rejects(discardStudioDraft(services,'account','profile','pending-retry'),/Device storage failed/);
+ assert.equal(saved,pending);await discardStudioDraft(services,'account','profile','pending-retry');
+ assert.equal(saved,null);assert.deepEqual(calls,[['account','profile','pending-retry',true],['account','profile','pending-retry',true]]);
+});

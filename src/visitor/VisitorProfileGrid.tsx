@@ -51,7 +51,8 @@ export function VisitorProfileGrid({ profile, categoryId, onOpen, onMessage, onB
   const isMobile = usePresentation() === 'mobile';
   const journey = useJourneySelection(profile.id, auth.viewerProfileId, false, Boolean(timelineReturn));
   const [search, setSearch] = useSearchParams();
-  const portalsView = !categoryId && search.get('view') === 'portals';
+  const requestedPortalsView = !categoryId && search.get('view') === 'portals';
+  const portalsView = isMobile && requestedPortalsView;
   const showTimeline = profile.showJourney === true && (isMobile || !categoryId);
   const openPortals = isMobile ? onOpenPortals : undefined;
   const isJourney = showTimeline && journey.view === 'journey' && !categoryId && !portalsView;
@@ -87,13 +88,12 @@ export function VisitorProfileGrid({ profile, categoryId, onOpen, onMessage, onB
       if (categoryId) onBack?.();
       else if (portalsView) setSearch(previous => { const next = new URLSearchParams(previous); next.delete('view'); return next; });
     }} /></div>;
-  const desktopNavigation = !isMobile && <JourneyToggle view={isJourney ? 'journey' : 'portfolio'} showTimeline={showTimeline} portalsOpen={portalsView}
-    portalsButton={!categoryId && <button type="button" aria-pressed={portalsView} onClick={() => { if (!portalsView) setSearch(previous => { const next = new URLSearchParams(previous); next.set('view', 'portals'); return next; }); }}>Portals</button>}
+  const desktopNavigation = !isMobile && <JourneyToggle view={isJourney ? 'journey' : 'portfolio'} showTimeline={showTimeline}
     onChange={view => {
       if (view === 'portfolio') onLeaveTimeline?.();
       journey.select(view);
       if (categoryId) onBack?.();
-      else if (portalsView) setSearch(previous => { const next = new URLSearchParams(previous); next.delete('view'); return next; });
+      else if (requestedPortalsView) setSearch(previous => { const next = new URLSearchParams(previous); next.delete('view'); return next; });
     }} />;
   const items = projects.map(project => ({ key: project.id, ratio: getProjectAspectRatio(project), content:
     <ProjectPreviewCard active={active} project={project} creator={profile} onOpen={() => onOpen(categoryId ?? project.categoryId, project.id)}

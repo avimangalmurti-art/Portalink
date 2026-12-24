@@ -1,7 +1,7 @@
 import { motionSeconds, motionCurve } from '../../presentation/motion/motion';
 import { useLayoutEffect, useRef, type ReactNode, type RefObject, type ComponentProps } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
-import { XIcon } from 'lucide-react';
+import { ArrowLeftIcon, XIcon } from 'lucide-react';
 import { useModalFocus } from '../../hooks/useModalFocus';
 import { ModalPortal } from '../ui/ModalPortal';
 import { InterfaceIcon } from '../ui/InterfaceIcon';
@@ -27,6 +27,9 @@ export function ProjectFormDialog({ title, titleId, description, onClose, closeD
   topLayer?: boolean;
   onboarding?: boolean;
   fullScreen?: boolean;
+  /** Optional action owned by the mobile creation step. */
+  headerAction?: ReactNode;
+  onBack?: () => void;
 }) {
   const presentation = usePresentation();
   const nativeRef = useRef<HTMLDialogElement>(null);
@@ -74,7 +77,7 @@ export function ProjectDiscardConfirmation({ title, description, error, busy = f
 }
 
 /** Mobile publishing occupies its own screen rather than a modal surface. */
-export function ProjectFormScreen({title,titleId,onClose,closeDisabled,confirmation,children,onboarding = false,fullScreen = false}: ComponentProps<typeof ProjectFormDialog>) {
+export function ProjectFormScreen({title,titleId,onClose,closeDisabled,confirmation,children,headerAction,onBack,onboarding = false,fullScreen = false}: ComponentProps<typeof ProjectFormDialog>) {
   const presentation = usePresentation();
   const mobileAuthoring = presentation === 'mobile' && fullScreen;
   const viewport = useDialogViewport<HTMLDivElement>(true, mobileAuthoring);
@@ -82,11 +85,11 @@ export function ProjectFormScreen({title,titleId,onClose,closeDisabled,confirmat
   useAuthoringFocus(viewport);
   useModalFocus(true, onboarding || mobileAuthoring ? panel : viewport, () => { if (!closeDisabled) return onClose(); }, true);
   if (onboarding) return <ModalPortal><div ref={viewport} className="onboarding-publish-backdrop modal-scrim" data-project-creation={fullScreen || undefined} data-presentation={presentation} data-onboarding-publish="true" data-ui-modal-backdrop={mobileAuthoring ? 'authoring' : undefined}><section ref={panel} className="project-form-screen" data-project-creation={fullScreen || undefined} data-presentation={presentation} data-onboarding-publish="true" data-ui-shape={fullScreen ? 'screen' : presentation === 'mobile' ? 'sheet' : 'popup'} data-mobile-upload-surface="create" data-material="content" role="dialog" aria-modal="true" tabIndex={-1} aria-labelledby={titleId}>
-    <header className="onboarding-publish-heading"><button type="button" aria-label="Close new project" data-ui-control="icon" data-control-variant="ghost" disabled={closeDisabled} onClick={onClose}><XIcon size={20} aria-hidden="true"/></button><h1 id={titleId} tabIndex={-1}>{title}</h1><span aria-hidden="true"/></header>
+    <header className="onboarding-publish-heading"><button type="button" aria-label={onBack ? 'Back' : 'Close new project'} data-ui-control="icon" data-control-variant="ghost" disabled={closeDisabled} onClick={onBack ?? onClose}>{onBack ? <ArrowLeftIcon size={20} aria-hidden="true"/> : <XIcon size={20} aria-hidden="true"/>}</button><h1 id={titleId} tabIndex={-1}>{title}</h1>{headerAction ? <span className="project-form-header-action">{headerAction}</span> : <span aria-hidden="true"/>}</header>
     {children}{confirmation}
   </section></div></ModalPortal>;
   const screen = <section ref={mobileAuthoring ? panel : viewport} className="project-form-screen" data-project-creation={fullScreen || undefined} data-mobile-upload-surface="create" data-material="content" role="dialog" aria-modal="true" tabIndex={-1} aria-labelledby={titleId}>
-    <header><button type="button" aria-label="Close new project" disabled={closeDisabled} onClick={onClose}><XIcon size={22} aria-hidden="true" /></button><h1 id={titleId} tabIndex={-1}>{title}</h1></header>
+    <header><button type="button" aria-label={onBack ? 'Back' : 'Close new project'} disabled={closeDisabled} onClick={onBack ?? onClose}>{onBack ? <ArrowLeftIcon size={22} aria-hidden="true" /> : <XIcon size={22} aria-hidden="true" />}</button><h1 id={titleId} tabIndex={-1}>{title}</h1>{headerAction && <span className="project-form-header-action">{headerAction}</span>}</header>
     {children}{confirmation}
   </section>;
   return <ModalPortal>{mobileAuthoring

@@ -27,7 +27,7 @@ function fixture({ overview = true, remoteDrafts = async () => [draft], deviceDr
     '../library/useAccountQuery': { useAccountQuery: query => query() },
     '../publishing/firstProjectDraft': { listDeviceDrafts: async (accountId, viewedId) => { calls.push(['device-drafts', accountId, viewedId]); return deviceDrafts(); } },
   }, { Error });
-  return { calls, load: enabled => useWorkbench(enabled) };
+  return { calls, load: (enabled,includeUnassigned=false) => useWorkbench(enabled,includeUnassigned) };
 }
 
 test('a first Studio visit completes from overview and draft reads without dispatching unrelated blocked media/insights requests', async () => {
@@ -81,4 +81,31 @@ test('independently owned collections disable all workbench reads even when serv
   const h = fixture({ account: null, missingDrafts: true });
   assert.equal(await h.load(false), null);
   assert.deepEqual(h.calls, []);
+});
+
+test('mobile opt-in lists pending local work once while WEB keeps its existing confirmed remote list',async()=>{
+ const pending={...draft,id:'pending',categoryId:'',localOnly:true};
+ const rows=[
+  {draft:pending,metadata:{title:'Newest local title'},updatedAt:'2026-12-03',stage:'details'},
+  {draft:pending,metadata:{title:'Old alias'},updatedAt:'2026-12-01',stage:'files'},
+  {draft:{...pending,id:'foreign',profileId:'other'},metadata:{title:'Foreign'},stage:'files'},
+  {draft:{...pending,id:'committed'},metadata:{title:'Already published'},stage:'review',committed:{projectId:'published'}},
+  {draft:{...pending,id:'assigned',categoryId:'portal'},metadata:{title:'Malformed'},stage:'files'},
+  {draft:{...pending,id:'missing-marker',localOnly:undefined},metadata:{title:'Unavailable remote'},stage:'files'},
+ ];
+ const normal=await fixture({deviceDrafts:async()=>rows}).load();
+ assert.deepEqual(Array.from(normal.drafts,item=>item.id),['draft']);
+ const mobile=await fixture({deviceDrafts:async()=>rows}).load(true,true);
+ assert.deepEqual(Array.from(mobile.drafts,item=>item.id),['draft','pending']);
+ assert.equal(mobile.drafts[1].metadata.title,'Newest local title');assert.equal(mobile.drafts[1].stage,'details');
+ assert.equal(mobile.drafts[1].localOnly,true);assert.equal(mobile.drafts[1].categoryId,'');
+});
+
+test('pending local work remains recoverable with honest unavailable status when server listing fails or is absent',async()=>{
+ const row={draft:{...draft,id:'pending',categoryId:'',localOnly:true},metadata:{title:'Local work'},stage:'files'};
+ for(const options of [{remoteDrafts:async()=>{throw Error('Offline');}},{missingDrafts:true}]){
+  const data=await fixture({...options,deviceDrafts:async()=>[row]}).load(true,true);
+  assert.equal(data.partial,true);assert.equal(data.draftsUnavailable,true);
+  assert.equal(data.drafts.length,1);assert.equal(data.drafts[0].id,'pending');
+ }
 });

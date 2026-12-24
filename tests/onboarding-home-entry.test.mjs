@@ -40,7 +40,7 @@ test('mobile onboarding opens Home after registration and retains explicit desti
  assert.deepEqual(calls,[['onboarding',false],['optional','account'],['profile','profile']]);
 });
 
-test('first-project profile action opens details without silently creating a portal', async () => {
+test('first-project mobile action opens files without silently creating a Portal', async () => {
  const source=readFileSync(new URL('../src/App.tsx',import.meta.url),'utf8');
  const ast=ts.createSourceFile('App.tsx',source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
  let callback;
@@ -48,10 +48,10 @@ test('first-project profile action opens details without silently creating a por
  visit(ast);assert.ok(callback);
  for(const categories of [[],[{id:'work',label:'Work'}]]) {
   const calls=[];
-  const context={setProjectSetupAccountId:v=>calls.push(['setup',v]),setProjectSetupMetadata(){},setMobileRecoveryDraft(){},setMobileRecoveryError(){},isGlobalCreatePending:true,isOwnerMode:true,viewedProfile:{id:'owner',projects:[],categories},auth:{user:{id:'account'}},activeCategory:null,presentation:'mobile',journeyMadeIn:null,defaultCategoryRequest:{current:null},drafts:{readFirstProjectDraft:async()=>null,listDeviceDrafts:async()=>[],latestDeviceDraft:()=>null},createFirstProjectCategory:async label=>{calls.push(['create',label]);return {id:'work'};},setIsFirstProjectPublish:v=>calls.push(['first',v]),setFirstProjectPublisher:v=>calls.push(['special',v]),setPublishResumeDraft(){},setPublishTargetCategoryId:v=>calls.push(['target',v]),setPublishAccountId(){},setIsPublishOpen:v=>calls.push(['open',v]),setGlobalCreateAccountId(){},setGlobalCreateError:()=>assert.fail('unexpected preparation error')};
+  const context={mobileContentFirstSession:true,readSetupDraft:()=>null,setProjectSetupAccountId:v=>calls.push(['setup',v]),setProjectSetupMetadata(){},setMobileRecoveryDraft(){},setMobileRecoveryError(){},isGlobalCreatePending:true,isOwnerMode:true,viewedProfile:{id:'owner',projects:[],categories},auth:{user:{id:'account'}},activeCategory:null,presentation:'mobile',journeyMadeIn:null,defaultCategoryRequest:{current:null},drafts:{readFirstProjectDraft:async()=>null,listDeviceDrafts:async()=>[],latestDeviceDraft:()=>null},createFirstProjectCategory:async label=>{calls.push(['create',label]);return {id:'work'};},setIsFirstProjectPublish:v=>calls.push(['first',v]),setFirstProjectPublisher:v=>calls.push(['special',v]),setPublishResumeDraft(){},setPublishTargetCategoryId:v=>calls.push(['target',v]),setPublishAccountId(){},setIsPublishOpen:v=>calls.push(['open',v]),setGlobalCreateAccountId(){},setGlobalCreateError:()=>assert.fail('unexpected preparation error')};
   const expression=callback.getText(ast).replace("import('./features/publishing/firstProjectDraft')",'Promise.resolve(drafts)');
   vm.runInNewContext(ts.transpileModule(`const enter=${expression};enter();`,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText,context);
   await new Promise(resolve=>setImmediate(resolve));
-  assert.deepEqual(calls,[['setup','account']]);
+  assert.deepEqual(calls,[['setup',null],['first',true],['special',false],['target',null],['open',true]]);
  }
 });

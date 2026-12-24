@@ -160,10 +160,9 @@ test('public density previews, cancellation and commits feed the same local wall
  }
 });
 
-test('Timeline and Portals omit density while inactive MOBILE images retain it behind their visibility boundary', () => {
+test('Timeline and MOBILE Portals omit density while inactive MOBILE images retain it behind their visibility boundary', () => {
   for (const [name, options] of [
     ['WEB Timeline', { presentation: 'web', view: 'journey' }],
-    ['WEB Portals', { presentation: 'web', search: 'view=portals' }],
     ['inactive WEB images', { presentation: 'web', active: false }],
     ['MOBILE Timeline', { view: 'journey' }],
     ['MOBILE Portals', { search: 'view=portals' }],
@@ -183,6 +182,24 @@ test('Timeline and Portals omit density while inactive MOBILE images retain it b
   }
 });
 
+test('legacy WEB Portals URLs retain the Catalogue density control and release desktop launch', () => {
+ for (const viewerProfileId of [null, 'creator']) {
+  const h = fixture({ presentation: 'web', search: 'view=portals', viewerProfileId });
+  let tree = h.render();
+  const navigation = nodes(tree).find(node => node.type === 'desktop-profile-header').props.navigation;
+  assert.equal(navigation.props.view, 'portfolio', 'The removed desktop view falls back to the current Catalogue');
+  assert.equal(densityControls(tree).length, 1);
+  assert.equal(tree.props['data-web-launch-ready'], 'catalogue', 'A legacy URL cannot leave the visible Catalogue launch deferred');
+  assert.equal(wall(tree).props.columns, densityControls(tree)[0].props.columns);
+  densityControls(tree)[0].props.onChange(4);
+  tree = h.render();
+  assert.equal(densityControls(tree)[0].props.columns, 4);
+  assert.equal(wall(tree).props.columns, 4);
+  assert.equal(h.profile.projectGridColumns, 3, 'The fallback preserves read-only public profile data');
+  assert.ok(h.calls.every(([, canSave]) => canSave === false), 'The fallback never enables owner writes');
+ }
+});
+
 test('returning from Timeline or Portals restores one image-catalogue slider with the current local value', () => {
  for (const presentation of ['mobile', 'web']) {
   const h = fixture({ presentation });
@@ -192,10 +209,13 @@ test('returning from Timeline or Portals restores one image-catalogue slider wit
   h.state.view = 'portfolio';
   assert.equal(densityControls(h.render())[0].props.columns, 4);
   h.state.search = 'view=portals';
-  assert.equal(densityControls(h.render()).length, 0);
+  const portalsTree = h.render();
+  assert.equal(densityControls(portalsTree).length, presentation === 'mobile' ? 0 : 1, 'MOBILE opens Portals while WEB retains its Catalogue');
+  if (presentation === 'web') assert.equal(densityControls(portalsTree)[0].props.columns, 4, 'A legacy desktop URL preserves the current local density');
   h.state.search = '';
   const tree = h.render();
   assert.equal(densityControls(tree).length, 1);
+  assert.equal(densityControls(tree)[0].props.columns, 4);
   assert.equal(densityControls(tree)[0].props.columns, wall(tree).props.columns);
  }
 });

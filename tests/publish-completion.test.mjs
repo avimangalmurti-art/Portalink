@@ -103,6 +103,56 @@ test('MOBILE and WEB delegate to one authoring flow while retaining separate pre
   assert.equal(nodes(renderUnified(tree, 'mobile')).find(node => node.type === 'MediaPicker').props.compact, true);
 });
 
+test('ordinary and setup MOBILE file screens associate one header Next with the real guarded form', async () => {
+  for (const entry of [{}, { initialMetadata: { title: 'From setup', summary: '' } }, { firstProject: {} }]) {
+    const h = harness('mobile'), stages = [];
+    const empty = h.render({ media: { items: [], isComplete: false, state: 'empty' } }, entry);
+    assert.equal(nodeText(empty.props.headerAction), 'Next');
+    assert.equal(empty.props.headerAction.props.disabled, true);
+    const ready = h.render({ media: { items: [{}], isComplete: true, state: 'ready' }, setUnifiedStage: stage => stages.push(stage) }, entry);
+    const next = ready.props.headerAction, form = renderUnified(ready, 'mobile');
+    assert.equal(nodeText(next), 'Next');
+    assert.equal(next.props.disabled, false);
+    assert.equal(next.props.type, 'submit');
+    assert.equal(next.props.form, form.props.id, 'The header submits the same form that owns readiness and stage transitions.');
+    assert.equal(actionButton(form, 'Continue'), undefined);
+    form.props.onSubmit({ preventDefault() {} });
+    await Promise.resolve();
+    assert.deepEqual(stages, ['type']);
+    assert.equal(h.calls.length, 0, 'Choosing files never publishes a project.');
+  }
+});
+
+test('header Next remains disabled during file preparation and draft or upload recovery', () => {
+  for (const state of [
+    { isSavingDraft: true }, { isDiscarding: true },
+    { media: { items: [{}], isComplete: true, state: 'selecting' } },
+    { upload: { isBusy: true, phase: 'uploading' } },
+    { upload: { isCleaningUp: true } },
+  ]) {
+    const tree = harness('mobile').render({ media: { items: [{}], isComplete: true, state: 'ready' }, ...state });
+    assert.equal(tree.props.headerAction.props.disabled, true);
+  }
+});
+
+test('header Next is absent from WEB, later mobile steps, unavailable drafts and committed recovery', () => {
+  for (const state of [
+    { unifiedStage: 'type' }, { unifiedStage: 'roles' }, { unifiedStage: 'details' },
+    { step: 'preview' }, { hasCommittedProject: true }, { isOwner: false },
+    { draft: null }, { draftError: 'Draft unavailable' }, { restoringDraft: true },
+  ]) {
+    assert.equal(harness('mobile').render(state).props.headerAction, undefined);
+  }
+  for (const entry of [{}, { initialMetadata: { title: 'From setup', summary: '' } }, { firstProject: {} }]) {
+    const web = harness('web').render({ media: { items: [{}], isComplete: true } }, entry);
+    assert.equal(web.props.headerAction, undefined);
+    const form = renderUnified(web);
+    assert.ok(actionButton(form, 'Continue'));
+    assert.equal(actionButton(form, 'Back').props.disabled, true);
+    assert.equal(form.props.id, undefined);
+  }
+});
+
 test('the real dialog requests a fresh-profile completion handoff only for MOBILE', () => {
   const initialMetadata = { title: 'From setup', summary: '' };
   const resumeDraft = {id:'saved-draft',profileId:'creator',categoryId:'category'};
@@ -190,12 +240,64 @@ test('the actual MOBILE screen frame exposes one focusable heading as its dialog
   assert.equal(headings.length,1);assert.equal(headings[0].type,'h1');assert.equal(headings[0].props.children,title);
   assert.equal(headings[0].props.tabIndex,-1);assert.equal(dialog.props['aria-labelledby'],headings[0].props.id);
  }
+ for(const onboarding of [false,true]){
+  const next=React.createElement('button',{type:'submit',form:'mobile-upload-files-form'},'Next');
+  const frame=frameExports.ProjectFormScreen({title:'New project',titleId:'publish-dialog-title',onClose(){},onboarding,fullScreen:true,headerAction:next,children:React.createElement('form',{id:'mobile-upload-files-form'})});
+  const all=nodes(frame),header=all.find(node=>node.type==='header');
+  assert.equal(nodes(header).filter(node=>node.type==='button').length,2);
+  assert.equal(actionButton(header,'Next').props.form,all.find(node=>node.type==='form').props.id);
+  assert.ok(nodes(header).find(node=>node.props?.['aria-label']==='Close new project'));
+ }
 });
 
 test('mobile cannot close while details are saving, files preparing or cleanup is pending', () => {
-  for (const state of [{ isSavingDraft: true }, { media: { items: [], state: 'selecting' } }, { upload: { isCleaningUp: true } }]) {
+  for (const state of [{ isSavingDraft: true }, { isChangingPortal: true }, { media: { items: [], state: 'selecting' } }, { upload: { isCleaningUp: true } }]) {
     assert.equal(harness('mobile').render(state).props.closeDisabled, true);
   }
+});
+
+test('MOBILE Details returns to roles through the frame while WEB keeps its existing close action', () => {
+  const calls = [], state = { unifiedStage: 'details', upload: { dismissFailure: () => calls.push('dismiss') }, publish: { reset: () => calls.push('reset') }, dismissSaveDraftError: () => calls.push('clear'), setUnifiedStage: stage => calls.push(stage) };
+  const mobile = harness('mobile').render(state);
+  mobile.props.onBack();
+  assert.deepEqual(calls, ['dismiss', 'reset', 'clear', 'roles']);
+  assert.equal(harness('web').render(state).props.onBack, undefined);
+  assert.equal(harness('mobile').render({ ...state, upload: { phase: 'uploaded' } }).props.onBack, undefined);
+  const busy = harness('mobile').render({ ...state, isChangingPortal: true });
+  busy.props.onBack();
+  assert.equal(calls.length, 4);
+});
+
+test('mobile sessions enable deferred Portal selection while ordinary WEB stays category-first', () => {
+  for (const presentation of ['mobile', 'web']) {
+    const h = harness(presentation);
+    const tree = h.render({ categoryId: null, canChoosePortal: true }, { categoryId: null });
+    assert.equal(h.hookCalls[0][7].deferPortalSelection, presentation === 'mobile');
+    const unified = nodes(tree).find(node => node.type === 'UnifiedPublishFlow');
+    assert.equal(Boolean(unified.props.portalField), presentation === 'mobile');
+  }
+  const desktop = harness('mobile');
+  const tree = desktop.render({}, { deferPortalSelection: false });
+  assert.equal(desktop.hookCalls[0][7].deferPortalSelection, false, 'A WEB-launched session keeps its original flow after resizing.');
+  assert.equal(nodes(tree).find(node => node.type === 'UnifiedPublishFlow').props.portalField, undefined);
+});
+
+test('saved-project recovery checkpoints current files before switching and names committed recovery truthfully', async () => {
+  const savedDraft = { id: 'older-draft' }, calls = [];
+  const h = harness('mobile');
+  const tree = h.render({ draft: { id: 'current' }, saveLocalDraft: async () => calls.push('saved') }, {
+    recoveryDraft: savedDraft, recoveryCommitted: true, recoveryTitle: 'Saved work', onResumeDraft: draft => calls.push(draft),
+  });
+  const resume = actionButton(nodes(tree).find(node => node.type === 'UnifiedPublishFlow').props.notices, 'Finish published project');
+  assert.ok(resume);
+  resume.props.onClick();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls, ['saved', savedDraft]);
+  const failedCalls = [];
+  const failed = harness('mobile').render({ saveLocalDraft: async () => { throw new Error('quota'); } }, { recoveryDraft: savedDraft, onResumeDraft: draft => failedCalls.push(draft) });
+  actionButton(nodes(failed).find(node => node.type === 'UnifiedPublishFlow').props.notices, 'Continue saved project').props.onClick();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(failedCalls, []);
 });
 
 test('draft saving stays protected after resizing to WEB and cleanup locks recovery actions', () => {
