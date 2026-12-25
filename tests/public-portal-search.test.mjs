@@ -14,7 +14,7 @@ const portal = (id, profileId = 'creator-a', label = `Portal ${id}`) => ({ id, p
 function harness(initialQuery = '', account = 'account-a', options = {}) {
   let cursor = 0, dirty = true, mounted = true, tree, params = new URLSearchParams(initialQuery), timer = 0, back = 0;
   let effects = [];
-  const slots = [], timers = new Map(), calls = [], navigations = [];
+  const slots = [], timers = new Map(), calls = [], navigations = [], coverCalls = [];
   const environment = { presentation: options.presentation ?? 'web' };
   const auth = { isAuthenticated: Boolean(account), isInitializing: false, phase: 'authenticated', user: account ? { id: account } : null, loginSession: {}, requestAuth(view) { navigations.push(view); } };
   const discovery = { listPublicPortals(query, offset) { const response = deferred(); calls.push({ query, offset, response }); return response.promise; } };
@@ -65,6 +65,12 @@ function harness(initialQuery = '', account = 'account-a', options = {}) {
     './observePortalSearchHeader': { observePortalSearchHeader: () => undefined },
     './public-portal-search.css': {},
     './WebPortalSearchPopup': { WebPortalSearchPopup: 'web-portal-popup' },
+    './usePortalCoverBackdrops': { usePortalCoverBackdrops(portals, enabled, boundary) {
+      coverCalls.push({ portals, enabled, boundary });
+      return { backdrops: options.backdrops ?? {}, onError(key, src) {
+        if (options.backdrops?.[key]?.src === src) { delete options.backdrops[key]; dirty = true; }
+      } };
+    } },
   }, { window: { setTimeout(callback, delay) { timers.set(++timer, { callback, delay }); return timer; }, clearTimeout(id) { timers.delete(id); } } });
   const render = () => {
     cursor = 0; dirty = false; effects = [];
@@ -73,7 +79,7 @@ function harness(initialQuery = '', account = 'account-a', options = {}) {
     return tree;
   };
   return {
-    calls, auth, navigations, timers, environment,
+    calls, auth, navigations, timers, environment, coverCalls,
     get tree() { if (dirty) render(); return tree; },
     get back() { return back; },
     rerender() { dirty = true; return this.tree; },
@@ -161,7 +167,7 @@ test('creator accents do not recolor frosted portal cards, captions or the viewe
   assert.deepEqual(nodes(tree).filter(node => node.type === 'responsive-image').map(node => node.props.src), ['/creator-a.jpg', '/creator-b.jpg', '/creator-c.jpg']);
   assert.ok(links(tree).every(node => node.props.style === undefined));
   assert.ok(nodes(tree).filter(node => node.type === 'responsive-image' || node.props.className === 'profile-collection-name' || node.props.className === 'public-portal-creator-name').every(node => node.props.style === undefined));
-  assert.equal(tree.props.style['--portal-search-columns'], 6);
+  assert.equal(tree.props.style['--portal-search-columns'], 5);
   h.dispose();
 });
 
@@ -329,15 +335,52 @@ test('MOBILE portal density previews and commits the same columns for the grid a
   h.calls[2].response.resolve({ items: [portal('photo')], nextOffset: null });
   await h.flush();
   h.environment.presentation = 'web';
-  assert.equal(density(h.rerender()).props.columns, 6);
-  assert.equal(density(h.tree).props.maxColumns, 13);
-  assert.equal(h.tree.props.style['--portal-search-columns'], 6);
-  density(h.tree).props.onChange(10);
+  assert.equal(density(h.rerender()), undefined, 'WEB has no per-row adjustment');
+  assert.equal(h.tree.props.style['--portal-search-columns'], 5);
   h.environment.presentation = 'mobile';
   assert.equal(density(h.rerender()).props.columns, 4);
   h.environment.presentation = 'web';
-  assert.equal(density(h.rerender()).props.columns, 10);
+  assert.equal(density(h.rerender()), undefined);
+  assert.equal(h.tree.props.style['--portal-search-columns'], 5);
   assert.deepEqual(links(h.tree).map(node => node.props.to), ['/p/creator-a/c/photo']);
+  h.dispose();
+});
+
+test('WEB uses a fixed five-column directory without density or reset controls in loading and result states', async () => {
+  const h = harness();
+  for (const tree of [h.tree]) {
+    assert.equal(tree.props.style['--portal-search-columns'], 5);
+    assert.equal(density(tree), undefined);
+    assert.equal(button(tree, 'Reset layout'), undefined);
+  }
+  h.runTimers(); h.calls[0].response.resolve({ items: [portal('a')], nextOffset: null });
+  const tree = await h.flush();
+  assert.equal(tree.props.style['--portal-search-columns'], 5);
+  assert.equal(density(tree), undefined);
+  assert.equal(links(tree)[0].props['data-portal-backdrop-profile'], 'creator-a');
+  assert.equal(h.coverCalls.at(-1).enabled, true);
+  h.dispose();
+});
+
+test('WEB cover backdrops preserve captions and fall back to the creator photo on image failure while MOBILE keeps its existing photo', async () => {
+  const backdrops = { 'creator-a:a': { src: '/first-project.webp', srcSet: '/first-project.webp 400w', width: 400, height: 250 } };
+  const h = harness('', 'account-a', { backdrops }); h.tree; h.runTimers();
+  h.calls[0].response.resolve({ items: [portal('a')], nextOffset: null }); await h.flush();
+  let image = nodes(h.tree).find(node => node.type === 'responsive-image');
+  assert.equal(image.props.src, '/first-project.webp');
+  assert.equal(image.props.srcSet, '/first-project.webp 400w');
+  assert.equal(image.props.decorative, true);
+  assert.equal(links(h.tree)[0].props['aria-label'], 'Portal a by Creator creator-a');
+  image.props.onError();
+  image = nodes(h.tree).find(node => node.type === 'responsive-image');
+  assert.equal(image.props.src, '/creator-a.jpg');
+  assert.equal(image.props.onError, undefined);
+  backdrops['creator-a:a'] = { src: '/first-project.webp' };
+  h.environment.presentation = 'mobile'; h.rerender();
+  assert.equal(nodes(h.tree).find(node => node.type === 'responsive-image').props.src, '/creator-a.jpg');
+  assert.equal(links(h.tree)[0].props['data-portal-backdrop-profile'], undefined);
+  assert.equal(h.coverCalls.at(-1).enabled, false);
+  assert.equal(density(h.tree).props.columns, 3);
   h.dispose();
 });
 

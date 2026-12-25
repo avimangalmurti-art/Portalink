@@ -30,7 +30,7 @@
 }
 .public-portal-pagination { display: block; width: fit-content; margin: 16px auto 0; text-align: center; }
 #root .codex-shell[data-presentation='web'] [data-public-portal-search] .profile-collection-grid {
-  grid-template-columns: repeat(var(--portal-search-columns, 6), minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 12px;
 }
 #root .codex-shell[data-presentation='web'] [data-public-portal-search] .public-portal-search-header {
@@ -40,9 +40,6 @@
   column-gap: 12px;
   row-gap: 0;
   padding: 0 24px;
-}
-#root .codex-shell[data-presentation='web'] [data-public-portal-search] .public-portal-search-header:has(.public-portal-search-density) {
-  grid-template-rows: 64px 44px;
 }
 #root .codex-shell[data-presentation='web'] [data-public-portal-search] .public-portal-search-header::after {
   content: '';
@@ -63,30 +60,11 @@
   color: var(--text-secondary);
   opacity: 1;
 }
-#root .codex-shell[data-presentation='web'] [data-public-portal-search] .public-portal-search-density {
-  grid-column: 1 / -1;
-  grid-row: 2;
-  min-width: 0;
-  height: 44px;
-  margin: 0;
-}
-#root .codex-shell[data-presentation='web'] [data-public-portal-search] .public-portal-search-density::before {
-  inset-inline: 0;
-}
-#root .codex-shell[data-presentation='web'] [data-public-portal-search] .public-portal-search-density > .density-separator {
-  inset-inline: 0;
-  bottom: 0;
-  width: 100%;
-}
-#root .codex-shell[data-presentation='web'] [data-public-portal-search] .public-portal-search-density > .density-separator-ticks {
-  inset-inline: calc((var(--density-thumb-width) - var(--density-tick-width)) / 2);
-  bottom: 0;
-}
 #root .codex-shell[data-presentation='web'] [data-public-portal-search] .profile-collection-name {
-  font-size: clamp(11px, calc(84px / var(--portal-search-columns, 6)), 18px);
+  font-size: clamp(11px, calc(84px / 5), 18px);
 }
 #root .codex-shell[data-presentation='web'] [data-public-portal-search] .public-portal-creator-name {
-  font-size: clamp(11px, calc(72px / var(--portal-search-columns, 6)), 14px);
+  font-size: clamp(11px, calc(72px / 5), 14px);
 }
 /* This nested page owns its phone safe edges; the outer page adds no padding. */
 #root .codex-shell[data-presentation='mobile'] [data-public-portal-search] {

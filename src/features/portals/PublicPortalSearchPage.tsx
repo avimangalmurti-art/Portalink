@@ -15,6 +15,7 @@ import { usePresentation } from '../../presentation/usePresentation';
 import type { PublicPortalSummary } from '../../types/portals';
 import { WebPortalSearchPopup } from './WebPortalSearchPopup';
 import { observePortalSearchHeader } from './observePortalSearchHeader';
+import { usePortalCoverBackdrops } from './usePortalCoverBackdrops';
 import './public-portal-search.css';
 
 function uniquePortals(items: PublicPortalSummary[]) {
@@ -100,7 +101,7 @@ export function PublicPortalSearchPage({ onBack }: { onBack: () => void }) {
     if (isMobile && active && headingRef.current) return observePortalSearchHeader(headingRef.current);
   }, [isMobile, active]);
   const [columns, setColumns] = useState(3);
-  const [webColumns, setWebColumns] = useState(6);
+  const resultsRef = useRef<HTMLUListElement>(null);
   const auth = useAuth();
   const { scope: visibilityScope } = useProfileData();
   const location = useLocation();
@@ -116,8 +117,8 @@ export function PublicPortalSearchPage({ onBack }: { onBack: () => void }) {
   useEffect(() => {
     if (isMobile || !directory.enabled || webSelection?.scope !== webPopupScope) setWebSelection(null);
   }, [isMobile, directory.enabled, webPopupScope, webSelection]);
-  const displayedColumns = isMobile ? columns : webColumns;
-  const setDisplayedColumns = isMobile ? setColumns : setWebColumns;
+  const displayedColumns = isMobile ? columns : 5;
+  const portalCovers = usePortalCoverBackdrops(directory.items, !isMobile && directory.enabled && active, webPopupScope, resultsRef);
   const changeQuery = (value: string) => {
     const next = new URLSearchParams(params);
     if (value) next.set('q', value); else next.delete('q');
@@ -138,8 +139,8 @@ export function PublicPortalSearchPage({ onBack }: { onBack: () => void }) {
         <span className="sr-only">Search public portals</span>
         <input type="search" value={query} maxLength={80} onChange={event => changeQuery(event.currentTarget.value)} placeholder="Search public portals" disabled={!directory.enabled} />
       </label>
-      {directory.enabled && <div className="public-portal-search-density">
-        <DensitySeparator columns={displayedColumns} minColumns={1} maxColumns={isMobile ? 5 : 13} onPreview={setDisplayedColumns} onChange={setDisplayedColumns} label="Portals per row" />
+      {isMobile && directory.enabled && <div className="public-portal-search-density">
+        <DensitySeparator columns={columns} minColumns={1} maxColumns={5} onPreview={setColumns} onChange={setColumns} label="Portals per row" />
       </div>}
     </header>
     <div className="public-portal-search-scroll scrollbar-overlay">
@@ -148,21 +149,27 @@ export function PublicPortalSearchPage({ onBack }: { onBack: () => void }) {
         : <>
           {directory.loading && <LoadingState kind="grid" columns={isMobile ? columns : undefined} label="Loading public portals…" />}
           {hasResults && <div className="profile-collection">
-            <ul className="profile-collection-grid" aria-label="Public portals" aria-busy={directory.loadingMore}>
+            <ul ref={isMobile ? undefined : resultsRef} className="profile-collection-grid" aria-label="Public portals" aria-busy={directory.loadingMore}>
               {directory.items.map(portal => {
                 const creatorName = portal.creator.name?.trim() || portal.creator.handle?.trim();
                 const byline = creatorName ? `by ${creatorName}` : null;
                 const cardLabel = byline ? `${portal.label} ${byline}` : portal.label;
                 const backdropAvatar = portal.creator.avatar?.trim();
+                const backdropKey = `${portal.profileId}:${portal.id}`;
+                const cover = !isMobile ? portalCovers.backdrops[backdropKey] : undefined;
+                const backdropSource = cover?.src ?? backdropAvatar;
                 return <li key={`${portal.profileId}:${portal.id}`}>
                   <Link to={buildPath('profileCategory', { profileId: portal.profileId, categoryId: portal.id })} data-ui-shape="row" className="profile-collection-link public-portal-link" title={cardLabel} aria-label={cardLabel}
+                    data-portal-backdrop-profile={!isMobile ? portal.profileId : undefined}
                     aria-haspopup={!isMobile ? 'dialog' : undefined} onClick={!isMobile ? event => {
                       if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
                       event.preventDefault();
                       setWebSelection({ scope: webPopupScope, portal });
                     } : undefined}>
-                    {backdropAvatar && <span className="public-portal-avatar-crop" aria-hidden="true">
-                      <ResponsiveImage key={backdropAvatar} src={backdropAvatar} decorative className="public-portal-avatar-backdrop"
+                    {backdropSource && <span className="public-portal-avatar-crop" aria-hidden="true">
+                      <ResponsiveImage key={backdropSource} src={backdropSource} decorative className="public-portal-avatar-backdrop"
+                        {...(cover ? { srcSet: cover.srcSet, width: cover.width, height: cover.height, sizes: '20vw',
+                          onError: () => portalCovers.onError(backdropKey, cover.src) } : {})}
                         onLoad={({ currentTarget }) => { currentTarget.dataset.portalAvatarReady = ''; }} />
                     </span>}
                     <span className="public-portal-caption">
