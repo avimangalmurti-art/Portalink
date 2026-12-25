@@ -1,3 +1,7 @@
+## 2026-12-25 UTC - Desktop discovery publication authorized, in progress
+
+User authorized publishing the verified WEB Explore/search/five-column and Portal search/blurred-cover changes while preserving MOBILE. Release is isolated in logs/desktop-discovery-layout-20261224 at current main809272c4, retaining published Sites17/source6d8e8b8c and the existing Site audience/bindings/backend/data. Source/PR, fresh build, package preservation, native publication and live receipts are in progress. No new publication is complete at this milestone; no SQL/backend/environment/dependency or independent worker change is included.
+
 ## 2026-12-23 - MOBILE upload screen publication authorized, preparation
 
 User authorized publication of Select files as the main MOBILE action and Portal selection/New Portal in Details for both mobile interfaces, preserving the published desktop. Release branch `codex/mobile-upload-release-20261223` retains current main2d741020 and live Sites15 source123e0679/PR263 ancestry. Desktop source and regression files are unchanged; the original mobile worktree and unrelated shared-checkout work are preserved.
