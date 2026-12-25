@@ -1053,7 +1053,7 @@ test('mobile other-creator profiles expose inline context actions while preservi
   let webBacks = 0;
   const web = profileHarness('', { presentation: 'web', viewerRole: 'visitor', props: { onBack: () => webBacks++ } });
   const webTree = web.render();
-  const header = nodes(webTree).find(node => node.type === DesktopProfileHeader);
+  const header = nodes(webTree).find(node => node.props?.['data-web-profile-visitor'] !== undefined);
   const back = nodes(header).find(node => node.props?.['aria-label'] === 'Back to previous screen');
   assert.ok(back); back.props.onClick(); assert.equal(webBacks, 1);
   assert.equal(nodes(webTree).some(node => node.props?.['aria-label'] === 'Profile options'), false);
@@ -1062,7 +1062,8 @@ test('mobile other-creator profiles expose inline context actions while preservi
   const webActions = nodes(webTree).filter(node => node.props?.['data-profile-visitor-actions'] !== undefined);
   assert.equal(webActions.length, 1);
   const webTools = nodes(webTree).find(node => node.props?.id === 'profile-navigation-tools');
-  assert.equal(nodes(webTools).filter(node => node.props?.['data-profile-visitor-actions'] !== undefined).length, 1, 'WEB keeps its relationship controls in the existing toolbar.');
+  assert.equal(nodes(webTools).filter(node => node.props?.['data-profile-visitor-actions'] !== undefined).length, 0, 'WEB relationship controls have moved out of the lower toolbar.');
+  assert.equal(nodes(header).filter(node => node.props?.['data-profile-visitor-actions'] !== undefined).length, 1, 'The identity header owns the single top-right relationship group.');
   assert.equal(nodes(webTree).some(node => node.props?.className === 'mobile-profile-summary'), false);
 });
 
@@ -1083,7 +1084,7 @@ test('profile relationship controls retain confirmed, pending, unavailable and r
       onToggle: () => calls.push('toggle'), onRetry: () => calls.push('retry'), ...fixture.state };
     const h = profileHarness('', { presentation, viewerRole: 'visitor', isPrivate: fixture.isPrivate, props: { follow } });
     const tree = h.render();
-    const row = nodes(tree).find(node => presentation === 'mobile' ? node.props?.className === 'mobile-profile-relationship-row' : node.props?.id === 'profile-navigation-tools');
+    const row = nodes(tree).find(node => presentation === 'mobile' ? node.props?.className === 'mobile-profile-relationship-row' : node.props?.['data-web-profile-visitor'] !== undefined);
     const actions = nodes(row).filter(node => node.props?.['data-profile-visitor-actions'] !== undefined);
     assert.equal(actions.length, 1);
     assert.equal(nodes(tree).filter(node => node.type === 'CreatorSaveButton').length, 1, 'Follow availability never duplicates or removes bookmark access.');
@@ -1825,6 +1826,30 @@ test('visitor profile Back returns to search or the selected connections list on
   const owner = profileHarness('fromConnections=source&connectionList=following', { presentation: 'web' });
   assert.ok(nodes(owner.render()).some(node => node.props['aria-label'] === 'Profile options'));
   assert.equal(nodes(owner.render()).some(node => node.props['aria-label'] === 'Back to previous screen'), false);
+});
+
+test('WEB visitor Back transfers to the compact leading slot while one bookmark remains in its identity-header parent', () => {
+  for (const viewerRole of ['visitor','guest']) {
+    const calls=[];
+    const h=profileHarness('',{presentation:'web',viewerRole,props:{onBack:()=>calls.push('back'),onSignInRequest:()=>calls.push('sign-in')}});
+    for (const isCompact of [false,true,false,true]) {
+      let tree=h.render();
+      nodes(tree).find(node=>node.type===DesktopProfileHeader).props.onCompactChange(isCompact);
+      tree=h.render();
+      const all=nodes(tree), identity=all.find(node=>node.props?.['data-web-profile-visitor']!==undefined);
+      const sticky=all.find(node=>node.type===DesktopProfileHeader);
+      const back=all.filter(node=>node.props?.['aria-label']==='Back to previous screen');
+      assert.equal(back.length,1);
+      assert.equal(nodes(identity).some(node=>node.props?.['data-web-profile-back']!==undefined),!isCompact);
+      assert.equal(Boolean(sticky.props.leadingActions),isCompact);
+      assert.equal(sticky.props.actions,undefined,'Visitor Back never occupies the compact trailing slot');
+      assert.equal(all.filter(node=>node.type==='CreatorSaveButton').length,1);
+      assert.equal(nodes(identity).filter(node=>node.type==='CreatorSaveButton').length,1,'Scroll does not move the stateful bookmark into another parent');
+      assert.equal(all.filter(node=>node.props?.['data-profile-visitor-actions']!==undefined).length,1);
+      back[0].props.onClick();
+    }
+    assert.deepEqual(calls,['back','back','back','back']);
+  }
 });
 
 test('confirmed mutuals can list both connection directions',async()=>{

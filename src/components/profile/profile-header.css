@@ -234,6 +234,30 @@
 #root .codex-shell[data-presentation='web'] [data-web-profile-header] .profile-identity-main:has(.profile-identity-view) .profile-summary-counts { grid-row: 4; }
 #root .codex-shell[data-presentation='web'] [data-web-profile-header] .profile-summary-counts .profile-count-control { min-height: 36px; }
 
+/* Visitor navigation and relationships share the identity's top row. */
+#root .codex-shell[data-presentation='web'] [data-web-profile-header] > .profile-header-region:has(> [data-web-profile-visitor]) {
+  container: desktop-profile-visitor / inline-size;
+}
+#root .codex-shell[data-presentation='web'] .profile-compact-header[data-web-profile-visitor] > [data-web-profile-back] {
+  flex: none;
+}
+#root .codex-shell[data-presentation='web'] [data-web-profile-back] .profile-header-options {
+  position: static;
+}
+#root .codex-shell[data-presentation='web'] .profile-compact-header[data-web-profile-visitor] > [data-profile-visitor-actions] {
+  flex: 0 1 auto;
+  align-self: flex-start;
+  max-width: 40%;
+}
+#root .codex-shell[data-presentation='web'] .profile-compact-header[data-web-profile-visitor] .profile-identity-copy > :is(h1, p) {
+  padding-inline-end: 0;
+}
+@container desktop-profile-visitor (max-width: 520px) {
+  #root .codex-shell[data-presentation='web'] .profile-compact-header[data-web-profile-visitor] { flex-wrap: wrap; }
+  #root .codex-shell[data-presentation='web'] .profile-compact-header[data-web-profile-visitor] > .profile-identity-and-links { order: 2; flex-basis: 100%; }
+  #root .codex-shell[data-presentation='web'] .profile-compact-header[data-web-profile-visitor] > [data-profile-visitor-actions] { max-width: calc(100% - 52px); }
+}
+
 /* Keep one navigation row in the flow while the expanded profile scrolls away. */
 #root .codex-shell[data-presentation='web'] .desktop-profile-header-marker {
   display: block;
@@ -294,11 +318,13 @@
   flex: none;
   margin-inline-start: auto;
 }
-#root .codex-shell[data-presentation='web'] .desktop-profile-header-actions .profile-header-options {
+#root .codex-shell[data-presentation='web'] .desktop-profile-header-actions .profile-header-options,
+#root .codex-shell[data-presentation='web'] .desktop-profile-header-leading-actions .profile-header-options {
   position: static;
   width: 40px;
   min-height: 40px;
 }
+#root .codex-shell[data-presentation='web'] .desktop-profile-header-leading-actions { flex: none; }
 
 /* A real flow row keeps the desktop slider clear of the first project card. */
 #root .codex-shell[data-presentation='web'] [data-web-profile-header]:has(> .desktop-profile-header > .density-separator) > .profile-header-region #profile-navigation-tools::after {
