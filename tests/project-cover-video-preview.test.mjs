@@ -271,10 +271,12 @@ test('global and city Explore opt both presentations into video covers while ret
   for (const isMobile of [false, true]) for (const screenActive of [false, true]) for (const locationId of [undefined, 'city']) {
     const exports = {};
     vm.runInNewContext(ts.transpileModule('exports.cells=' + cells, { compilerOptions: { jsx: ts.JsxEmit.React, target: ts.ScriptTarget.ES2022 } }).outputText, {
-      exports, React, ProjectFeedCard: 'feed-card', projects: [{ project: { id: 'project' }, creator: { id: 'creator' } }], isMobile, screenActive, locationId,
+      exports, React, ProjectFeedCard: 'feed-card', displayedProjects: [{ project: { id: 'project' }, creator: { id: 'creator' } }], isMobile, screenActive, locationId,
       isAuthenticated: false, viewerProfileId: null, startupPending: false, scrollRestored: true,
       onOpenProject() {}, onOpenCreator() {}, onWarmCreator() {},
     });
+    assert.equal(exports.cells.length, 1);
+    assert.equal(exports.cells[0].key, 'project', 'Video policy is applied to the displayed search results');
     assert.equal(exports.cells[0].content.props.videoCoverAutoplay, !isMobile || screenActive ? 'active' : 'paused');
     assert.equal(exports.cells[0].content.props.showCoverLoading, isMobile && !locationId);
   }

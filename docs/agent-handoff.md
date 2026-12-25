@@ -1,3 +1,7 @@
+## 2026-12-25 UTC - Full CI fixture correction before publication
+
+Source7bd0f401 is saved in open draft PR266 and as archive-backed Sites18, but Sites18 has not been deployed; live remains Sites17/source6d8e8b8c. All177 focused checks, fresh typecheck/full lint(0errors108existingwarnings), configured build/guards and47archive gates pass. Quality51841768998's full Linux suite found one extracted-source fixture still binding `projects` after HomeFeed began using `displayedProjects`;4,874/4,875 tests passed. Root updates only that fixture context and adds displayed-cell identity assertions, preserving its WEB/MOBILE/City autoplay and loading checks. Runtime is unchanged. New source/build/CI/archive receipts will supersede the saved-only18 version; do not deploy18. Root retains release ownership; no backend/data operation ran.
+
 ## 2026-12-25 UTC - Desktop discovery publication authorized, release in progress
 
 User explicitly authorized deploying/publishing desktop Explore and Portal search (search bar, five items per row, blurred first-project portal covers/photo fallback), preserving MOBILE. Root owns release writes in the existing isolated branch/worktree below, based on refreshed github/main809272c4, whose tree matches published Sites17/source6d8e8b8c. Supported Sites opening returned this checkout/base; existing public audience, environment revision1, Supabase/accounts/data, worker/D1 DB/r2null,457public assets and four active SQL payloads are retained.
