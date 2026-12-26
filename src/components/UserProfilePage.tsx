@@ -915,11 +915,13 @@ export function UserProfilePage({
       {mobileVisitorHeader && <div data-mobile-profile-leading-controls=""><div className="mobile-profile-action-bar">
         {canDismissMobileProfile && <button type="button" className="mobile-profile-action-back" aria-label="Back to previous screen" onClick={dismissProfile}><InterfaceIcon icon={ArrowLeftIcon} mirroredInRtl /></button>}
       </div></div>}
-      <header className="profile-compact-header" data-expanded={isMobileToolsOpen || undefined}>
+      <header className="profile-compact-header" data-web-profile-visitor={webVisitorHeader ? '' : undefined} data-expanded={isMobileToolsOpen || undefined}>
+        {webVisitorHeader && !desktopHeaderCompact && <div data-web-profile-back="">{desktopProfileActions}</div>}
         <ProfileIdentityAndLinks profile={profile} displayName={displayName} links={profileLinks} showLinks={false} avatarPriority={isSharedView}
           nameActions={mobileVisitorHeader && screenActive && !mobileProjectSelected && canOpenProfileActions ? <div data-inline-screen-actions=""><MobileContextButton /></div> : undefined}
           profileView={profileView}
           collapseControls={mobileVisitorHeader} />
+        {webVisitorHeader && visitorActions}
         {expandedDesktopActions && !desktopHeaderCompact && desktopProfileActions}
         {isReorderingProjects && isMobile && <div data-profile-reorder-controls="" className="mobile-profile-reorder-actions" aria-label="Project order">
           <Button variant="secondary" disabled={projectOrder.isSaving} onClick={cancelReordering}>Cancel</Button>
@@ -975,7 +977,7 @@ export function UserProfilePage({
               profileAudio={{ profileId: profile.id, accountId: auth.user?.id ?? null, profileAvatar: profile.avatar, editable: showsOwnerTools, active: screenActive && !mobileProjectSelected && !nestedMobileContent }} />
           </div>}
           {/* Owner actions use the same popup on desktop and mobile. */}
-          {!isMobile && visitorActions}
+          {!isMobile && !webVisitorHeader && visitorActions}
         </div>
       </header>}
 
@@ -985,8 +987,9 @@ export function UserProfilePage({
       </div>
       {!isMobile && !isWebWorkspace && <DesktopProfileHeader profile={profile} displayName={displayName} active={screenActive}
         navigation={profileView} navigationWhenCompact
-        actions={!expandedDesktopActions || desktopHeaderCompact ? desktopProfileActions : undefined}
-        onCompactChange={expandedDesktopActions ? setDesktopHeaderCompact : undefined}>
+        leadingActions={webVisitorHeader && desktopHeaderCompact ? desktopProfileActions : undefined}
+        actions={!webVisitorHeader && (!expandedDesktopActions || desktopHeaderCompact) ? desktopProfileActions : undefined}
+        onCompactChange={webProfileHeader ? setDesktopHeaderCompact : undefined}>
         {showsWebDensity && !isSharedView && !isReorderingProjects && <DensitySeparator columns={columnsPerRow} onChange={density.setColumns} onPreview={density.previewColumns} label="Profile content per row" />}
       </DesktopProfileHeader>}
       {isBioOpen && <ProfileBioSheet key={profile.id} profileId={profile.id} bio={profile.headline}

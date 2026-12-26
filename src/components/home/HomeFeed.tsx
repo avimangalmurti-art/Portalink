@@ -1,7 +1,7 @@
 import { DensitySeparator } from '../ui/DensitySeparator';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { buildPath } from '../../app/routes';
-import { CompassIcon, UserSearchIcon } from 'lucide-react';
+import { CompassIcon, SearchIcon, UserSearchIcon } from 'lucide-react';
 import { InterfaceIcon } from '../ui/InterfaceIcon';
 import { useHomePullRefresh } from './useHomePullRefresh';
 import { useHomeRefreshMotion } from './useHomeRefreshMotion';
@@ -25,6 +25,8 @@ import { DeferredDialog } from '../ui/DeferredDialog';
 import { useHomeStartupReadiness } from './useHomeStartupReadiness';
 import { useMobileFeedResume } from '../../presentation/mobile/useMobileFeedResume';
 import type { InstalledHomeOpening } from '../../app/homeStartup';
+import { matchesExploreProject } from './exploreProjectSearch';
+import './home-explore-search.css';
 
 const ProjectEditorDialog = React.lazy(() => import('../../features/projects/ProjectEditorDialog').then(module => ({ default: module.ProjectEditorDialog })));
 const DeleteProjectDialog = React.lazy(() => import('../../features/projects/ProjectEditorDialog').then(module => ({ default: module.DeleteProjectDialog })));
@@ -104,6 +106,7 @@ export function HomeFeed({
   installedHomeOpening,
 }: HomeFeedProps) {
   const isMobile = usePresentation() === 'mobile';
+  const fixedDesktopExplore = !isMobile && !locationId;
   const screenActive = useMobileScreenActive();
   // Retained screens must not move the active route's shared document.
   const canOwnScroll = !isMobile || screenActive;
@@ -112,7 +115,10 @@ export function HomeFeed({
   const showMobileSearch = isMobile && !locationId && showSearchPlaceholder;
   const activeHomeOpening = showMobileSearch && screenActive ? installedHomeOpening : null;
   const feed = useFeed(locationId, { preserveSnapshotAcrossRevision: isMobile || !locationId, revalidateOnOpen: activeHomeOpening?.refresh });
-  const { viewerProfileId, isAuthenticated, user } = useAuth();
+  const { viewerProfileId, isAuthenticated, user, loginSession } = useAuth();
+  const [exploreSearch, setExploreSearch] = useState<{ account: string | null; session: object; value: string } | null>(null);
+  const searchValue = fixedDesktopExplore && exploreSearch?.account === (user?.id ?? null) && exploreSearch?.session === loginSession ? exploreSearch.value : '';
+  const searchQuery = searchValue.trim();
   const management = useProjectManagement(isAuthenticated ? viewerProfileId : null);
   const ownerLayout = useProfileGridLayout(locationId ? null : viewerProfileId);
   const density = useProjectGridDensity(ownerLayout.layout, !locationId && Boolean(viewerProfileId), 'home');
@@ -176,6 +182,18 @@ export function HomeFeed({
     && !startupPending && !coldResume.restoring && feed.status === 'success' && !firstProjectHome
     && !mobilePageError && !feed.isLoadingMore && !feed.isRefreshing && !feed.isSavingHomeMode;
   const nextCursor = feed.nextCursor;
+  const searchError = feed.loadMoreError || feed.refreshError;
+  const searchPending = Boolean(searchQuery) && (feed.status === 'idle' || feed.status === 'loading' || feed.isRefreshing || feed.isLoadingMore || Boolean(nextCursor));
+  const displayedProjects = useMemo(() => searchQuery ? projects.filter(view => matchesExploreProject(view, searchQuery)) : projects, [projects, searchQuery]);
+  // Follow the same public feed cursors sequentially; never search just page one.
+  // The feed owns request deduplication and guards account/visibility changes.
+  useEffect(() => {
+    if (!searchQuery || feed.status !== 'success' || !nextCursor || feed.isRefreshing || feed.isLoadingMore || searchError) return;
+    requestMore();
+  }, [searchQuery, feed.status, nextCursor, feed.isRefreshing, feed.isLoadingMore, searchError, requestMore]);
+  useEffect(() => {
+    if (!fixedDesktopExplore) setExploreSearch(null);
+  }, [fixedDesktopExplore]);
   const retryLayout = ownerLayout.retry;
   useEffect(() => {
     if (startupPending && !locationId && previousStartupAttempt.current !== startupAttempt) {
@@ -195,7 +213,7 @@ export function HomeFeed({
     onReady: onStartupReady,
   });
 
-  const cells = projects.map((view, index) => ({
+  const cells = displayedProjects.map((view, index) => ({
     key: view.project.id,
     content: <ProjectFeedCard
       view={view}
@@ -313,6 +331,16 @@ export function HomeFeed({
 
   if (isMobile && firstProjectAction && projects.length === 0) return <section className="first-project-home" aria-labelledby="first-project-home-title"><h2 id="first-project-home-title">Add your first project</h2><p>Start with something you’ve made.</p><button type="button" data-ui-control="button" data-control-variant="primary" data-control-size="lg" onClick={firstProjectAction}>Choose your work</button></section>;
   return <div data-mobile-home-search={showMobileSearch ? '' : undefined} data-feed-artwork-edge={!locationId && projects.length > 0 && feed.status !== 'error' ? '' : undefined} className="feed-starfield relative flex h-full w-full flex-col">
+      {fixedDesktopExplore && <header className="explore-search-header">
+        <label className="explore-search-field">
+          <SearchIcon size={20} aria-hidden="true" />
+          <input type="search" aria-label="Search Explore projects" placeholder="Search Explore projects" value={searchValue}
+            onChange={event => {
+              setExploreSearch({ account: user?.id ?? null, session: loginSession, value: event.target.value });
+              autoScrollRef.current?.scrollTo({ top: 0 });
+            }} />
+        </label>
+      </header>}
       {showMobileSearch && <span ref={refreshMotion.indicatorRef} data-home-pull-feedback="" data-active={pullEnabled && Boolean(pullLabel || feed.isRefreshing) ? 'true' : undefined} aria-hidden="true" className="home-pull-indicator">
         <span className="premium-media-loading-mark" aria-hidden="true" />
       </span>}
@@ -342,9 +370,9 @@ export function HomeFeed({
             </p>}
             {!layoutReady && (layoutFailed
               ? <ErrorState title="Your Home layout could not be loaded" description={ownerLayout.error ?? undefined} onRetry={ownerLayout.retry} />
-              : !loadFailed ? <LoadingState kind="grid" columns={density.columns} label="Loading your Home layout" /> : null)}
+              : !loadFailed ? <LoadingState kind="grid" columns={fixedDesktopExplore ? 5 : density.columns} label="Loading your Home layout" /> : null)}
             {!loadFailed && feed.status === 'loading' && projects.length === 0
-              ? <LoadingState kind="grid" columns={isMobile && locationId ? locationColumns : density.columns} label="Loading your Home feed" />
+              ? <LoadingState kind="grid" columns={fixedDesktopExplore ? 5 : isMobile && locationId ? locationColumns : density.columns} label="Loading your Home feed" />
               : null}
             {feed.status === 'error'
               ? <ErrorState
@@ -353,7 +381,7 @@ export function HomeFeed({
                   onRetry={retryFeed}
                 />
               : null}
-            {feed.isEmpty
+            {feed.isEmpty && !searchQuery
               ? <EmptyState
                   title={emptyTitle}
                   description={emptyDescription}
@@ -361,7 +389,12 @@ export function HomeFeed({
                   secondaryAction={emptySecondaryAction}
                 />
               : null}
-            {layoutReady && projects.length > 0
+            {searchQuery && !loadFailed && <p role="status" aria-busy={searchPending && !searchError} className="py-3 text-[13px] text-[var(--text-secondary)]">
+              {searchError ? 'Search is incomplete. Retry to check the remaining projects.' : searchPending ? 'Searching projects…' : `${displayedProjects.length} ${displayedProjects.length === 1 ? 'project' : 'projects'} found.`}
+            </p>}
+            {searchQuery && layoutReady && !loadFailed && feed.status === 'success' && !searchPending && !searchError && displayedProjects.length === 0
+              ? <EmptyState title="No matching projects" description="Try another project title, description, creator or tag." /> : null}
+            {layoutReady && displayedProjects.length > 0
               // Profile and discovery align each complete artwork/metadata card.
               ? isMobile && locationId ? <JustifiedImageWall
                   label="Home projects"
@@ -371,17 +404,18 @@ export function HomeFeed({
                   showDensityControl={false}
                   items={cells.map((cell, index) => ({
                     key: cell.key,
-                    ratio: getProjectAspectRatio(projects[index].project),
+                    ratio: getProjectAspectRatio(displayedProjects[index].project),
                     content: cell.content,
                   }))}
                 /> : <div data-home-grid={isMobile ? '' : undefined} className={`min-w-0 ${isMobile ? 'px-2' : ''}`}><JustifiedImageWall
                   label="Home projects"
                   key={viewerProfileId ?? 'guest'}
-                  columns={locationId ? locationColumns : density.columns}
-                  onColumnsChange={locationId ? chooseLocationColumns : density.setColumns}
+                  columns={fixedDesktopExplore ? 5 : locationId ? locationColumns : density.columns}
+                  onColumnsChange={fixedDesktopExplore ? undefined : locationId ? chooseLocationColumns : density.setColumns}
+                  {...(fixedDesktopExplore ? { allowLayoutControls: false, allowZoom: false } : {})}
                   items={cells.map((cell, index) => ({
                     key: cell.key,
-                    ratio: getProjectAspectRatio(projects[index].project),
+                    ratio: getProjectAspectRatio(displayedProjects[index].project),
                     content: cell.content,
                   }))}
                 /></div>
@@ -396,7 +430,7 @@ export function HomeFeed({
                 <button type="button" data-ui-control="button" data-control-variant="secondary" data-control-size="md"
                   onClick={feed.loadMoreError ? loadMoreFeed : retryFeed}>Try again</button>
               </div>}
-            </> : nextCursor && <div className="flex flex-col items-center gap-2 py-5">
+            </> : nextCursor && (!searchQuery || feed.loadMoreError) && <div className="flex flex-col items-center gap-2 py-5">
               {feed.loadMoreError && <p role="status" className="text-[13px] text-[var(--text-secondary)]">{feed.loadMoreError}</p>}
               <button type="button" className="min-h-11 rounded-full border border-[var(--border-subtle)] px-6 py-2 text-[var(--text-primary)] disabled:opacity-50"
                 disabled={feed.isLoadingMore || feed.isRefreshing} aria-busy={feed.isLoadingMore} onClick={loadMoreFeed}>

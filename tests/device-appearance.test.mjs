@@ -446,20 +446,40 @@ test('unavailable storage, missing media APIs and server rendering remain usable
 
 test('initial HTML uses the device setting on every route and ignores retired public theme overrides', () => {
   const bootstrap = [...read('../index.html').matchAll(/<script>\s*([\s\S]*?)<\/script>/g)].find(([, code]) => code.includes('data-portalink-theme-original'))[1];
-  for (const dark of [false, true]) for (const path of ['/', '/share/creator']) {
+  const entries = [
+    { path: '/', launch: true }, { path: '/messages', launch: true },
+    { path: '/share/creator', launch: false }, { path: '/settings', launch: false }, { path: '/appearance', launch: false },
+    { path: '/', search: '?code=callback', launch: false }, { path: '/', hash: '#type=recovery', launch: false },
+  ];
+  for (const dark of [false, true]) for (const { path, search = '', hash = '', launch } of entries) {
     const storage = new Map([['portalinknetworks.appearanceMode', dark ? 'light' : 'dark']]);
-    const root = { dataset: {}, style: {}, toggleAttribute() {} };
-    const window = { navigator: {}, location: { pathname: path }, localStorage: { getItem: key => storage.get(key) ?? null }, matchMedia: query => ({ matches: query.includes('color-scheme') && dark }) };
-    vm.runInNewContext(bootstrap, { window, document: { documentElement: root, querySelectorAll: () => [] } });
+    const attributes = new Set();
+    const root = {
+      dataset: {}, style: {},
+      hasAttribute(name) { return attributes.has(name); },
+      toggleAttribute(name, force) {
+        const present = force === undefined ? !attributes.has(name) : Boolean(force);
+        if (present) attributes.add(name); else attributes.delete(name);
+        return present;
+      },
+    };
+    const window = { navigator: {}, location: { pathname: path, search, hash }, localStorage: { getItem: key => storage.get(key) ?? null }, matchMedia: query => ({ matches: query.includes('color-scheme') && dark }) };
+    const run = () => vm.runInNewContext(bootstrap, { URLSearchParams, window, document: { documentElement: root, querySelectorAll: () => [] } });
+    run();
     assert.equal(root.dataset.appearance, dark ? 'dark' : 'light');
     assert.equal(root.style.colorScheme, root.dataset.appearance);
+    assert.equal(root.hasAttribute('data-web-platform-launch'), launch, `${path}${search}${hash} keeps its entry owner`);
+    assert.equal(root.hasAttribute('data-mobile-platform-launch'), false);
+    assert.equal(root.hasAttribute('data-shared-view'), path.startsWith('/share/'));
     storage.set('portalink.publicTheme.creator', dark ? 'light' : 'dark');
     storage.set('portalink.publicTheme.creator.web', dark ? 'light' : 'dark');
-    vm.runInNewContext(bootstrap, { window, document: { documentElement: root, querySelectorAll: () => [] } });
+    run();
     assert.equal(root.dataset.appearance, dark ? 'dark' : 'light');
+    assert.equal(root.hasAttribute('data-web-platform-launch'), launch, 'A repeated appearance update cannot change the route opening');
     storage.set(DEVICE_KEY, 'light');
-    vm.runInNewContext(bootstrap, { window, document: { documentElement: root, querySelectorAll: () => [] } });
+    run();
     assert.equal(root.dataset.appearance, 'light');
+    assert.equal(root.hasAttribute('data-web-platform-launch'), launch, 'A device override cannot change the route opening');
   }
 });
 

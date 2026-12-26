@@ -183,21 +183,6 @@
           container-type: inline-size;
           pointer-events: none;
         }
-        #portalink-preboot .portalink-desktop-preboot-wordmark {
-          position: absolute;
-          z-index: 1;
-          top: 22.4%;
-          left: 7.5%;
-          width: 86%;
-          margin: 0;
-          font: 900 italic 16.2cqw/.98 "Arial Black", Inter, "Segoe UI", sans-serif;
-          font-synthesis: style;
-          letter-spacing: -.065em;
-          transform: rotate(-3deg);
-          color: inherit;
-        }
-        #portalink-preboot .portalink-desktop-preboot-wordmark span { display: block; }
-        #portalink-preboot .portalink-desktop-preboot-wordmark span + span { text-align: right; margin-top: 1%; }
         #portalink-preboot .portalink-desktop-preboot-poster { z-index: 2; background: transparent; }
         #portalink-preboot-status { color: inherit; background: var(--portalink-splash-background); }
         #portalink-preboot-status button { background: #101012; color: #ffffff; }
@@ -367,6 +352,31 @@
         html[data-mobile-platform-launch] #portalink-preboot[data-startup-selecting] .portalink-mobile-preboot { display: block; }
       }
 
+      /* WEB holds the same text-free person from first paint to its own intro.
+         Keep MOBILE's existing dimensions, selectors and account/shared art. */
+      @media (min-width: 640px) {
+        html:root[data-web-platform-launch] #portalink-preboot[data-startup-selecting] > .portalink-startup-artwork { display: none; }
+        html:root[data-web-platform-launch] #portalink-preboot[data-startup-selecting] .portalink-mobile-preboot {
+          display: block; position: relative; width: min(38vw, calc(68svh * .676), 520px);
+          aspect-ratio: 576 / 852; pointer-events: none;
+          transform: translate(1.4756944444%, -22.4765258216%);
+        }
+        html:root[data-web-platform-launch] #portalink-preboot .portalink-mobile-preboot-poster {
+          position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain;
+        }
+        html:root[data-web-platform-launch] #portalink-preboot [data-mobile-startup-theme='dark'],
+        html:root[data-web-platform-launch][data-appearance='dark'] #portalink-preboot [data-mobile-startup-theme='light'] { display: none; }
+        html:root[data-web-platform-launch][data-appearance='dark'] #portalink-preboot [data-mobile-startup-theme='dark'] { display: block; }
+        .portalink-startup-poster[data-web-startup-pending] > .portalink-startup-artwork {
+          width: min(38vw, calc(68svh * .676), 520px); aspect-ratio: 576 / 852;
+          transform: translate(1.4756944444%, -22.4765258216%);
+        }
+      }
+      @media (min-width: 640px) and (max-width: 900px) {
+        html:root[data-web-platform-launch] #portalink-preboot[data-startup-selecting] .portalink-mobile-preboot,
+        .portalink-startup-poster[data-web-startup-pending] > .portalink-startup-artwork { width: min(60vw, calc(68svh * .676)); }
+      }
+
       /* Shared links use a neutral first paint, including before React loads. */
       html:root[data-shared-view]:has(#portalink-preboot), html:root[data-shared-view]:has(#portalink-preboot) body,
       html:root[data-shared-view] #portalink-preboot { background-color: #fff !important; color: #1c1c1e; }
@@ -394,6 +404,8 @@
         const settingsEntry = /^\/(?:settings|appearance)\/?$/i.test(window.location.pathname);
         root.toggleAttribute('data-mobile-platform-launch', presentation === 'mobile'
           && !root.hasAttribute('data-shared-view') && !inviteLaunch && !accountCallback && !settingsEntry);
+        root.toggleAttribute('data-web-platform-launch', presentation === 'web'
+          && !root.hasAttribute('data-shared-view') && !accountCallback && !settingsEntry);
         let mode = 'auto';
         try {
           let stored = window.localStorage.getItem('portalinknetworks.deviceAppearanceMode');
@@ -497,7 +509,6 @@
         </picture>
         </div>
         <div class="portalink-desktop-preboot" aria-hidden="true">
-          <h1 class="portalink-desktop-preboot-wordmark"><span>Portalink</span><span>Networks</span></h1>
           <img id="portalink-desktop-preboot-poster" class="portalink-desktop-preboot-poster" data-light-src="/desktop-splash/poster-light.webp" data-dark-src="/desktop-splash/poster-dark.webp" alt="" width="576" height="852" decoding="sync" fetchpriority="high" />
         </div>
         <div class="portalink-mobile-preboot" aria-hidden="true">
@@ -523,7 +534,7 @@
         }
         // The common text-free first frame is already inline. Prepare motion
         // without choosing or playing an audience's opening before Auth resolves.
-        if (document.documentElement.hasAttribute('data-mobile-platform-launch')) {
+        if (document.documentElement.hasAttribute('data-mobile-platform-launch') || document.documentElement.hasAttribute('data-web-platform-launch')) {
           const theme = document.documentElement.dataset.appearance === 'dark' ? 'dark' : 'light';
           for (const file of [`atlas-${theme}.webp`, `globe-${theme}.svg`]) {
             const preload = document.createElement('link');
