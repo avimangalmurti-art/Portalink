@@ -690,4 +690,4 @@
 #root [data-presentation='web'] .desktop-portal-search-globe:where(html[data-appearance='dark'] *) {
   background-image:url('/desktop-splash/globe-dark.svg');
 }
-#root [data-presentation='web'] [data-desktop-splash-target]:where(html[data-desktop-splash-flight] *) { visibility:hidden; }
+#root [data-presentation='web'] [data-desktop-splash-target]:where(html[data-desktop-splash-flight] *) { opacity:var(--desktop-splash-morph,0); }
