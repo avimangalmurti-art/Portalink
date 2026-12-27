@@ -8,7 +8,6 @@ import React, { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, use
 import type { Profile } from '../types/domain';
 import { ProfileAvatar } from '../components/profile/ProfileAvatar';
 import { DesktopProfileHeader } from '../components/profile/DesktopProfileHeader';
-import { AppearanceSwitch } from '../components/ui/AppearanceSwitch';
 import { PlatformGrid } from '../components/profile/PlatformGrid';
 import { JustifiedImageWall } from '../components/profile/JustifiedImageWall';
 import { ProjectPreviewCard } from '../components/profile/ProjectPreviewCard';
@@ -78,12 +77,6 @@ export function VisitorProfileGrid({ profile, categoryId, onOpen, onMessage, onB
   const projects = useMemo(() => categoryId ? profile.projects.filter(project => projectBelongsToPortal(project, categoryId)) : profile.projects, [profile.projects, categoryId]);
   const contentGutter = !isMobile && imageCatalogue && projects.length > 0 ? 'px-[12px]' : 'px-[var(--content-gutter)]';
   const links = resolveProfileLinks(profile.links, profile.socialLinks);
-  const appearance = !isMobile && appearanceControls && <div className="public-profile-appearance-controls flex shrink-0 flex-col" role="group" aria-label="Catalogue appearance">
-    <AppearanceSwitch label="High Contrast" showLabel isOn={appearanceControls.highContrast}
-      onToggle={() => appearanceControls.onHighContrastChange(!appearanceControls.highContrast)} />
-    <AppearanceSwitch label="Translucency" showLabel isOn={!appearanceControls.reduceTranslucency}
-      onToggle={() => appearanceControls.onReduceTranslucencyChange(!appearanceControls.reduceTranslucency)} />
-  </div>;
   const name = <h1 tabIndex={isMobile ? -1 : undefined} className="cdx-panel-title min-w-0 truncate font-semibold" title={profile.name}>{profile.name}</h1>;
   const mobileNavigation = isMobile && (showTimeline || openPortals) && <div className="profile-identity-view mobile-shared-profile-navigation" data-shared-portal-tabs={openPortals ? '' : undefined}><JourneyToggle view={isJourney ? 'journey' : 'portfolio'} showTimeline={showTimeline}
     portalsButton={openPortals && <button type="button" data-shared-drawer-opener="" aria-haspopup="dialog" aria-controls="mobile-shared-profile-navigation" onClick={openPortals}>Portals</button>}
@@ -125,7 +118,6 @@ export function VisitorProfileGrid({ profile, categoryId, onOpen, onMessage, onB
             </div>
           </div>
         </div>
-        {appearance}
       </header>
       <MobileProfileHeaderDetails scope={profile.id} active={active}>
       {!isJourney && <header id="profile-navigation-tools" className="user-profile-canvas ps-panel-toolbar global-control-header profile-navigation-header side-panel-content-inset relative z-20 w-full">

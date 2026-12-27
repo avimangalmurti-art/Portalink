@@ -352,8 +352,8 @@ export function VisitorApp() {
     data-web-launch-ready={presentation === 'web' && !handlePending && (handleError || invalidShared || missingSharedPortal || query.status === 'error' || query.status === 'not-found' || (query.status === 'ready' && !profile)) ? 'error' : undefined}
     data-layout-mode="adaptive" style={style} className={`app-shell codex-shell ps-platform-ui accent-theme monochrome-ui shared-portalink-shell theme-${theme} ${highContrast ? 'high-contrast' : ''} ${reduceTranslucency ? 'reduce-translucency' : ''} app-typeface flex h-screen min-h-0 w-full overflow-hidden bg-[var(--mac-window-bg)] text-[var(--mac-label-primary)] antialiased`}>
     <MobileBackProvider onBack={back}>
-      {profile && <SharedProfileSidebar mobileNavigationEnabled={!projectId && !settings && !portalPopupId && !(sharedPortalLink && catalogueReady)} profile={profile} activeCategoryId={categoryId} theme={theme} onThemeChange={chooseMode} desktopNavigationStyle={desktopNavigationStyle}
-        useMobileHeaderOpener={catalogueReady}
+      {profile && <SharedProfileSidebar projectViewer={Boolean(projectId && !settings)} mobileNavigationEnabled={!projectId && !settings && !portalPopupId && !(sharedPortalLink && catalogueReady)} profile={profile} activeCategoryId={categoryId} theme={theme} onThemeChange={chooseMode} desktopNavigationStyle={desktopNavigationStyle}
+        useMobileHeaderOpener={catalogueReady} appearanceControls={catalogueAppearanceControls}
         mobileNavigationRequest={presentation === 'mobile' && portalNavigationRequest?.scope === catalogueScope ? portalNavigationRequest : undefined}
         onOpenCategory={presentation === 'mobile' ? showLocalPortal : openDesktopPortal}
         onSettingsOpen={() => { if (!settings && sharedPath) {
