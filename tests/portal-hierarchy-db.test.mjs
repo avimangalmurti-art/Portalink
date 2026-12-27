@@ -11,7 +11,7 @@ const followerProfile = id(12);
 const strangerProfile = id(13);
 const parent = id(21);
 const foreignParent = id(22);
-const privateParent = id(23);
+const followerParent = id(23);
 
 test('subportals enforce ownership and preserve independent Portal visibility after a fresh rebuild', { skip: !pgliteModulePath }, async (t) => {
   const { db } = await replaySupabaseSchema();
@@ -26,7 +26,7 @@ test('subportals enforce ownership and preserve independent Portal visibility af
     insert into public.portfolio_categories (id, profile_id, label, position) values
       ('${parent}', '${ownerProfile}', 'Parent', 4),
       ('${foreignParent}', '${strangerProfile}', 'Foreign', 5),
-      ('${privateParent}', '${followerProfile}', 'Private parent', 2);
+      ('${followerParent}', '${followerProfile}', 'Follower parent', 2);
     insert into public.profile_follows (follower_account_id, follower_profile_id, target_profile_id, status)
     values ('${owner}', '${ownerProfile}', '${followerProfile}', 'following');
   `);
@@ -85,12 +85,15 @@ test('subportals enforce ownership and preserve independent Portal visibility af
   assert.ok(await categoryVisible(parent), 'parent deletion must roll back when a child exists');
 
   await as('authenticated', follower, id(92));
-  const privateChild = await create(followerProfile, privateParent, 'Private child');
+  const followerChild = await create(followerProfile, followerParent, 'Follower child');
+  assert.equal((await db.query('select is_private from public.profiles where id = $1', [followerProfile])).rows[0].is_private, false,
+    'A stale private signup input cannot make the current-schema account private');
   await as('anon');
   assert.equal((await links(ownerProfile)).length, 3);
-  assert.deepEqual(await links(followerProfile), []);
+  assert.deepEqual(await links(followerProfile), [{ child_category_id: followerChild.id, parent_category_id: followerParent }],
+    'Public accounts expose their visible hierarchy to guests independently of following');
   await as('authenticated', owner, id(91));
-  assert.deepEqual(await links(followerProfile), [{ child_category_id: privateChild.id, parent_category_id: privateParent }], 'approved followers retain existing private Portal visibility');
+  assert.deepEqual(await links(followerProfile), [{ child_category_id: followerChild.id, parent_category_id: followerParent }]);
 
   await db.query('update public.portfolio_categories set is_hidden = true where id = $1', [child.id]);
   assert.equal((await links(ownerProfile)).length, 3);
@@ -108,7 +111,7 @@ test('subportals enforce ownership and preserve independent Portal visibility af
   assert.deepEqual(await links(ownerProfile), []);
 
   await db.exec('reset role');
-  await assert.rejects(db.query('insert into public.portal_hierarchy values ($1, $2, $3)', [followerProfile, privateParent, foreignParent]), { code: '23503' });
+  await assert.rejects(db.query('insert into public.portal_hierarchy values ($1, $2, $3)', [followerProfile, followerParent, foreignParent]), { code: '23503' });
   await assert.rejects(db.query('insert into public.portal_hierarchy values ($1, $2, $2)', [strangerProfile, foreignParent]), { code: '23514' });
   await as('authenticated', follower, id(92));
   await assert.rejects(db.query('delete from public.profiles where id = $1', [followerProfile]), { code: '42501' }, 'profiles are removed only by the account deletion lifecycle');

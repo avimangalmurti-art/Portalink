@@ -31,10 +31,12 @@ const ProfileBioSheet = lazy(() => import('../features/profile/ProfileBioSheet')
 const ProfileCollectionGrid = lazy(() => import('../components/profile/ProfileCollectionGrid').then(module => ({ default: module.ProfileCollectionGrid })));
 
 /** Read-only composition of the same identity, artwork, density and preview UI. */
-export function VisitorProfileGrid({ profile, categoryId, onOpen, onMessage, onBack, active = true, onCaptureOpener, appearanceControls, onOpenPortals, timelineReturn, onLeaveTimeline }: {
+export function VisitorProfileGrid({ profile, categoryId, onOpen, onMessage, onBack, active = true, onCaptureOpener, appearanceControls, onOpenPortals, timelineReturn, onLeaveTimeline, initialBioOpen = false, onBioLandingHandled }: {
   profile: Profile; categoryId: string | null; onOpen: (categoryId: string, projectId: string, timelineSource?: TimelineProjectSource) => void; onMessage: () => void; onBack?: () => void;
   timelineReturn?: TimelineReturn;
   onLeaveTimeline?: () => void;
+  initialBioOpen?: boolean;
+  onBioLandingHandled?: () => void;
   active?: boolean; onCaptureOpener?: React.MouseEventHandler<HTMLDivElement>;
   onOpenPortals?: React.MouseEventHandler<HTMLButtonElement>;
   appearanceControls?: {
@@ -45,15 +47,18 @@ export function VisitorProfileGrid({ profile, categoryId, onOpen, onMessage, onB
     onReduceTranslucencyChange: (enabled: boolean) => void;
   };
 }) {
-  const [bioOpen, setBioOpen] = useState(false);
-  useEffect(() => { if (!active) setBioOpen(false); }, [active]);
-  const auth = useAuth();
   const isMobile = usePresentation() === 'mobile';
+  const [bioOpen, setBioOpen] = useState(() => initialBioOpen && !isMobile);
+  useEffect(() => { if (!active) setBioOpen(false); }, [active]);
+  useEffect(() => {
+    if (active && (!initialBioOpen || isMobile)) onBioLandingHandled?.();
+  }, [active, initialBioOpen, isMobile, onBioLandingHandled]);
+  const auth = useAuth();
   const journey = useJourneySelection(profile.id, auth.viewerProfileId, false, Boolean(timelineReturn));
   const [search, setSearch] = useSearchParams();
   const requestedPortalsView = !categoryId && search.get('view') === 'portals';
   const portalsView = isMobile && requestedPortalsView;
-  const showTimeline = profile.showJourney === true && (isMobile || !categoryId);
+  const showTimeline = isMobile || !categoryId;
   const openPortals = isMobile ? onOpenPortals : undefined;
   const isJourney = showTimeline && journey.view === 'journey' && !categoryId && !portalsView;
   const profilePageRef = useRef<HTMLDivElement>(null);
@@ -136,7 +141,7 @@ export function VisitorProfileGrid({ profile, categoryId, onOpen, onMessage, onB
     {!isMobile && <DesktopProfileHeader profile={profile} active={active} navigationWhenCompact navigation={desktopNavigation}>
       {imageCatalogue && <DensitySeparator columns={density.columns} onChange={density.setColumns} onPreview={density.previewColumns} label="Projects per row" />}
     </DesktopProfileHeader>}
-    {active && bioOpen && <Suspense fallback={null}><ProfileBioSheet profileId={profile.id} bio={profile.headline} canEdit={false} onClose={() => setBioOpen(false)} /></Suspense>}
+    {active && bioOpen && <Suspense fallback={null}><ProfileBioSheet profileId={profile.id} bio={profile.headline} canEdit={false} showDesktopTitle onClose={() => { setBioOpen(false); onBioLandingHandled?.(); }} /></Suspense>}
     {!categoryId && !portalsView && <EmployerOverview profile={profile} onOpen={project => onOpen(project.categoryId,project.id)} />}
     <div id="profile-content" className={`min-w-0 w-full pb-4 ${contentGutter}`}>
       {category && <header className="side-panel-control-row my-3"><button type="button" onClick={onBack} data-ui-control="button" data-control-size="md" data-control-variant="secondary">Back to profile</button><h2 className="min-w-0 truncate px-2 font-semibold">{category.label}</h2></header>}

@@ -1,3 +1,28 @@
+## 2026-12-27 UTC - Seven-update publication preparation
+
+User authorized publication of the seven local desktop/shared updates documented in the current handoff. Existing public Site/runtime1/domain and Supabase/Sites worker+D1 are retained. Current live is Sites22/source0497fb8e. The exact public-account/Timeline SQL has been separately approved and applied as20261227210047; no other migration ran. Source/GitHub review, exact-source release checks and supported packaging/native publication/live verification are in progress; no new website version is claimed yet.
+
+## 2026-12-26 UTC - Desktop startup flow publication authorized, preparation
+
+User authorized WEB neutral person/Earth startup, readiness-controlled Earth landing in the real desktop globe and existing HelloWorld shared catalogue entry, keeping MOBILE unchanged, then publication. Isolated codex/desktop-startup-flows-20261226 retains published Sites20/source5b4b9126. Local source/controlled-flow/browser checks pass as documented in the handoff; exact GitHub source/open PR, fresh configured build/full CI/package audit and native release/live verification remain. Existing Site/public audience/environment/backend/worker/D1/assets/data are preserved. No SQL/backend/environment/dependency/independent-worker operation is included. Publication is not complete at this milestone.
+
+## 2026-12-25 UTC - Desktop profile corner controls published, Sites20
+
+Published [Portalink](https://portalinknetworks.com/) from exact GitHub source `5b4b91265a62d12eb5e86f3df9992714ae77ecd1` in open draft [PR267](https://github.com/avimangalmurti-art/Portalink/pull/267). Desktop visitor Back is top-left; Follow/Following and bookmark are top-right, including leading compact Back with one persistent bookmark. MOBILE and owner/shared presentation remain unchanged; current discovery release is retained. Main integration remains separate.
+
+Version appgprj_6b1b1629d42c8191a1c2c54c9f84042f~appgver_6ce9b010157c819184e0f5928a22b956, deployment appgdep_6b2eec4e9b188191b4c7153e6ac21874 succeeded2026-12-25T22:21:08.841821UTC with public audience/environment1. Existing Supabase/Auth/Storage/accounts/data, Sites worker/D1 DB/r2null,457assets/four active SQL payloads remain; no SQL/backend/environment/dependency/independent-worker change ran.
+
+All114focused checks, typecheck/full lint0errors108existingwarnings, configured build/guards, independent review,50archive gates and106/106live checks pass. All5 Quality51855749356 jobs pass; Windows/Linux each pass4,877 Node/database tests,0failures/skips/cancellations. Live desktop corner placement is verified; MOBILE420x912 header/relationship markup and control geometry match prior19 exactly. Compact/state/error and owner/shared preservation are verified in actual-component fixtures. No physical iPhone/Safari/PWA test. GzipSHA256ac1a3a2f75336b05423826518617064113539a935868f74695ebc3e83945b907; native tarSHA2561591b6efce8d575518d79329ac7bebe8b728f7f36ece8a0c0e27e3693a1ee03b. Full receipt/limits are in the handoff and task ignored logs/profile-actions-release. Final receipt docs do not require redeployment.
+
+
+## 2026-12-26 UTC - Desktop profile corner publication authorized, in progress
+
+User authorized publishing desktop Back at top-left and Follow/Following plus bookmark at top-right, keeping MOBILE unchanged. Release uses logs/desktop-profile-action-positions-20261225, retaining published Sites19/source5af8f308 and current discovery. Exact source/PR, fresh build, CI, package audit, native publication and live receipts are in progress. Preserve the existing Site/audience/environment/backend/worker/D1/assets/data; no SQL/backend/environment/dependency or independent-worker change is included. No new release is complete at this milestone.
+
+## 2026-12-25 UTC - Desktop discovery publication authorized, in progress
+
+User authorized publishing the verified WEB Explore/search/five-column and Portal search/blurred-cover changes while preserving MOBILE. Release is isolated in logs/desktop-discovery-layout-20261224 at current main809272c4, retaining published Sites17/source6d8e8b8c and the existing Site audience/bindings/backend/data. Source/PR, fresh build, package preservation, native publication and live receipts are in progress. No new publication is complete at this milestone; no SQL/backend/environment/dependency or independent worker change is included.
+
 ## 2026-12-23 - MOBILE upload screen publication authorized, preparation
 
 User authorized publication of Select files as the main MOBILE action and Portal selection/New Portal in Details for both mobile interfaces, preserving the published desktop. Release branch `codex/mobile-upload-release-20261223` retains current main2d741020 and live Sites15 source123e0679/PR263 ancestry. Desktop source and regression files are unchanged; the original mobile worktree and unrelated shared-checkout work are preserved.

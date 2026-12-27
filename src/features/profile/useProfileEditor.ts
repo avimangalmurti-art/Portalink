@@ -22,8 +22,6 @@ import type { Id, Profile, ProfileLink, UpdateProfileInput } from '../../types/d
 export type ProfileEditorFields = {
   name: string;
   location: string;
-  isPrivate: boolean;
-  showJourney: boolean;
   showOutgoingCitations: boolean;
   showIncomingCitations: boolean;
   portfolioHeadline: string; school: string; availability: string; contactEmail: string; contactEmailPublic: boolean; allowPdfDownload: boolean;
@@ -36,8 +34,6 @@ function fieldsFromProfile(profile: Profile): ProfileEditorFields {
   return {
     name: profile.name,
     location: profile.location ?? '',
-    isPrivate: profile.isPrivate === true,
-    showJourney: profile.showJourney === true,
     showOutgoingCitations: profile.showOutgoingCitations !== false,
     showIncomingCitations: profile.showIncomingCitations !== false,
     portfolioHeadline: profileHeadline(profile), school: profile.school ?? '', availability: profile.availability ?? '',
@@ -123,14 +119,8 @@ export function useProfileEditor(profileId: Id | null, isOpen: boolean, cacheCon
       [key]: null
     }));
   }, []);
-  const setVisibility = useCallback((isPrivate: boolean) => {
-    setFields((current) => current ? { ...current, isPrivate } : current);
-  }, []);
   const setEmployerFlag = useCallback((key: 'contactEmailPublic' | 'allowPdfDownload', value: boolean) => { setFields(current => current ? {...current,[key]:value,...(key === 'contactEmailPublic' && !value ? {contactEmail:''} : {})} : current); }, []);
   const setCitationPreference = useCallback((key:'showOutgoingCitations'|'showIncomingCitations',value:boolean)=>{setFields(current=>current?{...current,[key]:value}:current);},[]);
-  const setShowJourney = useCallback((showJourney: boolean) => {
-    setFields(current => current ? { ...current, showJourney } : current);
-  }, []);
   const setProfileLink = useCallback((linkId: string, patch: Partial<Pick<EditableProfileLink, 'label' | 'href' | 'iconName' | 'hidden'>>) => {
     setFields((current) => current ? {
       ...current,
@@ -201,11 +191,7 @@ export function useProfileEditor(profileId: Id | null, isOpen: boolean, cacheCon
     if (fields.location.trim() !== original.location.trim()) {
       return true;
     }
-    if (fields.isPrivate !== original.isPrivate) {
-      return true;
-    }
     if (fields.showOutgoingCitations !== original.showOutgoingCitations || fields.showIncomingCitations !== original.showIncomingCitations) return true;
-    if (fields.showJourney !== original.showJourney) return true;
     if (['portfolioHeadline','school','availability','contactEmail','contactEmailPublic','allowPdfDownload'].some(key => fields[key as keyof ProfileEditorFields] !== original[key as keyof ProfileEditorFields])) return true;
     return JSON.stringify(persistentLinks(fields.links)) !== JSON.stringify(persistentLinks(original.links));
   }, [loadedProfile, fields, avatar.avatar]);
@@ -263,10 +249,8 @@ export function useProfileEditor(profileId: Id | null, isOpen: boolean, cacheCon
       // have saved newer values while this editor was open.
       ...(fields.name.trim() !== loadedProfile?.name.trim() ? { name: fields.name.trim() } : {}),
       ...(fields.location.trim() !== (loadedProfile?.location ?? '').trim() ? { location: fields.location.trim() } : {}),
-      ...(fields.isPrivate !== (loadedProfile?.isPrivate === true) ? { isPrivate: fields.isPrivate } : {}),
       ...(fields.showOutgoingCitations !== original.showOutgoingCitations ? {showOutgoingCitations:fields.showOutgoingCitations}:{}),
       ...(fields.showIncomingCitations !== original.showIncomingCitations ? {showIncomingCitations:fields.showIncomingCitations}:{}),
-      ...(fields.showJourney !== (loadedProfile?.showJourney === true) ? { showJourney: fields.showJourney } : {}),
       ...(JSON.stringify(persistentLinks(fields.links)) !== JSON.stringify(persistentLinks(fieldsFromProfile(loadedProfile).links)) ? {
         links: persistentLinks(fields.links),
         // Migrate legacy destinations only when the link list is edited.
@@ -288,8 +272,7 @@ export function useProfileEditor(profileId: Id | null, isOpen: boolean, cacheCon
     fieldErrors,
     linkErrors,
     setField,
-    setVisibility,
-    setShowJourney, setCitationPreference, setEmployerFlag,
+    setCitationPreference, setEmployerFlag,
     setProfileLink,
     addProfileLink,
     removeProfileLink,

@@ -56,7 +56,7 @@ export type CreateProfileInput = {
   handle?: string;
   headline?: string;
   location?: string;
-  /** Initial visibility; older callers keep the existing public default. */
+  /** Legacy input; profile creation always uses public visibility. */
   isPrivate?: boolean;
   /** Transient; the transport for this is not implemented in the prototype. */
   avatar?: PreparedAvatar;

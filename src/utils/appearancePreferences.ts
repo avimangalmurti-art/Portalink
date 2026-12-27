@@ -168,7 +168,7 @@ export const WEB_DARK_BLUE_ACCENT_COLOR = '#3a83f7';
 export type AppearanceScope = 'platform' | 'public';
 export const INTERFACE_APPEARANCE_EVENT = 'portalink:interface-appearance';
 export function interfaceAppearanceKey(presentation: Presentation, scope: AppearanceScope = 'platform'): string {
-  return `portalinknetworks.${scope === 'public' && presentation === 'mobile' ? 'publicAppearance' : 'interfaceAppearance'}.${presentation}`;
+  return `portalinknetworks.${scope === 'public' ? 'publicAppearance' : 'interfaceAppearance'}.${presentation}`;
 }
 
 /** Legacy values are a starting snapshot only; new choices never write them. */
@@ -180,12 +180,16 @@ export function readInterfaceAppearance(presentation: Presentation, scope: Appea
     const stored = readNavSystemGray(brightest);
     return presentation === 'web' && !/^gray(?:[2-6])?$/.test(stored) ? brightest : stored;
   };
-  const fallback: InterfaceAppearance = scope === 'public' && presentation === 'mobile' ? {
+  const fallback: InterfaceAppearance = scope === 'public' ? {
+    // Seed the newly separate WEB record once, retaining existing choices.
+    // Subsequent catalogue changes only persist in its own namespace.
     ...readInterfaceAppearance(presentation),
-    publicAccentColor: undefined,
-    // Public mobile starts with standard contrast and translucency.
-    highContrast: false,
-    reduceTranslucency: false,
+    ...(presentation === 'mobile' ? {
+      publicAccentColor: undefined,
+      // Public mobile starts with standard contrast and translucency.
+      highContrast: false,
+      reduceTranslucency: false,
+    } : {}),
   } : {
     mode: fallbackMode,
     accentColor: readAccentColor('#FF375F'),

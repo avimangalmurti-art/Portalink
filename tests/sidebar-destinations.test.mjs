@@ -1,10 +1,86 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import ts from 'typescript';
 import test from 'node:test';
 import React from 'react';
 import * as icons from 'lucide-react';
 import { sourceModule } from './helpers/source-module.mjs';
 
 const routes = sourceModule('src/app/routes.ts', { '../components/navigation': { navigationDestinations: [] } });
+
+
+// Exercise App's real context and persisted preference expressions without
+// mounting unrelated services. Sidebar and MOBILE dock below remain real source.
+const appSource = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
+const appFile = ts.createSourceFile('App.tsx', appSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+const appNodes = [];
+const visitApp = node => { appNodes.push(node); ts.forEachChild(node, visitApp); };
+visitApp(appFile);
+const appVariable = name => {
+  const node = appNodes.find(node => ts.isVariableDeclaration(node) && node.name.getText(appFile) === name);
+  assert.ok(node, `App retains ${name}`);
+  return node;
+};
+const sidebarElement = appNodes.find(node => ts.isJsxSelfClosingElement(node) && node.tagName.getText(appFile) === 'Sidebar');
+assert.ok(sidebarElement);
+const contextAttribute = sidebarElement.attributes.properties.find(node => ts.isJsxAttribute(node) && node.name.getText(appFile) === 'hasProfileContext');
+assert.ok(contextAttribute?.initializer && ts.isJsxExpression(contextAttribute.initializer), 'The actual App owns explicit profile-context eligibility');
+const compileAppSeam = (source, globals = {}) => {
+  const exports = {};
+  vm.runInNewContext(ts.transpileModule(source, { compilerOptions: {
+    module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022,
+  } }).outputText, { exports, ...globals });
+  return exports;
+};
+const { profileContext } = compileAppSeam(`export function profileContext(route, options = {}) {
+  const auth = { viewerProfileId: 'owner' };
+  const isProfileEditorRoute = route.kind === 'profileEditor';
+  const viewedProfile = options.profile === undefined ? { id: route.profileId ?? 'owner' } : options.profile;
+  const viewedProfileQuery = { status: options.status ?? 'ready' };
+  const isOwnerProfileRefreshing = options.ownerRefreshing ?? false;
+  const isWebReaderLoading = options.retainedReader ?? false;
+  const isPrivateProfileAccessResolving = options.accessPending ?? false;
+  const canReadViewedProfile = options.readable ?? true;
+  const routeStateView = options.routeError ? { type: 'route-error' } : null;
+  const routeProfileId = ${appVariable('routeProfileId').initializer.getText(appFile)};
+  const isProfileRouteReady = ${appVariable('isProfileRouteReady').initializer.getText(appFile)};
+  return ${contextAttribute.initializer.expression.getText(appFile)};
+}`);
+const SIDEBAR_PREFERENCE_KEY = 'portalink.mainSidebarCollapsed';
+function persistedPreference(storage) {
+  const slots = [], writes = [];
+  let cursor = 0, effects = [];
+  const useState = initial => {
+    const index = cursor++;
+    if (!(index in slots)) slots[index] = { value: typeof initial === 'function' ? initial() : initial };
+    return [slots[index].value, value => { slots[index].value = typeof value === 'function' ? value(slots[index].value) : value; }];
+  };
+  const useEffect = (callback, deps) => {
+    const index = cursor++, prior = slots[index];
+    if (!prior || deps.some((value, i) => !Object.is(value, prior.deps[i]))) {
+      slots[index] = { deps }; effects.push(callback);
+    }
+  };
+  const functions = ['readMainSidebarCollapsed', 'writeMainSidebarCollapsed'].map(name => {
+    const node = appNodes.find(node => ts.isFunctionDeclaration(node) && node.name?.text === name);
+    assert.ok(node); return node.getText(appFile);
+  }).join('\n');
+  const state = appNodes.find(node => ts.isVariableDeclaration(node) && ts.isArrayBindingPattern(node.name)
+    && node.name.elements.some(item => ts.isBindingElement(item) && item.name.getText(appFile) === 'isSidebarCollapsed'));
+  const effect = appNodes.find(node => ts.isCallExpression(node) && node.expression.getText(appFile) === 'useEffect'
+    && node.arguments[0]?.getText(appFile).includes('writeMainSidebarCollapsed(isSidebarCollapsed)'));
+  assert.ok(state && effect);
+  const window = { localStorage: { getItem: key => storage.get(key) ?? null,
+    setItem: (key, value) => { storage.set(key, value); writes.push([key, value]); } } };
+  const { readPreference } = compileAppSeam(`
+    const MAIN_SIDEBAR_COLLAPSED_KEY = ${appVariable('MAIN_SIDEBAR_COLLAPSED_KEY').initializer.getText(appFile)};
+    ${functions}
+    export function readPreference() { const ${state.getText(appFile)}; ${effect.getText(appFile)};
+      return { collapsed: isSidebarCollapsed, change: setIsSidebarCollapsed }; }
+  `, { window, useState, useEffect });
+  return { writes, render() { cursor = 0; effects = []; const value = readPreference(); effects.forEach(callback => callback()); return value; } };
+}
 
 // Execute the actual Sidebar, its local tile components, and the actual MOBILE
 // dock. State and unrelated UI boundaries cannot reach accounts or a backend.
@@ -44,7 +120,7 @@ function harness({ collapsed = false, authenticated = true, presentation = 'web'
   const props = {
     isHomeActive: false, isSearchActive: false, isPortalinkActive: false, isMessagesActive: false,
     isInsightsActive: false, isActivityActive: false, isSavedActive: false, isStudioActive: false, isPortalSearchActive: false, isProfileActive: false,
-    accentColor: '#007aff', isAuthenticated: authenticated, isAuthActionPending: false,
+    hasProfileContext: true, accentColor: '#007aff', isAuthenticated: authenticated, isAuthActionPending: false,
     onSearchOpen: () => calls.push('search'), onControlCenterOpen: () => calls.push('settings'),
     onUploadProject: () => calls.push('upload'),
     onSignIn: () => calls.push('signIn'), onSignOut: async () => false, onPortalinkOpen: () => calls.push('world'),
@@ -80,7 +156,7 @@ test('authenticated WEB destinations share one categorized left rail in expanded
     assert.deepEqual(categories.map(label), ['Explore', 'Work', 'Connect', 'Preferences']);
     assert.deepEqual(categories.map(category => controls(category).map(label)), [
       ['Open Home', 'Open Portal search', 'Open Globe search', 'Search accounts'],
-      ['Open Saved', 'Open Insights', 'Open Studio', ...(collapsed ? [] : ['Upload project'])],
+      ['Open Saved', 'Open Insights', 'Open Studio', 'Upload project'],
       ['Open Activity', 'Open messages', 'Open your profile'],
       ['Open settings', 'Switch to dark appearance'],
     ]);
@@ -141,51 +217,72 @@ test('authenticated WEB tools retain their native links and preferences in both 
   }
 });
 
-test('Upload project opens the upload flow once from the expanded WEB rail', () => {
-  const h = harness();
-  const upload = named(group(h.render(), 'Work'), 'Upload project');
-  assert.equal(upload.type, 'button');
-  assert.equal(upload.props.title, 'Upload project');
-  assert.ok(nodes(upload).some(node => node.type === 'interface-icon' && node.props.icon === icons.PlusIcon));
-  upload.props.onClick();
-  assert.deepEqual(h.calls, ['upload']);
-  assert.equal(named(h.render({ isCollapsed: true }), 'Upload project'), undefined);
+test('Upload project opens the same flow once from every authenticated WEB rail or profile-panel state', () => {
+  for (const collapsed of [false, true]) for (const hasProfileContext of [false, true]) for (const isOwnerMode of [false, true]) {
+    const h = harness({ collapsed });
+    const tree = h.render({ hasProfileContext, isOwnerMode });
+    const uploads = controls(group(tree, 'Work')).filter(node => label(node) === 'Upload project');
+    assert.equal(uploads.length, 1);
+    const [upload] = uploads;
+    assert.equal(upload.type, 'button'); assert.equal(upload.props.title, 'Upload project');
+    assert.ok(nodes(upload).some(node => node.type === 'interface-icon' && node.props.icon === icons.PlusIcon));
+    upload.props.onClick(); assert.deepEqual(h.calls, ['upload']);
+    assert.equal(named(harness({ collapsed, authenticated: false }).render({ hasProfileContext, isOwnerMode }), 'Upload project'), undefined);
+  }
 });
 
-test('WEB Explore hides profile context while retaining destinations and upload without changing the saved sidebar preference', () => {
-  const profile = { id: 'owner', name: 'Owner', categories: [{ id: 'portal-a', label: 'Portal A', projects: [] }] };
-  for (const collapsed of [false, true]) {
-    const h = harness({ collapsed });
-    const context = { viewedProfile: profile, isOwnerMode: true };
-    let tree = h.render({ ...context, isHomeActive: true });
-    const aside = nodes(tree).find(node => node.type === 'aside');
-    assert.match(aside.props.className, /w-\[48px\]/);
-    assert.equal(aside.props.style, undefined);
-    assert.equal(main(tree).props['data-explore-navigation'], '');
-    assert.equal(nodes(tree).some(node => node.props['aria-label'] === 'Navigation and work' || node.type === 'resize-handle'), false);
-    assert.equal(named(tree, 'Expand sidebar'), undefined);
-    assert.equal(named(tree, 'Collapse sidebar'), undefined);
-    assert.equal(named(tree, 'Add portal'), undefined);
-    assert.equal(named(tree, 'Open Home').props['aria-current'], 'page');
-    assert.equal(named(tree, 'Open your profile').props.href, '/p/owner');
-    assert.equal(named(tree, 'Open Saved').props.href, '/saved');
-    assert.equal(named(tree, 'Open Studio').props.href, '/studio');
-    assert.equal(named(tree, 'Upload project').type, 'button');
-    assert.deepEqual(h.calls, [], 'Opening Explore does not persist a collapse preference');
-    named(tree, 'Upload project').props.onClick();
-    assert.deepEqual(h.calls, ['upload']);
+const profile = (id = 'owner') => ({ id, name: id === 'owner' ? 'Owner' : 'Other creator', categories: [{ id: 'portal-a', label: 'Portal A', projects: [] }] });
+const globalPages = [
+  ['Explore', 'home', { isHomeActive: true }], ['Messages', 'messages', { isMessagesActive: true }],
+  ['Studio', 'studio', { isStudioActive: true }], ['Portal search', 'portalSearch', { isPortalSearchActive: true }],
+  ['Globe search', 'portalink', { isPortalinkActive: true }], ['Account search', 'search', { isSearchActive: true }],
+  ['Saved', 'saved', { isSavedActive: true }], ['Insights', 'insights', { isInsightsActive: true }],
+  ['Activity', 'notifications', { isActivityActive: true }], ['Settings', 'controlCenter', {}],
+  ['Location', 'portalink', { isPortalinkActive: true }], ['Portals workspace', 'portals', {}],
+];
 
-    tree = h.render({ ...context, isHomeActive: false, isProfileActive: true });
+test('all WEB global pages hide cached profile portals, structural controls and resizing without changing the saved preference', () => {
+  for (const collapsed of [false, true]) for (const creatorId of ['owner', 'other']) for (const [page, , flags] of globalPages) {
+    const h = harness({ collapsed });
+    const creator = profile(creatorId), context = { hasProfileContext: false, viewedProfile: creator, isOwnerMode: creatorId === 'owner', ...flags };
+    let tree = h.render(context);
+    const aside = nodes(tree).find(node => node.type === 'aside');
+    assert.match(aside.props.className, /w-\[48px\]/, page);
+    assert.equal(aside.props.style, undefined);
+    assert.equal(main(tree).props['data-global-navigation'], '');
     assert.equal(main(tree).props['data-explore-navigation'], undefined);
+    assert.equal(nodes(tree).some(node => node.props.className?.split(' ').includes('global-control-header')), false);
+    assert.equal(nodes(tree).some(node => node.props['aria-label'] === 'Navigation and work' || node.type === 'resize-handle'), false);
+    assert.equal(nodes(tree).some(node => node.props['aria-label'] === `${creator.name} profile navigation`), false);
+    assert.equal(named(tree, 'Expand sidebar'), undefined); assert.equal(named(tree, 'Collapse sidebar'), undefined);
+    assert.equal(named(tree, 'Add portal'), undefined);
+    if (page === 'Explore') assert.equal(named(tree, 'Open Home').props['aria-current'], 'page');
+    assert.equal(named(tree, 'Open your profile').props.href, '/p/owner');
+    assert.equal(named(tree, 'Open Saved').props.href, '/saved'); assert.equal(named(tree, 'Open Studio').props.href, '/studio');
+    assert.equal(named(tree, 'Upload project').type, 'button');
+    assert.deepEqual(h.calls, [], `${page} must not persist a collapse preference`);
+    named(tree, 'Upload project').props.onClick(); assert.deepEqual(h.calls, ['upload']);
+    tree = h.render({ ...context, liveShow: 'Fictional live session' });
+    assert.ok(named(tree, 'Leave live session: Fictional live session'));
+    assert.equal(named(tree, 'Expand sidebar'), undefined);
+  }
+});
+
+test('WEB profile, portal, project, people and collaboration contexts retain the explicit open or closed profile panel', () => {
+  for (const collapsed of [false, true]) for (const creatorId of ['owner', 'other']) for (const kind of ['profile', 'category', 'project', 'activity', 'collaboration']) {
+    const h = harness({ collapsed }), creator = profile(creatorId);
+    const tree = h.render({ hasProfileContext: true, viewedProfile: creator, isOwnerMode: creatorId === 'owner',
+      isProfileActive: creatorId === 'owner' && kind === 'profile', activeCategoryId: ['category', 'project'].includes(kind) ? 'portal-a' : null });
+    assert.equal(main(tree).props['data-global-navigation'], undefined);
     assert.equal(Boolean(named(tree, 'Expand sidebar')), collapsed);
     assert.equal(Boolean(named(tree, 'Collapse sidebar')), !collapsed);
     assert.equal(nodes(tree).some(node => node.props['aria-label'] === 'Navigation and work'), !collapsed);
+    assert.equal(nodes(tree).some(node => node.props['aria-label'] === `${creator.name} profile navigation`), !collapsed);
     assert.equal(nodes(tree).some(node => node.type === 'resize-handle'), !collapsed);
-    assert.deepEqual(h.calls, ['upload'], 'Leaving Explore restores the existing preference without writing it');
-
-    tree = h.render({ ...context, isHomeActive: true, liveShow: 'Fictional live session' });
-    assert.ok(named(tree, 'Leave live session: Fictional live session'));
-    assert.equal(named(tree, 'Expand sidebar'), undefined);
+    assert.equal(Boolean(named(tree, 'Add portal')), !collapsed && creatorId === 'owner');
+    assert.equal(nodes(tree).find(node => node.type === 'aside').props.style?.width, collapsed ? undefined : '330px');
+    assert.equal(controls(tree).filter(node => label(node) === 'Upload project').length, 1);
+    assert.deepEqual(h.calls, [], `${kind} restores the saved preference without a route-driven write`);
   }
 });
 
@@ -196,7 +293,7 @@ test('MOBILE Explore keeps its existing navigation dock for either saved desktop
     assert.deepEqual(controls(tree).map(label), ['Explore', 'Messages', 'Portal search', 'Studio', 'Profile']);
     assert.equal(named(tree, 'Explore').props['aria-current'], 'page');
     assert.equal(main(tree), undefined);
-    assert.equal(nodes(tree).some(node => node.type === 'aside' || node.props['data-explore-navigation'] !== undefined), false);
+    assert.equal(nodes(tree).some(node => node.type === 'aside' || node.props['data-global-navigation'] !== undefined || node.props['data-explore-navigation'] !== undefined), false);
     assert.deepEqual(h.calls, []);
   }
 });
@@ -235,9 +332,9 @@ test('the WEB swap preserves collapse and existing Home, world, search, messages
 });
 
 test('MOBILE renders its actual five-destination dock without WEB personal links or footer controls', () => {
-  for (const authenticated of [true, false]) for (const collapsed of [true, false]) {
+  for (const authenticated of [true, false]) for (const collapsed of [true, false]) for (const hasProfileContext of [true, false]) {
     const h = harness({ presentation: 'mobile', authenticated, collapsed });
-    const tree = h.render({ isInsightsActive: true, isActivityActive: true, isStudioActive: true, isPortalSearchActive: true, isProfileActive: true });
+    const tree = h.render({ hasProfileContext, isInsightsActive: true, isActivityActive: true, isStudioActive: true, isPortalSearchActive: true, isProfileActive: true });
     const items = controls(tree);
     assert.deepEqual(items.map(label), ['Explore', 'Messages', 'Portal search', 'Studio', 'Profile']);
     assert.equal(items[0].props.href, '/'); assert.equal(items[2].props.href, '/portal-search'); assert.equal(items[3].props.href, '/studio'); assert.equal(items[4].props.href, '/p/owner');
@@ -302,5 +399,67 @@ test('WEB tools use only their own active flags in either sidebar size', () => {
     assert.match(selectedItems[0].props.className, /surface-selected|font-semibold/);
     assert.ok(controls(group(tree, 'Explore')).every(node => node.props['aria-current'] === undefined), 'Workspace routes cannot select an exploration destination');
     assert.equal(controls(tree).filter(node => label(node) === selected).length, 1);
+  }
+});
+
+
+test('App grants sidebar context only to a readable ready profile route, including retained readers and actionable missing projects', () => {
+  for (const creatorId of ['owner', 'other']) {
+    const cached = profile(creatorId);
+    for (const [, kind] of globalPages) {
+      assert.equal(profileContext({ kind }, { profile: cached }), false, `${kind} cannot inherit a cached creator`);
+    }
+    for (const kind of ['profile', 'category', 'project', 'activity', 'collaboration']) {
+      const route = { kind, profileId: creatorId };
+      assert.equal(profileContext(route, { profile: cached }), true, `${kind} retains creator navigation`);
+      assert.equal(profileContext(route, { profile: cached, readable: false }), false, `${kind} cannot expose denied context`);
+      assert.equal(profileContext(route, { profile: cached, accessPending: true }), false, `${kind} waits for private access resolution`);
+      assert.equal(profileContext(route, { profile: null }), false);
+      assert.equal(profileContext(route, { profile: cached, status: 'loading' }), false);
+    }
+    assert.equal(profileContext({ kind: 'profile', profileId: creatorId }, { profile: cached, status: 'loading', ownerRefreshing: true }), true);
+    assert.equal(profileContext({ kind: 'project', profileId: creatorId }, { profile: cached, status: 'loading', retainedReader: true }), true);
+    assert.equal(profileContext({ kind: 'project', profileId: creatorId, projectId: 'missing' }, { profile: cached, routeError: true }), true,
+      'A readable creator keeps navigation when an individual project is missing');
+  }
+});
+
+test('actual saved sidebar choice survives profile to Messages to Studio and back, and reloads without route-driven writes', () => {
+  for (const initiallyCollapsed of [false, true]) for (const creatorId of ['owner', 'other']) {
+    const storage = new Map([[SIDEBAR_PREFERENCE_KEY, String(initiallyCollapsed)]]);
+    let preference = persistedPreference(storage);
+    const h = harness(), changes = [], creator = profile(creatorId);
+    const render = kind => {
+      const choice = preference.render();
+      return h.render({ hasProfileContext: profileContext({ kind, profileId: creatorId }, { profile: creator }), viewedProfile: creator,
+        isOwnerMode: creatorId === 'owner', isCollapsed: choice.collapsed,
+        onCollapsedChange: value => { changes.push(value); choice.change(value); } });
+    };
+    const assertPanel = (tree, collapsed) => {
+      assert.equal(Boolean(named(tree, 'Expand sidebar')), collapsed);
+      assert.equal(Boolean(named(tree, 'Collapse sidebar')), !collapsed);
+      assert.equal(nodes(tree).some(node => node.props['aria-label'] === `${creator.name} profile navigation`), !collapsed);
+    };
+    assertPanel(render('profile'), initiallyCollapsed);
+    assert.equal(preference.writes.length, 1, 'The existing mount effect records its initial choice once');
+    for (const kind of ['messages', 'studio']) {
+      const tree = render(kind);
+      assert.equal(main(tree).props['data-global-navigation'], '');
+      assert.equal(named(tree, 'Expand sidebar'), undefined); assert.equal(named(tree, 'Collapse sidebar'), undefined);
+    }
+    let tree = render('profile');
+    assertPanel(tree, initiallyCollapsed);
+    assert.deepEqual(changes, []); assert.equal(preference.writes.length, 1);
+    named(tree, initiallyCollapsed ? 'Expand sidebar' : 'Collapse sidebar').props.onClick();
+    tree = render('profile'); assertPanel(tree, !initiallyCollapsed);
+    assert.deepEqual(changes, [!initiallyCollapsed]);
+    assert.equal(storage.get(SIDEBAR_PREFERENCE_KEY), String(!initiallyCollapsed));
+    assert.equal(preference.writes.length, 2, 'Only the explicit toggle adds a preference write');
+    for (const kind of ['messages', 'studio', 'profile']) tree = render(kind);
+    assertPanel(tree, !initiallyCollapsed); assert.equal(preference.writes.length, 2);
+    preference = persistedPreference(storage);
+    assertPanel(render('profile'), !initiallyCollapsed);
+    assert.equal(preference.writes.length, 1, 'Reload reads the last deliberate choice before its first panel render');
+    assert.deepEqual(changes, [!initiallyCollapsed]);
   }
 });
