@@ -94,6 +94,8 @@ type SidebarProps = {
   isSavedActive?: boolean;
   isStudioActive?: boolean;
   isPortalSearchActive?: boolean;
+  /** A confirmed, readable creator route can expose its portal panel. */
+  hasProfileContext: boolean;
   /** True only when the signed-in user's own profile overview is open. */
   isProfileActive?: boolean;
   /**
@@ -378,9 +380,8 @@ function SidebarSection({
 }: {id: string;label: string;children: React.ReactNode;}) {
   // A small structural heading, not another navigation item.
   return <section className="flex min-h-0 flex-col px-0 pb-0 pt-0" aria-label={label}>
-      {/* The heading is rendered by the caller, immediately above the list it
-         names, so the identity row can sit above it. The section still carries
-         the name for assistive tech. */}
+      {/* The caller renders the heading in the panel header. The section keeps
+         the same name for assistive tech. */}
       <div id={id} className="flex min-h-0 flex-col overflow-hidden">
         {children}
       </div>
@@ -426,6 +427,7 @@ export function Sidebar({
   isStudioActive = false,
   isPortalSearchActive = false,
   isProfileActive = false,
+  hasProfileContext = false,
   viewedProfile,
   activeCategoryId,
   onCategorySelect,
@@ -433,8 +435,10 @@ export function Sidebar({
 }: SidebarProps) {
   const isMobile = usePresentation() === 'mobile';
   const compactNavigation = useCompactNavigation(preferredSidebarCollapsed, onCollapsedChange);
-  const isExploreRail = !isMobile && isHomeActive;
-  const isSidebarCollapsed = isExploreRail || compactNavigation.collapsed;
+  // Global destinations use only the rail, without changing the profile's
+  // saved open/closed choice. Returning to a creator restores that choice.
+  const isGlobalRail = !isMobile && !hasProfileContext;
+  const isSidebarCollapsed = isGlobalRail || compactNavigation.collapsed;
   const mainSidebarWidth = useResizablePanelWidth({
     id: 'main-navigation',
     defaultWidth: panelLayoutDefaults.navigation,
@@ -635,7 +639,7 @@ export function Sidebar({
     </button>;
   if (isMobile) return <MobileNavigation onMessages={fromDock=>onMessagesOpen(undefined,fromDock)}
     onProfile={onProfileOpen} profileHref={profileHref} isProfileActive={isProfileActive} />;
-  const desktopNavigation = <nav className="sidebar-tools-rail" data-collapsed={isSidebarCollapsed ? '' : undefined} data-explore-navigation={isExploreRail ? '' : undefined} aria-label="Main destinations">
+  const desktopNavigation = <nav className="sidebar-tools-rail" data-collapsed={isSidebarCollapsed ? '' : undefined} data-global-navigation={isGlobalRail ? '' : undefined} aria-label="Main destinations">
     {liveShow && isSidebarCollapsed && <button type="button" onClick={onLeaveShow} aria-label={`Leave live session: ${liveShow}`} title={`Live — ${liveShow}`} data-static-icon="" className="sidebar-rail-slot shape-compact shrink-0 focus:outline-none">
       <Disc3Icon data-keep-color="" className="h-4 w-4" aria-hidden="true" style={{ color: 'var(--live-accent)' }} />
     </button>}
@@ -651,9 +655,9 @@ export function Sidebar({
         {isAuthenticated ? <PersonalNavigationTile destination="insights" active={isInsightsActive} /> : <PortalNetworkTile />}
         {isAuthenticated && <>
           <PersonalNavigationTile destination="studio" active={isStudioActive} />
-          {(!isSidebarCollapsed || isExploreRail) && <button type="button" onClick={onUploadProject} aria-label="Upload project" title="Upload project" className="nav-button sidebar-rail-slot shape-compact flex shrink-0 items-center justify-center transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">
+          <button type="button" onClick={onUploadProject} aria-label="Upload project" title="Upload project" className="nav-button sidebar-rail-slot shape-compact flex shrink-0 items-center justify-center transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">
             <InterfaceIcon icon={PlusIcon} size="sm" weight="medium" />
-          </button>}
+          </button>
         </>}
       </div>
       <div role="group" aria-label="Connect" className="sidebar-rail-category">
@@ -690,9 +694,14 @@ export function Sidebar({
         <div data-material="navigation" className={`ps-panel sidebar-surface relative z-10 flex h-full min-h-0 flex-col overflow-hidden border-r pb-2 ${isSidebarCollapsed ? 'px-0' : 'side-panel-content-inset'}`}>
           {/* Collapsed, the rail owns the rhythm: brand, then destinations, all
              on one axis with one gap. Expanded, this is the header row. */}
-          {!isExploreRail && <div className={`global-control-header shrink-0 ${isSidebarCollapsed ? 'sidebar-rail sidebar-rail-brand justify-center' : 'justify-between gap-1.5'}`}>
+          {!isGlobalRail && <div className={`global-control-header shrink-0 ${isSidebarCollapsed ? 'sidebar-rail sidebar-rail-brand justify-center' : 'justify-between gap-1.5'}`}>
             {isSidebarCollapsed && sidebarToggle}
-            {!isSidebarCollapsed && <span className="cdx-dense-label min-w-0 flex-1 pl-2 pr-1 text-[12px] font-semibold text-[var(--text-primary)]">Portalink Networks</span>}
+            {!isSidebarCollapsed && <div className="group/portals-heading relative flex h-7 min-w-0 flex-1 items-center">
+              <h2 className="cdx-dense-label min-w-0 flex-1 pl-2 pr-10 text-[12px] font-semibold text-[var(--text-primary)]">{portalsHeading}</h2>
+              {viewedProfile && isOwnerMode && <button type="button" onClick={() => setIsAddingPortal(true)} aria-label="Add portal" title="Add portal" aria-haspopup="dialog" className="shape-compact pointer-events-none absolute right-2 flex h-6 w-6 items-center justify-center opacity-0 text-[var(--text-tertiary)] transition-[opacity,color,background-color] duration-[var(--m-fast)] hover:bg-[var(--surface-hover)] hover:text-[var(--accent-text)] focus:outline-none focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] group-hover/portals-heading:pointer-events-auto group-hover/portals-heading:opacity-100 group-focus-within/portals-heading:pointer-events-auto group-focus-within/portals-heading:opacity-100">
+                <InterfaceIcon icon={PlusIcon} size="sm" weight="medium" />
+              </button>}
+            </div>}
             {!isSidebarCollapsed && <div className="side-panel-control-row ml-auto min-w-0 shrink">
               {/* A spinning record marks the live session the viewer has joined. */}
               {liveShow && <button type="button" onClick={onLeaveShow} aria-label={`Leave live session: ${liveShow}`} title={`Live — ${liveShow}`} data-static-icon="" className="side-panel-header-control side-panel-header-icon shape-compact flex shrink-0 items-center justify-center focus:outline-none">
@@ -707,9 +716,6 @@ export function Sidebar({
 
           {desktopNavigation}
           {!isSidebarCollapsed && <div className="flex min-h-0 flex-1 flex-col overflow-hidden" aria-label="Navigation and work">
-            {/* Major separation: primary navigation → portfolio context. The
-                 section label needs air on both sides to read as a section
-                 rather than as another navigation item. */}
             {/* No confirmed profile means no portfolio: the section is absent
                  rather than carrying a heading with nothing truthful behind it. */}
             {viewedProfile && <div className="flex min-h-0 flex-col">
@@ -717,27 +723,9 @@ export function Sidebar({
                    resolved from the authenticated viewer upstream, so "My" can
                    never be inferred merely from whichever route is open. */}
               <SidebarSection id="portfolio-navigation" label={portalsHeading}>
-                {/* Padding inside the scroll area, so a selected row's fill and
-                     focus ring are never clipped by the heading above it. */}
-                {/* The identity row and the section heading sit OUTSIDE the
-                     scroll area, so they hold their place while the categories
-                     move beneath them. Only the list below actually scrolls. */}
+                {/* The header stays fixed while the portal list scrolls. */}
                 <div className="sidebar-pill-group flex min-h-0 flex-1 flex-col pt-3">
                   <p id="portfolio-reorder-hint" className="sr-only">Press and hold to drag a category into a new position, or hold Alt and press the up or down arrow keys.</p>
-                  {/* The section's name sits directly above the list it names,
-                       on the same 12px axis as the category icons under it — and
-                       it STAYS there: it sticks to the top of the scroll area so
-                       the categories pass beneath it rather than scrolling the
-                       label they belong to off the screen. Opaque, so rows really
-                       disappear under it instead of showing through. */}
-                  <div className="group/portals-heading relative my-2 flex h-7 w-full shrink-0 items-center">
-                    <h2 className="ps-heading portals-heading flex h-full min-w-0 flex-1 items-center pl-2 pr-10 text-left text-[14px] font-semibold text-[var(--text-tertiary)]">
-                      {portalsHeading}
-                    </h2>
-                    {isOwnerMode && <button type="button" onClick={() => setIsAddingPortal(true)} aria-label="Add portal" title="Add portal" aria-haspopup="dialog" className="shape-compact pointer-events-none absolute right-2 flex h-6 w-6 items-center justify-center opacity-0 text-[var(--text-tertiary)] transition-[opacity,color,background-color] duration-[var(--m-fast)] hover:bg-[var(--surface-hover)] hover:text-[var(--accent-text)] focus:outline-none focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] group-hover/portals-heading:pointer-events-auto group-hover/portals-heading:opacity-100 group-focus-within/portals-heading:pointer-events-auto group-focus-within/portals-heading:opacity-100">
-                        <InterfaceIcon icon={PlusIcon} size="sm" weight="medium" />
-                      </button>}
-                  </div>
                   {/* The edge fade is driven by scroll POSITION, so it is only
                        present at an edge the list is actually travelling past —
                        a short list, or one resting at either end, shows none. */}

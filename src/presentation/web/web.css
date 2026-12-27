@@ -1,5 +1,10 @@
-/* WEB frame: preserve the existing desktop geometry and shared appearance tokens.
+/* WEB frame: fill the available desktop area with a flat outer edge.
    Keep every selector scoped; :where adds no specificity to the existing rules. */
+
+#root .codex-shell[data-presentation='web'] {
+  --codex-workspace-inset: 0px;
+  --codex-workspace-border-width: 0px;
+}
 
 /* A neutral frame surrounds the light workspace and its white content cards. */
 #root .codex-shell.theme-light[data-presentation='web'] {
@@ -120,8 +125,8 @@
   border-inline-end: 0;
   background: transparent;
 }
-/* Explore has no profile panel header; keep its destinations on the main rail. */
-#root .codex-shell[data-presentation='web'] .sidebar-tools-rail[data-explore-navigation] {
+/* Global pages have no profile panel header; keep destinations on the rail. */
+#root .codex-shell[data-presentation='web'] .sidebar-tools-rail[data-global-navigation] {
   inset-block-start: 0;
   padding-block-start: calc(
     var(--codex-workspace-inset) + var(--codex-workspace-border-width)
@@ -281,6 +286,10 @@
 }
 #root .codex-shell[data-presentation='web'] [data-desktop-side-panel] .project-description-body {
   padding: 24px;
+}
+/* Leave a reachable backdrop when the reading panel has no Close button. */
+#root .codex-shell[data-presentation='web'] [data-desktop-side-panel] > .mobile-project-description-sheet:has(> [data-reading-header]) {
+  width: min(720px, calc(100% - 40px));
 }
 #root .codex-shell[data-presentation='web'] [data-desktop-side-panel] .project-description-editor {
   padding: 24px;
@@ -476,9 +485,9 @@
 .codex-shell:where([data-presentation='web']) #app-viewport {
   overflow: hidden;
   border: var(--codex-workspace-border-width) solid var(--codex-border);
-  border-radius: var(--codex-radius-panel);
+  border-radius: 0;
   background: var(--codex-workspace-bg);
-  box-shadow: var(--codex-shadow);
+  box-shadow: none;
 }
 
 /* Keep the content width stable if a rail toggle changes vertical overflow. */

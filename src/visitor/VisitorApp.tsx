@@ -54,8 +54,7 @@ export function VisitorApp() {
   const presentation = usePresentation();
   const pageScroll = useRef(new Map<string, number>());
   const appearance = useDeviceAppearance(presentation, 'public');
-  // Colour mode follows the viewer across the platform and shared links.
-  const { theme, mode: appearanceMode, chooseMode } = useDeviceAppearance(presentation);
+  const { theme, mode: appearanceMode, chooseMode } = appearance;
   const highContrast = appearance.highContrast, reduceTranslucency = appearance.reduceTranslucency;
   const shared = route.kind === 'sharedProfile' || route.kind === 'sharedCategory' || route.kind === 'sharedProject' || route.kind === 'sharedCollaboration';
   const sharedShell = isPublicSharePath(location.pathname);
@@ -67,6 +66,11 @@ export function VisitorApp() {
   const settings = Boolean(publicSettingsReturn) || route.kind === 'controlCenter' && Boolean(settingsReturn && lastSharedRoute.current);
   const readingRoute = shared ? route as SharedRoute : settings ? lastSharedRoute.current : null;
   const profileId = readingRoute?.profileId ?? null;
+  // Preserve dismissal through reader/Settings and session-query remounts.
+  const handledBioLandings = useRef(new Set<string>());
+  const recordBioLandingHandled = useCallback(() => {
+    if (profileId) handledBioLandings.current.add(profileId);
+  }, [profileId]);
   const categoryId = readingRoute?.kind === 'sharedCategory' || readingRoute?.kind === 'sharedProject' ? readingRoute.categoryId : null;
   const projectId = readingRoute?.kind === 'sharedProject' ? readingRoute.projectId : null;
   const sharedPortalLink = !settings && route.kind === 'sharedCategory' && new URLSearchParams(location.search).get('view') === 'portal';
@@ -364,7 +368,7 @@ export function VisitorApp() {
                 {presentation === 'mobile' && catalogue.profile && <DeferredSurfaceBoundary active={catalogueReady} onClose={back} resetKey={catalogueScope}>
                   <Suspense fallback={catalogueReady ? pending : null}>
                     <VisitorProfileGrid key={`catalogue:${catalogueScope}`} profile={catalogue.profile} categoryId={null}
-                      active={catalogueReady} appearanceControls={catalogueAppearanceControls} onCaptureOpener={projectReturn.captureOpener} onOpen={openProject} onBack={back} onMessage={openMessages}
+                      active={catalogueReady} onBioLandingHandled={recordBioLandingHandled} appearanceControls={catalogueAppearanceControls} onCaptureOpener={projectReturn.captureOpener} onOpen={openProject} onBack={back} onMessage={openMessages}
                       onOpenPortals={event => {
                         event.currentTarget.focus({ preventScroll: true });
                         setPortalNavigationRequest({ scope: catalogueScope });
@@ -388,7 +392,7 @@ export function VisitorApp() {
                       : missingSharedPortal || (presentation !== 'mobile' && categoryId && !profile.categories.some(item => item.id === categoryId)) ? <RouteError kind="not-found" creatorHandle={profile.handle} onBack={back} onHome={() => window.location.assign('/')} onCreator={() => navigate(portfolioPath(profile.id, handleFromPath(location.pathname)))} />
                       : webCategoryRoute ? webCategoryReady && !firstCategoryProjectId ? <VisitorProjectPage key={`${profile.id}/${categoryId}`} profile={profile} project={null} categoryId={categoryId ?? undefined} onBack={back} desktopNavigationStyle={desktopNavigationStyle}
                         onBackToProfile={back} onOpenChild={openPortalFromReader} onSelect={id => { if (categoryId) openProject(categoryId, id); }} /> : pending
-                      : presentation === 'mobile' ? null : <VisitorProfileGrid key={`${profile.id}/${sharedPortalLink ? '' : categoryId ?? ''}`} profile={profile} categoryId={sharedPortalLink ? null : categoryId} timelineReturn={timelineReturn} onLeaveTimeline={forgetTimeline} appearanceControls={catalogueAppearanceControls} onOpen={openProject} onBack={back} onMessage={openMessages} />}
+                      : presentation === 'mobile' ? null : <VisitorProfileGrid key={`${profile.id}/${sharedPortalLink ? '' : categoryId ?? ''}`} profile={profile} categoryId={sharedPortalLink ? null : categoryId} initialBioOpen={route.kind === 'sharedProfile' && !handledBioLandings.current.has(profile.id)} onBioLandingHandled={recordBioLandingHandled} timelineReturn={timelineReturn} onLeaveTimeline={forgetTimeline} appearanceControls={catalogueAppearanceControls} onOpen={openProject} onBack={back} onMessage={openMessages} />}
                   </Suspense>
                 </DeferredSurfaceBoundary>
               </div>

@@ -1,3 +1,7 @@
+## 2026-12-27 UTC - Seven-update publication preparation
+
+User authorized publication of the seven local desktop/shared updates documented in the current handoff. Existing public Site/runtime1/domain and Supabase/Sites worker+D1 are retained. Current live is Sites22/source0497fb8e. The exact public-account/Timeline SQL has been separately approved and applied as20261227210047; no other migration ran. Source/GitHub review, exact-source release checks and supported packaging/native publication/live verification are in progress; no new website version is claimed yet.
+
 ## 2026-12-26 UTC - Desktop startup flow publication authorized, preparation
 
 User authorized WEB neutral person/Earth startup, readiness-controlled Earth landing in the real desktop globe and existing HelloWorld shared catalogue entry, keeping MOBILE unchanged, then publication. Isolated codex/desktop-startup-flows-20261226 retains published Sites20/source5b4b9126. Local source/controlled-flow/browser checks pass as documented in the handoff; exact GitHub source/open PR, fresh configured build/full CI/package audit and native release/live verification remain. Existing Site/public audience/environment/backend/worker/D1/assets/data are preserved. No SQL/backend/environment/dependency/independent-worker operation is included. Publication is not complete at this milestone.

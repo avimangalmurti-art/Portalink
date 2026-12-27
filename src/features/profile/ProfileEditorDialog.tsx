@@ -210,8 +210,6 @@ export function ProfileEditorPage({
           <section className="profile-settings-section" aria-labelledby="profile-visibility-heading">
             <h2 id="profile-visibility-heading" className="profile-settings-section-title">Visibility</h2>
             <div className="profile-settings-group">
-              <label className="profile-settings-row profile-settings-visibility"><span className="profile-settings-label">Account visibility</span><span className="profile-settings-value">{fields.isPrivate ? 'Private' : 'Public'}</span><ChevronRightIcon className="profile-settings-chevron" aria-hidden="true" /><select aria-label="Account visibility" value={fields.isPrivate ? 'private' : 'public'} disabled={isBusy} onChange={event => editor.setVisibility(event.target.value === 'private')}><option value="public">Public</option><option value="private">Private</option></select></label>
-              <ProfilePreferenceSwitch label="Show Timeline publicly" checked={fields.showJourney} disabled={isBusy} onChange={editor.setShowJourney} />
               <ProfilePreferenceSwitch label="Show what I cite" checked={fields.showOutgoingCitations} disabled={isBusy} onChange={checked => editor.setCitationPreference('showOutgoingCitations', checked)} />
               <ProfilePreferenceSwitch label="Show who cites me" checked={fields.showIncomingCitations} disabled={isBusy} onChange={checked => editor.setCitationPreference('showIncomingCitations', checked)} />
             </div>

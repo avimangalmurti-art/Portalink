@@ -116,35 +116,25 @@ function harness(overrides = {}, options = {}) {
   };
 }
 
-test('visibility is staged locally and saved only on submit; Bio is not part of Edit profile', async () => {
-  const h = harness();
-  await h.flush();
-  assert.equal(h.current.phase, 'editing');
-  assert.equal(h.current.isDirty, false);
-  assert.equal(h.current.canSave, false);
-  h.current.setVisibility(true);
-  await h.flush();
-  assert.equal(Object.hasOwn(h.current.fields, 'headline'), false);
-  assert.equal(h.current.fields.isPrivate, true);
-  assert.equal(h.current.isDirty, true);
-  assert.equal(h.current.canSave, true);
-  assert.equal(h.record.headline, 'Original bio');
-  assert.equal(h.record.isPrivate, false);
-  assert.equal(h.writes.length, 0);
-  assert.equal(h.invalidations, 0);
-  await h.submit();
-  assert.equal(h.writes.length, 1);
-  assert.equal(h.writes[0].id, 'creator');
-  assert.equal(Object.hasOwn(h.writes[0].input, 'headline'), false);
-  assert.equal(h.writes[0].input.isPrivate, true);
-  assert.equal(h.invalidations, 1);
-  assert.equal(h.current.phase, 'saved');
+test('legacy account and Timeline flags never become editable draft fields or outgoing profile changes', async () => {
+  for (const flags of [{ isPrivate: true, showJourney: false }, { isPrivate: false, showJourney: true }, { isPrivate: undefined, showJourney: undefined }]) {
+    const h = harness(flags);
+    await h.flush();
+    assert.equal(h.current.phase, 'editing'); assert.equal(h.current.isDirty, false); assert.equal(h.current.canSave, false);
+    for (const field of ['headline', 'isPrivate', 'showJourney']) assert.equal(Object.hasOwn(h.current.fields, field), false);
+    assert.equal(h.current.setVisibility, undefined); assert.equal(h.current.setShowJourney, undefined);
+    h.current.setField('name', 'Updated Name'); await h.flush();
+    assert.equal(h.current.isDirty, true); assert.equal(h.current.canSave, true);
+    assert.equal(h.writes.length, 0); assert.equal(h.invalidations, 0);
+    await h.submit();
+    assert.deepEqual(h.writes, [{ id: 'creator', input: { name: 'Updated Name' } }]);
+    assert.equal(h.record.headline, 'Original bio'); assert.equal(h.invalidations, 1); assert.equal(h.current.phase, 'saved');
+  }
 });
 
 test('Save stays disabled while a staged name or link is invalid and recovers after correction', async () => {
   const h = harness();
   await h.flush();
-  h.current.setVisibility(true);
   h.current.setField('name', '   ');
   await h.flush();
   assert.equal(h.current.isDirty, true);
@@ -180,24 +170,22 @@ test('a confirmed new link joins the shared draft with complete details and is p
   assert.equal(Object.hasOwn(h.writes[0].input.links[1], 'id'), false);
 });
 
-test('visibility can be returned to public without rewriting an unchanged bio', async () => {
-  const h = harness({ isPrivate: true });
+test('existing citation visibility stays editable on legacy public-only profiles without writing retired privacy flags', async () => {
+  const h = harness({ isPrivate: true, showJourney: false });
   await h.flush();
-  h.current.setVisibility(false);
-  await h.flush();
-  assert.equal(h.writes.length, 0);
-  assert.equal(h.current.isDirty, true);
+  h.current.setCitationPreference('showIncomingCitations', false); await h.flush();
+  assert.equal(h.writes.length, 0); assert.equal(h.current.isDirty, true);
   await h.submit();
-  assert.equal(h.writes[0].input.isPrivate, false);
-  assert.equal(Object.hasOwn(h.writes[0].input, 'headline'), false);
+  assert.deepEqual(h.writes[0].input, { showIncomingCitations: false });
+  assert.equal(h.record.headline, 'Original bio');
 });
 
-test('a name-only save omits unchanged bio and privacy, preserving independent edits', async () => {
+test('a name-only save omits Bio and retired privacy flags while preserving independent edits', async () => {
   for (const overrides of [{}, { headline: undefined, isPrivate: undefined }]) {
     const h = harness(overrides);
     await h.flush();
     assert.equal(Object.hasOwn(h.current.fields, 'headline'), false);
-    assert.equal(h.current.fields.isPrivate, false);
+    assert.equal(Object.hasOwn(h.current.fields, 'isPrivate'), false);
     h.current.setField('name', '  Updated Name  ');
     // Another profile surface may save these fields while this editor is open.
     h.record.headline = 'Independent bio';
@@ -209,7 +197,6 @@ test('a name-only save omits unchanged bio and privacy, preserving independent e
       assert.equal(Object.hasOwn(h.writes[0].input, omitted), false, `${omitted} must remain untouched`);
     }
     assert.equal(h.record.headline, 'Independent bio');
-    assert.equal(h.record.isPrivate, true);
   }
 });
 
@@ -220,12 +207,11 @@ test('existing Bio text cannot block saving unrelated profile fields', async () 
   assert.equal(h.record.headline, 'x'.repeat(81));
 });
 
-test('closing discards unsaved fields, visibility, avatar, validation errors and save state', async () => {
+test('closing discards unsaved fields, avatar, validation errors and save state', async () => {
   const h = harness();
   await h.flush();
   const linkId = h.current.fields.links.find(link => !link.action).id;
   h.current.setField('name', '');
-  h.current.setVisibility(true);
   h.current.setProfileLink(linkId, { href: 'javascript:alert(1)' });
   h.chooseAvatar({ file: { name: 'replacement.webp' } });
   await h.flush();
@@ -248,7 +234,7 @@ test('closing discards unsaved fields, visibility, avatar, validation errors and
   assert.equal(h.reads, 2);
   assert.equal(h.current.fields.name, 'Original Name');
   assert.equal(h.record.headline, 'Original bio');
-  assert.equal(h.current.fields.isPrivate, false);
+  assert.equal(Object.hasOwn(h.current.fields, 'isPrivate'), false);
   assert.equal(h.current.fields.links.find(link => !link.action).href, 'example.com');
   assert.equal(h.current.isDirty, false);
   assert.equal(h.current.phase, 'editing');
@@ -258,7 +244,7 @@ test('a save completing after close cannot mark the next opening as saved', asyn
   let finishSave;
   const h = harness({}, { updateProfile: () => new Promise(resolve => { finishSave = resolve; }) });
   await h.flush();
-  h.current.setVisibility(true);
+  h.current.setField('name', 'Pending name');
   await h.flush();
   const pending = h.current.submit();
   await h.flush();
@@ -268,13 +254,13 @@ test('a save completing after close cannot mark the next opening as saved', asyn
   h.setOpen(true);
   await h.flush();
   assert.equal(h.current.phase, 'editing');
-  assert.equal(h.current.fields.isPrivate, false);
+  assert.equal(Object.hasOwn(h.current.fields, 'isPrivate'), false);
   finishSave();
   await pending;
   await h.flush();
   assert.equal(h.current.phase, 'editing');
   assert.equal(h.current.save.status, 'idle');
-  assert.equal(h.current.fields.isPrivate, false);
+  assert.equal(Object.hasOwn(h.current.fields, 'isPrivate'), false);
 });
 
 test('existing name, location and link validation still prevents invalid service writes', async () => {
@@ -324,12 +310,12 @@ test('existing name, location and link validation still prevents invalid service
 
 test('failed profile save keeps edits for retry and only confirms persisted values on reopen', async () => {
   let fail=true; const h=harness({}, {updateProfile:async()=>{if(fail)throw Error('Save denied');}});
-  await h.flush(); h.current.setField('name','Saved name'); h.current.setField('location','Saved city'); h.current.setVisibility(true);
+  await h.flush(); h.current.setField('name','Saved name'); h.current.setField('location','Saved city');
   await h.flush(); await h.submit(); assert.equal(h.current.phase,'failed'); assert.equal(h.invalidations,0);
   assert.equal(h.current.fields.name,'Saved name'); assert.equal(h.record.name,'Original Name');
   fail=false; await h.submit(); assert.equal(h.current.phase,'saved'); assert.equal(h.invalidations,1);
   h.setOpen(false); await h.flush(); h.setOpen(true); await h.flush();
-  assert.equal(h.current.fields.name,'Saved name'); assert.equal(h.current.fields.location,'Saved city'); assert.equal(h.current.fields.isPrivate,true);
+  assert.equal(h.current.fields.name,'Saved name'); assert.equal(h.current.fields.location,'Saved city'); assert.equal(Object.hasOwn(h.current.fields, 'isPrivate'), false);
 });
 
 test('standard profile actions default on without dirtying new or legacy links on a name-only save', async () => {
@@ -399,14 +385,15 @@ test('unknown action metadata cannot bypass external-link URL validation', async
   ]);
 });
 
-test('Journey visibility is staged, defaults private, and unchanged profile saves omit the pending column', async () => {
-  const h = harness(); await h.flush();
-  assert.equal(h.current.fields.showJourney, false);
-  h.current.setShowJourney(true); await h.flush();
-  assert.equal(h.writes.length, 0); assert.equal(h.current.isDirty, true);
-  await h.submit(); assert.equal(h.writes[0].input.showJourney, true);
-  const other = harness(); await other.flush(); other.current.setVisibility(true); await other.flush(); await other.submit();
-  assert.equal(Object.hasOwn(other.writes[0].input, 'showJourney'), false);
+test('an old Timeline opt-out cannot dirty or re-enter a save through citation editing', async () => {
+  for (const showJourney of [false, undefined]) {
+    const h = harness({ showJourney }); await h.flush();
+    assert.equal(Object.hasOwn(h.current.fields, 'showJourney'), false);
+    assert.equal(h.current.setShowJourney, undefined); assert.equal(h.current.isDirty, false);
+    h.current.setCitationPreference('showOutgoingCitations', false); await h.flush();
+    assert.equal(h.writes.length, 0); assert.equal(h.current.isDirty, true);
+    await h.submit(); assert.deepEqual(h.writes[0].input, { showOutgoingCitations: false });
+  }
 });
 
 test('short headline seeds from Bio, saves independently, and never rewrites the long Bio', async () => {
@@ -436,4 +423,5 @@ test('unsupported profile fields are absent from the editor UI',()=>{
   const source=fs.readFileSync(new URL('../src/features/profile/ProfileEditorDialog.tsx',import.meta.url),'utf8');
   for(const id of ['profile-editor-headline','profile-editor-school','profile-editor-availability','profile-editor-contact'])assert.equal(source.includes(id),false);
   assert.equal(source.includes('Show a contact email publicly'),false);
+  for (const removed of ['Account visibility', 'Show Timeline publicly', 'editor.setVisibility', 'editor.setShowJourney']) assert.equal(source.includes(removed), false);
 });

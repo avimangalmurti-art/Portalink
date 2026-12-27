@@ -409,10 +409,14 @@
         let mode = 'auto';
         try {
           let stored = window.localStorage.getItem('portalinknetworks.deviceAppearanceMode');
-          try {
-            const preferences = JSON.parse(window.localStorage.getItem(`portalinknetworks.interfaceAppearance.${presentation}`) || 'null');
-            if (['light', 'dark', 'auto'].includes(preferences?.mode)) stored = preferences.mode;
-          } catch { /* Keep the previous setting if a saved record is invalid. */ }
+          const namespaces = root.hasAttribute('data-shared-view')
+            ? ['interfaceAppearance', 'publicAppearance'] : ['interfaceAppearance'];
+          for (const namespace of namespaces) {
+            try {
+              const preferences = JSON.parse(window.localStorage.getItem(`portalinknetworks.${namespace}.${presentation}`) || 'null');
+              if (['light', 'dark', 'auto'].includes(preferences?.mode)) stored = preferences.mode;
+            } catch { /* Keep the previous setting if a saved record is invalid. */ }
+          }
           if (stored === 'light' || stored === 'dark' || stored === 'auto') mode = stored;
         } catch {
           // Storage can be unavailable in private browsing; System still works.

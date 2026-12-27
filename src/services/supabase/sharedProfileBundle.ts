@@ -137,7 +137,7 @@ export function parseSharedProfileBundle(value: unknown, expectedProfileId: stri
   const projectIds = new Set(projects.map(row => row.id));
   if (!profile.start_here_project_id || !projectIds.has(profile.start_here_project_id)) profile.start_here_project_id = null;
   const pair = readThenNow(p.then_now);
-  if (profile.show_journey && pair && projectIds.has(pair.then) && projectIds.has(pair.now)) profile.then_now = pair;
+  if (pair && projectIds.has(pair.then) && projectIds.has(pair.now)) profile.then_now = pair;
   const counts = new Map<string, number>();
   const attachments: SharedAttachmentRow[] = value.attachments.map(row => {
     if (!object(row) || !strings(row, ['id', 'kind', 'file_name', 'display_name', 'extension', 'mime_type', 'type_label', 'storage_path', 'status'])

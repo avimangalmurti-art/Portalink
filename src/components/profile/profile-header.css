@@ -25,6 +25,7 @@
 #root .codex-shell .profile-summary-counts .profile-count-control[aria-pressed='true'] { color: var(--accent-text); }
 #root .codex-shell .profile-summary-counts .profile-count-control:disabled { opacity: .45; }
 /* Profile Info uses the same count cards in its existing sheet and desktop panel. */
+:is(#root .codex-shell[data-presentation='mobile'], [data-presentation='mobile'], [data-presentation='web']) .project-description-heading[data-reading-header] .profile-about-counts .profile-summary-counts { margin: 0; }
 :is(#root .codex-shell[data-presentation='mobile'], [data-presentation='mobile'], [data-presentation='web']) .profile-about-counts .profile-summary-counts {
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; gap: 8px;
   margin: 0 0 12px; color: var(--text-primary); font-size: 14px; line-height: 1.3;
@@ -234,15 +235,19 @@
 #root .codex-shell[data-presentation='web'] [data-web-profile-header] .profile-identity-main:has(.profile-identity-view) .profile-summary-counts { grid-row: 4; }
 #root .codex-shell[data-presentation='web'] [data-web-profile-header] .profile-summary-counts .profile-count-control { min-height: 36px; }
 
-/* Visitor navigation and relationships share the identity's top row. */
+/* Back uses the existing desktop gutter instead of taking identity-row space. */
 #root .codex-shell[data-presentation='web'] [data-web-profile-header] > .profile-header-region:has(> [data-web-profile-visitor]) {
   container: desktop-profile-visitor / inline-size;
 }
 #root .codex-shell[data-presentation='web'] .profile-compact-header[data-web-profile-visitor] > [data-web-profile-back] {
-  flex: none;
+  position: absolute;
+  inset-inline-start: -24px;
+  top: 12px;
 }
 #root .codex-shell[data-presentation='web'] [data-web-profile-back] .profile-header-options {
   position: static;
+  width: 32px;
+  min-height: 32px;
 }
 #root .codex-shell[data-presentation='web'] .profile-compact-header[data-web-profile-visitor] > [data-profile-visitor-actions] {
   flex: 0 1 auto;
@@ -324,7 +329,12 @@
   width: 40px;
   min-height: 40px;
 }
-#root .codex-shell[data-presentation='web'] .desktop-profile-header-leading-actions { flex: none; }
+#root .codex-shell[data-presentation='web'] .desktop-profile-header-leading-actions {
+  position: absolute;
+  inset-inline-start: -24px;
+  top: 12px;
+}
+#root .codex-shell[data-presentation='web'] .desktop-profile-header-leading-actions .profile-header-options { width: 32px; min-height: 32px; }
 
 /* A real flow row keeps the desktop slider clear of the first project card. */
 #root .codex-shell[data-presentation='web'] [data-web-profile-header]:has(> .desktop-profile-header > .density-separator) > .profile-header-region #profile-navigation-tools::after {

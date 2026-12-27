@@ -283,7 +283,9 @@ test('shared preboot chooses neutral first paint before the body and leaves othe
     assert.deepEqual(themeTags.map(tag => tag.getAttribute('data-portalink-theme-original')), presentation === 'mobile' ? ['#ffffff', '#000000'] : [null, null]);
   }
   assert.match(html, /html\[data-shared-view\] #portalink-preboot picture\s*\{\s*display:\s*none;/);
-  const sharedHiddenRule = [...html.matchAll(/([^{}]+)\{\s*display:\s*none;\s*\}/g)]
+  const prebootStyles = [...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)].map(match => match[1]).join('\n');
+  assert.ok(prebootStyles, 'Inspect the actual inline CSS without scanning embedded artwork as selector text');
+  const sharedHiddenRule = [...prebootStyles.matchAll(/([^{}]+)\{\s*display:\s*none;\s*\}/g)]
     .map(match => match[1].split(',').map(selector => selector.trim()))
     .find(selectors => selectors.includes('html[data-shared-view] #portalink-preboot .portalink-preboot-media'));
   assert.ok(sharedHiddenRule, 'hide the sized media wrapper too, so the shared loading label stays centered');
