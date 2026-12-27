@@ -153,7 +153,7 @@ test('Bio, audio, density and project callbacks retain read-only public ownershi
   }
 });
 
-test('inactive retained catalogues gate appearance and audio while WEB keeps its original switches and header', () => {
+test('inactive retained catalogues gate appearance and audio while WEB keeps its header and delegates appearance to the footer', () => {
   const h = fixture(); h.render();
   h.state.active = false;
   let tree = h.render();
@@ -175,10 +175,14 @@ test('inactive retained catalogues gate appearance and audio while WEB keeps its
   assert.deepEqual(nodes(JourneyToggle(desktopToggle.props)).filter(node => node.type === 'button').map(node => node.props.children), ['Catalogue', 'Timeline']);
   assert.equal(nodes(tree).find(node => node.type === 'desktop-header').props.navigationWhenCompact, true);
   assert.equal(React.Children.toArray(withClass(tree, 'profile-identity-copy').props.children)[0].type, 'h1');
-  assert.deepEqual(nodes(tree).filter(node => node.type === 'appearance-switch').map(node => node.props.label), ['High Contrast', 'Translucency']);
+  assert.equal(nodes(tree).some(node => node.type === 'appearance-switch'), false, 'WEB appearance controls live in the sidebar footer without duplicate grid switches');
+  assert.equal(withClass(tree, 'public-profile-appearance-controls'), undefined);
+  assert.equal(nodes(tree).some(node => node.props['aria-label'] === 'Catalogue appearance'), false);
   assert.equal(nodes(tree).filter(node => node.type === 'desktop-header').length, 1);
   h.state.presentation = 'mobile'; tree = h.render();
   assert.equal(nodes(tree).filter(node => node.type === 'catalogue-appearance').length, 1);
+  assert.equal(nodes(tree).find(node => node.type === 'catalogue-appearance').props.active, true);
+  assert.equal(nodes(tree).find(node => node.type === 'links').props.profileAudio.active, true);
   assert.equal(h.root.inert, false);
 });
 

@@ -1,3 +1,9 @@
+## 2026-12-27 UTC - Release validation correction; application source unchanged
+
+Full Linux Quality52181982870 on initial0ad41860 completed4945tests:4944pass/1fail/0skip. The sole failure was the obsolete mobile-shared-header WEB grid-switch expectation after the approved appearance-footer move. The test now verifies no duplicate WEB switches/old header group, retains header/tabs and inactive-MOBILE gates, and checks MOBILE appearance/audio reactivation. Its focused106cases pass. No application source changed. The redundant local initial full run was stopped after this finding and is not claimed passing; its0ad archive passed29preservation gates but was never saved or deployed.
+
+A test-only source correction is being saved to the same PR270. Final exact-source CI and configured build/package/audit/live checks will use its recorded new commit. Existing runtime browser evidence and initial source review remain applicable. Initial receipts are preserved as candidate-0ad-* under logs/viewer-headers-release-artifacts-20261227; source ownership remains with this release until the final publication receipt.
+
 ## 2026-12-27 UTC - All completed desktop updates authorized for publication
 
 User explicitly requests publishing all completed updates: main-platform/Public Catalogue viewer headers, desktop trackpad density-before-focus zoom, current Public Catalogue appearance footer, and the previously completed non-viewer desktop sidebar heading cleanup. Release source is canonical logs/project-viewer-headers-20261227 / codex/project-viewer-headers-20261227, base/live48e95a4d. Fresh github/main809272c4 remains an ancestor. Official Sites opening confirms this exact checkout/base and existing public owner-controlled Site/live23. Root owns source/Git/build/package/native publication and live verification through the final receipt.
