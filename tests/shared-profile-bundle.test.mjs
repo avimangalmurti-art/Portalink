@@ -79,7 +79,7 @@ test('only a missing shared_profile_bundle RPC permits the legacy reader', async
   assert.equal(available.status, 'available'); assert.equal(available.bundle, null);
 });
 
-test('isolated SQL covers public bundle, private fallback, immutable paths, revisions and privacy transitions', { skip: !pgliteModulePath }, async () => {
+test('isolated SQL covers public-account normalization, immutable cover paths, revisions and hidden-content guards', { skip: !pgliteModulePath }, async () => {
   const { db } = await replaySupabaseSchema();
   const setRole = async (role, account = null) => {
     await db.exec('reset role');
@@ -119,9 +119,14 @@ test('isolated SQL covers public bundle, private fallback, immutable paths, revi
     assert.equal(publicBundle.attachments[0].metadata.privateFutureKey, undefined);
     assert.deepEqual(publicBundle.attachments[0].metadata.renderedPages.map(page => page.withinDocumentIndex), [2]);
     assert.equal(parseSharedProfileBundle(publicBundle, id(11)).projects.length, 1);
-    assert.equal(await bundle(12), null);
+    const normalizedBundle = await bundle(12);
+    assert.equal(normalizedBundle.profile.id, id(12));
+    assert.equal(normalizedBundle.profile.is_private, false, 'Stale private input creates a public account');
+    assert.equal(normalizedBundle.profile.show_journey, true);
+    assert.deepEqual(normalizedBundle.projects.map(row => row.id), [id(32)]);
     await assert.rejects(persist(manifest(), id(99)), /permission denied/);
-    await setRole('authenticated', 2); assert.equal(await bundle(12), null, 'Even owners get no private profile from public bundle');
+    await setRole('authenticated', 2);
+    assert.equal((await bundle(12)).profile.id, id(12), 'Owners receive the same public bundle');
     await assert.rejects(persist(manifest(), id(99)), /not owner/);
 
     await setRole('authenticated', 1);
@@ -142,9 +147,13 @@ test('isolated SQL covers public bundle, private fallback, immutable paths, revi
     await setRole('anon');
     assert.equal((await db.query("select name from storage.objects where bucket_id='project-media'")).rows.length, 3, 'Only manifest-referenced private covers can be read');
     await setRole('authenticated', 1);
-    await db.query('update profiles set is_private=true where id=$1', [id(11)]);
-    await setRole('anon'); assert.equal((await db.query("select name from storage.objects where bucket_id='project-media'")).rows.length, 0);
-    await setRole('authenticated', 1); await db.query('update profiles set is_private=false where id=$1', [id(11)]);
+    await db.query('update profiles set is_private=true,show_journey=false where id=$1', [id(11)]);
+    await setRole('anon');
+    assert.equal((await bundle(11)).profile.is_private, false, 'Retired privacy writes cannot hide an account');
+    assert.equal((await bundle(11)).profile.show_journey, true);
+    assert.equal((await db.query("select name from storage.objects where bucket_id='project-media'")).rows.length, 3,
+      'Public project covers remain readable after stale account-privacy writes');
+    await setRole('authenticated', 1);
 
     const stable = await revision();
     await db.query("update project_attachments set status='ready',metadata=metadata || '{\"renderedPages\":[],\"processingError\":\"temporary\"}'::jsonb where id='legacy/cover.pdf'");
@@ -166,12 +175,18 @@ test('isolated SQL covers public bundle, private fallback, immutable paths, revi
     ]) await assert.rejects(db.query(query, [id(31)]), /Remove public cover thumbnails/);
     await assert.rejects(db.query('update projects set category_id=$1 where id=$2', [id(23), id(31)]), /Remove public cover thumbnails/);
     await assert.rejects(db.query('update portfolio_categories set is_hidden=true where id=$1', [id(21)]), /Remove public cover thumbnails/);
-    await assert.rejects(db.query('update profiles set is_private=true where id=$1', [id(11)]), /Remove public cover thumbnails/);
+    const publicCoverRevision = await revision();
+    await db.query('update profiles set is_private=true,show_journey=false where id=$1', [id(11)]);
+    assert.equal((await bundle(11)).profile.is_private, false);
+    assert.equal((await bundle(11)).profile.show_journey, true);
+    assert.equal(await revision(), publicCoverRevision, 'Normalizing retired preferences leaves the cover revision intact');
+    assert.deepEqual((await db.query('select cover_thumbnail from projects where id=$1', [id(31)])).rows[0].cover_thumbnail, publicCover);
     await setRole('anon'); assert.equal((await db.query("select name from storage.objects where bucket_id='project-covers'")).rows.length, 3);
     await setRole('authenticated', 2);
     await assert.rejects(insertVariants(manifest('project-covers', 'd'.repeat(64))), /owned public project/);
     await setRole('service_role'); await persist(publicCover);
-    await assert.rejects(db.query("insert into storage.objects(bucket_id,name) values('project-covers',$1)", [`${id(12)}/${id(32)}/${'d'.repeat(64)}/200.webp`]), /owned public project/);
+    await assert.rejects(db.query("insert into storage.objects(bucket_id,name) values('project-covers',$1)", [`${id(11)}/${id(34)}/${'d'.repeat(64)}/200.webp`]), /owned public project/,
+      'Service-role uploads still reject a project inside a hidden Portal');
     await setRole('authenticated', 1);
     await db.query("delete from storage.objects where bucket_id='project-covers'");
     await persist(null); await db.query('update projects set is_hidden=true where id=$1', [id(31)]);
