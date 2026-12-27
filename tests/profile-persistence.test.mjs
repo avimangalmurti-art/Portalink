@@ -79,15 +79,24 @@ function fixture({ rpcResult = { data: null, error: { code: 'PGRST202', message:
   return {...exports,db,writes,rpcCalls,tableCalls,deny:()=>{denied=true;},fail:id=>{failId=id;},viewAs:id=>{viewer=id;}};
 }
 
-test('profile identity, links, avatar, privacy and branding survive a fresh service read',async()=>{
+test('profile identity, links, avatar, public visibility and branding survive a fresh service read',async()=>{
   const h=fixture();
   const appearance={accentColor:'#FF375F',systemGray:'gray4',mode:'auto'};
-  const saved=await h.profiles.updateProfile('owner',{name:' Saved name ',headline:' Saved bio ',location:' Saved city ',links:[{label:'Website',href:'https://example.test',iconName:'globe'}],socialLinks:{},isPrivate:true,publicAppearance:appearance,avatar:{}});
+  const saved=await h.profiles.updateProfile('owner',{name:' Saved name ',headline:' Saved bio ',location:' Saved city ',links:[{label:'Website',href:'https://example.test',iconName:'globe'}],socialLinks:{},isPrivate:false,showJourney:true,publicAppearance:appearance,avatar:{}});
   const reloaded=await h.profiles.getProfile('owner');
   assert.deepEqual(plain(saved),plain(reloaded));
   assert.equal(reloaded.name,'Saved name');assert.equal(reloaded.headline,'Saved bio');assert.equal(reloaded.location,'Saved city');
-  assert.equal(reloaded.isPrivate,true);assert.equal(reloaded.avatar,'/test-avatar.png');assert.equal(reloaded.links[0].href,'https://example.test');
+  assert.equal(reloaded.isPrivate,false);assert.equal(reloaded.showJourney,true);assert.equal(reloaded.avatar,'/test-avatar.png');assert.equal(reloaded.links[0].href,'https://example.test');
   assert.deepEqual(plain(reloaded.publicAppearance),appearance);
+});
+
+test('legacy callers cannot hide an account or its Timeline, and rejected updates write nothing', async () => {
+  for (const input of [{ isPrivate: true }, { showJourney: false }, { name: 'Must not save', isPrivate: true }]) {
+    const h = fixture(), original = plain(h.db.profiles);
+    await assert.rejects(h.profiles.updateProfile('owner', input), error => error.code === 'invalid_input' && /public/.test(error.message));
+    assert.deepEqual(plain(h.db.profiles), original);
+    assert.equal(h.writes.length, 0);
+  }
 });
 
 test('owners read their private Journey pair independently of the public pair', async () => {
@@ -130,7 +139,7 @@ test('other members and anonymous visitors never query private Journey pairs', a
     h.viewAs(viewer);
     h.db.profiles[0].then_now = { then: 'a', now: 'b' };
     h.db.profile_journey_pairs.push({ profile_id: 'owner', pair: { then: 'a', now: 'c' } });
-    assert.equal((await h.profiles.getProfile('owner')).thenNow, null);
+    assert.deepEqual(plain((await h.profiles.getProfile('owner')).thenNow), { then: 'a', now: 'b' });
     h.db.profiles[0].show_journey = true;
     assert.deepEqual(plain((await h.profiles.getProfile('owner')).thenNow), { then: 'a', now: 'b' });
     h.db.projects.find(project => project.id === 'b').is_hidden = true;

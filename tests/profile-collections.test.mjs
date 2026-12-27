@@ -291,7 +291,7 @@ function profileHarness(search = '', options = {}) {
     if (name.endsWith('/journey')) return journeyHelpers;
     if (name.endsWith('/useProfileVisibility')) return { useProfileVisibility: (profile) => ({ isPrivate: profile.isPrivate === true }) };
     if (name.endsWith('/useProfileModeration')) return { useProfileModeration: ({ enabled }) => ({ blocked: false, canBlock: enabled, canReport: enabled, dialog: null, openBlock() {}, openReport() {} }) };
-    if (name.endsWith('/useFollowRequests')) return { useFollowRequests: () => ({ count: 0, requests: [] }) };
+    if (name.endsWith('/useFollowRequests')) return { useFollowRequests: () => options.followRequests ?? ({ count: 0, requests: [] }) };
     if (name.endsWith('/useProfileConnections')) return { useProfileConnections: () => ({ items: [{ profileId: 'person', name: 'Person Name', avatar: '' }], counts: {}, loading: false, error: null, nextOffset: null }) };
     if (name.endsWith('/MobileContextActions')) return { MobileContextButton: 'MobileContextButton', useMobileScreenActions(model) { mobileActions = model; }, useMobileContextPress: model => { mobilePressModel = model; return {}; } };
     if (name.endsWith('/contextActions')) return contextActions;
@@ -360,15 +360,34 @@ test('mobile header keeps its Journey choice and About owns metrics when Portfol
   assert.equal(toggle(h.render()).props.view, 'portfolio');
 });
 
-test('profile Journey controls retain owner/public permissions, editor guard and WEB header placement', () => {
-  for (const [viewerRole, showJourney, allowed] of [['owner', false, true], ['member', true, true], ['member', false, false], ['guest', false, false]]) {
+test('profile Timeline is available to every viewer while owner actions, editor guard and WEB header placement remain scoped', () => {
+  const { JourneyToggle } = compile('../src/features/journey/JourneyToggle.tsx', name => name === 'react' ? React : {});
+  for (const viewerRole of ['owner', 'member', 'guest']) for (const showJourney of [false, true, undefined]) {
     const h = profileHarness('', { presentation: 'mobile', viewerRole, showJourney });
-    assert.equal(nodes(h.render()).find(node => node.type === 'JourneyToggle').props.showTimeline, allowed);
+    const tabs = () => nodes(JourneyToggle(nodes(h.render()).find(node => node.type === 'JourneyToggle').props)).filter(node => node.type === 'button');
+    assert.deepEqual(tabs().map(node => node.props.children), ['Catalogue', 'Portals', 'Timeline']);
     openProfileOptions(h);
-    assert.equal(nodes(h.render()).find(node => node.type === 'JourneyToggle').props.showTimeline, allowed);
+    tabs().find(node => node.props.children === 'Timeline').props.onClick();
+    const content = profileContent(h.render()).props.children;
+    assert.equal(content.type, React.Suspense);
+    assert.equal(content.props.children.props.profile, h.profile);
+    assert.equal(content.props.children.props.owner, viewerRole === 'owner');
+    if (viewerRole !== 'owner') assert.equal(content.props.children.props.onEdit, undefined);
+    assert.equal(tabs().find(node => node.props.children === 'Timeline').props['aria-pressed'], true);
+    tabs().find(node => node.props.children === 'Catalogue').props.onClick();
+    assert.notEqual(profileContent(h.render()).props.children.type, React.Suspense);
   }
-  const privateShare = profileHarness('', { presentation: 'mobile', viewerRole: 'owner', isSharedView: true, showJourney: false });
-  assert.equal(nodes(privateShare.render()).some(node => node.type === 'JourneyToggle'), false);
+  for (const presentation of ['mobile', 'web']) for (const viewerRole of ['owner', 'member', 'guest']) {
+    const shared = profileHarness('', { presentation, viewerRole, isSharedView: true, showJourney: false });
+    const toggle = nodes(shared.render()).find(node => node.type === 'JourneyToggle');
+    const tabs = nodes(JourneyToggle(toggle.props)).filter(node => node.type === 'button');
+    assert.deepEqual(tabs.map(node => node.props.children), ['Catalogue', 'Timeline']);
+    tabs[1].props.onClick();
+    const content = profileContent(shared.render()).props.children;
+    assert.equal(content.type, React.Suspense);
+    assert.equal(content.props.children.props.owner, false);
+    assert.equal(content.props.children.props.onEdit, undefined);
+  }
   const editing = profileHarness('', { presentation: 'mobile', editorProjectId: 'work' });
   assert.equal(nodes(editing.render()).find(node => node.type === 'JourneyToggle').props.disabled, true);
   const web = profileHarness('', { presentation: 'web' });
@@ -425,14 +444,20 @@ test('WEB identity navigation and Info-only counts retain their real destination
   }
 });
 
-test('WEB identity tabs keep Timeline permissions and the existing editor guard', () => {
+test('WEB identity tabs open Timeline for all viewer roles and retain the existing editor guard', () => {
   const { JourneyToggle } = compile('../src/features/journey/JourneyToggle.tsx', name => name === 'react' ? React : {});
-  for (const [viewerRole, showJourney, timelineAllowed] of [['owner', false, true], ['member', true, true], ['member', false, false], ['guest', false, false]]) {
-    const h = profileHarness('', { presentation: 'web', viewerRole, showJourney });
+  for (const viewerRole of ['owner', 'member', 'guest']) for (const showJourney of [false, true, undefined]) {
+    const h = profileHarness('', { presentation: 'web', viewerRole, showJourney, projects: reorderProjects });
     const toggle = nodes(h.render()).find(node => node.type === 'JourneyToggle');
-    assert.equal(toggle.props.showTimeline, timelineAllowed);
-    assert.deepEqual(nodes(JourneyToggle(toggle.props)).filter(node => node.type === 'button').map(node => node.props.children),
-      timelineAllowed ? ['Catalogue', 'Timeline'] : ['Catalogue']);
+    const tabs = nodes(JourneyToggle(toggle.props)).filter(node => node.type === 'button');
+    assert.deepEqual(tabs.map(node => node.props.children), ['Catalogue', 'Timeline']);
+    tabs[1].props.onClick();
+    const content = profileContent(h.render()).props.children;
+    assert.equal(content.type, React.Suspense);
+    assert.equal(content.props.children.props.owner, viewerRole === 'owner');
+    assert.equal(nodes(h.render()).find(node => node.type === 'JourneyToggle').props.view, 'journey');
+    tabs[0].props.onClick();
+    assert.ok(wall(h.render()));
   }
   const editing = profileHarness('', { presentation: 'web', editorProjectId: 'work' });
   const toggle = nodes(editing.render()).find(node => node.type === 'JourneyToggle');
@@ -602,8 +627,8 @@ test('mobile Portals header action floats the supplied chooser above the wall an
       }
       tree = h.render();
       const tabs = renderedTabs(tree);
-      assert.deepEqual(tabs.map(node => node.props.children), h.isOwner ? ['Catalogue', 'Portals', 'Timeline'] : ['Catalogue', 'Portals']);
-      if (h.isOwner && reopen) tabs[2].props.onClick();
+      assert.deepEqual(tabs.map(node => node.props.children), ['Catalogue', 'Portals', 'Timeline']);
+      if (reopen) tabs[2].props.onClick();
       const before = renderedTabs(h.render());
       const selectedBefore = before.find(node => node.props['aria-pressed']).props.children;
       assert.equal(before[1].props['aria-expanded'], false);
@@ -1053,7 +1078,7 @@ test('mobile other-creator profiles expose inline context actions while preservi
   let webBacks = 0;
   const web = profileHarness('', { presentation: 'web', viewerRole: 'visitor', props: { onBack: () => webBacks++ } });
   const webTree = web.render();
-  const header = nodes(webTree).find(node => node.type === DesktopProfileHeader);
+  const header = nodes(webTree).find(node => node.props?.['data-web-profile-visitor'] !== undefined);
   const back = nodes(header).find(node => node.props?.['aria-label'] === 'Back to previous screen');
   assert.ok(back); back.props.onClick(); assert.equal(webBacks, 1);
   assert.equal(nodes(webTree).some(node => node.props?.['aria-label'] === 'Profile options'), false);
@@ -1062,7 +1087,8 @@ test('mobile other-creator profiles expose inline context actions while preservi
   const webActions = nodes(webTree).filter(node => node.props?.['data-profile-visitor-actions'] !== undefined);
   assert.equal(webActions.length, 1);
   const webTools = nodes(webTree).find(node => node.props?.id === 'profile-navigation-tools');
-  assert.equal(nodes(webTools).filter(node => node.props?.['data-profile-visitor-actions'] !== undefined).length, 1, 'WEB keeps its relationship controls in the existing toolbar.');
+  assert.equal(nodes(webTools).filter(node => node.props?.['data-profile-visitor-actions'] !== undefined).length, 0, 'WEB relationship controls have moved out of the lower toolbar.');
+  assert.equal(nodes(header).filter(node => node.props?.['data-profile-visitor-actions'] !== undefined).length, 1, 'The identity header owns the single top-right relationship group.');
   assert.equal(nodes(webTree).some(node => node.props?.className === 'mobile-profile-summary'), false);
 });
 
@@ -1083,7 +1109,7 @@ test('profile relationship controls retain confirmed, pending, unavailable and r
       onToggle: () => calls.push('toggle'), onRetry: () => calls.push('retry'), ...fixture.state };
     const h = profileHarness('', { presentation, viewerRole: 'visitor', isPrivate: fixture.isPrivate, props: { follow } });
     const tree = h.render();
-    const row = nodes(tree).find(node => presentation === 'mobile' ? node.props?.className === 'mobile-profile-relationship-row' : node.props?.id === 'profile-navigation-tools');
+    const row = nodes(tree).find(node => presentation === 'mobile' ? node.props?.className === 'mobile-profile-relationship-row' : node.props?.['data-web-profile-visitor'] !== undefined);
     const actions = nodes(row).filter(node => node.props?.['data-profile-visitor-actions'] !== undefined);
     assert.equal(actions.length, 1);
     assert.equal(nodes(tree).filter(node => node.type === 'CreatorSaveButton').length, 1, 'Follow availability never duplicates or removes bookmark access.');
@@ -1106,6 +1132,49 @@ test('profile relationship controls retain confirmed, pending, unavailable and r
       assert.equal(retry.props.onClick, follow.onRetry); retry.props.onClick();
       assert.deepEqual(calls, ['toggle', 'retry']);
     }
+  }
+});
+
+test('public owners can still manage historical follow requests while other viewers and shared catalogues cannot', () => {
+  for (const presentation of ['web', 'mobile']) for (const [viewerRole, isSharedView] of [['owner', false], ['member', false], ['guest', false], ['owner', true]]) {
+    const calls = [];
+    const followRequests = {
+      count: 1, requests: [{ profileId: 'requester', name: 'Existing requester', handle: '@existing', initials: 'ER', avatar: '' }],
+      pendingProfileId: null, actionError: null,
+      approve: id => calls.push(['approve', id]), decline: id => calls.push(['decline', id]),
+    };
+    const h = profileHarness('', { presentation, viewerRole, isSharedView, isPrivate: false, followRequests });
+    const requestControl = tree => nodes(tree).find(node => node.props?.['data-follow-requests-control'] !== undefined);
+    let tree = h.render();
+    const control = requestControl(tree);
+    if (viewerRole !== 'owner' || isSharedView) {
+      assert.equal(control, undefined);
+      assert.equal(nodes(tree).some(node => node.props?.['aria-label'] === 'Follow requests'), false);
+      assert.deepEqual(calls, []);
+      continue;
+    }
+    assert.ok(control, `${presentation} public owner retains the existing pending inbox`);
+    assert.equal(control.props['aria-label'], '1 pending follow request');
+    control.props.onClick();
+    tree = h.render();
+    const dialog = nodes(tree).find(node => node.props?.role === 'dialog' && node.props['aria-label'] === 'Follow requests');
+    assert.ok(dialog);
+    const decisions = nodes(dialog).filter(node => node.type === 'button');
+    assert.deepEqual(decisions.map(node => node.props['aria-label']), ["Approve Existing requester's follow request", "Decline Existing requester's follow request"]);
+    assert.ok(decisions.every(node => node.props.disabled === false));
+    decisions[0].props.onClick(); decisions[1].props.onClick();
+    assert.deepEqual(calls, [['approve', 'requester'], ['decline', 'requester']]);
+    followRequests.pendingProfileId = 'requester';
+    assert.ok(nodes(h.render()).filter(node => node.type === 'button' && /^(Approve|Decline) /.test(node.props['aria-label'] ?? '')).every(node => node.props.disabled));
+    followRequests.pendingProfileId = null;
+    followRequests.actionError = 'Could not decide this request.';
+    assert.equal(nodes(h.render()).find(node => node.props?.role === 'alert').props.children, followRequests.actionError);
+    let prevented = false;
+    dialog.props.onKeyDown({ key: 'Escape', preventDefault() { prevented = true; } });
+    assert.equal(prevented, true);
+    assert.equal(nodes(h.render()).some(node => node.props?.role === 'dialog' && node.props['aria-label'] === 'Follow requests'), false);
+    followRequests.count = 0; followRequests.requests = [];
+    assert.equal(requestControl(h.render()), undefined, 'Only a confirmed non-empty inbox adds the legacy request shortcut');
   }
 });
 
@@ -1825,6 +1894,30 @@ test('visitor profile Back returns to search or the selected connections list on
   const owner = profileHarness('fromConnections=source&connectionList=following', { presentation: 'web' });
   assert.ok(nodes(owner.render()).some(node => node.props['aria-label'] === 'Profile options'));
   assert.equal(nodes(owner.render()).some(node => node.props['aria-label'] === 'Back to previous screen'), false);
+});
+
+test('WEB visitor Back transfers to the compact leading slot while one bookmark remains in its identity-header parent', () => {
+  for (const viewerRole of ['visitor','guest']) {
+    const calls=[];
+    const h=profileHarness('',{presentation:'web',viewerRole,props:{onBack:()=>calls.push('back'),onSignInRequest:()=>calls.push('sign-in')}});
+    for (const isCompact of [false,true,false,true]) {
+      let tree=h.render();
+      nodes(tree).find(node=>node.type===DesktopProfileHeader).props.onCompactChange(isCompact);
+      tree=h.render();
+      const all=nodes(tree), identity=all.find(node=>node.props?.['data-web-profile-visitor']!==undefined);
+      const sticky=all.find(node=>node.type===DesktopProfileHeader);
+      const back=all.filter(node=>node.props?.['aria-label']==='Back to previous screen');
+      assert.equal(back.length,1);
+      assert.equal(nodes(identity).some(node=>node.props?.['data-web-profile-back']!==undefined),!isCompact);
+      assert.equal(Boolean(sticky.props.leadingActions),isCompact);
+      assert.equal(sticky.props.actions,undefined,'Visitor Back never occupies the compact trailing slot');
+      assert.equal(all.filter(node=>node.type==='CreatorSaveButton').length,1);
+      assert.equal(nodes(identity).filter(node=>node.type==='CreatorSaveButton').length,1,'Scroll does not move the stateful bookmark into another parent');
+      assert.equal(all.filter(node=>node.props?.['data-profile-visitor-actions']!==undefined).length,1);
+      back[0].props.onClick();
+    }
+    assert.deepEqual(calls,['back','back','back','back']);
+  }
 });
 
 test('confirmed mutuals can list both connection directions',async()=>{

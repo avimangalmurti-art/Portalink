@@ -58,8 +58,8 @@ test('MOBILE audience selection renders only the common inline figure without cl
   assert.deepEqual(rendered.flatMap(node => React.Children.toArray(node.props.children).filter(child => typeof child === 'string')), []);
 });
 
-test('personOnly never changes the WEB or default MOBILE shared/account loading artwork', () => {
-  for (const options of [{ presentation: 'web', personOnly: true }, { presentation: 'web' }, { presentation: 'mobile' }]) {
+test('default WEB and MOBILE shared/account loading keep their Hello World artwork', () => {
+  for (const options of [{ presentation: 'web' }, { presentation: 'mobile' }]) {
     const tree = StartupArtwork(options), images = nodes(tree).filter(node => node.type === 'img');
     assert.equal(tree.props['data-mobile-startup-pending'], undefined);
     assert.equal(images.length, 2);
@@ -71,7 +71,7 @@ test('personOnly never changes the WEB or default MOBILE shared/account loading 
   }
 });
 
-test('only the MOBILE personOnly stage uses the approved visible-person centering adjustment', () => {
+test('the MOBILE personOnly centering and its scope remain unchanged', () => {
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   const rule = html.match(/\.portalink-startup-poster\[data-mobile-startup-pending\] > \.portalink-startup-artwork\s*\{([^}]*)\}/);
   assert.ok(rule, 'The adjustment belongs to the unbranded MOBILE loading stage');
@@ -84,4 +84,27 @@ test('only the MOBILE personOnly stage uses the approved visible-person centerin
     assert.equal(StartupArtwork(options).props['data-mobile-startup-pending'], undefined,
       'Generic HQ/account/public and WEB artwork must not match the figure-only centering rule');
   }
+});
+
+
+test('WEB session selection uses the same text-free inline figure without entering MOBILE styling or starting a clock', () => {
+  const tree = StartupArtwork({ presentation: 'web', personOnly: true });
+  assert.equal(tree.props['data-presentation'], 'web');
+  assert.equal(tree.props['data-web-startup-pending'], '');
+  assert.equal(tree.props['data-mobile-startup-pending'], undefined);
+  assert.equal(tree.props.role, 'status');
+  assert.equal(tree.props['aria-label'], 'Portalink is loading');
+  const rendered = nodes(tree), images = rendered.filter(node => node.type === 'img');
+  assert.equal(images.length, 2);
+  for (const theme of ['light', 'dark']) {
+    const image = images.find(node => node.props['data-mobile-startup-theme'] === theme);
+    assert.ok(image);
+    assert.ok(image.props.src === mobilePoster.MOBILE_STARTUP_POSTER[theme]);
+    assert.equal(image.props.width, mobilePoster.MOBILE_STARTUP_POSTER_WIDTH);
+    assert.equal(image.props.height, mobilePoster.MOBILE_STARTUP_POSTER_HEIGHT);
+    assert.equal(image.props.decoding, 'sync');
+    assert.equal(image.props['data-startup-theme'], undefined);
+  }
+  assert.equal(rendered.some(node => ['h1', 'video', 'audio', 'button', 'input'].includes(node.type)), false);
+  assert.deepEqual(rendered.flatMap(node => React.Children.toArray(node.props.children).filter(child => typeof child === 'string')), []);
 });

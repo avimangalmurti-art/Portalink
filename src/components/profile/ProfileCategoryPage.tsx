@@ -9,7 +9,6 @@ import { AlertCircleIcon, ChevronLeftIcon, FilePlusIcon, FolderPlusIcon, Grid2X2
 // Canonical domain models, not the seed module's parallel copies.
 import type { Profile, PortfolioCategory as ProfileCategory, Project } from '../../types/domain';
 import { ProjectIndexList } from './ProjectIndexList';
-import { CreatorAvatar } from './CreatorAvatar';
 import { MobilePortalProjectToolbar, type MobileProjectSort } from './MobilePortalProjectToolbar';
 import { PortalChildren } from './PortalChildren';
 import { NewCategoryDialog } from './NewCategoryDialog';
@@ -23,8 +22,8 @@ import { getTypefaceStack } from '../../data/typefaces';
 import { useElementSize } from '../../hooks/useElementSize';
 import { allocateProjectPanels, projectPanelGeometry, type ProjectPanel } from '../../utils/projectPanelLayout';
 import { ProjectMediaViewer } from '../media/ProjectMediaViewer';
-import { presentationSupportsPages, projectPresentationPageCount } from '../../features/projects/projectPresentationPages';
-import { ProjectPagesPerRowControl } from '../media/ProjectPagesPerRowControl';
+import { DesktopProjectPageBar } from '../media/DesktopProjectPageBar';
+import { projectPresentationPageCount } from '../../features/projects/projectPresentationPages';
 import { MobileProjectIndexPortal } from '../media/MobileProjectIndexPortal';
 import { resolveProjectAttachments } from '../../features/media/projectAttachments';
 import { canAuthor, type ViewerRole } from '../../types/viewer';
@@ -103,7 +102,6 @@ export function ProfileCategoryPage({
   readerLoading = false,
   onBack,
   onBackToPortals,
-  onOpenOwnerProfile,
   onMobileIndexOpenChange,
   onSelectProject: selectProject,
   onCreateProject,
@@ -165,13 +163,13 @@ export function ProfileCategoryPage({
   const openPanel = useCallback((panel: ProjectPanel) => {
     setLastOpened(panel);
     const minimum = panel === 'index' ? 220 : sharedReadOnly ? 240 : 304;
-    setCompactPanel(workspace.width < projectPanelGeometry.workMinimum + projectPanelGeometry.rail + minimum ? panel : null);
-  }, [workspace.width, sharedReadOnly]);
+    setCompactPanel(workspace.width < projectPanelGeometry.workMinimum + (isMobile ? projectPanelGeometry.rail : 64) + minimum ? panel : null);
+  }, [workspace.width, sharedReadOnly, isMobile]);
   useEffect(() => {
     if (!compactPanel) return;
     const minimum = compactPanel === 'index' ? 220 : sharedReadOnly ? 240 : 304;
-    if (workspace.width >= projectPanelGeometry.workMinimum + projectPanelGeometry.rail + minimum) setCompactPanel(null);
-  }, [compactPanel, workspace.width, sharedReadOnly]);
+    if (workspace.width >= projectPanelGeometry.workMinimum + (isMobile ? projectPanelGeometry.rail : 64) + minimum) setCompactPanel(null);
+  }, [compactPanel, workspace.width, sharedReadOnly, isMobile]);
   const [query, setQuery] = useState('');
   // WEB search stays intact, but cannot invisibly filter the mobile popup.
   const indexQuery = isMobile ? '' : query;
@@ -461,7 +459,7 @@ export function ProfileCategoryPage({
     indexOpen: mobilePanel === 'index', responseOpen: mobilePanel === 'response', singlePanel: null,
   } : allocateProjectPanels(workspace.width, !preferredIndexCollapsed, responseWanted,
     projectIndexWidth.preferredWidth, responseRailWidth.preferredWidth, sharedReadOnly ? 240 : 304,
-    lastOpened, compactPanel, Boolean(activeProject), mobileIndexOnly);
+    lastOpened, compactPanel, Boolean(activeProject), mobileIndexOnly, isMobile ? 52 : 64);
   const isIndexCollapsed = !panelLayout.indexOpen;
   useEffect(() => {
     onMobileIndexOpenChange?.(mobileProjectView && !isIndexCollapsed);
@@ -514,69 +512,40 @@ export function ProfileCategoryPage({
   /> : undefined;
   const returnToSource = isMobile ? onReturnToDiscovery : onReturnToTimeline ?? onReturnToDiscovery;
   const returnToSourceLabel = !isMobile && onReturnToTimeline ? 'Back to Timeline' : 'Back to home';
-  const showPageLayoutSlider = !sharedReadOnly && activeProject !== null && !isReaderLoading && presentationSupportsPages(activeAttachments);
   const projectIndexPanel = <div ref={projectIndexRef} data-resizable-panel="" data-project-index-panel="" data-mobile-profile-popup={mobileIndexOnly ? '' : undefined} data-collapsed={isIndexCollapsed} data-shared-navigation-panel={sharedReadOnly ? '' : undefined} style={{ width: `${panelLayout.indexWidth}px`, display: panelLayout.indexWidth === 0 ? 'none' : undefined }} className={`ps-panel relative flex h-full shrink-0 flex-col border-r border-[var(--hairline)] bg-transparent ${isMobile ? 'transition-[width] duration-[var(--m-base)] ease-[var(--m-enter)]' : ''} ${isIndexCollapsed ? 'w-[52px]' : ''}`}>
         {mobileIndexOnly && <button type="button" data-ui-control="icon" data-control-size="md" data-control-variant="secondary" className="mobile-profile-popup-close" aria-label="Close portal" onClick={onBack}><InterfaceIcon icon={XIcon} size="lg" weight="semibold" /></button>}
-        {/* A collapsed document rail keeps its expander in the global header.
-           The open rail puts its complete toolbar there instead of reserving an
-           empty, darker band above the controls. */}
-        {returnToSource && isIndexCollapsed ? <div data-shared-navigation-header={sharedReadOnly ? '' : undefined} className="global-control-header shrink-0 justify-center px-1.5">
+        {!isMobile ? <>
+          <header data-project-control-header="" data-shared-navigation-header={sharedReadOnly ? '' : undefined} className="ps-panel-toolbar global-control-header shrink-0">
+            <div data-project-index-toolbar="" className={`side-panel-control-row h-full min-w-0 flex-1 ${isIndexCollapsed ? 'justify-center' : 'side-panel-content-inset'}`}>
+              <button data-project-list-back="" type="button" data-ui-control="icon" data-control-size="md" data-control-variant="ghost" className="side-panel-header-control side-panel-header-icon" onClick={returnToSource ?? onBackToPortals} aria-label={returnToSource ? returnToSourceLabel : sharedReadOnly ? 'Back to profile' : 'Back to portals'} title={returnToSource ? returnToSourceLabel : sharedReadOnly ? 'Back to profile' : 'Back to portals'}>
+                <InterfaceIcon icon={ChevronLeftIcon} weight="medium" mirroredInRtl />
+              </button>
+              {!isIndexCollapsed && <><h2 className="min-w-0 flex-1 truncate text-[17px] font-semibold">{category.label}</h2>
+                <button data-project-index-toggle="" data-project-panel-toggle="" data-structural-toggle="" type="button" data-ui-control="icon" data-control-size="md" data-control-variant="ghost" className="side-panel-header-control side-panel-header-icon" onClick={() => onIndexCollapsedChange(true)} aria-label="Collapse project list" title="Collapse project list" aria-expanded={true}><InterfaceIcon icon={PanelLeftCloseIcon} weight="medium" mirroredInRtl /></button></>}
+            </div>
+          </header>
+          {isIndexCollapsed && <div data-project-list-expand="" className="flex shrink-0 items-center justify-center">
+            <button data-project-index-toggle="" data-project-panel-toggle="" data-structural-toggle="" type="button" data-ui-control="icon" data-control-size="md" data-control-variant="ghost" className="side-panel-header-control side-panel-header-icon" onClick={() => onIndexCollapsedChange(false)} aria-label="Expand project list" title="Expand project list" aria-expanded={false}><InterfaceIcon icon={PanelLeftOpenIcon} weight="medium" mirroredInRtl /></button>
+          </div>}
+        </> : <>
+          {returnToSource && isIndexCollapsed ? <div data-shared-navigation-header={sharedReadOnly ? '' : undefined} className="global-control-header shrink-0 justify-center px-1.5">
             <button data-project-index-toggle="" data-structural-toggle="" data-borderless-control="" type="button" onClick={() => onIndexCollapsedChange(false)} aria-label="Expand document list" aria-expanded={false} className="side-panel-header-control side-panel-header-icon flex shrink-0 items-center justify-center rounded-[8px] bg-transparent text-[var(--text-secondary)] transition-colors duration-[var(--m-fast)] hover:bg-transparent hover:text-[var(--control-hover-text)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] active:bg-transparent">
               <PanelLeftOpenIcon className="h-[18px] w-[18px]" aria-hidden="true" />
             </button>
           </div> : null}
-        {/* This leaves the reader for the surface the project came from. */}
-        {returnToSource && !mobileProjectView && <ScreenBack><div data-project-index-back="" className={`flex shrink-0 items-center pt-2 ${isIndexCollapsed ? 'justify-center px-1.5' : 'side-panel-content-inset'}`}>
+          {returnToSource && !mobileProjectView && <ScreenBack><div data-project-index-back="" className={`flex shrink-0 items-center pt-2 ${isIndexCollapsed ? 'justify-center px-1.5' : 'side-panel-content-inset'}`}>
             <button data-ui-shape={isIndexCollapsed ? "icon" : "action"} data-control-size={isIndexCollapsed ? "sm" : "md"} type="button" onClick={returnToSource} aria-label={returnToSourceLabel} title={returnToSourceLabel} className={`side-panel-primary-control flex items-center text-[13px] font-semibold text-[var(--text-secondary)] transition-colors duration-[var(--m-fast)] hover:bg-[var(--control-hover-surface)] hover:text-[var(--control-hover-text)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${isIndexCollapsed ? 'w-10 justify-center' : 'gap-1.5 pl-1.5 pr-2.5'}`}>
               <InterfaceIcon icon={ChevronLeftIcon} weight="medium" mirroredInRtl />
               {!isIndexCollapsed && returnToSourceLabel}
             </button>
           </div></ScreenBack>}
-
-        {isIndexCollapsed ? !returnToSource && <div data-shared-navigation-header={sharedReadOnly ? '' : undefined} className="global-control-header shrink-0 justify-center px-1.5">
+          {isIndexCollapsed ? !returnToSource && <div data-shared-navigation-header={sharedReadOnly ? '' : undefined} className="global-control-header shrink-0 justify-center px-1.5">
             <button data-project-index-toggle="" data-structural-toggle="" data-borderless-control="" type="button" onClick={() => onIndexCollapsedChange(false)} aria-label="Expand document list" aria-expanded={false} className="side-panel-header-control side-panel-header-icon flex shrink-0 items-center justify-center rounded-[8px] bg-transparent text-[var(--text-secondary)] transition-colors duration-[var(--m-fast)] hover:bg-transparent hover:text-[var(--control-hover-text)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] active:bg-transparent">
               <PanelLeftOpenIcon className="h-[18px] w-[18px]" aria-hidden="true" />
             </button>
-          </div> : isMobile ? <MobilePortalProjectToolbar category={category} onBack={onBackToPortals} backLabel={portalBackLabel} onCreate={showsOwnerTools ? createAction : undefined} createChoices={Boolean(authoring)} createExpanded={createMenuOpen} sharedReadOnly={sharedReadOnly} browsingControls
-            layout={mobileLayout} onLayout={setMobileLayout} sort={mobileSort} onSort={setMobileSort} publicProfileId={canShareCategory ? profile.id : undefined} /> : <header data-shared-navigation-header={sharedReadOnly ? '' : undefined} className="ps-panel-toolbar global-control-header order-first shrink-0">
-            {mobileProjectView && <div className="mobile-portal-projects-back side-panel-control-row side-panel-content-inset">
-              <button data-ui-shape="icon" data-control-size="sm" type="button" onClick={onBackToPortals} aria-label={sharedReadOnly ? 'Back to profile' : 'Back to portals'} title={sharedReadOnly ? 'Back to profile' : 'Back to portals'} className="side-panel-header-control side-panel-header-icon flex shrink-0 items-center justify-center rounded-[8px] text-[var(--text-secondary)] hover:bg-[var(--control-hover-surface)] hover:text-[var(--control-hover-text)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]">
-                <InterfaceIcon icon={ChevronLeftIcon} weight="medium" mirroredInRtl />
-              </button>
-              <h2 className="min-w-0 flex-1 truncate text-[17px] font-semibold">{category.label}</h2>
-            </div>}
-            <div data-project-index-toolbar="" data-viewer-page-layout={!sharedReadOnly && !showsOwnerTools ? '' : undefined} data-shared-navigation-row={sharedReadOnly ? '' : undefined} className="side-panel-control-row side-panel-content-inset h-full min-w-0 flex-1">
-              {mobileIndexOnly ? <>
-                <button data-ui-shape="icon" data-control-size="sm" type="button" onClick={onBackToPortals} aria-label={sharedReadOnly ? 'Back to profile' : 'Back to portals'} title={sharedReadOnly ? 'Back to profile' : 'Back to portals'} className="side-panel-header-control side-panel-header-icon flex shrink-0 items-center justify-center rounded-[8px] text-[var(--text-secondary)] transition-colors duration-[var(--m-fast)] hover:bg-[var(--control-hover-surface)] hover:text-[var(--control-hover-text)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">
-                  <InterfaceIcon icon={ChevronLeftIcon} weight="medium" mirroredInRtl />
-                </button>
-                <h1 className="min-w-0 flex-1 truncate text-[17px] font-semibold">{category.label}</h1>
-              </> : <button data-project-index-toggle="" data-structural-toggle="" data-borderless-control="" type="button" onClick={() => onIndexCollapsedChange(true)} aria-label="Collapse document list" aria-expanded={true} className="side-panel-header-control side-panel-header-icon flex shrink-0 items-center justify-center rounded-[8px] bg-transparent text-[var(--text-secondary)] transition-colors duration-[var(--m-fast)] hover:bg-transparent hover:text-[var(--control-hover-text)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] active:bg-transparent">
-                {mobileProjectView ? <InterfaceIcon icon={PanelLeftCloseIcon} weight="medium" mirroredInRtl /> : <PanelLeftCloseIcon className="h-[18px] w-[18px]" aria-hidden="true" />}
-              </button>}
-              {!mobileIndexOnly && (isMobile || !showPageLayoutSlider) && <span aria-hidden="true" className="min-w-0 flex-1" />}
-              {showPageLayoutSlider && <ProjectPagesPerRowControl value={pageLayoutDraft}
-                onChange={setPageLayoutDraft} onCommit={showsOwnerTools ? commitPageLayout : undefined}
-                saving={showsOwnerTools && typography.savingProjectId === activeProject?.id} />}
-              {sharedReadOnly && activePageCount !== null && activePageCount > 1 && <button data-shared-viewer-control="overview" data-borderless-control="" type="button" onClick={togglePageView} aria-label={isPageFocused ? 'Open page overview' : 'Return to selected page'} className="side-panel-header-control side-panel-header-icon flex shrink-0 items-center justify-center rounded-[8px] bg-transparent text-[var(--text-secondary)] transition-colors duration-[var(--m-fast)] hover:bg-transparent hover:text-[var(--text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] active:bg-transparent">
-                  <InterfaceIcon icon={isPageFocused ? Grid2X2Icon : SquareIcon} weight="medium" />
-                </button>}
-              {sharedReadOnly && <button data-shared-viewer-control="fullscreen" data-borderless-control="" type="button" onClick={() => void toggleProjectFullscreen()} aria-label={isProjectFullscreen ? 'Exit fullscreen presentation' : 'Open fullscreen presentation'} aria-pressed={isProjectFullscreen} className="side-panel-header-control side-panel-header-icon flex shrink-0 items-center justify-center rounded-[8px] bg-transparent text-[var(--text-secondary)] transition-colors duration-[var(--m-fast)] hover:bg-transparent hover:text-[var(--text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] active:bg-transparent">
-                  <InterfaceIcon icon={isProjectFullscreen ? Minimize2Icon : Maximize2Icon} weight="medium" />
-                </button>}
-              {!isMobile && !showsOwnerTools && onOpenOwnerProfile && <button data-project-owner-profile="" data-ui-shape="icon" data-control-size="sm" type="button"
-                onClick={onOpenOwnerProfile} aria-label={`Open ${profile.name}'s profile`} title={`Open ${profile.name}'s profile`}
-                className="side-panel-header-control side-panel-header-icon flex shrink-0 items-center justify-center rounded-[8px] text-[var(--text-secondary)] transition-colors duration-[var(--m-fast)] hover:bg-[var(--control-hover-surface)] hover:text-[var(--control-hover-text)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">
-                  <CreatorAvatar name={profile.name} avatar={profile.avatar} className="h-7 w-7" />
-                </button>}
-              {showsOwnerTools && createAction && <button ref={createTriggerRef} data-ui-shape="icon" data-control-size="sm" type="button"
-                onClick={desktopCreateMenuOpen ? closePortalCreateMenu : createAction} onKeyDown={authoring ? createMenuFocus.onTriggerKeyDown : undefined}
-                aria-label={authoring ? `Add to ${category.label}` : `Add a new project to ${category.label}`} title={authoring ? `Add to ${category.label}` : 'New project'}
-                aria-haspopup={authoring ? 'menu' : undefined} aria-controls={desktopCreateMenuOpen ? createMenuId : undefined} aria-expanded={authoring ? desktopCreateMenuOpen : undefined} className="side-panel-header-control side-panel-header-icon flex shrink-0 items-center justify-center rounded-[8px] text-[var(--text-secondary)] transition-colors duration-[var(--m-fast)] hover:bg-[var(--control-hover-surface)] hover:text-[var(--control-hover-text)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">
-                  <InterfaceIcon icon={authoring ? PlusIcon : FilePlusIcon} size="lg" />
-                </button>}
-            </div>
-          </header>}
+          </div> : <MobilePortalProjectToolbar category={category} onBack={onBackToPortals} backLabel={portalBackLabel} onCreate={showsOwnerTools ? createAction : undefined} createChoices={Boolean(authoring)} createExpanded={createMenuOpen} sharedReadOnly={sharedReadOnly} browsingControls
+            layout={mobileLayout} onLayout={setMobileLayout} sort={mobileSort} onSort={setMobileSort} publicProfileId={canShareCategory ? profile.id : undefined} />}
+        </>}
 
         {/* The notice surface is gone with the controls that fed it: every owner
            action here now reports its own real outcome. */}
@@ -649,6 +618,18 @@ export function ProfileCategoryPage({
                 <InterfaceIcon icon={SearchIcon} size="sm" weight="medium" className="text-[var(--text-tertiary)]" />
                 <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search projects" aria-label={`Search projects in ${category.label}`} className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[13px] leading-none text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:outline-none" />
               </div>
+              {sharedReadOnly && activePageCount !== null && activePageCount > 1 && <button data-shared-viewer-control="overview" data-borderless-control="" type="button" onClick={togglePageView} aria-label={isPageFocused ? 'Open page overview' : 'Return to selected page'} className="side-panel-header-control side-panel-header-icon flex shrink-0 items-center justify-center rounded-[8px] bg-transparent text-[var(--text-secondary)] transition-colors duration-[var(--m-fast)] hover:bg-transparent hover:text-[var(--text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] active:bg-transparent">
+                  <InterfaceIcon icon={isPageFocused ? Grid2X2Icon : SquareIcon} weight="medium" />
+                </button>}
+              {sharedReadOnly && <button data-shared-viewer-control="fullscreen" data-borderless-control="" type="button" onClick={() => void toggleProjectFullscreen()} aria-label={isProjectFullscreen ? 'Exit fullscreen presentation' : 'Open fullscreen presentation'} aria-pressed={isProjectFullscreen} className="side-panel-header-control side-panel-header-icon flex shrink-0 items-center justify-center rounded-[8px] bg-transparent text-[var(--text-secondary)] transition-colors duration-[var(--m-fast)] hover:bg-transparent hover:text-[var(--text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] active:bg-transparent">
+                  <InterfaceIcon icon={isProjectFullscreen ? Minimize2Icon : Maximize2Icon} weight="medium" />
+                </button>}
+              {showsOwnerTools && createAction && <button ref={createTriggerRef} data-ui-shape="icon" data-control-size="sm" type="button"
+                onClick={desktopCreateMenuOpen ? closePortalCreateMenu : createAction} onKeyDown={authoring ? createMenuFocus.onTriggerKeyDown : undefined}
+                aria-label={authoring ? `Add to ${category.label}` : `Add a new project to ${category.label}`} title={authoring ? `Add to ${category.label}` : 'New project'}
+                aria-haspopup={authoring ? 'menu' : undefined} aria-controls={desktopCreateMenuOpen ? createMenuId : undefined} aria-expanded={authoring ? desktopCreateMenuOpen : undefined} className="side-panel-header-control side-panel-header-icon flex shrink-0 items-center justify-center rounded-[8px] text-[var(--text-secondary)] transition-colors duration-[var(--m-fast)] hover:bg-[var(--control-hover-surface)] hover:text-[var(--control-hover-text)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">
+                  <InterfaceIcon icon={authoring ? PlusIcon : FilePlusIcon} size="lg" />
+                </button>}
               {canShareCategory && <PortalLinkCopyButton key={`${profile.id}:${category.id}`} profileId={profile.id} categoryId={category.id} compact />}
             </div>
           </div>}
@@ -708,8 +689,11 @@ export function ProfileCategoryPage({
           management.deletion.cancel();
           onSelectProject(null);
         }} />}
-      {isReaderLoading ? <section data-project-reader-loading="" style={{ display: panelLayout.singlePanel === 'index' ? 'none' : undefined }} className="flex min-w-0 flex-1 items-center justify-center bg-transparent px-4" role="status" aria-live="polite" aria-label="Loading project">
-        <span className="premium-media-loading-mark" aria-hidden="true" />
+      {isReaderLoading ? <section data-project-reader-loading="" style={{ display: panelLayout.singlePanel === 'index' ? 'none' : undefined }} className={`flex min-w-0 flex-1 bg-transparent ${isMobile ? 'items-center justify-center px-4' : 'flex-col'}`} role="status" aria-live="polite" aria-label="Loading project">
+        {!isMobile && activeProject && <DesktopProjectPageBar title={activeProject.title}
+          counter={activePageCount ? <span data-desktop-project-page-count="" aria-label={`${activePageCount} pages`}>— / {activePageCount}</span> : undefined}
+          density={{ value: pageLayoutDraft, onChange: setPageLayoutDraft }} />}
+        {isMobile ? <span className="premium-media-loading-mark" aria-hidden="true" /> : <div className="flex min-h-0 flex-1 items-center justify-center"><span className="premium-media-loading-mark" aria-hidden="true" /></div>}
       </section> : !mobileIndexOnly && !showsOwnerTools && (arrangement.isLoading || arrangement.loadError) ? <section className="flex min-w-0 flex-1 items-center justify-center px-4" aria-label="Loading project">
         {arrangement.isLoading ? (isMobile ? <ProjectOpeningLoader /> : <LoadingState label="Loading projects…" />) : <RouteError kind="network" creatorHandle={profile.handle} onBack={onBack} onHome={() => window.location.assign('/')} onCreator={() => window.location.assign(`${sharedReadOnly ? '/share' : '/p'}/${encodeURIComponent(profile.id)}`)} />}
       </section> : activeProject ? <section style={{ display: panelLayout.singlePanel === 'index' ? 'none' : undefined }} className="flex min-w-0 flex-1 flex-col overflow-hidden bg-transparent" aria-label={`${activeProject.title} files`}>
@@ -718,7 +702,7 @@ export function ProfileCategoryPage({
           {/* Closing clears the selection, which the entry rule immediately
            resolves back to the portal's first project — the main area always
            shows work, and the index is what changes which. */}
-          <ProjectMediaViewer creator={profile} videoSequence={mobileProjectView ? { scope: `${sharedReadOnly ? 'shared' : 'workspace'}:${profile.id}:${category.id}`, entries: portalVideos, onSelectProject: id => onSelectProject(id, true) } : undefined} mobileNavigation={mobileProjectView ? { index: projectIndexPanel, isIndexOpen: !isIndexCollapsed, onOpenIndex: () => onIndexCollapsedChange(false), onCloseIndex: () => onIndexCollapsedChange(true), onBack } : undefined} responseRailWidth={{ ...responseRailWidth, width: panelLayout.responseWidth, updateWidth: (width) => { setLastOpened('response'); responseRailWidth.updateWidth(width); } }} singlePanel={panelLayout.singlePanel} projectId={activeProject.id} primaryPortalId={activeProject.categoryId} projectTitle={activeProject.title} projectCover={activeProject} projectSummary={activeProject.summary} onDeleteProject={showsOwnerTools && !sharedReadOnly ? () => management.deletion.request(activeProject.id) : undefined} descriptionEditor={showsOwnerTools && !sharedReadOnly ? management.editor : undefined} publishedAt={activeProject.publishedAt} credits={activeProject.credits} pageCount={activePageCount} attachments={activeAttachments} contentTypefaceStack={projectTypefaceStack} pagesPerRow={pageLayoutDraft} desktopMediaColumns={draftPageLayout ?? authoredPagesPerRow} resolvedDocumentPageCounts={resolvedDocumentPageCounts} savingPageLayout={showsOwnerTools && typography.savingProjectId === activeProject.id} onPagesPerRowChange={sharedReadOnly ? undefined : setPageLayoutDraft} onPagesPerRowCommit={showsOwnerTools ? commitPageLayout : undefined} pageViewToggleRequest={pageViewToggleRequest} onPageFocusModeChange={setIsPageFocused} processing={processing} onDocumentPageCountResolved={handleDocumentPageCountResolved} isRailOpen={isEngagementOpen} onRailOpenChange={onEngagementOpenChange} isOwner={showsOwnerTools} readOnlyShare={sharedReadOnly} onTimelineBack={onReturnToTimeline} onClose={onReturnToTimeline ?? (() => onSelectProject(null))} />
+          <ProjectMediaViewer creator={profile} videoSequence={mobileProjectView ? { scope: `${sharedReadOnly ? 'shared' : 'workspace'}:${profile.id}:${category.id}`, entries: portalVideos, onSelectProject: id => onSelectProject(id, true) } : undefined} mobileNavigation={mobileProjectView ? { index: projectIndexPanel, isIndexOpen: !isIndexCollapsed, onOpenIndex: () => onIndexCollapsedChange(false), onCloseIndex: () => onIndexCollapsedChange(true), onBack } : undefined} responseRailWidth={{ ...responseRailWidth, width: panelLayout.responseWidth, updateWidth: (width) => { setLastOpened('response'); responseRailWidth.updateWidth(width); } }} singlePanel={panelLayout.singlePanel} projectId={activeProject.id} primaryPortalId={activeProject.categoryId} projectTitle={activeProject.title} projectCover={activeProject} projectSummary={activeProject.summary} onDeleteProject={showsOwnerTools && !sharedReadOnly ? () => management.deletion.request(activeProject.id) : undefined} descriptionEditor={showsOwnerTools && !sharedReadOnly ? management.editor : undefined} publishedAt={activeProject.publishedAt} credits={activeProject.credits} pageCount={activePageCount} attachments={activeAttachments} contentTypefaceStack={projectTypefaceStack} pagesPerRow={pageLayoutDraft} desktopMediaColumns={draftPageLayout ?? authoredPagesPerRow} resolvedDocumentPageCounts={resolvedDocumentPageCounts} savingPageLayout={showsOwnerTools && typography.savingProjectId === activeProject.id} onPagesPerRowChange={sharedReadOnly && isMobile ? undefined : setPageLayoutDraft} onPagesPerRowCommit={showsOwnerTools ? commitPageLayout : undefined} pageViewToggleRequest={pageViewToggleRequest} onPageFocusModeChange={setIsPageFocused} processing={processing} onDocumentPageCountResolved={handleDocumentPageCountResolved} isRailOpen={isEngagementOpen} onRailOpenChange={onEngagementOpenChange} isOwner={showsOwnerTools} readOnlyShare={sharedReadOnly} onTimelineBack={onReturnToTimeline} onClose={onReturnToTimeline ?? (() => onSelectProject(null))} />
         </section> : isMissingSelection ? <section style={{ display: panelLayout.singlePanel === 'index' ? 'none' : undefined }} className="flex min-w-0 flex-1 items-center justify-center bg-transparent px-6" aria-label="Project not found">
           <RouteError kind="not-found" creatorHandle={profile.handle} onBack={onBack} onHome={() => window.location.assign('/')} onCreator={() => window.location.assign(`${sharedReadOnly ? '/share' : '/p'}/${encodeURIComponent(profile.id)}`)} />
         </section> : <section style={{ display: panelLayout.singlePanel === 'index' ? 'none' : undefined }} className="flex min-w-0 flex-1 items-center justify-center bg-transparent px-6" aria-label={`${category.label} work`}>

@@ -315,7 +315,7 @@ test('owner, visitor and guest use the same identity tab slot and preserve real 
     if (options.viewerRole === 'owner') assert.equal(all.some(node => hasClass(node, 'mobile-profile-action-bar')), false);
     const rendered = JourneyToggle(toggle.props), buttons = plainNodes(rendered).filter(node => node.type === 'button');
     assert.equal(rendered.props.role, 'group'); assert.equal(rendered.props['aria-label'], 'Profile view');
-    assert.deepEqual(buttons.map(text), toggle.props.showTimeline ? ['Catalogue', 'Portals', 'Timeline'] : ['Catalogue', 'Portals']);
+    assert.deepEqual(buttons.map(text), ['Catalogue', 'Portals', 'Timeline']);
     const catalogue = buttons.find(node => text(node) === 'Catalogue');
     assert.equal(catalogue.props['aria-pressed'], toggle.props.view === 'portfolio' && !toggle.props.portalsOpen);
     assert.equal(buttons.find(node => text(node) === 'Portals').props['aria-haspopup'], 'dialog');

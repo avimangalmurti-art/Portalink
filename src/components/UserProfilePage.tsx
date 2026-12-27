@@ -11,7 +11,6 @@ import { useAuth } from '../contexts/AuthContext';
 import { JourneyToggle } from '../features/journey/JourneyToggle';
 import type { TimelineProjectSource, TimelineReturn } from '../features/journey/desktopTimelineReturn';
 import { useJourneySelection } from '../features/journey/useJourneySelection';
-import { journeyAllowed } from '../features/journey/journey';
 import { readLivePortfolio, livePortfolioDismissed } from '../features/publishing/firstProject';
 import { Suspense } from 'react';
 import { lazyWithMobileRecovery } from './ui/lazyWithMobileRecovery';
@@ -35,7 +34,6 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { buildPath } from '../app/routes';
 import { ArrowLeftIcon, CheckIcon, ClockIcon, GripVerticalIcon, Loader2Icon, MoreHorizontalIcon, MoveIcon, PencilIcon, UserPlusIcon } from 'lucide-react';
 import { useFollowRequests } from '../features/follows/useFollowRequests';
-import { useProfileVisibility } from '../features/profile/useProfileVisibility';
 import { LoadingSkeleton, EmptyState } from './ui/StateViews';
 import type { EngagementKind } from '../types/engagement';
 import { CreatorSaveButton } from '../features/library/CreatorSaveButton';
@@ -463,7 +461,6 @@ export function UserProfilePage({
     if (view === 'portfolio') onLeaveTimeline?.();
     journey.select(view);
   };
-  const canSeeJourney = journeyAllowed(profile, showsOwnerTools);
   const [pairSelection, setPairSelection] = useState<string | null>(null);
   const [pairEdit, setPairEdit] = useState<{ profileId: string; pair: TimelinePair } | null>(null);
   const editingPair = isMobile && pairEdit?.profileId === profile.id ? pairEdit.pair : undefined;
@@ -479,7 +476,7 @@ export function UserProfilePage({
   };
   const requestedView = searchParams.get('view');
   const activeView: ProfileContentView = isMobile && mobileContent && mobileContentView ? mobileContentView : ((isMobile && requestedView === 'portals') || (!isSharedView && auth.isAuthenticated && (requestedView === 'followers' || requestedView === 'following'))) ? requestedView : 'projects';
-  const isJourney = canSeeJourney && journey.view === 'journey' && activeView === 'projects' && !mobileContent;
+  const isJourney = journey.view === 'journey' && activeView === 'projects' && !mobileContent;
   const setActiveView = (view: ProfileContentView) => {
     if (isMobile && onMobileViewChange) {
       onMobileViewChange(view);
@@ -512,18 +509,13 @@ export function UserProfilePage({
   if (mobileWallScroll.current.profileId !== profile.id) mobileWallScroll.current = { profileId: profile.id, top: 0 };
   const finishingReorder = useRef(false);
   /*
-   * Public or private, written through the profile service. The state shown is
-   * always the confirmed one — nothing flips ahead of the service agreeing.
-   */
-  const visibility = useProfileVisibility(profile);
-  /*
    * Requests to follow the SIGNED-IN viewer's own profile. Read here rather than
    * per-visit: it is the viewer's inbox, so it is only ever shown on their own
    * profile — never while looking at someone else's.
    */
   const followRequests = useFollowRequests();
   const connections = useProfileConnections(profile.id, activeView === 'followers' || activeView === 'following' ? activeView : null, followRequests.count + (follow?.isFollowing ? 1 : 0));
-  const canViewConnections = showsOwnerTools || (!isSharedView && auth.isAuthenticated && (!visibility.isPrivate || connections.counts.canViewConnections === true));
+  const canViewConnections = showsOwnerTools || (!isSharedView && auth.isAuthenticated && (!profile.isPrivate || connections.counts.canViewConnections === true));
   const [isRequestsOpen, setIsRequestsOpen] = useState(false);
   const [webToolsOpen, setIsMobileToolsOpen] = useState(false);
   const usesWebProfileActions = !isMobile && showsOwnerTools && !isSharedView;
@@ -840,9 +832,9 @@ export function UserProfilePage({
   const mobileCatalogueSpacing = isMobile && !isSharedView && !mobileContent && !mobileProjectSelected && activeView === 'projects' && !isJourney;
   const showsWebDensity = webProfileHeader && activeView === 'projects' && !isJourney && !isReorderingProjects;
   const profileControlsDisabled = isReorderingProjects || projectManagement.editor.projectId !== null;
-  const profileView = !isMobile || mobilePortalTab || (isMobile && canSeeJourney) ? <JourneyToggle view={isJourney ? 'journey' : 'portfolio'} disabled={profileControlsDisabled} showTimeline={canSeeJourney} portalsOpen={isMobile && mobilePortalsOpen}
+  const profileView = <JourneyToggle view={isJourney ? 'journey' : 'portfolio'} disabled={profileControlsDisabled} portalsOpen={isMobile && mobilePortalsOpen}
     portalsButton={mobilePortalTab && <button type="button" aria-haspopup="dialog" aria-expanded={mobilePortalsOpen} disabled={profileControlsDisabled} onClick={() => selectProfileContent('portals')}>Portals</button>}
-    onChange={view => { selectJourneyView(view); if (isMobile || activeView !== 'projects' || requestedView === 'portals') setActiveView('projects'); }} /> : undefined;
+    onChange={view => { selectJourneyView(view); if (isMobile || activeView !== 'projects' || requestedView === 'portals') setActiveView('projects'); }} />;
   const visitorActions = showsVisitorRelationships && !isSharedView && !showsOwnerTools ? <div data-profile-visitor-actions="" style={{ display: isMobileToolsOpen ? undefined : 'none' }} className="side-panel-control-row ml-auto min-w-0 max-w-full flex-wrap justify-end">
     {/* A signed-in visitor can follow. A guest is told plainly that this
        needs an account rather than being shown a control that silently
@@ -864,9 +856,9 @@ export function UserProfilePage({
          rather than a granted one, so it stays neutral with a clock —
          only a confirmed follow earns the accent — and pressing it
          withdraws the request instead of asking a second time. */}
-        <button data-profile-follow={follow.isFollowing ? 'following' : ''} type="button" onClick={follow.onToggle} disabled={follow.isResolving || follow.isPending} aria-pressed={follow.isFollowing || follow.isRequested} aria-busy={follow.isPending || undefined} aria-label={follow.isFollowing ? `Unfollow ${displayName}` : follow.isRequested ? `Withdraw your follow request to ${displayName}` : visibility.isPrivate ? `Request to follow ${displayName}` : `Follow ${displayName}`} className={`side-panel-primary-control side-panel-control-row px-3.5 text-[11px] font-semibold transition-colors duration-[var(--m-fast)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] disabled:opacity-60 ${follow.isFollowing ? 'border border-transparent bg-[var(--accent-primary)] text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)]' : 'border border-[var(--hairline-strong)] text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'}`}>
+        <button data-profile-follow={follow.isFollowing ? 'following' : ''} type="button" onClick={follow.onToggle} disabled={follow.isResolving || follow.isPending} aria-pressed={follow.isFollowing || follow.isRequested} aria-busy={follow.isPending || undefined} aria-label={follow.isFollowing ? `Unfollow ${displayName}` : follow.isRequested ? `Withdraw your follow request to ${displayName}` : profile.isPrivate ? `Request to follow ${displayName}` : `Follow ${displayName}`} className={`side-panel-primary-control side-panel-control-row px-3.5 text-[11px] font-semibold transition-colors duration-[var(--m-fast)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] disabled:opacity-60 ${follow.isFollowing ? 'border border-transparent bg-[var(--accent-primary)] text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)]' : 'border border-[var(--hairline-strong)] text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'}`}>
           {follow.isRequested && !follow.isPending && <ClockIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
-          {follow.isPending ? 'Working…' : follow.isFollowing ? 'Following' : follow.isRequested ? 'Requested' : visibility.isPrivate ? 'Request' : 'Follow'}
+          {follow.isPending ? 'Working…' : follow.isFollowing ? 'Following' : follow.isRequested ? 'Requested' : profile.isPrivate ? 'Request' : 'Follow'}
         </button>
         {follow.mutationError && <span role="alert" className="flex items-center gap-1.5 text-[11px] leading-none text-[var(--text-secondary)]">
             {follow.mutationError}
@@ -915,11 +907,13 @@ export function UserProfilePage({
       {mobileVisitorHeader && <div data-mobile-profile-leading-controls=""><div className="mobile-profile-action-bar">
         {canDismissMobileProfile && <button type="button" className="mobile-profile-action-back" aria-label="Back to previous screen" onClick={dismissProfile}><InterfaceIcon icon={ArrowLeftIcon} mirroredInRtl /></button>}
       </div></div>}
-      <header className="profile-compact-header" data-expanded={isMobileToolsOpen || undefined}>
+      <header className="profile-compact-header" data-web-profile-visitor={webVisitorHeader ? '' : undefined} data-expanded={isMobileToolsOpen || undefined}>
+        {webVisitorHeader && !desktopHeaderCompact && <div data-web-profile-back="">{desktopProfileActions}</div>}
         <ProfileIdentityAndLinks profile={profile} displayName={displayName} links={profileLinks} showLinks={false} avatarPriority={isSharedView}
           nameActions={mobileVisitorHeader && screenActive && !mobileProjectSelected && canOpenProfileActions ? <div data-inline-screen-actions=""><MobileContextButton /></div> : undefined}
           profileView={profileView}
           collapseControls={mobileVisitorHeader} />
+        {webVisitorHeader && visitorActions}
         {expandedDesktopActions && !desktopHeaderCompact && desktopProfileActions}
         {isReorderingProjects && isMobile && <div data-profile-reorder-controls="" className="mobile-profile-reorder-actions" aria-label="Project order">
           <Button variant="secondary" disabled={projectOrder.isSaving} onClick={cancelReordering}>Cancel</Button>
@@ -936,7 +930,7 @@ export function UserProfilePage({
       </div>}
       {(!isJourney || showsOwnerTools) && ((isMobile && !showsOwnerTools && !isSharedView) || isMobileToolsOpen) && <header style={{ display: isMobileToolsOpen ? undefined : 'none' }} id="profile-navigation-tools" className="user-profile-canvas ps-panel-toolbar global-control-header profile-navigation-header side-panel-content-inset relative z-20 w-full">
         <div className="side-panel-control-row w-full min-w-0 flex-wrap">
-          {showsOwnerTools && visibility.isPrivate && followRequests.count > 0 && <div className="relative">
+          {showsOwnerTools && followRequests.count > 0 && <div className="relative">
               <button type="button" data-follow-requests-control="" data-system-color="" onClick={() => setIsRequestsOpen((open) => !open)} aria-expanded={isRequestsOpen} aria-haspopup="dialog" aria-label={`${followRequests.count} pending follow ${followRequests.count === 1 ? 'request' : 'requests'}`} className="side-panel-primary-control side-panel-control-row border border-[var(--social-unread)] px-3 text-[11px] font-semibold text-[var(--social-unread)] transition-colors duration-[var(--m-fast)] hover:bg-[var(--surface-hover)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">
                 <UserPlusIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 <span className="tabular-nums">{followRequests.count}</span>
@@ -975,7 +969,7 @@ export function UserProfilePage({
               profileAudio={{ profileId: profile.id, accountId: auth.user?.id ?? null, profileAvatar: profile.avatar, editable: showsOwnerTools, active: screenActive && !mobileProjectSelected && !nestedMobileContent }} />
           </div>}
           {/* Owner actions use the same popup on desktop and mobile. */}
-          {!isMobile && visitorActions}
+          {!isMobile && !webVisitorHeader && visitorActions}
         </div>
       </header>}
 
@@ -985,8 +979,9 @@ export function UserProfilePage({
       </div>
       {!isMobile && !isWebWorkspace && <DesktopProfileHeader profile={profile} displayName={displayName} active={screenActive}
         navigation={profileView} navigationWhenCompact
-        actions={!expandedDesktopActions || desktopHeaderCompact ? desktopProfileActions : undefined}
-        onCompactChange={expandedDesktopActions ? setDesktopHeaderCompact : undefined}>
+        leadingActions={webVisitorHeader && desktopHeaderCompact ? desktopProfileActions : undefined}
+        actions={!webVisitorHeader && (!expandedDesktopActions || desktopHeaderCompact) ? desktopProfileActions : undefined}
+        onCompactChange={webProfileHeader ? setDesktopHeaderCompact : undefined}>
         {showsWebDensity && !isSharedView && !isReorderingProjects && <DensitySeparator columns={columnsPerRow} onChange={density.setColumns} onPreview={density.previewColumns} label="Profile content per row" />}
       </DesktopProfileHeader>}
       {isBioOpen && <ProfileBioSheet key={profile.id} profileId={profile.id} bio={profile.headline}
