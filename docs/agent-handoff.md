@@ -1,3 +1,7 @@
+## 2026-12-28 UTC - Explore release fixture correction; runtime unchanged
+
+Initial release sourcefee0dd7bd82548b15645884fd35fe80974ad4dc6 is in open draft [PR273](https://github.com/avimangalmurti-art/Portalink/pull/273). Its configured production build, typecheck, lint and29package-preservation gates pass. The first complete regression run caught strict source-module test fixtures missing the new overlay/popup imports. Four import-stub lines in catalogue-page-navigation and mobile-document-renderer-warmup were added without changing assertions or runtime; their focused28checks pass. New final-source CI/package binding is required before the authorized publication; initial candidate is not deployed. Applied SQL/data receipts are unchanged. Retain prior local/browser evidence and real-device/live-authoring limits below.
+
 ## 2026-12-28 UTC - Explore previews and Card summary activated; authorized release checks
 
 The user explicitly approved applying the two prepared database updates and publishing both changes after checks pass. Release owner continues in `logs/explore-card-hover-20261228` / `codex/explore-card-hover-20261228`; current published source9f2c2905ef9394087b08da9f3608c96ef52cb08a was integrated without changing its banner runtime or ledger. Existing Sites27 remains live until final source/CI/build/archive checks pass. No further permission is required for this activation. The separate Explore menu redesign is still unapproved and remains unchanged.
