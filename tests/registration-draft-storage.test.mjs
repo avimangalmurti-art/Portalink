@@ -155,7 +155,7 @@ test('signup draft survives a new module/tab with allowlisted profile, normalize
   assert.equal(draft.email, 'creator@example.test');
   assert.equal(draft.registration.name, 'Creator');
   assert.equal(draft.registration.location, 'London');
-  assert.equal(draft.registration.isPrivate, true);
+  assert.equal(draft.registration.isPrivate, undefined, 'A legacy private selection is stripped from the stored registration');
   assert.equal(draft.registration.systemGray, 'gray3');
   assert.equal(draft.registration.returnPath, '/share/creator?view=portals');
   assert.equal(draft.requiresEmailVerification, false);
@@ -166,7 +166,7 @@ test('signup draft survives a new module/tab with allowlisted profile, normalize
   assert.equal(await draft.avatar.originalSource.text(), 'original image');
   assert.equal(draft.avatar.crop.zoom, 1.25);
   const stored = JSON.stringify([...h.state.stores.values()].flatMap(store => [...store.values()]));
-  for (const forbidden of ['password', 'access_token', 'accountId', 'previewUrl', 'temporary-preview']) assert.equal(stored.includes(forbidden), false);
+  for (const forbidden of ['password', 'access_token', 'accountId', 'isPrivate', 'previewUrl', 'temporary-preview']) assert.equal(stored.includes(forbidden), false);
   assert.equal(h.state.closed, h.state.opened);
 });
 

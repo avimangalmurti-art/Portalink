@@ -188,10 +188,11 @@ export function ApplicationBootstrap() {
     }, HOME_STARTUP_TIMEOUT_MS);
     return () => window.clearTimeout(timer);
   }, [waitingForHome, auth.isInitializing, holdLanding, auth.pendingView, homeScope, homeAttempt]);
-  const showHomeRetry = waitingForHome && homeWaitExpired === homeScope && !holdLanding && !selectingIntro && !accountIntroPending && !desktopIntroPending && !auth.pendingView;
+  const showHomeRetry = waitingForHome && homeWaitExpired === homeScope && !holdLanding && !selectingIntro && !accountIntroPending && !auth.pendingView;
   const desktopLoading = playDesktopIntro && openingAudience === 'workspace' && !hasStartupCompleted && !isRecovery && !auth.pendingView
     && !showHomeRetry && (auth.isInitializing || waitingForHome);
   const mobileHomeRetry = mobileHomeStartupTarget && showHomeRetry;
+  const desktopHomeRetry = openingPresentation === 'web' && showHomeRetry;
   const mobileLoading = mobilePlatformOpening && openingAudience === 'workspace' && !isRecovery && !auth.pendingView
     && !mobileHomeRetry && (auth.isInitializing || waitingForHome);
   const showMobileStartup = !mobileHomeRetry && (mobileIntroPending || mobileLoading);
@@ -262,13 +263,13 @@ export function ApplicationBootstrap() {
         // splash fade on the compositor instead of competing with globe work.
         window.dispatchEvent(new Event(PORTALINK_SPLASH_EXIT_EVENT));
       }}>
-        {!isSharedView && !selectingIntro && !mobileHomeRetry && (accountIntroPending || showMobileStartup || desktopIntroPending || desktopLoading || holdLanding || ((!startupCompleted || auth.isInitializing) && !timedIntroEnded && !showHomeRetry)) ? showMobileStartup
+        {!isSharedView && !selectingIntro && !mobileHomeRetry && !desktopHomeRetry && (accountIntroPending || showMobileStartup || desktopIntroPending || desktopLoading || holdLanding || ((!startupCompleted || auth.isInitializing) && !timedIntroEnded && !showHomeRetry)) ? showMobileStartup
           ? <MobileStartupSplash key="portalink-mobile-splash" onComplete={completeSplash}
               loading={mobileLoading} introCompleted={hasSplashCompleted}
               hidden={Boolean(auth.pendingView || isRecovery)} />
           : playDesktopIntro && openingAudience === 'workspace' && !showAccountEntry && !hasPresentedLanding
           ? <DesktopStartupSplash key="portalink-desktop-splash" onComplete={completeSplash} loading={desktopLoading} introCompleted={hasSplashCompleted}
-              hidden={Boolean((!auth.isAuthenticated && auth.pendingView && !desktopIntroPending) || isRecovery)} />
+              hidden={Boolean(auth.pendingView || isRecovery)} />
           : <AccountSplash key={openingAudience === 'account' ? 'portalink-account-entry' : playDesktopIntro ? 'portalink-desktop-splash' : holdLanding || hasPresentedLanding ? 'portalink-account-entry' : 'portalink-splash'} onComplete={completeSplash} stillOnly={(!desktopLoading && startupCompleted) || (hasSplashCompleted && homeAttempt > 0 && !hasPresentedLanding)}
           introPending={mobileAccountOpening && accountIntroPending}
           loading={mobileAccountOpening ? auth.isInitializing || waitingForHome : desktopLoading && hasSplashCompleted}
@@ -285,8 +286,8 @@ export function ApplicationBootstrap() {
             onForgotPassword: () => startAccount('forgotPassword'),
           } : undefined} /> : null}
       </AnimatePresence>
-      {!showMobileStartup && (selectingIntro || (isSharedView || timedIntroEnded) && auth.isInitializing) && (selectingIntro && openingPresentation === 'mobile'
-        ? <StartupArtwork data-mobile-startup-pending="" presentation="mobile" personOnly />
+      {!showMobileStartup && (selectingIntro || (isSharedView || timedIntroEnded) && auth.isInitializing) && (selectingIntro
+        ? <StartupArtwork data-mobile-startup-pending={openingPresentation === 'mobile' ? '' : undefined} presentation={openingPresentation} personOnly />
         : <StartupArtwork presentation={presentation} />)}
       {showHomeRetry && <div data-home-startup-retry="" data-presentation={presentation} className="portalink-startup-wait fixed inset-0 z-[1000] grid min-h-[100dvh] place-items-center bg-[var(--surface-canvas)]"><ErrorState title="Home could not finish loading" description="Check your connection and try again." onRetry={retryHome} /></div>}
       {canReopenHome && !plainHome && foregroundOpening !== null && foregroundOpening.from === locationKey && <Navigate replace to={routes.home.path} />}

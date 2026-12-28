@@ -15,6 +15,12 @@ const videoPlayback = sourceModule('src/features/media/videoPlayback.ts', { '../
 const audioVisual = sourceModule('src/features/media/audioVisual.ts', { './videoPlayback': videoPlayback });
 const coverSources = sourceModule('src/features/media/coverThumbnailSources.ts', { './publicMediaUrl': { publicMediaUrl: source => source } });
 const audioArtwork = sourceModule('src/features/media/projectAudioArtwork.ts', { './coverThumbnailSources': coverSources });
+const { ProjectPagesPerRowControl } = sourceModule('src/components/media/ProjectPagesPerRowControl.tsx', {
+  react: React, '../../features/projects/pageLayout': pageLayout,
+});
+const { DesktopProjectPageBar } = sourceModule('src/components/media/DesktopProjectPageBar.tsx', {
+  react: React, './ProjectPagesPerRowControl': { ProjectPagesPerRowControl },
+});
 
 const AttachmentRenderer = () => null, EngagementBar = () => null, CommentThreadView = () => null, MediaCommentsPopover = () => null, EngagementFeedback = () => null;
 const MobileProjectPageCounter = () => null;
@@ -31,6 +37,7 @@ vm.runInNewContext(ts.transpileModule(readFileSync(new URL('../src/components/me
 const ProjectPopupOwnerActions = ownerActionsExports.ProjectPopupOwnerActions;
 function nodes(node) {
   if (!React.isValidElement(node)) return [];
+  if (node.type === DesktopProjectPageBar || node.type === ProjectPagesPerRowControl) return [node, ...nodes(node.type(node.props))];
   const children = typeof node.props.children === 'function' ? node.props.children(node.props.onClose) : node.props.children;
   return [node, ...React.Children.toArray(children).flatMap(nodes)];
 }
@@ -133,6 +140,7 @@ function harness({ signedIn = true, auth = {}, mobile = true, readOnlyShare = fa
     if (name.endsWith('/MobileVideoSequence')) return { MobileVideoSequence };
     if (name.endsWith('/MobileVideoFrame')) return { MobileVideoFrame };
     if (name.endsWith('/MobileProjectPageCounter')) return { DesktopProjectPageCounter, MobileProjectPageCounter };
+    if (name.endsWith('/DesktopProjectPageBar')) return { DesktopProjectPageBar };
     if (name.endsWith('/EngagementBar')) return { EngagementBar, EngagementFeedback };
     if (name.endsWith('/CommentThreadView')) return { CommentThreadView };
     if (name.endsWith('/FollowContentInfoPopup')) return { FollowContentInfoPopup };
@@ -559,7 +567,7 @@ test('MOBILE swipe ownership changes with the viewer account while project and a
 test('shared project details retain disclosure and content without a layout resize handle', () => {
   const h = harness({ mobile: false, readOnlyShare: true, mediaKind: 'document' });
   const tree = h.render({ isRailOpen: true, attachments: [h.attachments[0]] });
-  assert.ok(button(tree, 'Hide project details'));
+  assert.ok(button(tree, 'Collapse details'));
   const rail = withProp(tree, 'data-project-response-rail');
   assert.ok(nodes(rail).some(node => node.props.children === 'No project description has been added.'));
   assert.ok(nodes(tree).find(node => node.type === AttachmentRenderer));
@@ -1176,7 +1184,7 @@ test('shared WEB opens and closes the creator’s project details for signed-in 
     const h = harness({ mobile: false, signedIn, readOnlyShare: true });
     const info = { projectTitle: 'Paper Pens', projectSummary: 'Folded from one sheet of paper.' };
     let tree = h.render(info);
-    button(tree, 'Show project details').props.onClick();
+    button(tree, 'Expand details').props.onClick();
     tree = h.render(info);
     const details = withProp(tree, 'data-project-response-rail');
     assert.match(details.props['aria-label'], /Paper Pens/);
@@ -1185,9 +1193,9 @@ test('shared WEB opens and closes the creator’s project details for signed-in 
     assert.ok(nodes(details).some(node => node.props.text === info.projectSummary));
     assertNoAiVerification(tree);
     assert.equal(nodes(tree).some(node => node.type === EngagementBar || node.type === CommentThreadView), false);
-    button(tree, 'Hide project details').props.onClick();
+    button(tree, 'Collapse details').props.onClick();
     const collapsed = h.render(info);
-    assert.ok(button(collapsed, 'Show project details'));
+    assert.ok(button(collapsed, 'Expand details'));
     assert.equal(nodes(collapsed).some(node => node.props.text === info.projectSummary), false);
   }
 });
@@ -1219,46 +1227,79 @@ test('ordinary readers retain project engagement, information actions and media 
   }
 });
 
-test('WEB does not receive the combined mobile controls or change its response layout', () => {
+test('WEB keeps mobile controls separate and closes details to an expand-only 64px rail', () => {
   const tree = harness({ mobile: false }).render();
   assert.equal(tree.props['data-mobile-combined-rail'], undefined);
   assert.equal(button(tree, 'Show project list'), undefined);
   assert.equal(button(tree, 'Close project list'), undefined);
   assert.ok(withProp(tree, 'data-project-response-rail'));
-  assert.ok(nodes(tree).some(node => node.type === EngagementBar));
-  assert.equal(nodes(tree).find(node => node.type === EngagementBar).props.variant, 'rail');
+  assert.equal(withProp(tree, 'data-project-response-rail').props.style.width, '64px');
+  assert.equal(nodes(withProp(tree, 'data-project-response-rail')).filter(node => node.type === 'button').length, 1);
+  assert.equal(button(tree, 'Expand details').props.title, 'Expand details');
+  assert.equal(nodes(tree).some(node => node.type === EngagementBar), false);
   assert.equal(nodes(tree).some(node => node.type === MobileProjectPageCounter), false);
 });
 
-test('desktop viewers can select Info and Comments directly from the expanded response rail', () => {
+test('desktop page bar keeps its measured counter and owner density controls through focused reading', () => {
+  const changes = [], commits = [];
+  const h = harness({ mobile: false, lifecycle: true, mediaKind: 'image' });
+  const props = { projectTitle: 'A project title', pageCount: 3, pagesPerRow: 3,
+    onPagesPerRowChange: value => changes.push(value), onPagesPerRowCommit: value => commits.push(value), savingPageLayout: false };
+  let tree = h.commitFocusedPage(false, props);
+  const bar = withProp(tree, 'data-project-page-bar');
+  assert.equal(withProp(bar, 'data-project-page-title').props.children, 'A project title');
+  const counter = nodes(bar).find(node => node.type === DesktopProjectPageCounter);
+  assert.equal(counter.props.fallbackTotal, 3);
+  assert.equal(nodes(tree).filter(node => node.type === DesktopProjectPageCounter).length, 1);
+  const slider = withProp(bar, 'data-pages-per-row-slider');
+  assert.equal(slider.props['aria-label'], 'Pages per row');
+  assert.equal(withProp(bar, 'data-pages-per-row-title').props.children, 'Pages per row');
+  assert.equal(withProp(bar, 'data-pages-per-row-value').props.children, 3);
+  slider.props.onChange({ currentTarget: { value: '2' }, target: { value: '2' } });
+  slider.props.onPointerUp({ currentTarget: { value: '2' } });
+  assert.deepEqual(changes, [2]); assert.deepEqual(commits, [2]);
+  tree = h.commitFocusedPage(true);
+  assert.ok(withProp(tree, 'data-project-page-bar'), 'Focused reading keeps the same page bar mounted');
+  assert.equal(nodes(tree).filter(node => node.type === DesktopProjectPageCounter).length, 1);
+  assert.equal(withProp(h.render({ ...props, savingPageLayout: true }), 'data-pages-per-row-slider').props.disabled, true);
+  const mobile = harness({ mobile: true, mediaKind: 'image' }).render(props);
+  assert.equal(withProp(mobile, 'data-project-page-bar'), undefined);
+  assert.equal(withProp(mobile, 'data-pages-per-row-control'), undefined);
+  h.unmount();
+});
+
+test('desktop details stay visible while Comments and engagement retain their controls beneath them', () => {
   const h = harness({ mobile: false });
   const projectSummary = 'The creator describes how the project was made.';
   const expanded = { isRailOpen: true, responseRailWidth: { width: 380 }, projectSummary };
   const labeledControl = (tree, label) => nodes(tree).find(node => node.type === 'button' &&
     React.Children.toArray(node.props.children).some(child => child === label || (React.isValidElement(child) && child.props.children === label)));
   let tree = h.render(expanded);
-  assert.equal(labeledControl(tree, 'Info').props['aria-pressed'], false);
+  assert.equal(labeledControl(tree, 'Info'), undefined);
   assert.equal(labeledControl(tree, 'Comments').props['aria-pressed'], true);
-  const contentId = labeledControl(tree, 'Info').props['aria-controls'];
+  const contentId = labeledControl(tree, 'Comments').props['aria-controls'];
   assert.ok(contentId);
-  assert.equal(labeledControl(tree, 'Comments').props['aria-controls'], contentId);
   const content = () => nodes(tree).find(node => node.props.id === contentId);
   assert.ok(nodes(content()).some(node => node.type === CommentThreadView));
   assert.ok(nodes(tree).some(node => node.type === EngagementBar));
+  assert.ok(nodes(tree).some(node => node.props.text === projectSummary));
 
-  labeledControl(tree, 'Info').props.onClick();
+  labeledControl(tree, 'Comments').props.onClick();
   tree = h.render(expanded);
-  assert.equal(labeledControl(tree, 'Info').props['aria-pressed'], true);
+  assert.equal(labeledControl(tree, 'Info'), undefined);
   assert.equal(labeledControl(tree, 'Comments').props['aria-pressed'], false);
-  assert.ok(nodes(content()).some(node => node.props.text === projectSummary));
-  assert.equal(nodes(content()).some(node => node.type === CommentThreadView), false);
+  assert.ok(nodes(tree).some(node => node.props.text === projectSummary), 'Project details never disappear when the conversation changes');
+  assert.equal(nodes(tree).some(node => node.type === CommentThreadView), false);
 
   labeledControl(tree, 'Comments').props.onClick();
   tree = h.render(expanded);
   assert.equal(labeledControl(tree, 'Comments').props['aria-pressed'], true);
   assert.ok(nodes(tree).some(node => node.type === CommentThreadView));
 
-  for (const other of [h.render({ isRailOpen: false }), h.render({ ...expanded, isOwner: true }),
+  const owner = h.render({ ...expanded, isOwner: true });
+  assert.ok(labeledControl(owner, 'Comments'));
+  assert.equal(labeledControl(owner, 'Info'), undefined);
+  for (const other of [h.render({ isRailOpen: false }),
     harness({ mobile: false, readOnlyShare: true }).render(expanded), harness({ mobile: true }).render(expanded)]) {
     assert.equal(labeledControl(other, 'Info'), undefined);
     assert.equal(labeledControl(other, 'Comments'), undefined);
@@ -1854,63 +1895,51 @@ test('project workspace handles mobile projects, nested Portals and Back', async
   assert.equal(nodes(tree).find(node => node.type === Viewer).props.mobileNavigation, undefined);
   assert.equal(nodes(tree).find(node => node.type === Viewer).props.videoSequence, undefined, 'WEB does not receive a video sequence');
   assert.equal(button(tree, 'Go back'), undefined);
-  assert.equal(button(tree, 'Back to portals'), undefined);
-  assert.equal(toolbar(tree), undefined, 'WEB keeps its existing toolbar');
+  assert.equal(button(tree, 'Back to portals').props.onClick, props.onBackToPortals);
+  assert.equal(toolbar(tree), undefined, 'WEB uses its desktop Portal header');
   const webIndex = nodes(tree).find(node => node.type === Index).props;
   assert.deepEqual(Array.from(webIndex.projects, project => project.id), ['work', 'second']);
   assert.equal(webIndex.mobileReorderDisabled, false);
   const webProps = { ...props, isIndexCollapsed: false };
-  await t.test('desktop readers open the viewed creator directly while owner creation and MOBILE stay separate', () => {
-    const ownerLabel = `Open ${props.profile.name}'s profile`;
+  await t.test('desktop removes the old project-list avatar while owner creation and MOBILE stay separate', () => {
+    const previousProfileReturns = ownerProfileReturns;
     for (const viewerRole of ['visitor', 'guest']) for (const sharedReadOnly of [false, true]) {
       const otherWork = render({ ...webProps, viewerRole, sharedReadOnly });
-      const shortcut = withProp(otherWork, 'data-project-owner-profile');
-      assert.equal(shortcut.type, 'button');
-      assert.equal(shortcut.props['aria-label'], ownerLabel);
-      assert.equal(shortcut.props.title, ownerLabel);
-      assert.equal(shortcut.props.onClick, props.onOpenOwnerProfile);
-      const avatar = nodes(shortcut).find(node => node.type === CreatorAvatar);
-      assert.equal(avatar.props.name, props.profile.name);
-      assert.equal(avatar.props.avatar, props.profile.avatar, 'The avatar belongs to the viewed creator rather than the signed-in viewer');
+      assert.equal(withProp(otherWork, 'data-project-owner-profile'), undefined);
       assert.equal(button(otherWork, 'Add to Portal'), undefined);
       assert.equal(button(otherWork, 'Add a new project to Portal'), undefined);
-      const previousProfileReturns = ownerProfileReturns, previousPortalReturns = portalReturns;
-      shortcut.props.onClick();
-      assert.equal(ownerProfileReturns, previousProfileReturns + 1);
-      assert.equal(portalReturns, previousPortalReturns, 'The creator shortcut cannot invoke hierarchical Portal Back');
     }
+    assert.equal(ownerProfileReturns, previousProfileReturns, 'Rendering the new header cannot navigate through the old avatar callback');
     const ownWork = render({ ...webProps, viewerRole: 'owner' });
     assert.equal(withProp(ownWork, 'data-project-owner-profile'), undefined);
     assert.equal(button(ownWork, 'Add a new project to Portal').props.onClick, props.onCreateProject, 'Owners retain their existing creation action');
-    assert.equal(withProp(render({ ...webProps, onOpenOwnerProfile: undefined }), 'data-project-owner-profile'), undefined, 'An unwired embed cannot expose a dead profile control');
     tree = render(webProps);
   });
-  const slider = () => nodes(tree).find(node => node.type === PageDensity);
   const viewer = () => nodes(tree).find(node => node.type === Viewer);
   typographyRead = { savingProjectId: 'work', setPagesPerRow: () => assert.fail('A viewer cannot save the creator layout') };
   tree = render(webProps);
-  assert.equal(slider().props.value, 3);
-  assert.equal(slider().props.onCommit, undefined);
-  assert.equal(slider().props.saving, false);
-  slider().props.onChange(5);
+  assert.equal(viewer().props.pagesPerRow, 3);
+  assert.equal(viewer().props.onPagesPerRowCommit, undefined);
+  assert.equal(viewer().props.savingPageLayout, false);
+  viewer().props.onPagesPerRowChange(5);
   tree = render(webProps);
-  assert.equal(slider().props.value, 5);
   assert.equal(viewer().props.pagesPerRow, 5);
   assert.equal(viewer().props.onPagesPerRowCommit, undefined);
 
   tree = render({ ...webProps, viewerRole: 'owner' });
-  assert.equal(typeof slider().props.onCommit, 'function');
-  assert.equal(slider().props.saving, true);
+  assert.equal(typeof viewer().props.onPagesPerRowCommit, 'function');
+  assert.equal(viewer().props.savingPageLayout, true);
   tree = render({ ...webProps, sharedReadOnly: true });
-  assert.equal(slider(), undefined, 'The public reader owns its own slider');
+  assert.equal(typeof viewer().props.onPagesPerRowChange, 'function', 'The shared desktop bar permits local density changes');
+  assert.equal(viewer().props.onPagesPerRowCommit, undefined, 'Public readers never persist creator settings');
   typographyRead = {};
   const singlePageProps = { ...webProps, profile: { ...props.profile, projects: [
     { ...props.profile.projects[0], pageCount: 1 }, props.profile.projects[1],
   ] } };
   tree = render(singlePageProps);
   tree = render(singlePageProps);
-  assert.equal(slider().props.value, 1, 'Single-page work starts at full width');
-  slider().props.onChange(2);
+  assert.equal(viewer().props.pagesPerRow, 1, 'Single-page work starts at full width');
+  viewer().props.onPagesPerRowChange(2);
   tree = render(singlePageProps);
   assert.equal(viewer().props.desktopMediaColumns, 2);
 

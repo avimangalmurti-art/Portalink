@@ -241,7 +241,7 @@ export function ImageRepositioner({ source, alt, aspectRatio = 16 / 9, shape = '
     </div>
     {editing ? <>
       <p id={instructionsId} className="text-[13px] leading-relaxed text-[var(--text-secondary)]">{instructions}</p>
-      {typeof source !== 'string' && source.type === 'image/gif' ? <p className="text-[13px] text-[var(--text-secondary)]">Saving this crop creates a still image.</p> : null}
+      {typeof source !== 'string' && source.type === 'image/gif' && !onSavePosition ? <p className="text-[13px] text-[var(--text-secondary)]">Saving this crop creates a still image.</p> : null}
       <div className="flex items-center gap-3">
         <label htmlFor={sliderId} className="text-[14px] font-medium">Zoom</label>
         <input id={sliderId} type="range" min="1" max="3" step="0.01" value={position.zoom} disabled={!canEdit} aria-valuetext={`${Math.round(position.zoom * 100)} percent`} className="min-w-0 flex-1 accent-[var(--accent-primary)]" onChange={(event) => {

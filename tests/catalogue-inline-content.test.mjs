@@ -77,6 +77,32 @@ test('cover summaries never become complete until a nearby one-column card resol
   assert.equal(state.calls.length, 1); h.unmount();
 });
 
+test('Explore inline media uses its description-free reader and cannot populate the full-detail cache', async () => {
+  const { state, runner } = fixture();
+  const previewRequests = [];
+  state.projects.getProjectPreviewView = id => {
+    assert.equal(id, 'work');
+    const request = deferred(); previewRequests.push(request); return request.promise;
+  };
+  const preview = runner({ previewOnly: true });
+  await preview.flush(); state.observations.at(-1).show(); await preview.flush();
+  assert.equal(previewRequests.length, 1);
+  assert.deepEqual(state.calls, [], 'Opening a nearby Explore carousel must not read full descriptions');
+  previewRequests[0].resolve(fullView({ summary: '' })); await preview.flush();
+  assert.equal(preview.result.metadataComplete, true);
+  assert.equal(preview.result.project.attachments.length, 3);
+  const detail = runner();
+  await detail.flush();
+  assert.equal(detail.result.metadataComplete, false, 'Media-only records are never treated as full project details');
+  state.observations.at(-1).show(); await detail.flush();
+  assert.deepEqual(state.calls, ['work']);
+  state.requests[0].resolve(fullView({ summary: 'Full description requested by the detail surface.' }));
+  await detail.flush();
+  assert.equal(detail.result.project.summary, 'Full description requested by the detail surface.');
+  assert.equal(preview.result.project.summary, '');
+  preview.unmount(); detail.unmount();
+});
+
 test('nearby duplicate cards share one pending canonical read and preserve loaded data across remount', async () => {
   const { state, runner } = fixture(), a = runner(), b = runner();
   await a.flush(); await b.flush(); state.observations.forEach(observer => observer.show()); await a.flush(); await b.flush();

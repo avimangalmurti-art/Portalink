@@ -5,7 +5,7 @@ import { sourceModule } from './helpers/source-module.mjs';
 
 const nodes = tree => React.isValidElement(tree) ? [tree, ...React.Children.toArray(tree.props.children).flatMap(nodes)] : [];
 const densityControls = tree => nodes(tree).filter(node => node.type === 'density-control');
-const wall = tree => nodes(tree).find(node => node.type === 'image-wall');
+const wall = tree => nodes(tree).find(node => node.type === 'image-wall' || node.type === 'catalogue-grid');
 
 function fixture(initial = {}) {
   const state = { presentation: 'mobile', active: true, view: 'portfolio', search: '', categoryId: null, ...initial };
@@ -37,7 +37,12 @@ function fixture(initial = {}) {
     '../features/journey/JourneyToggle': { JourneyToggle: 'journey-toggle' },
     '../features/journey/useJourneySelection': { useJourneySelection: () => ({ view: state.view, select(value) { state.view = value; } }) },
     '../components/profile/ProfileAvatar': { ProfileAvatar: 'profile-avatar' },
-    '../components/profile/DesktopProfileHeader': { DesktopProfileHeader: 'desktop-profile-header' },
+    '../components/profile/CatalogueProfileHeader': { CatalogueProfileHeader: 'catalogue-header' },
+    '../components/profile/CatalogueProfileLinks': { CatalogueProfileLinks: 'catalogue-links' },
+    '../components/profile/CatalogueZoomDial': { CatalogueZoomDial: 'zoom-dial' },
+    '../components/profile/CatalogueProjectGrid': { CatalogueProjectGrid: 'catalogue-grid' },
+    '../features/profile/useCatalogueViewDensity': { useCatalogueViewDensity: () => ({ columns, ...density }) },
+    '../features/profile/useCatalogueZoom': { useCatalogueZoom: options => ({ columns: options.columns, choose: options.onCommit, preview: density.previewColumns, active: options.active }) },
     '../components/profile/MobileProfileHeaderDetails': { MobileProfileHeaderDetails: 'mobile-header-details' },
     '../components/ui/AppearanceSwitch': { AppearanceSwitch: 'appearance-switch' },
     '../components/profile/PlatformGrid': { PlatformGrid: 'profile-links' },
@@ -64,7 +69,7 @@ function fixture(initial = {}) {
   };
 }
 
-test('public profile cards expose a date only to their creator while every density retains metadata opt-in', () => {
+test('public cards retain MOBILE date ownership while WEB dates are viewable by everyone', () => {
   for (const presentation of ['mobile', 'web']) for (const viewerProfileId of [null, 'other-creator', 'creator']) for (const columns of [1, 2, 3, 4, 13]) {
     const h = fixture({ presentation, viewerProfileId });
     h.density.setColumns(columns);
@@ -74,14 +79,14 @@ test('public profile cards expose a date only to their creator while every densi
       const card = nodes(item.content).find(node => node.type === 'project-card');
       assert.ok(card);
       assert.equal(card.props.showMobileMetadata, true);
-      assert.equal(card.props.metadataSecondary, viewerProfileId === h.profile.id ? 'date' : 'none');
+      assert.equal(card.props.metadataSecondary, presentation === 'web' || viewerProfileId === h.profile.id ? 'date' : 'none');
       assert.equal(card.props.creator, h.profile);
     }
   }
 });
 
-test('active public images expose one named density control in the MOBILE links header or separate WEB header', () => {
- for (const presentation of ['mobile', 'web']) for (const viewerProfileId of [null, 'creator']) {
+test('active MOBILE images keep one named slider in the collapsing links header', () => {
+ for (const presentation of ['mobile']) for (const viewerProfileId of [null, 'creator']) {
   const h = fixture({ presentation, viewerProfileId }), tree = h.render();
   const controls = densityControls(tree);
   assert.equal(controls.length, 1);
@@ -95,20 +100,9 @@ test('active public images expose one named density control in the MOBILE links 
   const linksIndex = children.findIndex(node => node.props.id === 'profile-navigation-tools');
   assert.ok(linksIndex >= 0, 'The expanded identity retains its existing profile links');
   const desktop = nodes(tree).find(node => node.type === 'desktop-profile-header');
-  if (presentation === 'mobile') {
-    assert.ok(controlIndex > linksIndex, 'MOBILE retains the density control after the links');
-    assert.equal(controlIndex, children.length - 1, 'MOBILE keeps density last inside its collapsing details');
-    assert.equal(desktop, undefined);
-  } else {
-    assert.equal(controlIndex, -1, 'WEB does not duplicate the control in the scrolling identity');
-    assert.equal(desktop.props.children.type, 'density-control', 'The separate WEB header owns the density control');
-    assert.equal(desktop.props.children.props.onChange, controls[0].props.onChange);
-    assert.equal(desktop.props.profile, h.profile);
-    assert.equal(desktop.props.navigation.type, 'journey-toggle');
-    assert.equal(desktop.props.navigation.props.view, 'portfolio');
-    const regions = React.Children.toArray(tree.props.children);
-    assert.ok(regions.findIndex(node => node.type === 'desktop-profile-header') > regions.findIndex(node => node.props['data-profile-header'] !== undefined), 'WEB keeps navigation after the expanded profile header');
-  }
+  assert.ok(controlIndex > linksIndex, 'MOBILE retains the density control after the links');
+  assert.equal(controlIndex, children.length - 1, 'MOBILE keeps density last inside its collapsing details');
+  assert.equal(desktop, undefined);
   assert.equal(controls[0].props.label, 'Projects per row');
   assert.equal(controls[0].props.columns, 3);
   assert.equal(controls[0].props.onChange, h.density.setColumns);
@@ -124,8 +118,8 @@ test('active public images expose one named density control in the MOBILE links 
  }
 });
 
-test('public density previews, cancellation and commits feed the same local wall state', () => {
- for (const presentation of ['mobile', 'web']) for (const viewerProfileId of [null, 'creator']) {
+test('MOBILE density previews, cancellation and commits feed the same local wall state', () => {
+ for (const presentation of ['mobile']) for (const viewerProfileId of [null, 'creator']) {
   const h = fixture({ presentation, viewerProfileId });
   let tree = h.render();
   densityControls(tree)[0].props.onPreview(5);
@@ -182,26 +176,8 @@ test('Timeline and MOBILE Portals omit density while inactive MOBILE images reta
   }
 });
 
-test('legacy WEB Portals URLs retain the Catalogue density control and release desktop launch', () => {
- for (const viewerProfileId of [null, 'creator']) {
-  const h = fixture({ presentation: 'web', search: 'view=portals', viewerProfileId });
-  let tree = h.render();
-  const navigation = nodes(tree).find(node => node.type === 'desktop-profile-header').props.navigation;
-  assert.equal(navigation.props.view, 'portfolio', 'The removed desktop view falls back to the current Catalogue');
-  assert.equal(densityControls(tree).length, 1);
-  assert.equal(tree.props['data-web-launch-ready'], 'catalogue', 'A legacy URL cannot leave the visible Catalogue launch deferred');
-  assert.equal(wall(tree).props.columns, densityControls(tree)[0].props.columns);
-  densityControls(tree)[0].props.onChange(4);
-  tree = h.render();
-  assert.equal(densityControls(tree)[0].props.columns, 4);
-  assert.equal(wall(tree).props.columns, 4);
-  assert.equal(h.profile.projectGridColumns, 3, 'The fallback preserves read-only public profile data');
-  assert.ok(h.calls.every(([, canSave]) => canSave === false), 'The fallback never enables owner writes');
- }
-});
-
-test('returning from Timeline or Portals restores one image-catalogue slider with the current local value', () => {
- for (const presentation of ['mobile', 'web']) {
+test('returning from MOBILE Timeline or Portals restores one image-catalogue slider with the current local value', () => {
+ for (const presentation of ['mobile']) {
   const h = fixture({ presentation });
   densityControls(h.render())[0].props.onChange(4);
   h.state.view = 'journey';
@@ -211,30 +187,12 @@ test('returning from Timeline or Portals restores one image-catalogue slider wit
   h.state.search = 'view=portals';
   const portalsTree = h.render();
   assert.equal(densityControls(portalsTree).length, presentation === 'mobile' ? 0 : 1, 'MOBILE opens Portals while WEB retains its Catalogue');
-  if (presentation === 'web') assert.equal(densityControls(portalsTree)[0].props.columns, 4, 'A legacy desktop URL preserves the current local density');
   h.state.search = '';
   const tree = h.render();
   assert.equal(densityControls(tree).length, 1);
   assert.equal(densityControls(tree)[0].props.columns, 4);
   assert.equal(densityControls(tree)[0].props.columns, wall(tree).props.columns);
  }
-});
-
-test('WEB category images expose the same local control without enabling owner actions', () => {
-  const h = fixture({ presentation: 'web', categoryId: 'work', view: 'journey', viewerProfileId: 'creator' });
-  let tree = h.render();
-  assert.equal(densityControls(tree).length, 1, 'The visible category wall owns its density even if Timeline was selected on the profile');
-  const navigation = nodes(tree).find(node => node.type === 'desktop-profile-header').props.navigation;
-  assert.equal(navigation.props.view, 'portfolio', 'The category header reflects its visible image catalogue');
-  assert.equal(navigation.props.showTimeline, false, 'A category does not gain Timeline access');
-  densityControls(tree)[0].props.onPreview(6);
-  tree = h.render();
-  assert.equal(wall(tree).props.columns, 6);
-  assert.equal(wall(tree).props.allowLayoutControls, false);
-  densityControls(tree)[0].props.onChange(6);
-  assert.deepEqual(h.changes, [['preview', 6], ['commit', 6]]);
-  assert.ok(h.calls.every(([, canSave]) => canSave === false));
-  assert.equal(h.profile.projectGridColumns, 3);
 });
 
 test('public Profile cards opt into bounded video playback on both presentations without changing read-only/PDF policy', () => {
@@ -263,4 +221,47 @@ test('public profile and category cards explicitly opt into bounded video previe
       assert.ok(h.calls.every(([, canSave]) => canSave === false));
     }
   }
+});
+
+
+test('WEB header and grid share one view-only dial controller across Catalogue, legacy URLs and category views', () => {
+ for (const viewerProfileId of [null, 'creator', 'another']) for (const options of [{}, {search:'view=portals'}, {categoryId:'work',view:'journey'}]) {
+  const h=fixture({presentation:'web',viewerProfileId,...options});
+  let tree=h.render(),header=nodes(tree).find(node=>node.type==='catalogue-header'),grid=wall(tree);
+  assert.equal(header.props.profile,h.profile);
+  assert.equal(header.props.catalogue,true);
+  assert.equal(header.props.zoom.type,'zoom-dial');
+  assert.equal(header.props.links.type,'catalogue-links');
+  assert.equal(header.props.links.props.isSharedView,true);
+  assert.equal(header.props.links.props.profileAudio.editable,false);
+  assert.equal(header.props.actions,undefined);
+  assert.equal(header.props.zoom.props.zoom,grid.props.zoom,'One controller drives both the dial and the grid');
+  assert.equal(grid.props.zoom.active,true);
+  assert.equal(densityControls(tree).length,0,'The old full-width slider is removed on WEB');
+  assert.equal(nodes(tree).some(node=>node.type==='desktop-profile-header'),false);
+  assert.equal(tree.props['data-catalogue-profile'],'');
+  assert.equal(tree.props['data-web-launch-ready'],'catalogue');
+  header.props.zoom.props.zoom.choose(6);
+  tree=h.render();header=nodes(tree).find(node=>node.type==='catalogue-header');grid=wall(tree);
+  assert.equal(grid.props.zoom.columns,6);
+  assert.equal(header.props.zoom.props.zoom,grid.props.zoom);
+  assert.equal(h.profile.projectGridColumns,3,'Public zoom never edits the saved profile');
+  assert.deepEqual(h.changes,[['commit',6]]);
+  assert.ok(h.calls.every(([,canSave])=>canSave===false));
+  h.state.active=false;tree=h.render();header=nodes(tree).find(node=>node.type==='catalogue-header');
+  assert.equal(tree.props.hidden,true);assert.equal(h.host.inert,true);
+  assert.equal(header.props.zoom.props.disabled,true);assert.equal(wall(tree).props.zoom.active,false);
+ }
+});
+
+test('WEB Timeline keeps its reserved dial slot while disabling zoom and restores local Catalogue density', () => {
+ const h=fixture({presentation:'web'});
+ let header=nodes(h.render()).find(node=>node.type==='catalogue-header');
+ header.props.zoom.props.zoom.choose(7);
+ h.state.view='journey';let tree=h.render();header=nodes(tree).find(node=>node.type==='catalogue-header');
+ assert.equal(header.props.catalogue,false);assert.equal(header.props.zoom.type,'zoom-dial');
+ assert.equal(header.props.zoom.props.zoom.active,false);assert.equal(wall(tree),undefined);
+ header.props.navigation.props.onChange('portfolio');tree=h.render();header=nodes(tree).find(node=>node.type==='catalogue-header');
+ assert.equal(header.props.catalogue,true);assert.equal(wall(tree).props.zoom.columns,7);assert.equal(wall(tree).props.zoom.active,true);
+ assert.equal(h.profile.projectGridColumns,3);
 });
