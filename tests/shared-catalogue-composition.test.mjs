@@ -68,7 +68,9 @@ test('the saved profile banner and High Contrast remain view-only even for its o
   assert.equal(header.props.bannerSrc,'/existing-banner.webp');assert.equal(header.props.highContrast,true);
   assert.equal(header.props.onUpload,undefined);assert.equal(header.props.onEdit,undefined);assert.equal(header.props.actions,undefined);
   h.profile.bannerUrl='/replacement-banner.webp';
+  h.profile.bannerPosition={x:0.25,y:0.7,zoom:1.8};
   assert.equal(one(h.render(),'catalogue-header').props.bannerSrc,'/replacement-banner.webp');
+  assert.equal(one(h.render(),'catalogue-header').props.bannerPosition,h.profile.bannerPosition);
   h.profile.bannerUrl=null;
   assert.equal(one(h.render(),'catalogue-header').props.bannerSrc,undefined);
 });

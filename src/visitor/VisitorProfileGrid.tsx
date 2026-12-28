@@ -136,7 +136,7 @@ export function VisitorProfileGrid({ profile, categoryId, onOpen, onMessage, onB
       {mobileImageCatalogue && <DensitySeparator columns={density.columns} onChange={density.setColumns} onPreview={density.previewColumns} label="Projects per row" />}
       </MobileProfileHeaderDetails>
     </div> : <CatalogueProfileHeader profile={profile} navigation={desktopNavigation} catalogue={!isJourney}
-      zoom={<CatalogueZoomDial zoom={zoom} disabled={!active} />} bannerSrc={profile.bannerUrl || undefined} highContrast={appearanceControls?.highContrast}
+      zoom={<CatalogueZoomDial zoom={zoom} disabled={!active} />} bannerSrc={profile.bannerUrl || undefined} bannerPosition={profile.bannerPosition} highContrast={appearanceControls?.highContrast}
       links={<CatalogueProfileLinks links={links} profileName={profile.name} isSharedView onOpenBio={() => setBioOpen(true)}
         onMessage={onMessage} profileAudio={{ profileId: profile.id, accountId: auth.user?.id ?? null, profileAvatar: profile.avatar,
           editable: false, active: active && !auth.isInitializing && !categoryId && !portalsView }} />} />}

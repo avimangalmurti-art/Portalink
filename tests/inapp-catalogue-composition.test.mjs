@@ -108,7 +108,9 @@ test('the in-app WEB header reads the canonical saved banner for owners and visi
     h.profile.bannerUrl = '/saved-banner.webp';
     assert.equal(one(h.render(), 'CatalogueProfileHeader').props.bannerSrc, '/saved-banner.webp');
     h.profile.bannerUrl = '/replacement-banner.webp';
+    h.profile.bannerPosition = { x: 0.25, y: 0.7, zoom: 1.8 };
     assert.equal(one(h.render(), 'CatalogueProfileHeader').props.bannerSrc, '/replacement-banner.webp');
+    assert.equal(one(h.render(), 'CatalogueProfileHeader').props.bannerPosition, h.profile.bannerPosition);
     h.profile.bannerUrl = null;
     assert.equal(one(h.render(), 'CatalogueProfileHeader').props.bannerSrc, undefined);
   }

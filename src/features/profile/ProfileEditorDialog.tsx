@@ -59,6 +59,12 @@ export function ProfileEditorPage({
   const active = useMobileScreenActive();
   const accountId = useAuth().user?.id;
   const editor = useProfileEditor(profileId, true, isMobile);
+  const cancelBannerPending = editor.banner.cancelPending;
+  useLayoutEffect(() => {
+    // WEB crop controls leave the tree at this boundary. Retain accepted drafts,
+    // but never leave MOBILE waiting for an unavailable Done/Cancel control.
+    if (isMobile) cancelBannerPending();
+  }, [isMobile, cancelBannerPending]);
   const resetSave = editor.save.reset;
   const [discard, setDiscard] = useState(false);
   const [avatarBusy, setAvatarBusy] = useState(false);
@@ -78,6 +84,23 @@ export function ProfileEditorPage({
   const pending = useRef(false);
   const attempt = useRef<{ epoch: number; returned: boolean } | null>(null);
   const pageRef = useRef<HTMLElement>(null);
+  const bannerCanvasRef = useRef<HTMLDivElement>(null);
+  const [bannerAspectRatio, setBannerAspectRatio] = useState(6);
+  useLayoutEffect(() => {
+    if (isMobile) return;
+    const canvas = bannerCanvasRef.current;
+    if (!canvas) return;
+    // The sizing-only canvas reuses WEB's actual profile-width CSS constraint.
+    const measure = () => {
+      const width = canvas.getBoundingClientRect?.().width;
+      if (width && Number.isFinite(width)) setBannerAspectRatio(width / 166);
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(canvas);
+    return () => observer.disconnect();
+  }, [isMobile]);
   const errorRef = useRef<HTMLDivElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => { const state = session.current; state.mounted = true; return () => { state.mounted = false; state.epoch += 1; }; }, []);
@@ -182,6 +205,8 @@ export function ProfileEditorPage({
   const showSave = !isMobile || editor.isDirty || isBusy;
   const title = screen === 'personal' ? 'Personal details' : screen === 'link' ? (editingLinkId ? 'Edit link' : 'Add link') : 'Edit profile';
   return <section ref={pageRef} data-presentation={isMobile ? 'mobile' : 'web'} data-profile-editor-screen={screen} aria-labelledby="profile-editor-title" className="profile-editor-page flex h-full min-h-0 w-full flex-col">
+    {!isMobile && <div ref={bannerCanvasRef} data-profile-page="" data-banner-canvas-sizing="" aria-hidden="true"
+      style={{ height: 0, flex: 'none', visibility: 'hidden', pointerEvents: 'none' }} />}
     <header className="profile-editor-header">
       <div className="profile-editor-toolbar">
         <ScreenBack visibleOnMobile action={requestClose}><button type="button" onClick={requestClose} aria-label={screen === 'overview' ? 'Back' : 'Back to Edit profile'} disabled={isBusy || avatarBusy || bannerBusy} className="profile-editor-back"
@@ -209,7 +234,8 @@ export function ProfileEditorPage({
               <span className="profile-settings-identity-copy"><strong>{fields.name}</strong>{fields.location && <span>{fields.location}</span>}</span><ChevronRightIcon className="profile-settings-chevron" aria-hidden="true" />
             </button>
           </div>
-          {!isMobile && <ProfileBannerEditor selection={editor.banner} currentUrl={editor.profile?.bannerUrl} disabled={isBusy || hasSaved} />}
+          {!isMobile && <ProfileBannerEditor selection={editor.banner} currentUrl={editor.profile?.bannerUrl} currentPosition={editor.profile?.bannerPosition}
+            aspectRatio={bannerAspectRatio} disabled={isBusy || hasSaved} />}
           <section className="profile-settings-section" aria-labelledby="profile-visibility-heading">
             <h2 id="profile-visibility-heading" className="profile-settings-section-title">Visibility</h2>
             <div className="profile-settings-group">

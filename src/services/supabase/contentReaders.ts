@@ -2,6 +2,7 @@ import { readEmployerFields } from '../../features/employer/employer';
 import { readCreationDetails } from '../../features/publishing/firstProject';
 import { normalizeProjectResourcePath, readModelResourceUris, readPresentationPlan, readProjectFileRole } from '../../features/publishing/projectPresentation';
 import { readThenNow, readJourneyCaption } from '../../features/journey/journey';
+import { readBannerPosition } from '../../features/profile/bannerFraming';
 import { readVideoPlayback } from '../../features/media/videoPlayback';
 import { resolveStoredMediaKind } from '../../features/publishing/assetTypes';
 import type { ProfileService } from '../interfaces';
@@ -40,6 +41,7 @@ type ProfileRow = {
   location: string;
   avatar_url: string;
   banner_url?: string | null;
+  banner_framing?: unknown;
   nav_heading: string;
   stats: unknown;
   social_links: unknown;
@@ -538,6 +540,7 @@ async function loadProfiles(profileId?: string, publicOnly = false, mediaMode: '
     initials: deriveInitials(row.name),
     avatar: row.avatar_url,
     bannerUrl: typeof row.banner_url === 'string' && row.banner_url ? row.banner_url : null,
+    bannerPosition: readBannerPosition(row.banner_framing, row.banner_url),
     navHeading: row.nav_heading,
     stats: asStats(row.stats),
     socialLinks: asStringRecord(row.social_links),
@@ -609,6 +612,7 @@ async getSharedProfile(profileId) {
       id: row.id, name: row.name, handle: `@${row.handle}`, headline: row.headline, location: row.location,
       initials: deriveInitials(row.name), avatar: row.avatar_url, navHeading: row.nav_heading,
       bannerUrl: typeof row.banner_url === 'string' && row.banner_url ? row.banner_url : null,
+      bannerPosition: readBannerPosition(row.banner_framing, row.banner_url),
       stats: asStats(row.stats), socialLinks: asStringRecord(row.social_links), links: asLinks(row.links),
       categories: attachPortalParents(row.id, categories.map(category => ({
         id: category.id, label: category.label, iconName: category.icon_name, format: category.format as CategoryFormat, blurb: category.blurb,

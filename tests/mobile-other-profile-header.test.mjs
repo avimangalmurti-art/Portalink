@@ -10,7 +10,7 @@ const contextActions = sourceModule('src/presentation/mobile/contextActions.ts',
 const viewer = sourceModule('src/types/viewer.ts');
 const journeyHelpers = sourceModule('src/features/journey/journey.ts');
 const { JourneyToggle } = sourceModule('src/features/journey/JourneyToggle.tsx', { react: React, './journey.css': {} });
-const { CatalogueProfileHeader } = sourceModule('src/components/profile/CatalogueProfileHeader.tsx', { react: React, './ProfileAvatar': { ProfileAvatar: 'ProfileAvatar' }, './catalogue-profile-header.css': {} });
+const { CatalogueProfileHeader } = sourceModule('src/components/profile/CatalogueProfileHeader.tsx', { react: React, './ProfileAvatar': { ProfileAvatar: 'ProfileAvatar' }, './catalogue-profile-header.css': {}, '../../utils/imageCrop': sourceModule('src/utils/imageCrop.ts') });
 function CatalogueProfileLinks(props) { return React.createElement('PlatformGrid', props); }
 const text = node => Array.isArray(node) ? node.map(text).join('') : React.isValidElement(node) ? text(node.props.children) : typeof node === 'string' || typeof node === 'number' ? String(node) : '';
 const plainNodes = node => React.isValidElement(node) ? [node, ...React.Children.toArray(node.props.children).flatMap(plainNodes)] : [];

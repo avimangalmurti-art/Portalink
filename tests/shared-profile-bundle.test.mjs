@@ -4,6 +4,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 import ts from 'typescript';
 import { pgliteModulePath, replaySupabaseSchema } from './support/replay-supabase-schema.mjs';
+import { sourceModule } from './helpers/source-module.mjs';
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 const journey = {};
@@ -11,7 +12,10 @@ vm.runInNewContext(ts.transpileModule(read('../src/features/journey/journey.ts')
 const exports = {};
 vm.runInNewContext(ts.transpileModule(read('../src/services/supabase/sharedProfileBundle.ts'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS },
-}).outputText, { exports, require: name => { assert.equal(name, '../../features/journey/journey'); return journey; } });
+}).outputText, { exports, require: name => {
+  if (name === '../../features/profile/bannerFraming') return sourceModule('src/features/profile/bannerFraming.ts');
+  assert.equal(name, '../../features/journey/journey'); return journey;
+} });
 const { parseSharedProfileBundle, readSharedProfileBundle, isMissingSharedProfileBundleRpc } = exports;
 const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const clone = value => JSON.parse(JSON.stringify(value));
@@ -50,6 +54,21 @@ test('the public bundle explicitly carries one optional saved banner without adm
     value.profile.banner_url = banner;
     assert.throws(() => parseSharedProfileBundle(value, id(11)), /response is invalid/);
   }
+});
+
+test('public bundle framing is source-bound, bounded, and stripped of unrecognized nested data', () => {
+  const value = fixture(), sourceUrl = 'https://configured.example/original-banner.gif';
+  value.profile.banner_url = sourceUrl;
+  const frame = { sourceUrl, x: 0.1, y: 0.9, zoom: 2.5 };
+  value.profile.banner_framing = frame;
+  assert.deepEqual(clone(parseSharedProfileBundle(value, id(11)).profile.banner_framing), frame);
+  for (const malformed of [undefined, null, {}, [], { ...frame, sourceUrl: 'another-banner' },
+    { ...frame, y: -1 }, { ...frame, zoom: Infinity }, { ...frame, privateFutureKey: 'excluded' }]) {
+    value.profile.banner_framing = malformed;
+    assert.equal(parseSharedProfileBundle(value, id(11)).profile.banner_framing, null);
+  }
+  value.profile.banner_framing = frame; value.profile.banner_url = null;
+  assert.equal(parseSharedProfileBundle(value, id(11)).profile.banner_framing, null);
 });
 
 test('bundle rejects mixed-profile, hidden, duplicate, foreign, unbounded and malformed rows', () => {

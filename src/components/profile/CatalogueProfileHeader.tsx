@@ -1,5 +1,7 @@
 import React, { type ReactNode } from 'react';
 import type { Profile } from '../../types/domain';
+import type { ImagePosition } from '../../types/imageCrop';
+import { imagePositionStyle } from '../../utils/imageCrop';
 import { ProfileAvatar } from './ProfileAvatar';
 import './catalogue-profile-header.css';
 
@@ -14,16 +16,17 @@ export type CatalogueProfileHeaderProps = {
   leadingActions?: ReactNode;
   /** Presentation only. Uploading and profile persistence belong to the caller. */
   bannerSrc?: string;
+  bannerPosition?: ImagePosition | null;
   highContrast?: boolean;
 };
 
 /** One identity composition; actions and permissions remain with the caller. */
-export function CatalogueProfileHeader({ profile, navigation, zoom, links, catalogue, actions, leadingActions, bannerSrc, highContrast = false }: CatalogueProfileHeaderProps) {
+export function CatalogueProfileHeader({ profile, navigation, zoom, links, catalogue, actions, leadingActions, bannerSrc, bannerPosition, highContrast = false }: CatalogueProfileHeaderProps) {
   return <header className="catalogue-profile-header" data-catalogue-profile-header="" data-profile-id={profile.id}
     data-banner={bannerSrc ? '' : undefined} data-high-contrast={highContrast || undefined}
     data-has-actions={actions ? '' : undefined} data-has-leading-actions={leadingActions ? '' : undefined}>
     {bannerSrc && <div className="catalogue-profile-banner" aria-hidden="true">
-      <img src={bannerSrc} alt="" draggable={false} />
+      <img src={bannerSrc} alt="" draggable={false} style={bannerPosition ? imagePositionStyle(bannerPosition) : undefined} />
     </div>}
     {(actions || leadingActions) && <div className="catalogue-profile-controls">
       {leadingActions && <div className="catalogue-profile-leading">{leadingActions}</div>}

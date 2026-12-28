@@ -60,6 +60,7 @@ import { validateHandle } from '../../features/profile/validation';
 import { createProfileHandle } from '../../utils/profileHandle';
 import { normalizePublicAppearance } from '../../utils/publicAppearance';
 import { validateBannerFile } from '../../features/profile/bannerValidation';
+import { isValidBannerPosition } from '../../features/profile/bannerFraming';
 import type { PreparedBanner } from '../../types/profile';
 import { MAX_PROJECT_GRID_COLUMNS, MIN_PROJECT_GRID_COLUMNS, normalizeProjectGridColumns } from '../../utils/projectGridDensity';
 
@@ -195,19 +196,29 @@ export const supabaseProfileService: ProfileService = {
     if (input.isPrivate === true || input.showJourney === false) {
       throw new ProfileServiceError('invalid_input', 'Accounts and Timelines are public.');
     }
-    if (input.banner !== undefined) {
-      if (input.banner !== null) assertPreparedBanner(input.banner);
+    const framingOnly = input.banner === undefined && input.bannerPosition !== undefined;
+    if (input.bannerPosition !== undefined && input.bannerPosition !== null && !isValidBannerPosition(input.bannerPosition)) {
+      throw new ProfileServiceError('invalid_input', 'Choose a valid banner crop before saving.');
+    }
+    if (framingOnly && (typeof input.bannerSourceUrl !== 'string' || !input.bannerSourceUrl)) {
+      throw new ProfileServiceError('invalid_input', 'Reopen Edit profile before changing your banner crop.');
+    }
+    if (input.banner !== undefined || framingOnly) {
+      if (input.banner !== undefined && input.banner !== null) assertPreparedBanner(input.banner);
       // Resolve ownership and rollout readiness before any storage write.
       const { data: owner, error } = await requireSupabase().from('profiles')
-        .select('id,account_id,banner_url').eq('id', profileId).eq('account_id', authData.session.user.id).single();
-      if (error && ['42703', 'PGRST204'].includes(error.code) && /banner_url/.test(error.message)) {
-        throw new ProfileServiceError('invalid_input', 'Banner uploading is not enabled yet. Your changes have not been saved.');
+        .select('id,account_id,banner_url,banner_framing').eq('id', profileId).eq('account_id', authData.session.user.id).single();
+      if (error && ['42703', 'PGRST204'].includes(error.code) && /banner_url|banner_framing/.test(error.message)) {
+        throw new ProfileServiceError('invalid_input', 'Banner cropping is not enabled yet. Your changes have not been saved.');
       }
       if (error && error.code !== 'PGRST116') {
         throwProfileError(error, 'Your banner settings could not be loaded. Try again.');
       }
       if (error || !owner || owner.id !== profileId || owner.account_id !== authData.session.user.id) {
         throw new ProfileServiceError('permission_denied', 'You can only change the banner on your own profile.');
+      }
+      if (framingOnly && owner.banner_url !== input.bannerSourceUrl) {
+        throw new ProfileServiceError('invalid_input', 'Your banner has changed. Reopen Edit profile and try again.');
       }
     }
     const update: Record<string, unknown> = {};
@@ -254,11 +265,22 @@ export const supabaseProfileService: ProfileService = {
     if (input.avatar) update.avatar_url = await uploadAvatar(authData.session.user.id, input.avatar);
     if (input.banner !== undefined) {
       update.banner_url = input.banner === null ? null : await uploadBanner(authData.session.user.id, input.banner);
+      update.banner_framing = update.banner_url && input.bannerPosition
+        ? { sourceUrl: update.banner_url, ...input.bannerPosition } : null;
+    } else if (framingOnly) {
+      update.banner_framing = input.bannerPosition ? { sourceUrl: input.bannerSourceUrl, ...input.bannerPosition } : null;
     }
     if (Object.keys(update).length === 0) return this.getProfile(profileId);
-    const { error } = await requireSupabase().from('profiles').update(update).eq('id', profileId).eq('account_id', authData.session.user.id).select('id').single();
-    if (error && ['42703', 'PGRST204'].includes(error.code) && /banner_url/.test(error.message)) {
-      throw new ProfileServiceError('invalid_input', 'Banner uploading is not enabled yet. Your changes have not been saved.');
+    let request = requireSupabase().from('profiles').update(update).eq('id', profileId).eq('account_id', authData.session.user.id);
+    // Framing belongs to this exact original. A concurrent replacement must not
+    // receive a stale crop or any other fields from this profile draft.
+    if (framingOnly) request = request.eq('banner_url', input.bannerSourceUrl);
+    const { error } = await request.select('id').single();
+    if (framingOnly && error?.code === 'PGRST116') {
+      throw new ProfileServiceError('invalid_input', 'Your banner has changed. Reopen Edit profile and try again.');
+    }
+    if (error && ['42703', 'PGRST204'].includes(error.code) && /banner_url|banner_framing/.test(error.message)) {
+      throw new ProfileServiceError('invalid_input', 'Banner cropping is not enabled yet. Your changes have not been saved.');
     }
     if (error && ['42703','PGRST204'].includes(error.code) && /portfolio_headline|school|availability|contact_email|allow_pdf_download|start_here_project_id/.test(error.message)) throw new Error('These catalogue settings are not enabled yet. Your changes have not been saved.');
     if (error && ['42703', 'PGRST204'].includes(error.code) && /show_journey|then_now/.test(error.message)) throw new Error('Timeline sharing and pairs are not enabled yet. Your changes have not been saved.');

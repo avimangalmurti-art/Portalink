@@ -72,8 +72,8 @@ function harness(overrides = {}, options = {}) {
     clear() { avatar.avatar = null; clears++; },
   };
   const banner = {
-    banner: undefined, previewUrl: null, error: null, busy: false, dirty: false,
-    reset() { banner.banner = undefined; banner.error = null; banner.busy = false; banner.dirty = false; },
+    banner: undefined, position: undefined, sourceUrl: undefined, previewUrl: null, error: null, busy: false, dirty: false,
+    reset() { banner.banner = undefined; banner.position = undefined; banner.sourceUrl = undefined; banner.error = null; banner.busy = false; banner.dirty = false; },
   };
   const profiles = {
     async getProfile(id) { assert.equal(id, record.id); reads++; return plain(record); },
@@ -104,7 +104,7 @@ function harness(overrides = {}, options = {}) {
     get reads() { return reads; },
     setOpen(value) { isOpen = value; dirty = true; },
     chooseAvatar(value) { avatar.avatar = value; dirty = true; },
-    chooseBanner(value) { banner.banner = value; banner.dirty = true; dirty = true; },
+    chooseBanner(value) { banner.banner = value; banner.position = null; banner.dirty = true; dirty = true; },
     setBannerState(value) { Object.assign(banner, value); dirty = true; },
     async flush() {
       for (let iteration = 0; iteration < 20; iteration++) {
@@ -432,7 +432,7 @@ test('banner upload and removal are explicit profile patches while unrelated sav
     assert.equal(h.current.isDirty, false);
     h.chooseBanner(value); await h.flush(); assert.equal(h.current.canSave, true);
     assert.equal(h.writes.length, 0); await h.submit();
-    assert.deepEqual(h.writes[0].input, { banner: value }); assert.equal(h.invalidations, 1);
+    assert.deepEqual(h.writes[0].input, { banner: value, bannerPosition: null }); assert.equal(h.invalidations, 1);
   }
   const unrelated = harness({ bannerUrl: 'https://images.example.test/saved-banner.png' }); await unrelated.flush();
   unrelated.current.setField('name', 'Changed name'); await unrelated.flush(); await unrelated.submit();
@@ -461,6 +461,20 @@ test('closing the profile editor discards a staged banner without a service writ
   const h = harness(); await h.flush(); h.chooseBanner(null); await h.flush();
   assert.equal(h.current.isDirty, true); h.setOpen(false); await h.flush(); h.setOpen(true); await h.flush();
   assert.equal(h.current.banner.banner, undefined); assert.equal(h.current.isDirty, false); assert.equal(h.writes.length, 0);
+});
+
+test('repositioning saves only framing and the expected original URL, retaining a failed draft for retry', async () => {
+  let fail = true;
+  const source = 'https://images.example.test/original.gif', position = { x: .2, y: .8, zoom: 2 };
+  const h = harness({ bannerUrl: source, bannerPosition: { x: .5, y: .5, zoom: 1 } }, { updateProfile: async () => { if (fail) throw Error('This banner changed in another editor.'); } });
+  await h.flush(); h.setBannerState({ position, sourceUrl: source, dirty: true }); await h.flush();
+  assert.equal(h.current.canSave, true); assert.equal(h.writes.length, 0); await h.submit();
+  assert.deepEqual(h.writes[0].input, { bannerPosition: position, bannerSourceUrl: source });
+  assert.equal(h.current.phase, 'failed'); assert.equal(h.current.banner.position, position); assert.equal(h.current.canSave, true);
+  fail = false; await h.submit(); assert.equal(h.current.phase, 'saved'); assert.deepEqual(h.writes[1].input, h.writes[0].input);
+  const reset = harness({ bannerUrl: source, bannerPosition: position }); await reset.flush();
+  reset.setBannerState({ position: null, sourceUrl: source, dirty: true }); await reset.flush(); await reset.submit();
+  assert.deepEqual(reset.writes[0].input, { bannerPosition: null, bannerSourceUrl: source });
 });
 
 

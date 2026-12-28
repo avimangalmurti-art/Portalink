@@ -23,6 +23,7 @@ function fixture(options = {}) {
     closest(selector) { for (let current = this; current; current = current.parentElement) if (selector === 'main' ? current.tagName === 'MAIN' : current.inert || current.props['aria-hidden'] === true) return current; return null; }
     matches(selector) { return selector === ':disabled' && this.props.disabled === true; }
     getClientRects() { return this.hidden ? [] : [{}]; }
+    getBoundingClientRect() { return { width: this.props['data-banner-canvas-sizing'] === '' ? options.bannerCanvasWidth ?? 1162 : 1900, height: 900 }; }
     focus(settings) { document.activeElement = this; this.focusSettings = settings; focusCalls.push({ element: this, settings }); }
   }
   const originMain = new Element('main'), opener = new Element('button'); originMain.inert = true; opener.parentElement = originMain; document.body = new Element('body');
@@ -56,7 +57,8 @@ function fixture(options = {}) {
   };
   const globals = { window, document, Error, File, Blob, HTMLElement: Element, requestAnimationFrame(callback) { const id = ++nextTimer; frames.set(id, callback); return id; }, cancelAnimationFrame(id) { frames.delete(id); } };
   const avatar = { avatar: null, error: null, storageNotice: '', clear() { avatar.avatar = null; }, select() {} };
-  const banner = { banner: undefined, previewUrl: null, error: null, busy: false, dirty: false, select() {}, remove() {}, reset() {} };
+  const banner = { banner: undefined, position: undefined, sourceUrl: undefined, crop: null, preparing: false, previewUrl: null, error: null, busy: false, dirty: false, select() {}, reposition() {}, applyCrop() {}, cancelCrop() {},
+    cancelPending() { if (banner.busy) { Object.assign(banner, { crop: null, preparing: false, busy: false }); dirty = true; } }, remove() {}, reset() {} };
   const invalidateProfiles = () => { invalidations.push(now); operations.push('invalidate'); };
   const cacheProfile = value => { cached.push(plain(value)); operations.push('cache'); };
   const services = { profiles: {
@@ -117,6 +119,7 @@ function fixture(options = {}) {
   return {
     reads, writes, saved, closed, invalidations, cached, operations, scheduled, focusCalls, document, opener, originMain, origin, appearance, auth, commits, render, unmount,
     get editor() { render(); return editor; }, get tree() { render(); return tree; }, get writesAfterUnmount() { return writesAfterUnmount; }, get timers() { return timers; },
+    setBannerState(value) { Object.assign(banner, value); dirty = true; render(); },
     find(predicate) { render(); return nodes(tree).find(predicate); },
     button(label) { return this.find(node => node.type === 'button' && (text(node) === label || node.props['aria-label'] === label)); },
     form() { return this.find(node => node.type === 'form'); },
@@ -142,8 +145,39 @@ test('banner controls are WEB-only inside the existing owner editor overview', a
     const banner = h.find(node => node.type === 'banner-editor');
     if (presentation === 'web') {
       assert.ok(banner); assert.equal(banner.props.selection, h.editor.banner); assert.equal(banner.props.disabled, false);
+      assert.equal(banner.props.aspectRatio, 7); assert.equal(banner.props.currentPosition, undefined);
     } else assert.equal(banner, undefined);
     h.unmount();
+  }
+});
+
+test('WEB crop transactions block parent Save and Back until Done or Cancel', async () => {
+  const h = await fixture({ presentation: 'web' }).ready(); await h.changeName();
+  h.setBannerState({ busy: true, crop: { id: 1 } }); await h.flush();
+  assert.equal(h.button('Save').props.disabled, true); assert.equal(h.button('Back').props.disabled, true);
+  h.submit(); h.button('Back').props.onClick(); await h.flush(); assert.equal(h.writes.length, 0); assert.equal(h.closed.length, 0);
+  h.setBannerState({ busy: false, crop: null }); await h.flush(); assert.equal(h.button('Save').props.disabled, false); assert.equal(h.button('Back').props.disabled, false);
+  h.unmount();
+});
+
+test('WEB crop aspect measures the CSS-sized profile canvas, rather than the narrower form or full workspace', async () => {
+  for (const bannerCanvasWidth of [652, 1162, 1284]) {
+    const h = await fixture({ presentation: 'web', bannerCanvasWidth }).ready();
+    const probe = h.find(node => node.props['data-banner-canvas-sizing'] === '');
+    assert.equal(probe.props['data-profile-page'], ''); assert.equal(probe.props['aria-hidden'], 'true'); assert.equal(probe.props.style.height, 0);
+    assert.equal(h.find(node => node.type === 'banner-editor').props.aspectRatio, bannerCanvasWidth / 166); h.unmount();
+  }
+});
+
+test('crossing to MOBILE cancels unavailable crop controls while retaining the accepted banner draft', async () => {
+  for (const crop of [null, { id: 2 }]) {
+    const h = await fixture({ presentation: 'web' }).ready();
+    const banner = { file: new File(['pixels'], 'accepted.gif', { type: 'image/gif' }) }, position = { x: .2, y: .8, zoom: 2 };
+    h.setBannerState({ banner, position, dirty: true, busy: true, preparing: crop === null, crop }); await h.flush();
+    assert.equal(h.button('Save').props.disabled, true); h.render({ presentation: 'mobile' }); await h.flush();
+    assert.equal(h.find(node => node.type === 'banner-editor'), undefined); assert.equal(h.editor.banner.busy, false); assert.equal(h.editor.banner.crop, null);
+    assert.equal(h.editor.banner.banner, banner); assert.equal(h.editor.banner.position, position);
+    assert.equal(h.button('Save').props.disabled, false); assert.equal(h.button('Back').props.disabled, false); h.unmount();
   }
 });
 

@@ -22,7 +22,7 @@ function load(path, imports) {
   return exports;
 }
 const routes = load('../src/app/routes.ts', { '../components/navigation': { navigationDestinations: [] } });
-const { CatalogueProfileHeader } = load('../src/components/profile/CatalogueProfileHeader.tsx', { react: React, './ProfileAvatar': { ProfileAvatar: 'ProfileAvatar' }, './catalogue-profile-header.css': {} });
+const { CatalogueProfileHeader } = load('../src/components/profile/CatalogueProfileHeader.tsx', { react: React, './ProfileAvatar': { ProfileAvatar: 'ProfileAvatar' }, './catalogue-profile-header.css': {}, '../../utils/imageCrop': sourceModule('src/utils/imageCrop.ts') });
 function CatalogueProfileLinks(props) { return React.createElement('PlatformGrid', props); }
 // Expand the extracted header's actual markup without running its scroll effects.
 const { DesktopProfileHeader } = load('../src/components/profile/DesktopProfileHeader.tsx', {

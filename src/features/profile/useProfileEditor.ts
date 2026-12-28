@@ -263,9 +263,13 @@ export function useProfileEditor(profileId: Id | null, isOpen: boolean, cacheCon
       ...(avatar.avatar ? {
         avatar: avatar.avatar
       } : {}),
-      ...(banner.banner !== undefined ? { banner: banner.banner } : {})
+      ...(banner.banner !== undefined ? { banner: banner.banner } : {}),
+      ...(banner.position !== undefined ? {
+        bannerPosition: banner.position,
+        ...(banner.banner === undefined ? { bannerSourceUrl: banner.sourceUrl ?? loadedProfile.bannerUrl ?? '' } : {}),
+      } : {})
     });
-  }, [fields, validate, save, avatar.avatar, loadedProfile, profileId, banner.banner, banner.busy, banner.error]);
+  }, [fields, validate, save, avatar.avatar, loadedProfile, profileId, banner.banner, banner.position, banner.sourceUrl, banner.busy, banner.error]);
   const phase: ProfileEditorPhase = !loadedProfile ? 'loading' : save.isLoading ? 'saving' : save.status === 'success' ? 'saved' : save.status === 'error' ? 'failed' : 'editing';
   return {
     phase,

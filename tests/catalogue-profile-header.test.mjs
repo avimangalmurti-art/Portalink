@@ -7,7 +7,7 @@ const profile = { id: 'creator', name: 'A Creator', avatar: '/avatar.png', locat
 const nodes = tree => React.isValidElement(tree) ? [tree, ...React.Children.toArray(tree.props.children).flatMap(nodes)] : [];
 const withClass = (tree, className) => nodes(tree).find(node => node.props.className?.split(' ').includes(className));
 const { CatalogueProfileHeader } = sourceModule('src/components/profile/CatalogueProfileHeader.tsx', {
-  react: React, './ProfileAvatar': { ProfileAvatar: 'profile-avatar' }, './catalogue-profile-header.css': {},
+  react: React, './ProfileAvatar': { ProfileAvatar: 'profile-avatar' }, './catalogue-profile-header.css': {}, '../../utils/imageCrop': sourceModule('src/utils/imageCrop.ts'),
 });
 
 test('catalogue header uses canonical identity and the existing avatar preview', () => {
@@ -53,6 +53,18 @@ test('banner is optional, decorative and cannot add a placeholder or editable co
   assert.equal(banner.props.children.props.src, '/saved-banner.webp');
   assert.equal(banner.props.children.props.alt, '');
   assert.equal(nodes(tree).filter(node => node.type === 'input').length, 0);
+});
+
+test('the shared banner uses the saved position without rasterizing or adding authoring controls', () => {
+  const position = { x: 0.2, y: 0.8, zoom: 1.8 };
+  const tree = CatalogueProfileHeader({ profile, catalogue: true, bannerSrc: '/original-banner.gif', bannerPosition: position });
+  const image = withClass(tree, 'catalogue-profile-banner').props.children;
+  assert.equal(image.props.src, '/original-banner.gif');
+  assert.deepEqual(JSON.parse(JSON.stringify(image.props.style)), { objectPosition: '20% 80%', transform: 'scale(1.8)', transformOrigin: '20% 80%' });
+  assert.equal(image.props.alt, '');
+  assert.equal(nodes(tree).some(node => node.type === 'input' || node.type === 'button'), false);
+  const legacy = CatalogueProfileHeader({ profile, catalogue: true, bannerSrc: '/original-banner.gif' });
+  assert.equal(withClass(legacy, 'catalogue-profile-banner').props.children.props.style, undefined);
 });
 
 test('missing location reserves its geometry without inventing accessible profile text', () => {

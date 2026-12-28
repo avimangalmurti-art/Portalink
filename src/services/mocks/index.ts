@@ -34,6 +34,7 @@ import type { Comment, CommentAuthor, ProjectComments } from '../../types/commen
 import { readPrototypeSession } from '../prototype/authService';
 import type { EngagementKind, ProjectEngagement } from '../../types/engagement';
 import type { FeedCreator, FollowRequest, FollowState, GenerationOutcome, GenerativeCapability, Id, LiveCapability, LiveSession, Notification, PortfolioArrangement, PortfolioCategory, Product, Profile, Project, ProjectArrangement, ProjectDesign, ProjectView, SearchResult, UpdateProfileInput } from '../../types/domain';
+import { isValidBannerPosition } from '../../features/profile/bannerFraming';
 import { CategoryMutationError, ProfileServiceError } from '../../types/profile';
 import { ProcessingServiceError, ProjectMutationError, PublishServiceError, UploadServiceError } from '../../types/publishing';
 import type { DeleteProjectResult, ProjectDraft, PublishProjectInput, PublishResult, UpdateProjectInput, UpdateProjectResult } from '../../types/publishing';
@@ -270,10 +271,18 @@ export const mockProfileService: ProfileService = {
       handle,
       avatar,
       banner,
+      bannerPosition,
+      bannerSourceUrl,
       ...fields
     } = input;
     if (banner) {
       throw new ProfileServiceError('network', 'Banner uploading requires the connected account. Your banner has not been uploaded.');
+    }
+    if (bannerPosition !== undefined && bannerPosition !== null && !isValidBannerPosition(bannerPosition)) {
+      throw new ProfileServiceError('invalid_input', 'Choose a valid banner crop before saving.');
+    }
+    if (banner === undefined && bannerPosition !== undefined && (!bannerSourceUrl || bannerSourceUrl !== current.bannerUrl)) {
+      throw new ProfileServiceError('invalid_input', 'Your banner has changed. Reopen Edit profile and try again.');
     }
     const nextHandle = handle === undefined ? null : normalizeHandle(handle);
     if (nextHandle !== null) {
@@ -296,7 +305,8 @@ export const mockProfileService: ProfileService = {
     if (order && input.thenNow === null) timelinePairOrders.set(profileId, order.filter(id => id !== 'legacy'));
     return applyPrototypeProfileUpdate(profileId, {
       ...fields,
-      ...(banner === null ? { bannerUrl: null } : {}),
+      ...(banner === null ? { bannerUrl: null, bannerPosition: null }
+        : bannerPosition !== undefined ? { bannerPosition: bannerPosition ? { ...bannerPosition } : null } : {}),
       handle: nextHandle ? `@${nextHandle}` : current.handle,
       initials: fields.name ? deriveInitials(fields.name) : current.initials
     } as Partial<PrototypeProfile>) as Profile;

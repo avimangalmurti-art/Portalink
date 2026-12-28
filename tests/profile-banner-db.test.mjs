@@ -5,6 +5,7 @@ import test from 'node:test';
 import { pgliteModulePath, replaySupabaseSchema } from './support/replay-supabase-schema.mjs';
 
 const migrationName = '20261228071626_profile_banner.sql';
+const laterFramingMigration = '20261228080304_profile_banner_framing.sql';
 const migration = readFileSync(new URL(`../supabase/migrations/${migrationName}`, import.meta.url), 'utf8');
 const id = n => `41000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const savedBanner = `https://images.example.test/storage/v1/object/public/avatars/${id(1)}/${id(101)}-banner.webp`;
@@ -42,10 +43,11 @@ test('the complete current schema includes the profile banner migration, owner g
 
 test('profile banner migration preserves the predecessor schema and shared visibility through actual PostgreSQL roles',
   { skip: !pgliteModulePath, timeout: 120000 }, async t => {
-    const { db, files } = await replaySupabaseSchema({ excludeMigrations: [migrationName] });
+    const { db, files } = await replaySupabaseSchema({ excludeMigrations: [migrationName,laterFramingMigration] });
     t.after(() => db.close());
     assert.ok(files.length >= 67, 'Historical coverage includes every predecessor migration');
-    assert.equal(files.includes(migrationName), false, 'Only this before/after fixture defers the banner migration');
+    assert.equal(files.includes(migrationName), false, 'Only this historical fixture defers the banner migration and its framing successor');
+    assert.equal(files.includes(laterFramingMigration),false,'Framing depends on the deferred banner URL column');
     const scalar = async (sql, args = []) => Object.values((await db.query(sql, args)).rows[0])[0];
     const admin = async () => {
       await db.exec('reset role');

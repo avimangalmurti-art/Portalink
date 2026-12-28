@@ -67,7 +67,7 @@ function fixture({ rpcResult = { data: null, error: { code: 'PGRST202', message:
   const portalHierarchy = sourceModule('src/services/supabase/portalHierarchy.ts', { './client': { requireSupabase: () => client } });
   const exports={};
   vm.runInNewContext(ts.transpileModule(`${readProfile}\nconst supabaseProfileService={${methods('supabaseProfileService',['getProfile','getProjectGridLayout','updateProjectGridLayout','updateProfile','getPortfolioArrangement','savePortfolioArrangement','renameCategory','setCategoryIcon'])}};\nconst supabaseProjectService={${methods('supabaseProjectService',['saveProfileProjectOrder','getProjectArrangement','saveProjectArrangement','updateProjectDesign'])}};\nexports.profiles=supabaseProfileService;exports.projects=supabaseProjectService;`,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText,{
-    exports,...gridDensity,...journey,...creation,...employer,...portalHierarchy,requireSupabase:()=>client,ProfileServiceError:ServiceError,CategoryMutationError:ServiceError,ProjectMutationError:ServiceError,
+    exports,...gridDensity,...journey,...creation,...employer,...portalHierarchy,...sourceModule('src/features/profile/bannerFraming.ts'),requireSupabase:()=>client,ProfileServiceError:ServiceError,CategoryMutationError:ServiceError,ProjectMutationError:ServiceError,
     readBlockedProfileIds:async()=>new Set(),assertProfileBlockReadCurrent(){},
     throwProfileError:error=>{throw new Error(error.message);},normalizePublicAppearance:value=>value??null,normalizeHandle:value=>value.replace(/^@/,''),
     uploadAvatar:async()=>'/test-avatar.png',deriveInitials:()=>'',asStats:()=>[],asStringRecord:value=>value??{},asLinks:value=>value??[],
@@ -98,6 +98,20 @@ test('the canonical profile reader maps the saved banner and tolerates older or 
   assert.equal((await h.profiles.getProfile('owner')).bannerUrl, null);
   delete h.db.profiles[0].banner_url;
   assert.equal((await h.profiles.getProfile('owner')).bannerUrl, null);
+});
+
+test('canonical crop saves survive fresh reads and unrelated edits without changing or uploading the original', async () => {
+  const h = fixture(), sourceUrl = 'https://configured.example/original-banner.gif', position = { x: 0.1, y: 0.9, zoom: 2.5 };
+  h.db.profiles[0].banner_url = sourceUrl;
+  const saved = await h.profiles.updateProfile('owner', { bannerPosition: position, bannerSourceUrl: sourceUrl });
+  assert.equal(saved.bannerUrl, sourceUrl); assert.deepEqual(plain(saved.bannerPosition), position);
+  assert.deepEqual(h.db.profiles[0].banner_framing, { sourceUrl, ...position });
+  assert.ok(!('banner_url' in h.writes[0].patch)); assert.ok(!('bannerSourceUrl' in h.db.profiles[0]));
+  const reloaded = await h.profiles.getProfile('owner'); assert.deepEqual(plain(reloaded.bannerPosition), position);
+  await h.profiles.updateProfile('owner', { name: 'New name' });
+  assert.deepEqual(plain((await h.profiles.getProfile('owner')).bannerPosition), position);
+  await h.profiles.updateProfile('owner', { bannerPosition: null, bannerSourceUrl: sourceUrl });
+  assert.equal((await h.profiles.getProfile('owner')).bannerPosition, null); assert.equal(h.db.profiles[0].banner_url, sourceUrl);
 });
 
 test('legacy callers cannot hide an account or its Timeline, and rejected updates write nothing', async () => {
