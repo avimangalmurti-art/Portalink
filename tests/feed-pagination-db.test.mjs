@@ -83,7 +83,7 @@ test('feed RPC pages every eligible project in stable order and preserves public
     await db.query("insert into profile_follows(follower_account_id,follower_profile_id,target_profile_id,status) values($1,$2,$3,'pending')", [id(4), id(14), id(12)]);
     const original = (await db.query('select * from projects order by id')).rows;
     await db.exec(source(migration)); await db.exec(source(migration));
-    const proposal = readFileSync(new URL('../supabase/pending/explore_card_previews.sql', import.meta.url), 'utf8');
+    const proposal = readFileSync(new URL('../supabase/migrations/20261228080005_explore_card_previews.sql', import.meta.url), 'utf8');
     await db.exec(proposal); await db.exec(proposal);
     assert.deepEqual((await db.query('select * from projects order by id')).rows, original);
     assert.equal((await db.query('select summary from projects where id=$1', [id(100)])).rows[0].summary, longDescription,

@@ -4,13 +4,54 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { pgliteModulePath, replaySupabaseSchema } from './support/replay-supabase-schema.mjs';
 
-const proposal = readFileSync(new URL('../supabase/pending/project_card_summary.sql', import.meta.url), 'utf8');
-const previews = readFileSync(new URL('../supabase/pending/explore_card_previews.sql', import.meta.url), 'utf8');
+const migrationName = '20261228075959_project_card_summary.sql';
+const previewMigrationName = '20261228080005_explore_card_previews.sql';
+const proposal = readFileSync(new URL(`../supabase/migrations/${migrationName}`, import.meta.url), 'utf8');
+const previews = readFileSync(new URL(`../supabase/migrations/${previewMigrationName}`, import.meta.url), 'utf8');
 const id = n => `81000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+
+test('the complete current schema includes card summaries and preview-only Explore transport',
+  { skip: !pgliteModulePath, timeout: 120000 }, async t => {
+    const { db, files } = await replaySupabaseSchema(); t.after(() => db.close());
+    assert.ok(files.length >= 70, 'Fresh replay includes every current numbered migration');
+    assert.ok(files.includes(migrationName), 'The applied Card summary migration participates in default replay');
+    assert.ok(files.includes(previewMigrationName), 'The applied Explore preview migration participates in default replay');
+    const account = id(901), profile = id(911), category = id(921), project = id(931), session = id(1901);
+    const description = 'Complete current-schema project description. '.repeat(30) + 'unseen-tail-current';
+    await db.query('insert into auth.users(id,email) values($1,$2)', [account, 'current-card-summary@example.test']);
+    await db.query('insert into auth.sessions(id,user_id) values($1,$2)', [session, account]);
+    await db.query("insert into public.profiles(id,account_id,name,handle) values($1,$2,'Current card creator','currentcardsummary')", [profile, account]);
+    await db.query("insert into public.portfolio_categories(id,profile_id,label) values($1,$2,'Projects')", [category, profile]);
+    await db.query("insert into public.projects(id,profile_id,category_id,title,summary) values($1,$2,$3,'Current card project',$4)", [project, profile, category, description]);
+    await db.query("insert into public.project_drafts(id,profile_id,category_id,title,summary) values($1,$2,$3,'Current draft','Full draft description')", [id(941), profile, category]);
+    await db.query("insert into public.project_attachments(id,project_id,kind,file_name,display_name,mime_type,size_bytes,type_label,storage_path,status,is_cover,metadata) values('current-summary-image',$1,'image','image.png','Image','image/png',12,'Image',$2,'ready',true,'{}')", [project, `${profile}/${project}/image.png`]);
+    assert.equal((await db.query('select card_summary from public.projects where id=$1', [project])).rows[0].card_summary, '');
+    assert.equal((await db.query('select card_summary from public.project_drafts where id=$1', [id(941)])).rows[0].card_summary, '');
+    await db.query("select set_config('request.jwt.claims',$1,false)", [JSON.stringify({ role: 'authenticated', sub: account, session_id: session, is_anonymous: false })]);
+    await db.query("select set_config('request.jwt.claim.sub',$1,false)", [account]);
+    await db.exec("select set_config('request.jwt.claim.role','authenticated',false); set role authenticated");
+    await db.query('select public.update_project_card_fields($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
+      [project, profile, 'Current card project', description, [{ id: 'current-summary-image', displayName: 'Image', order: 0, isCover: true }], [], null, null, null, 'Current schema card summary']);
+    assert.deepEqual((await db.query('select card_summary,summary from public.projects where id=$1', [project])).rows,
+      [{ card_summary: 'Current schema card summary', summary: description }]);
+    assert.deepEqual((await db.query('select * from public.match_explore_project_previews($1,$2)', [[project], ['unseen-tail-current']])).rows,
+      [{ match_explore_project_previews: project }], 'Current search retains text beyond the bounded preview');
+    await db.exec('reset role');
+    await db.query("select set_config('request.jwt.claims',$1,false)", [JSON.stringify({ role: 'anon' })]);
+    await db.exec("select set_config('request.jwt.claim.sub','',false); select set_config('request.jwt.claim.role','anon',false); set role anon");
+    const preview = (await db.query('select * from public.project_feed_preview_page()')).rows.find(row => row.project.id === project).project;
+    assert.equal(preview.card_summary, 'Current schema card summary');
+    assert.ok(preview.summary.length <= 240);
+    assert.equal(preview.summary.includes('unseen-tail-current'), false);
+    await assert.rejects(db.query('select * from public.match_explore_project_previews($1,$2)', [[project], ['unseen-tail-current']]), /permission denied/);
+  });
 
 test('card summaries preserve data and enforce owner-scoped atomic create/edit under PostgreSQL roles',
   { skip: !pgliteModulePath, timeout: 120000 }, async t => {
-    const { db } = await replaySupabaseSchema(); t.after(() => db.close());
+    const { db, files } = await replaySupabaseSchema({ excludeMigrations: [migrationName, previewMigrationName] }); t.after(() => db.close());
+    assert.ok(files.length >= 68, 'Historical coverage includes every predecessor migration');
+    assert.equal(files.includes(migrationName), false, 'Only the before/after fixture defers Card summary');
+    assert.equal(files.includes(previewMigrationName), false, 'Only the before/after fixture defers Explore previews');
     const scalar = async (sql, args = []) => Object.values((await db.query(sql, args)).rows[0])[0];
     const admin = async () => { await db.exec('reset role'); await db.query("select set_config('request.jwt.claims',$1,false)", [JSON.stringify({ role: 'service_role' })]);
       await db.exec("select set_config('request.jwt.claim.sub','',false);select set_config('request.jwt.claim.role','service_role',false)"); };
