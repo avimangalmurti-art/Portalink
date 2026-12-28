@@ -69,6 +69,8 @@ function fixture({ presentation = 'mobile', project: nextProject = {}, ...props 
     '../../utils/projectContinuity': { projectContinuityStyle: () => ({}), getProjectContinuityArtwork: () => undefined, beginProjectContinuity() {} },
     './CreatorAvatar': { CreatorAvatar: 'creator-avatar' },
     '../media/ProjectCover': { ProjectCover: 'project-cover' }, './ProjectHoverDetails': { ProjectHoverDetails: 'hover-details' },
+    '../home/ExploreCardOverlay': { ExploreCardOverlay: 'explore-overlay' },
+    '../home/ExploreProjectPopup': { ExploreProjectPopup: 'explore-popup' },
     '../ui/InterfaceIcon': { InterfaceIcon: 'interface-icon' }, '../media/warmDocumentRenderer': { warmProjectDocumentRenderer: warm.warm },
     './project-preview-actions.css': {},
   });

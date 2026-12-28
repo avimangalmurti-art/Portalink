@@ -646,7 +646,7 @@ function AppContent({ homeStartupPending = false, homeStartupAttempt = 0, onHome
   const [projectSetupAccountId, setProjectSetupAccountId] = useState<string | null>(null);
   const [mobileRecoveryDraft, setMobileRecoveryDraft] = useState<import('./features/publishing/firstProjectDraft').DeviceDraft | null>(null);
   const [mobileRecoveryError, setMobileRecoveryError] = useState('');
-  const [projectSetupMetadata, setProjectSetupMetadata] = useState<{categoryId?:string;categoryLabel?:string;title:string;summary:string;sourceSetup?:import('./features/publishing/setupDraft').SetupDraft} | undefined>();
+  const [projectSetupMetadata, setProjectSetupMetadata] = useState<{categoryId?:string;categoryLabel?:string;title:string;summary:string;cardSummary?:string;sourceSetup?:import('./features/publishing/setupDraft').SetupDraft} | undefined>();
   const [publishTargetCategoryId, setPublishTargetCategoryId] = useState<string | null>(null);
   const [publishAccountId, setPublishAccountId] = useState<string | null>(null);
   const [globalCreateAccountId, setGlobalCreateAccountId] = useState<string | null>(null);
@@ -1202,7 +1202,7 @@ function AppContent({ homeStartupPending = false, homeStartupAttempt = 0, onHome
       void (async () => {
         let recoverable: import('./features/publishing/firstProjectDraft').DeviceDraft | null = null;
         let recoveryError = '';
-        let initialMetadata: { title: string; summary: string; sourceSetup?: import('./features/publishing/setupDraft').SetupDraft } | undefined;
+        let initialMetadata: { title: string; summary: string; cardSummary?: string; sourceSetup?: import('./features/publishing/setupDraft').SetupDraft } | undefined;
         try {
           const {listDeviceDrafts, latestDeviceDraft} = await import('./features/publishing/firstProjectDraft');
           if (accountId) recoverable = latestDeviceDraft(await listDeviceDrafts(accountId, viewedProfile.id, true), viewedProfile.categories.map(category=>category.id), true);
@@ -1211,7 +1211,7 @@ function AppContent({ homeStartupPending = false, homeStartupAttempt = 0, onHome
         }
         try {
           const setup = accountId ? readSetupDraft(accountId, viewedProfile.id) : null;
-          if (setup && (setup.title || setup.summary)) initialMetadata = { title: setup.title, summary: setup.summary, sourceSetup: setup };
+          if (setup && (setup.title || setup.summary || setup.cardSummary)) initialMetadata = { title: setup.title, summary: setup.summary, cardSummary: setup.cardSummary, sourceSetup: setup };
         } catch {
           recoveryError = `${recoveryError ? `${recoveryError} ` : ''}Saved project details could not be opened. Your work has not been removed.`;
         }

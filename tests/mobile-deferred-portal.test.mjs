@@ -30,7 +30,7 @@ function harness(changes = {}) {
     Error, Date, Promise, crypto: { randomUUID: () => 'new-local-draft' }, EMPTY_METADATA: { title: '', summary: '', accessLevel: 'public' },
     isOpen: true, profileId: 'profile', categoryId: null, isOwner: true, auth: { user: { id: 'account' } }, deferPortalSelection: true,
     firstProject: false, persistWorkspace: true, resumeId: undefined, workspace: {}, draftAttempt: 0, activation: false,
-    initialTitle: undefined, initialSummary: undefined, sourceSetup: undefined, presetMadeIn: '',
+    initialTitle: undefined, initialSummary: undefined, initialCardSummary: undefined, sourceSetup: undefined, presetMadeIn: '',
     opening, currentOpening: { current: opening }, initializedOpening: { current: { opening, draftId: draft.id } },
     draftRequestRef: { current: null }, draftCompleted: { current: false }, remoteDiscarded: { current: false },
     checkpointSignature: { current: null }, checkpointRevision: { current: 0 }, committedPublish: { current: undefined },

@@ -25,7 +25,7 @@ import { DeferredDialog } from '../ui/DeferredDialog';
 import { useHomeStartupReadiness } from './useHomeStartupReadiness';
 import { useMobileFeedResume } from '../../presentation/mobile/useMobileFeedResume';
 import type { InstalledHomeOpening } from '../../app/homeStartup';
-import { matchesExploreProject } from './exploreProjectSearch';
+import { useExploreProjectSearch } from './useExploreProjectSearch';
 import './home-explore-search.css';
 
 const ProjectEditorDialog = React.lazy(() => import('../../features/projects/ProjectEditorDialog').then(module => ({ default: module.ProjectEditorDialog })));
@@ -182,9 +182,10 @@ export function HomeFeed({
     && !startupPending && !coldResume.restoring && feed.status === 'success' && !firstProjectHome
     && !mobilePageError && !feed.isLoadingMore && !feed.isRefreshing && !feed.isSavingHomeMode;
   const nextCursor = feed.nextCursor;
-  const searchError = feed.loadMoreError || feed.refreshError;
-  const searchPending = Boolean(searchQuery) && (feed.status === 'idle' || feed.status === 'loading' || feed.isRefreshing || feed.isLoadingMore || Boolean(nextCursor));
-  const displayedProjects = useMemo(() => searchQuery ? projects.filter(view => matchesExploreProject(view, searchQuery)) : projects, [projects, searchQuery]);
+  const exploreResults = useExploreProjectSearch(projects, searchQuery, fixedDesktopExplore);
+  const searchError = feed.loadMoreError || feed.refreshError || exploreResults.error;
+  const searchPending = Boolean(searchQuery) && (exploreResults.pending || feed.status === 'idle' || feed.status === 'loading' || feed.isRefreshing || feed.isLoadingMore || Boolean(nextCursor));
+  const displayedProjects = exploreResults.projects;
   // Follow the same public feed cursors sequentially; never search just page one.
   // The feed owns request deduplication and guards account/visibility changes.
   useEffect(() => {
@@ -391,6 +392,7 @@ export function HomeFeed({
               : null}
             {searchQuery && !loadFailed && <p role="status" aria-busy={searchPending && !searchError} className="py-3 text-[13px] text-[var(--text-secondary)]">
               {searchError ? 'Search is incomplete. Retry to check the remaining projects.' : searchPending ? 'Searching projects…' : `${displayedProjects.length} ${displayedProjects.length === 1 ? 'project' : 'projects'} found.`}
+              {exploreResults.error && <button type="button" onClick={exploreResults.retry} className="ml-1.5 text-[var(--accent-text)] underline">Try again</button>}
             </p>}
             {searchQuery && layoutReady && !loadFailed && feed.status === 'success' && !searchPending && !searchError && displayedProjects.length === 0
               ? <EmptyState title="No matching projects" description="Try another project title, description, creator or tag." /> : null}
