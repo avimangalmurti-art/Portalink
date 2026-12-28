@@ -25,6 +25,8 @@ type Props = {
   description?: string;
   typeface?: string;
   intro?: React.ReactNode;
+  /** Replaces the visible reading title/Close; authoring controls stay intact. */
+  readingHeader?: React.ReactNode;
   details?: React.ReactNode;
   ownerActions?: React.ReactNode;
   creatorHeader?: React.ReactNode;
@@ -40,7 +42,7 @@ type Props = {
 };
 
 /** A mobile reading sheet. Authoring still belongs to the existing project boundary. */
-export function MobileProjectDescriptionSheet({ projectId, projectTitle, description, typeface, intro, details, ownerActions, creatorHeader, editor, textEditor, contentLabel = 'Description', emptyMessage = 'This project has no description.', fullScreenEditor = false, directEditAction = false, centeredOwnerMenu = false, desktopSidePanel = false, onClose }: Props) {
+export function MobileProjectDescriptionSheet({ projectId, projectTitle, description, typeface, intro, readingHeader, details, ownerActions, creatorHeader, editor, textEditor, contentLabel = 'Description', emptyMessage = 'This project has no description.', fullScreenEditor = false, directEditAction = false, centeredOwnerMenu = false, desktopSidePanel = false, onClose }: Props) {
   const viewportRef = useDialogViewport();
   useDescriptionSheetScrollBoundary(viewportRef);
   const panelRef = useRef<HTMLElement>(null);
@@ -99,6 +101,7 @@ export function MobileProjectDescriptionSheet({ projectId, projectTitle, descrip
   };
   const error = editing ? activeEditor.error : null;
   const saved = editing && phase === 'saved';
+  const customReadingHeader = readingHeader !== undefined && (!editing || saved);
   const writingScreen = (fullScreenEditor || contentLabel === 'Description') && editing && !saved;
   const topEditorActions = writingScreen && (directEditAction || contentLabel === 'Description');
   const host = document.fullscreenElement ?? document.querySelector('.app-shell') ?? document.body;
@@ -141,10 +144,11 @@ export function MobileProjectDescriptionSheet({ projectId, projectTitle, descrip
           }
           resetDrag();
         }} onPointerCancel={() => { moved.current = false; resetDrag(); }} onLostPointerCapture={() => { if (drag.current) { moved.current = false; resetDrag(); } }}><span /></button>}
-      {creatorHeader && !editing && <div className="project-popup-identity">{creatorHeader}<button type="button" data-ui-control="icon" data-control-size="md" data-control-variant="secondary" className="project-popup-close" aria-label={`Close ${label}`} onClick={() => dismiss()}><XIcon aria-hidden="true" /></button></div>}
-      <header className="project-description-heading">
-        {desktopSidePanel && <button type="button" aria-label={`Close ${label}`} disabled={busy} onClick={() => dismiss()}><XIcon aria-hidden="true" /></button>}
-        {(contentLabel !== 'Description' || projectTitle) && <h2 id="project-description-title" style={{ fontFamily: typeface }}>{contentLabel === 'Description' ? projectTitle : contentLabel}</h2>}
+      {creatorHeader && !editing && <div className="project-popup-identity">{creatorHeader}{!customReadingHeader && <button type="button" data-ui-control="icon" data-control-size="md" data-control-variant="secondary" className="project-popup-close" aria-label={`Close ${label}`} onClick={() => dismiss()}><XIcon aria-hidden="true" /></button>}</div>}
+      <header className="project-description-heading" data-reading-header={customReadingHeader || undefined}>
+        {desktopSidePanel && !customReadingHeader && <button type="button" aria-label={`Close ${label}`} disabled={busy} onClick={() => dismiss()}><XIcon aria-hidden="true" /></button>}
+        {(contentLabel !== 'Description' || projectTitle) && <h2 id="project-description-title" className={customReadingHeader ? 'sr-only' : undefined} style={{ fontFamily: typeface }}>{contentLabel === 'Description' ? projectTitle : contentLabel}</h2>}
+        {customReadingHeader && readingHeader && <div className="project-description-header-content">{readingHeader}</div>}
         {writingScreen && phase !== 'load-failed' && <TextFormattingToolbar variant="dropdown" inputRef={textareaRef} value={activeEditor.value} onChange={activeEditor.onChange} disabled={busy || phase === 'loading'} maxLength={activeEditor.maxLength} />}
         {topEditorActions && (phase === 'load-failed'
           ? <button type="button" onClick={activeEditor.retryLoad}>Try again</button>
@@ -158,7 +162,7 @@ export function MobileProjectDescriptionSheet({ projectId, projectTitle, descrip
             </>}
           </div>}
         </div>}
-        {!desktopSidePanel && (!creatorHeader || editing) && <button type="button" aria-label={`Close ${label}`} disabled={busy} onClick={() => dismiss()}><XIcon aria-hidden="true" /></button>}
+        {!desktopSidePanel && !customReadingHeader && (!creatorHeader || editing) && <button type="button" aria-label={`Close ${label}`} disabled={busy} onClick={() => dismiss()}><XIcon aria-hidden="true" /></button>}
       </header>
       {discard ? null : editing && !saved ? <form className="project-description-editor" onSubmit={event => { event.preventDefault(); if (!busy) void activeEditor.save(); }}>
         {phase === 'loading' ? <p role="status">Loading {label}…</p> : phase !== 'load-failed' && <><textarea ref={textareaRef}

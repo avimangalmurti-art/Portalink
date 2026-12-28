@@ -1,5 +1,10 @@
-/* WEB frame: preserve the existing desktop geometry and shared appearance tokens.
+/* WEB frame: fill the available desktop area with a flat outer edge.
    Keep every selector scoped; :where adds no specificity to the existing rules. */
+
+#root .codex-shell[data-presentation='web'] {
+  --codex-workspace-inset: 0px;
+  --codex-workspace-border-width: 0px;
+}
 
 /* A neutral frame surrounds the light workspace and its white content cards. */
 #root .codex-shell.theme-light[data-presentation='web'] {
@@ -120,8 +125,8 @@
   border-inline-end: 0;
   background: transparent;
 }
-/* Explore has no profile panel header; keep its destinations on the main rail. */
-#root .codex-shell[data-presentation='web'] .sidebar-tools-rail[data-explore-navigation] {
+/* Global pages have no profile panel header; keep destinations on the rail. */
+#root .codex-shell[data-presentation='web'] .sidebar-tools-rail[data-global-navigation] {
   inset-block-start: 0;
   padding-block-start: calc(
     var(--codex-workspace-inset) + var(--codex-workspace-border-width)
@@ -281,6 +286,10 @@
 }
 #root .codex-shell[data-presentation='web'] [data-desktop-side-panel] .project-description-body {
   padding: 24px;
+}
+/* Leave a reachable backdrop when the reading panel has no Close button. */
+#root .codex-shell[data-presentation='web'] [data-desktop-side-panel] > .mobile-project-description-sheet:has(> [data-reading-header]) {
+  width: min(720px, calc(100% - 40px));
 }
 #root .codex-shell[data-presentation='web'] [data-desktop-side-panel] .project-description-editor {
   padding: 24px;
@@ -476,9 +485,9 @@
 .codex-shell:where([data-presentation='web']) #app-viewport {
   overflow: hidden;
   border: var(--codex-workspace-border-width) solid var(--codex-border);
-  border-radius: var(--codex-radius-panel);
+  border-radius: 0;
   background: var(--codex-workspace-bg);
-  box-shadow: var(--codex-shadow);
+  box-shadow: none;
 }
 
 /* Keep the content width stable if a rail toggle changes vertical overflow. */
@@ -565,32 +574,92 @@
   margin-inline: 16px;
 }
 
-#root .codex-shell[data-presentation='web'] [data-desktop-project-page-count] {
-  position: absolute;
-  inset-block-start: 12px;
-  inset-inline-start: 12px;
+/* Project viewer headers form one persistent 64px control row. */
+#root .codex-shell[data-presentation='web'] :is([data-project-control-header], [data-project-viewer-sidebar-header]) {
+  height: 64px;
+  min-height: 64px;
+  --side-panel-header-height: 64px;
+  --fixed-header-canvas: var(--navigation-surface) !important;
+  background: var(--navigation-surface) !important;
+}
+#root .codex-shell[data-presentation='web'] :is([data-project-control-header], [data-project-viewer-sidebar-header])::after {
+  inset-inline: 0;
+  background: var(--navigation-border, var(--hairline));
+}
+#root .codex-shell[data-presentation='web'] [data-project-viewer-sidebar][data-collapsed='true'] {
+  width: 64px;
+  min-width: 64px;
+}
+#root .codex-shell[data-presentation='web'] :is([data-project-viewer-sidebar-expand], [data-project-list-expand]) {
+  height: 64px;
+  min-height: 64px;
+}
+#root .codex-shell[data-presentation='web'] [data-project-viewer-sidebar][data-collapsed='true'] .sidebar-tools-rail[data-collapsed] {
+  inset-block-start: 128px;
+}
+#root .codex-shell[data-presentation='web'] [data-project-viewer-sidebar-header] [data-project-viewer-profile] {
+  --navigation-item-surface: transparent;
+  --navigation-item-foreground: var(--navigation-foreground);
+  min-width: 0 !important;
+  padding: 0;
+}
+#root .codex-shell[data-presentation='web'] :is([data-project-viewer-sidebar] [data-structural-toggle], [data-project-panel-toggle]) {
+  --focus-ring: var(--navigation-foreground);
+  --navigation-selected-surface: transparent;
+  --navigation-selected-foreground: var(--navigation-foreground);
+  --navigation-item-surface: transparent;
+  --navigation-item-foreground: var(--navigation-foreground);
+}
+#root .codex-shell[data-presentation='web'] :is([data-project-viewer-sidebar] [data-structural-toggle], [data-project-panel-toggle]):hover {
+  --navigation-item-surface: var(--navigation-hover-surface);
+  --navigation-item-foreground: var(--navigation-hover-foreground, var(--navigation-foreground));
+}
+#root .codex-shell[data-presentation='web'] [data-project-work-column] {
+  container-type: inline-size;
+  container-name: project-work;
+}
+#root .codex-shell[data-presentation='web'] [data-project-page-bar] {
+  background: var(--navigation-surface);
+  color: var(--navigation-foreground);
   z-index: 40;
-  display: grid;
-  place-items: center;
-  min-width: 56px;
-  min-height: 32px;
-  padding-inline: 10px;
-  border: 1px solid var(--hairline-strong);
-  border-radius: 999px;
-  background: var(--surface-raised);
-  color: var(--text-primary);
-  box-shadow: var(--shadow-pop);
-  font-size: 12px;
+}
+#root .codex-shell[data-presentation='web'] [data-project-page-bar] :is([data-project-page-title], [data-pages-per-row-title], [data-pages-per-row-value]) {
+  color: var(--navigation-foreground);
+}
+#root .codex-shell[data-presentation='web'] [data-project-page-bar] [data-pages-per-row-slider] {
+  width: 120px;
+  min-width: 0;
+  flex: 0 0 auto;
+  accent-color: var(--navigation-foreground);
+}
+#root .codex-shell[data-presentation='web'] [data-desktop-project-page-count] {
+  flex: none;
+  color: inherit;
+  white-space: nowrap;
+  font-size: 13px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   pointer-events: none;
 }
-#root .codex-shell[data-presentation='web'] [data-immersive='true'] [data-desktop-project-page-count] {
-  inset-inline-start: auto;
-  inset-inline-end: max(12px, env(safe-area-inset-right, 0px));
-}
-#root .codex-shell[data-presentation='web'] [data-project-work-column]:has(> [data-desktop-project-page-count]) [data-focused-page-count] {
+#root .codex-shell[data-presentation='web'] [data-project-work-column]:has([data-project-page-bar] [data-desktop-project-page-count]) [data-focused-page-count] {
   display: none;
+}
+#root .codex-shell[data-presentation='web'] [data-project-details-content] {
+  min-height: 0;
+  padding: 16px 12px;
+}
+@container project-work (max-width: 520px) {
+  #root .codex-shell[data-presentation='web'] [data-project-page-bar] { gap: 8px; padding-inline: 12px; }
+  #root .codex-shell[data-presentation='web'] [data-project-page-controls] { gap: 10px; }
+  #root .codex-shell[data-presentation='web'] [data-pages-per-row-control='header'] { gap: 8px; }
+  #root .codex-shell[data-presentation='web'] [data-project-page-bar] [data-pages-per-row-slider] { width: 72px; }
+}
+@container project-work (max-width: 360px) {
+  #root .codex-shell[data-presentation='web'] [data-project-page-bar] { gap: 6px; padding-inline: 8px; }
+  #root .codex-shell[data-presentation='web'] [data-project-page-controls] { gap: 8px; }
+  #root .codex-shell[data-presentation='web'] [data-pages-per-row-control='header'] { gap: 6px; }
+  #root .codex-shell[data-presentation='web'] [data-project-page-bar] [data-pages-per-row-slider] { width: 56px; }
+  #root .codex-shell[data-presentation='web'] [data-pages-per-row-title] { width: 46px; white-space: normal; font-size: 11px; line-height: 1.2; }
 }
 
 /* Keep the rails in place while image and document sections share one scroller. */
@@ -690,4 +759,19 @@
 #root [data-presentation='web'] .desktop-portal-search-globe:where(html[data-appearance='dark'] *) {
   background-image:url('/desktop-splash/globe-dark.svg');
 }
-#root [data-presentation='web'] [data-desktop-splash-target]:where(html[data-desktop-splash-flight] *) { visibility:hidden; }
+#root [data-presentation='web'] [data-desktop-splash-target]:where(html[data-desktop-splash-flight] *) { opacity:var(--desktop-splash-morph,0); }
+
+/* Keep the full sidebar header above its existing destination rail. */
+#root .codex-shell[data-presentation='web'] [data-project-viewer-sidebar][data-collapsed='false'] .sidebar-tools-rail {
+  inset-block-start: 64px;
+  padding-block-start: 8px;
+}
+#root .codex-shell[data-presentation='web'] [data-project-viewer-sidebar] .sidebar-surface > [data-project-viewer-sidebar-header] {
+  margin-inline-start: calc(-1 * (var(--sidebar-tools-width) + var(--side-panel-content-inset)));
+  margin-inline-end: calc(-1 * var(--side-panel-content-inset));
+  padding-inline: 12px;
+}
+#root .codex-shell[data-presentation='web'] [data-project-viewer-sidebar][data-collapsed='true'] .sidebar-surface > [data-project-viewer-sidebar-header] {
+  margin-inline: 0;
+  padding-inline: 0;
+}

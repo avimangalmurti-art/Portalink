@@ -79,7 +79,7 @@ function renderUnified(tree, presentation = 'web') {
   const api = sourceModule('src/features/publishing/UnifiedPublishFlow.tsx', {
     react, 'lucide-react': new Proxy({}, { get: (_, key) => key }),
     '../../components/publishing/MediaPicker': { MediaPicker: 'MediaPicker' }, '../../components/publishing/CoverFilmstrip': { CoverFilmstrip: 'CoverFilmstrip' },
-    '../../components/profile/ProfileField': { ProfileField: 'ProfileField' }, '../../components/ui/Button': { Button: 'Button' }, '../../components/ui/ModalPortal': { ModalPortal: 'ModalPortal' },
+    '../../components/profile/ProfileField': { ProfileField: 'ProfileField' }, '../../components/publishing/CardSummaryField': { CardSummaryField: 'CardSummaryField' }, '../../components/ui/Button': { Button: 'Button' }, '../../components/ui/ModalPortal': { ModalPortal: 'ModalPortal' },
     '../../components/media/UnifiedProjectContent': { UnifiedProjectContent: 'UnifiedProjectContent' }, '../citations/ProjectCitationFields': { ProjectCitationFields: 'ProjectCitationFields' },
     '../../hooks/useDialogViewport': {}, '../../hooks/useModalFocus': {}, '../../presentation/usePresentation': { usePresentation: () => presentation },
     './projectPresentation': presentationModel, './mediaRules': { formatFileSize: value => String(value) }, './validation': { TITLE_MAX_LENGTH: 80 }, './unifiedUploadPreview': previewModel, './unified-publish-flow.css': {},

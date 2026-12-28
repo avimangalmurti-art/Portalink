@@ -4,6 +4,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 import ts from 'typescript';
 import { pgliteModulePath, replaySupabaseSchema } from './support/replay-supabase-schema.mjs';
+import { sourceModule } from './helpers/source-module.mjs';
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 const journey = {};
@@ -11,7 +12,10 @@ vm.runInNewContext(ts.transpileModule(read('../src/features/journey/journey.ts')
 const exports = {};
 vm.runInNewContext(ts.transpileModule(read('../src/services/supabase/sharedProfileBundle.ts'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS },
-}).outputText, { exports, require: name => { assert.equal(name, '../../features/journey/journey'); return journey; } });
+}).outputText, { exports, require: name => {
+  if (name === '../../features/profile/bannerFraming') return sourceModule('src/features/profile/bannerFraming.ts');
+  assert.equal(name, '../../features/journey/journey'); return journey;
+} });
 const { parseSharedProfileBundle, readSharedProfileBundle, isMissingSharedProfileBundleRpc } = exports;
 const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const clone = value => JSON.parse(JSON.stringify(value));
@@ -33,6 +37,38 @@ test('bundle parser keeps public fields and text attachment IDs, with page count
   assert.equal(parseSharedProfileBundle(emptyKind, id(11)).projects[0].kind, null);
   assert.equal(result.attachments[0].id, 'legacy/path/cover.pdf');
   assert.equal(parseSharedProfileBundle(null, id(11)), null);
+});
+
+test('the public bundle explicitly carries one optional saved banner without admitting private fields', () => {
+  const url = 'https://configured.example/storage/v1/object/public/avatars/account/revision-banner.webp';
+  const value = fixture(); value.profile.banner_url = url; value.profile.private_banner_draft = 'local-only';
+  const parsed = parseSharedProfileBundle(value, id(11));
+  assert.equal(parsed.profile.banner_url, url);
+  assert.equal(parsed.profile.account_id, undefined);
+  assert.equal(parsed.profile.private_banner_draft, undefined);
+  for (const banner of [undefined, null, '']) {
+    value.profile.banner_url = banner;
+    assert.equal(parseSharedProfileBundle(value, id(11)).profile.banner_url, null);
+  }
+  for (const banner of [true, {}, 42]) {
+    value.profile.banner_url = banner;
+    assert.throws(() => parseSharedProfileBundle(value, id(11)), /response is invalid/);
+  }
+});
+
+test('public bundle framing is source-bound, bounded, and stripped of unrecognized nested data', () => {
+  const value = fixture(), sourceUrl = 'https://configured.example/original-banner.gif';
+  value.profile.banner_url = sourceUrl;
+  const frame = { sourceUrl, x: 0.1, y: 0.9, zoom: 2.5 };
+  value.profile.banner_framing = frame;
+  assert.deepEqual(clone(parseSharedProfileBundle(value, id(11)).profile.banner_framing), frame);
+  for (const malformed of [undefined, null, {}, [], { ...frame, sourceUrl: 'another-banner' },
+    { ...frame, y: -1 }, { ...frame, zoom: Infinity }, { ...frame, privateFutureKey: 'excluded' }]) {
+    value.profile.banner_framing = malformed;
+    assert.equal(parseSharedProfileBundle(value, id(11)).profile.banner_framing, null);
+  }
+  value.profile.banner_framing = frame; value.profile.banner_url = null;
+  assert.equal(parseSharedProfileBundle(value, id(11)).profile.banner_framing, null);
 });
 
 test('bundle rejects mixed-profile, hidden, duplicate, foreign, unbounded and malformed rows', () => {
@@ -79,7 +115,7 @@ test('only a missing shared_profile_bundle RPC permits the legacy reader', async
   assert.equal(available.status, 'available'); assert.equal(available.bundle, null);
 });
 
-test('isolated SQL covers public bundle, private fallback, immutable paths, revisions and privacy transitions', { skip: !pgliteModulePath }, async () => {
+test('isolated SQL covers public-account normalization, immutable cover paths, revisions and hidden-content guards', { skip: !pgliteModulePath }, async () => {
   const { db } = await replaySupabaseSchema();
   const setRole = async (role, account = null) => {
     await db.exec('reset role');
@@ -119,9 +155,14 @@ test('isolated SQL covers public bundle, private fallback, immutable paths, revi
     assert.equal(publicBundle.attachments[0].metadata.privateFutureKey, undefined);
     assert.deepEqual(publicBundle.attachments[0].metadata.renderedPages.map(page => page.withinDocumentIndex), [2]);
     assert.equal(parseSharedProfileBundle(publicBundle, id(11)).projects.length, 1);
-    assert.equal(await bundle(12), null);
+    const normalizedBundle = await bundle(12);
+    assert.equal(normalizedBundle.profile.id, id(12));
+    assert.equal(normalizedBundle.profile.is_private, false, 'Stale private input creates a public account');
+    assert.equal(normalizedBundle.profile.show_journey, true);
+    assert.deepEqual(normalizedBundle.projects.map(row => row.id), [id(32)]);
     await assert.rejects(persist(manifest(), id(99)), /permission denied/);
-    await setRole('authenticated', 2); assert.equal(await bundle(12), null, 'Even owners get no private profile from public bundle');
+    await setRole('authenticated', 2);
+    assert.equal((await bundle(12)).profile.id, id(12), 'Owners receive the same public bundle');
     await assert.rejects(persist(manifest(), id(99)), /not owner/);
 
     await setRole('authenticated', 1);
@@ -142,9 +183,13 @@ test('isolated SQL covers public bundle, private fallback, immutable paths, revi
     await setRole('anon');
     assert.equal((await db.query("select name from storage.objects where bucket_id='project-media'")).rows.length, 3, 'Only manifest-referenced private covers can be read');
     await setRole('authenticated', 1);
-    await db.query('update profiles set is_private=true where id=$1', [id(11)]);
-    await setRole('anon'); assert.equal((await db.query("select name from storage.objects where bucket_id='project-media'")).rows.length, 0);
-    await setRole('authenticated', 1); await db.query('update profiles set is_private=false where id=$1', [id(11)]);
+    await db.query('update profiles set is_private=true,show_journey=false where id=$1', [id(11)]);
+    await setRole('anon');
+    assert.equal((await bundle(11)).profile.is_private, false, 'Retired privacy writes cannot hide an account');
+    assert.equal((await bundle(11)).profile.show_journey, true);
+    assert.equal((await db.query("select name from storage.objects where bucket_id='project-media'")).rows.length, 3,
+      'Public project covers remain readable after stale account-privacy writes');
+    await setRole('authenticated', 1);
 
     const stable = await revision();
     await db.query("update project_attachments set status='ready',metadata=metadata || '{\"renderedPages\":[],\"processingError\":\"temporary\"}'::jsonb where id='legacy/cover.pdf'");
@@ -166,12 +211,18 @@ test('isolated SQL covers public bundle, private fallback, immutable paths, revi
     ]) await assert.rejects(db.query(query, [id(31)]), /Remove public cover thumbnails/);
     await assert.rejects(db.query('update projects set category_id=$1 where id=$2', [id(23), id(31)]), /Remove public cover thumbnails/);
     await assert.rejects(db.query('update portfolio_categories set is_hidden=true where id=$1', [id(21)]), /Remove public cover thumbnails/);
-    await assert.rejects(db.query('update profiles set is_private=true where id=$1', [id(11)]), /Remove public cover thumbnails/);
+    const publicCoverRevision = await revision();
+    await db.query('update profiles set is_private=true,show_journey=false where id=$1', [id(11)]);
+    assert.equal((await bundle(11)).profile.is_private, false);
+    assert.equal((await bundle(11)).profile.show_journey, true);
+    assert.equal(await revision(), publicCoverRevision, 'Normalizing retired preferences leaves the cover revision intact');
+    assert.deepEqual((await db.query('select cover_thumbnail from projects where id=$1', [id(31)])).rows[0].cover_thumbnail, publicCover);
     await setRole('anon'); assert.equal((await db.query("select name from storage.objects where bucket_id='project-covers'")).rows.length, 3);
     await setRole('authenticated', 2);
     await assert.rejects(insertVariants(manifest('project-covers', 'd'.repeat(64))), /owned public project/);
     await setRole('service_role'); await persist(publicCover);
-    await assert.rejects(db.query("insert into storage.objects(bucket_id,name) values('project-covers',$1)", [`${id(12)}/${id(32)}/${'d'.repeat(64)}/200.webp`]), /owned public project/);
+    await assert.rejects(db.query("insert into storage.objects(bucket_id,name) values('project-covers',$1)", [`${id(11)}/${id(34)}/${'d'.repeat(64)}/200.webp`]), /owned public project/,
+      'Service-role uploads still reject a project inside a hidden Portal');
     await setRole('authenticated', 1);
     await db.query("delete from storage.objects where bucket_id='project-covers'");
     await persist(null); await db.query('update projects set is_hidden=true where id=$1', [id(31)]);
@@ -186,14 +237,14 @@ test('isolated SQL covers public bundle, private fallback, immutable paths, revi
   } finally { await db.close(); }
 });
 
-test('bundle pair needs public Journey and two visible projects; caption absence differs from a cleared caption', () => {
+test('bundle pair ignores the legacy Timeline flag and needs two visible projects; caption absence differs from a cleared caption', () => {
   const value=fixture(); value.profile.show_journey=true;
   value.projects.push({...value.projects[0],id:id(32)});
   value.profile.then_now={then:id(31),now:id(32)};
   let result=parseSharedProfileBundle(value,id(11));assert.equal(result.profile.then_now.now,id(32));
   assert.equal(Object.hasOwn(result.projects[0],'then_now_caption'),false);
   value.projects[0].then_now_caption=null; result=parseSharedProfileBundle(value,id(11));assert.equal(result.projects[0].then_now_caption,null);
-  value.profile.show_journey=false;assert.equal(parseSharedProfileBundle(value,id(11)).profile.then_now,null);
+  value.profile.show_journey=false;assert.equal(parseSharedProfileBundle(value,id(11)).profile.then_now.now,id(32));
   value.profile.show_journey=true;value.projects.pop();assert.equal(parseSharedProfileBundle(value,id(11)).profile.then_now,null);
 });
 

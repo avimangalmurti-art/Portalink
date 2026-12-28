@@ -16,7 +16,7 @@ const profile = (id, index = 0) => ({ id, name: `Creator ${String(index).padStar
 const feedRow = (id, creatorId, index = 0) => ({ project: { id, published_at: new Date(Date.UTC(2026, 11, 3) - index * 1000).toISOString() }, creator: profile(creatorId, index), category: { id: 'portal', label: 'Design' }, cover: { id: `cover-${id}` } });
 const portal = (id, creatorId, index = 0) => ({ id, profile_id: creatorId, label: `Portal ${String(index).padStart(3, '0')}`, icon_name: null, is_hidden: false, profiles: profile(creatorId, index) });
 
-function fixture({ rows = [feedRow('own', 'viewer-a'), feedRow('blocked-work', 'blocked'), feedRow('allowed-work', 'allowed')], profiles = [profile('viewer-a'), profile('blocked', 1), profile('allowed', 2)], portals = [], blocked = ['blocked'], account = 'account-a' } = {}) {
+function fixture({ rows = [feedRow('own', 'viewer-a'), feedRow('blocked-work', 'blocked'), feedRow('allowed-work', 'allowed')], profiles = [profile('viewer-a'), profile('blocked', 1), profile('allowed', 2)], portals = [], blocked = ['blocked'], account = 'account-a', feedRpc = 'project_feed_preview_page' } = {}) {
   const calls = { queries: [], rpc: [], hydration: [], ranking: [], projectProfiles: [], fallback: [] };
   const events = new EventTarget(), authListeners = new Set(), blockers = new Map([['viewer-a', new Set(blocked)], ['viewer-b', new Set(['other'])]]);
   const viewerIds = new Map([['account-a', 'viewer-a'], ['account-b', 'viewer-b']]);
@@ -30,7 +30,7 @@ function fixture({ rows = [feedRow('own', 'viewer-a'), feedRow('blocked-work', '
       getUser: async () => ({ data: { user: session()?.user ?? null }, error: null }),
       onAuthStateChange(listener) { authListeners.add(listener); return { data: { subscription: { unsubscribe: () => authListeners.delete(listener) } } }; },
     },
-    rpc: async (name, params) => { assert.equal(name, 'project_feed_page'); calls.rpc.push(params); const data = await plan.feed(params); return data === null ? { data: null, error: { code: 'PGRST202' } } : { data, error: null }; },
+    rpc: async (name, params) => { assert.equal(name, feedRpc); calls.rpc.push(params); const data = await plan.feed(params); return data === null ? { data: null, error: { code: 'PGRST202' } } : { data, error: null }; },
     from(table) {
       let columns = '', start = 0, end = Infinity;
       const filters = [], operations = [], orders = [];
@@ -121,7 +121,7 @@ test('block acknowledgement while raw paging rejects the old snapshot before cov
 });
 
 test('discover excludes blocked creators from ranking and the second selected-cover hydration', async () => {
-  const h = fixture(), result = await h.service.getDiscoverSections('balanced');
+  const h = fixture({ feedRpc: 'project_feed_page' }), result = await h.service.getDiscoverSections('balanced');
   assert.deepEqual(plain(result.yourWorld.map(view => view.project.id)), ['own', 'allowed-work']);
   assert.deepEqual(plain(h.calls.hydration), [{ ids: ['own', 'allowed-work'], covers: [] }, { ids: ['own', 'allowed-work'], covers: ['cover-own', 'cover-allowed-work'] }]);
   assert.equal(h.calls.ranking[0].projects.some(view => view.creator.id === 'blocked'), false);
@@ -129,7 +129,7 @@ test('discover excludes blocked creators from ranking and the second selected-co
 
 test('late block/account changes reject Home and discover after long cover preparation', async () => {
   for (const mode of ['home-block', 'home-account', 'discover-block', 'discover-account']) {
-    const h = fixture(), gate = deferred(); h.plan.hydrate = call => call.covers.length ? gate.promise : undefined;
+    const h = fixture({ feedRpc: mode.startsWith('home') ? 'project_feed_preview_page' : 'project_feed_page' }), gate = deferred(); h.plan.hydrate = call => call.covers.length ? gate.promise : undefined;
     const pending = mode.startsWith('home') ? h.service.getHomeDiscovery() : h.service.getDiscoverSections('balanced');
     await tick(); assert.ok(h.calls.hydration.some(call => call.covers.length));
     if (mode.endsWith('block')) h.acknowledgedBlock('allowed'); else { h.account('account-b'); h.account('account-a'); }

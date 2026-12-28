@@ -160,7 +160,7 @@ function readerFixture({ blocked = ['creator'], gate = null } = {}) {
     requireDirectoryAccount: async () => { calls.push({ helper: 'directory' }); },
     hydrateProjects: async () => new Map(), readCoverThumbnail: () => null, readFeaturedPortals: async () => new Map(),
     readPortalParents: async () => new Map(), attachPortalParents: (_id, rows) => rows,
-    readEmployerFields: () => ({}), readThenNow: () => null, normalizePublicAppearance: () => undefined,
+    readEmployerFields: () => ({}), readThenNow: () => null, readBannerPosition: () => null, normalizePublicAppearance: () => undefined,
     normalizeProjectGridColumns: () => 3, readSharedProfileBundle: async () => ({ status: 'unsupported' }),
   });
   return { service: exports.service, calls, invalidate() { current = false; } };

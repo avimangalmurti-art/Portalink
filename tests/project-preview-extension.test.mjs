@@ -30,6 +30,7 @@ const allColumns = Array.from({ length: 13 }, (_, index) => index + 1);
 function cardHarness(presentation = 'mobile', inlineContent = {}) {
   const imports = [];
   const contentRequests = [];
+  const previewRequests = [];
   let expanded = false, lazyFactory, opened = 0, details = 0, popupOpen = false;
   let inline = false;
   let columns = 13;
@@ -52,7 +53,8 @@ function cardHarness(presentation = 'mobile', inlineContent = {}) {
     if (name.endsWith('/warmDocumentRenderer')) return { warmProjectDocumentRenderer() {} };
     if (name.endsWith('/useMobileProjectContext')) return { useMobileProjectContext: () => ({}) };
     if (name.endsWith('/usePresentation')) return { usePresentation: () => presentation };
-    if (name.endsWith('/useContentPreview')) return { useContentPreview: () => ({ expanded, events: {}, ref: {}, open: (event, action) => action(), toggleDetails: () => details++ }) };
+    if (name.endsWith('/useContentPreview')) return { useContentPreview: (...args) => { previewRequests.push(args); return { expanded, events: {}, ref: {}, open: (event, action) => action(), toggleDetails: () => details++ }; } };
+    if (name.endsWith('/ExploreCardOverlay')) return { ExploreCardOverlay: 'explore-overlay' };
     if (name.endsWith('/projectPresentation')) return { getProjectAspectRatio: () => 0.75, getProjectCoverPreview: () => undefined };
     if (name.endsWith('/projectContinuity')) return { projectContinuityStyle: () => ({}), getProjectContinuityArtwork: () => project.cover, beginProjectContinuity() {} };
     if (name.endsWith('/ProjectCover')) return { ProjectCover: 'cover' };
@@ -62,10 +64,47 @@ function cardHarness(presentation = 'mobile', inlineContent = {}) {
     if (name === './ProjectPreviewExtension') return { ProjectPreviewExtension: 'loaded-extension' };
     return {};
   });
-  return { imports, contentRequests, LazyExtension, openCount: () => opened, detailsCount: () => details, loadExtension: () => lazyFactory(), setInline: value => { inline = value; }, setColumns: value => { columns = value; },
+  return { imports, contentRequests, previewRequests, LazyExtension, openCount: () => opened, detailsCount: () => details, loadExtension: () => lazyFactory(), setInline: value => { inline = value; }, setColumns: value => { columns = value; },
     render(props = {}, nextExpanded = false) { expanded = nextExpanded; return ProjectPreviewCard({ project, creator, onOpen: () => opened++, ...props }); },
   };
 }
+
+test('Explore keeps artwork and actions inside a fixed card and opens directly on touch', () => {
+  for (const presentation of ['web', 'mobile']) {
+    const h = cardHarness(presentation);
+    h.setColumns(3);
+    let creatorOpened = 0;
+    const tree = h.render({ explorePreview: true, showMobileMetadata: true, metadataSecondary: 'creator', onOpenCreator: () => creatorOpened++ }, true);
+    const all = nodes(tree);
+    assert.equal(tree.props['data-expanded'], false);
+    assert.equal(tree.props['data-project-hover-grow'], undefined);
+    assert.equal(tree.props['data-has-extension'], false);
+    assert.equal(h.previewRequests.at(-1)[2], true, 'Touch opens directly; CSS handles fine hover and keyboard focus');
+    assert.equal(all.filter(node => node.type === 'explore-overlay').length, presentation === 'web' ? 1 : 0);
+    assert.equal(all.some(node => node.type === 'details' || node.type === h.LazyExtension), false);
+    const artwork = all.find(node => node.props['data-preview-open'] !== undefined);
+    assert.equal(artwork.props['aria-expanded'], undefined);
+    artwork.props.onClick({});
+    assert.equal(h.openCount(), 1);
+    const creatorLink = all.find(node => node.type === 'link' && node.props.className === 'mobile-project-info-author');
+    assert.equal(creatorLink.props.to, '/p/creator');
+    let prevented = false;
+    creatorLink.props.onClick({ button: 0, preventDefault() { prevented = true; } });
+    assert.equal(prevented, true);
+    assert.equal(creatorOpened, 1);
+    creatorLink.props.onClick({ button: 0, ctrlKey: true, preventDefault() { assert.fail('Modified profile links retain browser navigation'); } });
+    assert.equal(creatorOpened, 1);
+  }
+});
+
+test('Explore video preview reuses its feed cover without downloading full project descriptions', () => {
+  const h = cardHarness('web');
+  h.render({ explorePreview: true, videoCoverAutoplay: 'active', project: { ...project, coverKind: 'video', coverThumbnail: { sourceAttachmentId: 'video' } } });
+  assert.equal(h.contentRequests.at(-1).previewOnly, true);
+  h.setInline(true);
+  h.render({ explorePreview: true });
+  assert.equal(h.contentRequests.at(-1).previewOnly, true, 'One-column browsing also keeps full descriptions out of automatic reads');
+});
 
 test('shared bitmap cards do not load the animated extension on WEB or MOBILE, even when details expand', () => {
   for (const presentation of ['web', 'mobile']) {

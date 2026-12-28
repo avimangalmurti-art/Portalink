@@ -23,6 +23,7 @@ function fixture(options = {}) {
     closest(selector) { for (let current = this; current; current = current.parentElement) if (selector === 'main' ? current.tagName === 'MAIN' : current.inert || current.props['aria-hidden'] === true) return current; return null; }
     matches(selector) { return selector === ':disabled' && this.props.disabled === true; }
     getClientRects() { return this.hidden ? [] : [{}]; }
+    getBoundingClientRect() { return { width: this.props['data-banner-canvas-sizing'] === '' ? options.bannerCanvasWidth ?? 1162 : 1900, height: 900 }; }
     focus(settings) { document.activeElement = this; this.focusSettings = settings; focusCalls.push({ element: this, settings }); }
   }
   const originMain = new Element('main'), opener = new Element('button'); originMain.inert = true; opener.parentElement = originMain; document.body = new Element('body');
@@ -56,6 +57,8 @@ function fixture(options = {}) {
   };
   const globals = { window, document, Error, File, Blob, HTMLElement: Element, requestAnimationFrame(callback) { const id = ++nextTimer; frames.set(id, callback); return id; }, cancelAnimationFrame(id) { frames.delete(id); } };
   const avatar = { avatar: null, error: null, storageNotice: '', clear() { avatar.avatar = null; }, select() {} };
+  const banner = { banner: undefined, position: undefined, sourceUrl: undefined, crop: null, preparing: false, previewUrl: null, error: null, busy: false, dirty: false, select() {}, reposition() {}, applyCrop() {}, cancelCrop() {},
+    cancelPending() { if (banner.busy) { Object.assign(banner, { crop: null, preparing: false, busy: false }); dirty = true; } }, remove() {}, reset() {} };
   const invalidateProfiles = () => { invalidations.push(now); operations.push('invalidate'); };
   const cacheProfile = value => { cached.push(plain(value)); operations.push('cache'); };
   const services = { profiles: {
@@ -71,6 +74,7 @@ function fixture(options = {}) {
     '../../contexts/AuthContext': { useAuth: () => auth }, '../../presentation/usePresentation': { usePresentation: () => presentation },
     '../../hooks/useAsyncAction': asyncAction, '../employer/employer': sourceModule('src/features/employer/employer.ts'), './validation': validation, './profileLinks': profileLinks,
     './useProfileOnboarding': { useAvatarSelection: () => avatar },
+    './useBannerSelection': { useBannerSelection: () => banner },
   }, globals);
   let pendingLeave = null;
   const { ProfileEditorPage } = sourceModule('src/features/profile/ProfileEditorDialog.tsx', {
@@ -80,6 +84,7 @@ function fixture(options = {}) {
     './useProfileLeaveGuard': { useProfileLeaveGuard: settings => ({ requestLeave(action) { if (settings.blocked) return; if (settings.enabled) { pendingLeave = action; settings.onRequestDiscard(); } else action(); }, confirmLeave() { const action = pendingLeave; pendingLeave = null; if (!settings.blocked) action?.(); }, cancelLeave() { pendingLeave = null; } }) },
     '../../components/ui/InterfaceIcon': { InterfaceIcon: 'interface-icon' }, '../../components/ui/StateViews': { ErrorState: 'error-state', LoadingState: 'loading-state' },
     './useProfileEditor': { useProfileEditor(...args) { editor = profileHook.useProfileEditor(...args); return editor; } }, './ProfileLinksEditor': { ProfileLinksEditor: 'links-editor' }, './validation': validation,
+    './ProfileBannerEditor': { ProfileBannerEditor: 'banner-editor' },
     '../../contexts/AuthContext': { useAuth: () => auth }, '../../presentation/usePresentation': { usePresentation: () => presentation }, './profileEditorPage.css': {},
   }, globals);
   const callbacks = {
@@ -114,6 +119,7 @@ function fixture(options = {}) {
   return {
     reads, writes, saved, closed, invalidations, cached, operations, scheduled, focusCalls, document, opener, originMain, origin, appearance, auth, commits, render, unmount,
     get editor() { render(); return editor; }, get tree() { render(); return tree; }, get writesAfterUnmount() { return writesAfterUnmount; }, get timers() { return timers; },
+    setBannerState(value) { Object.assign(banner, value); dirty = true; render(); },
     find(predicate) { render(); return nodes(tree).find(predicate); },
     button(label) { return this.find(node => node.type === 'button' && (text(node) === label || node.props['aria-label'] === label)); },
     form() { return this.find(node => node.type === 'form'); },
@@ -132,6 +138,48 @@ function fixture(options = {}) {
     emit(name) { for (const callback of [...(listeners.get(name) ?? [])]) callback(); },
   };
 }
+
+test('banner controls are WEB-only inside the existing owner editor overview', async () => {
+  for (const presentation of ['web', 'mobile']) {
+    const h = fixture({ presentation }); await h.ready();
+    const banner = h.find(node => node.type === 'banner-editor');
+    if (presentation === 'web') {
+      assert.ok(banner); assert.equal(banner.props.selection, h.editor.banner); assert.equal(banner.props.disabled, false);
+      assert.equal(banner.props.aspectRatio, 7); assert.equal(banner.props.currentPosition, undefined);
+    } else assert.equal(banner, undefined);
+    h.unmount();
+  }
+});
+
+test('WEB crop transactions block parent Save and Back until Done or Cancel', async () => {
+  const h = await fixture({ presentation: 'web' }).ready(); await h.changeName();
+  h.setBannerState({ busy: true, crop: { id: 1 } }); await h.flush();
+  assert.equal(h.button('Save').props.disabled, true); assert.equal(h.button('Back').props.disabled, true);
+  h.submit(); h.button('Back').props.onClick(); await h.flush(); assert.equal(h.writes.length, 0); assert.equal(h.closed.length, 0);
+  h.setBannerState({ busy: false, crop: null }); await h.flush(); assert.equal(h.button('Save').props.disabled, false); assert.equal(h.button('Back').props.disabled, false);
+  h.unmount();
+});
+
+test('WEB crop aspect measures the CSS-sized profile canvas, rather than the narrower form or full workspace', async () => {
+  for (const bannerCanvasWidth of [652, 1162, 1284]) {
+    const h = await fixture({ presentation: 'web', bannerCanvasWidth }).ready();
+    const probe = h.find(node => node.props['data-banner-canvas-sizing'] === '');
+    assert.equal(probe.props['data-profile-page'], ''); assert.equal(probe.props['aria-hidden'], 'true'); assert.equal(probe.props.style.height, 0);
+    assert.equal(h.find(node => node.type === 'banner-editor').props.aspectRatio, bannerCanvasWidth / 166); h.unmount();
+  }
+});
+
+test('crossing to MOBILE cancels unavailable crop controls while retaining the accepted banner draft', async () => {
+  for (const crop of [null, { id: 2 }]) {
+    const h = await fixture({ presentation: 'web' }).ready();
+    const banner = { file: new File(['pixels'], 'accepted.gif', { type: 'image/gif' }) }, position = { x: .2, y: .8, zoom: 2 };
+    h.setBannerState({ banner, position, dirty: true, busy: true, preparing: crop === null, crop }); await h.flush();
+    assert.equal(h.button('Save').props.disabled, true); h.render({ presentation: 'mobile' }); await h.flush();
+    assert.equal(h.find(node => node.type === 'banner-editor'), undefined); assert.equal(h.editor.banner.busy, false); assert.equal(h.editor.banner.crop, null);
+    assert.equal(h.editor.banner.banner, banner); assert.equal(h.editor.banner.position, position);
+    assert.equal(h.button('Save').props.disabled, false); assert.equal(h.button('Back').props.disabled, false); h.unmount();
+  }
+});
 
 test('MOBILE Save appears only for a changed draft and Back stays available when clean', async () => {
   const h = await fixture().ready();
@@ -227,17 +275,17 @@ test('a presentation resize preserves the active child transaction and its valid
 
 test('link Done and Remove merge into the shared draft without service writes until the main Save', async () => {
   const h = await fixture().ready();
-  h.find(node => node.type === 'select' && node.props['aria-label'] === 'Account visibility').props.onChange({ target: { value: 'private' } }); await h.flush();
+  await h.changeName('Confirmed draft name');
   h.find(node => node.type === 'links-editor').props.onAdd(); await h.flush();
   h.find(node => node.type === 'link-details').props.onDone({ label: 'My work', href: 'https://example.com/work', iconName: 'globe' }); await h.flush();
-  assert.equal(h.writes.length, 0); assert.equal(h.editor.fields.isPrivate, true); assert.equal(h.editor.fields.links.length, 1);
+  assert.equal(h.writes.length, 0); assert.equal(h.editor.fields.name, 'Confirmed draft name'); assert.equal(h.editor.fields.links.length, 1);
   const addedId = h.editor.fields.links[0].id;
   h.find(node => node.type === 'links-editor').props.onEdit(addedId); await h.flush();
   h.find(node => node.type === 'link-details').props.onRemove(); await h.flush();
-  assert.equal(h.editor.fields.links.length, 0); assert.equal(h.writes.length, 0); assert.equal(h.editor.fields.isPrivate, true);
+  assert.equal(h.editor.fields.links.length, 0); assert.equal(h.writes.length, 0); assert.equal(h.editor.fields.name, 'Confirmed draft name');
   h.find(node => node.type === 'links-editor').props.onAdd(); await h.flush();
   h.find(node => node.type === 'link-details').props.onDone({ label: 'Confirmed site', href: 'https://example.com/final', iconName: 'globe' }); await h.flush();
-  h.submit(); assert.equal(h.writes.length, 1); assert.deepEqual(h.writes[0].input, { isPrivate: true, links: [{ label: 'Confirmed site', href: 'https://example.com/final', iconName: 'globe' }], socialLinks: {} });
+  h.submit(); assert.equal(h.writes.length, 1); assert.deepEqual(h.writes[0].input, { name: 'Confirmed draft name', links: [{ label: 'Confirmed site', href: 'https://example.com/final', iconName: 'globe' }], socialLinks: {} });
   h.writes[0].resolve(); await h.flush(); assert.equal(h.saved.length, 1); h.unmount();
 });
 
@@ -336,5 +384,23 @@ test('MOBILE return focus cannot take focus from another interaction, modal, ina
     if (reason === 'other-focus') h.document.activeElement = { external: true };
     if (reason === 'modal') h.document.modal = { open: true };
     h.paint(); assert.equal(h.focusCalls.length, count, reason); assert.notEqual(h.document.activeElement, h.opener);
+  }
+});
+
+
+test('WEB and MOBILE Edit profile omit retired privacy controls while keeping citation changes in the existing save flow', async () => {
+  for (const presentation of ['mobile', 'web']) {
+    const h = fixture({ presentation });
+    h.reads.at(-1).resolve({ ...profile('owner'), isPrivate: true, showJourney: false }); await h.flush();
+    assert.equal(h.find(node => node.type === 'select' && node.props['aria-label'] === 'Account visibility'), undefined);
+    assert.equal(h.find(node => node.props.label === 'Show Timeline publicly'), undefined);
+    for (const field of ['isPrivate', 'showJourney']) assert.equal(Object.hasOwn(h.editor.fields, field), false);
+    assert.equal(h.editor.setVisibility, undefined); assert.equal(h.editor.setShowJourney, undefined);
+    const citations = h.find(node => node.props.label === 'Show what I cite');
+    assert.ok(citations); assert.ok(h.find(node => node.props.label === 'Show who cites me'));
+    assert.equal(h.writes.length, 0); assert.equal(h.editor.isDirty, false);
+    citations.props.onChange(false); await h.flush(); h.submit();
+    assert.deepEqual(h.writes[0].input, { showOutgoingCitations: false });
+    h.writes[0].resolve(); await h.flush(); h.unmount();
   }
 });

@@ -70,12 +70,20 @@ export function MobileProjectPageCounter({ surfaceRef, scope, previewSources = [
   </div>;
 }
 
-export function DesktopProjectPageCounter({ surfaceRef, scope }: { surfaceRef: React.RefObject<HTMLDivElement>; scope: string }) {
+export function DesktopProjectPageCounter({ surfaceRef, scope, fallbackTotal }: {
+  surfaceRef: React.RefObject<HTMLDivElement>;
+  scope: string;
+  /** Canonical metadata keeps the header stable while rendered pages mount. */
+  fallbackTotal?: number | null;
+}) {
   const position = useProjectPageMeasurement(surfaceRef, scope, true)?.position;
-  if (!position || position.scope !== scope) return null;
+  const measured = position?.scope === scope ? position : null;
+  const total = measured?.total ?? (Number.isSafeInteger(fallbackTotal) && (fallbackTotal ?? 0) > 0 ? fallbackTotal : null);
+  if (!total) return null;
+  const current = measured?.current ?? 1;
   return <div data-desktop-project-page-count="">
-    <span aria-hidden="true">{position.current} / {position.total}</span>
-    <span className="sr-only">Page {position.current} of {position.total}</span>
+    <span aria-hidden="true">{current} / {total}</span>
+    <span className="sr-only">Page {current} of {total}</span>
   </div>;
 }
 

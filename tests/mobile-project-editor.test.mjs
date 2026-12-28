@@ -49,7 +49,7 @@ function harness(presentation='mobile'){
   setAttachmentTitle(id,displayName){editor.attachmentEdits=editor.attachmentEdits.map(item=>item.id===id?{...item,displayName}:item);dirty=true;},
   async save(){calls.push(['save',editor.metadata,editor.attachmentEdits]);return null;},async close(){calls.push(['close']);return true;},
  };
- const imports={react,'../../components/publishing/useAuthoringFocus':{useAuthoringFocus(){}},'../../presentation/usePresentation':{usePresentation:()=>presentation},'../../hooks/useDialogViewport':{useDialogViewport:()=>react.useRef(surface)},'../../hooks/useModalFocus':{useModalFocus:(open,ref,onClose,preventScroll)=>{assert.equal(open,true);assert.equal(preventScroll,true);modalClose=onClose;}},'../../presentation/mobile/MobileBackNavigation':{ScreenBack:'screen-back'},'../../components/ui/ModalPortal':{ModalPortal:'portal'},'../../components/ui/ConfirmationDialog':{ConfirmationDialog:'confirmation'},'../../components/media/ProjectCoverRepositionDialog':{ProjectCoverRepositionDialog:'cover-crop'},'../../components/media/ProjectCover':{ProjectCover:'cover'},'../../components/publishing/CoverFilmstrip':{PublishedCoverFilmstrip:'published-covers'},'../../components/publishing/ProjectFormDialog':{ProjectFormDialog:'web-frame',ProjectDiscardConfirmation:'discard'},'../../components/publishing/ProjectPreviewFrame':{ProjectPreviewFrame:'preview'},'../../components/profile/ProfileField':{ProfileField:'field'},'../../components/ui/Button':{Button:'button'},'../../components/ui/InterfaceIcon':{InterfaceIcon:'icon'},'../../components/ui/ResponsiveImage':{ResponsiveImage:'image'},'../../components/ui/StateViews':{ErrorState:'error',LoadingState:'loading'},'../publishing/validation':{TITLE_MAX_LENGTH:80},'lucide-react':new Proxy({},{get:(_,key)=>key})};
+ const imports={react,'../../components/publishing/useAuthoringFocus':{useAuthoringFocus(){}},'../../presentation/usePresentation':{usePresentation:()=>presentation},'../../hooks/useDialogViewport':{useDialogViewport:()=>react.useRef(surface)},'../../hooks/useModalFocus':{useModalFocus:(open,ref,onClose,preventScroll)=>{assert.equal(open,true);assert.equal(preventScroll,true);modalClose=onClose;}},'../../presentation/mobile/MobileBackNavigation':{ScreenBack:'screen-back'},'../../components/ui/ModalPortal':{ModalPortal:'portal'},'../../components/ui/ConfirmationDialog':{ConfirmationDialog:'confirmation'},'../../components/media/ProjectCoverRepositionDialog':{ProjectCoverRepositionDialog:'cover-crop'},'../../components/media/ProjectCover':{ProjectCover:'cover'},'../../components/publishing/CoverFilmstrip':{PublishedCoverFilmstrip:'published-covers'},'../../components/publishing/ProjectFormDialog':{ProjectFormDialog:'web-frame',ProjectDiscardConfirmation:'discard'},'../../components/publishing/ProjectPreviewFrame':{ProjectPreviewFrame:'preview'},'../../components/profile/ProfileField':{ProfileField:'field'},'../../components/publishing/CardSummaryField':{CardSummaryField:'card-summary-field'},'../../components/ui/Button':{Button:'button'},'../../components/ui/InterfaceIcon':{InterfaceIcon:'icon'},'../../components/ui/ResponsiveImage':{ResponsiveImage:'image'},'../../components/ui/StateViews':{ErrorState:'error',LoadingState:'loading'},'../publishing/validation':{TITLE_MAX_LENGTH:80},'lucide-react':new Proxy({},{get:(_,key)=>key})};
  const {ProjectEditorDialog}=sourceModule('src/features/projects/ProjectEditorDialog.tsx',{
    ...imports,'../../presentation/mobile/MobileReorderList':{MobileReorderList},
  },{document:{getElementById:id=>({focus(){focus.push(id);}})},requestAnimationFrame:callback=>{callback();return 1;},cancelAnimationFrame(){}});
@@ -57,6 +57,22 @@ function harness(presentation='mobile'){
  const render=()=>{for(let pass=0;dirty;pass++){assert.ok(pass<15);dirty=false;frame=run('editor',()=>ProjectEditorDialog({management:{editor}}));tree=typeof frame.type==='function'?run('frame',()=>frame.type(frame.props)):frame;}return tree;};
  return {editor,calls,focus,render,frame:()=>{render();return frame;},find:predicate=>nodes(render()).find(predicate),escape(){render();modalClose();},update(values){Object.assign(editor,values);dirty=true;},async submit(){const form=nodes(render()).find(node=>node.type==='form');form.props.onSubmit({preventDefault(){}});for(let index=0;index<4;index++)await Promise.resolve();render();}};
 }
+
+test('project editors place Card summary above Description and focus its validation failure', async () => {
+ for (const presentation of ['mobile','web']) {
+  const h=harness(presentation);
+  h.update({mode:'details',metadata:{title:'Title',summary:'Full project description',cardSummary:'Short card preview'}});
+  let all=nodes(h.render());
+  let field=all.find(node=>node.type==='card-summary-field');
+  assert.ok(all.indexOf(field)<all.findIndex(node=>node.type==='field'&&node.props.id==='project-summary'));
+  assert.equal(field.props.id,'project-cardSummary');assert.equal(field.props.value,'Short card preview');
+  field.props.onChange('Changed card preview');assert.equal(h.editor.metadata.cardSummary,'Changed card preview');
+  h.editor.save=async()=> 'cardSummary';await h.submit();assert.ok(h.focus.includes('project-cardSummary'));
+  h.update({mode:'story'});all=nodes(h.render());field=all.find(node=>node.type==='card-summary-field');
+  assert.ok(field,'Description-only editing keeps Card summary available');
+  assert.ok(all.indexOf(field)<all.findIndex(node=>node.type==='field'&&node.props.id==='project-summary'));
+ }
+});
 
 test('mobile editor submits from the compact header action and accepts an empty description',async()=>{
  const h=harness(),tree=h.render();
@@ -77,9 +93,10 @@ test('mobile editor submits from the compact header action and accepts an empty 
  assert.equal(summary.props.autoGrow,true);
  const details=h.find(node=>node.props.className==='project-form-details project-editor-main-details');
  const fields=React.Children.toArray(details.props.children);
- assert.equal(fields[1].props.id,'project-summary');
- assert.equal(fields[2].props.className,'project-editor-access-footer');
- assert.equal(nodes(fields[2]).find(node=>node.type==='select').props['aria-describedby'],'project-editor-access-note');
+ assert.equal(fields[1].props.id,'project-cardSummary');
+ assert.equal(fields[2].props.id,'project-summary');
+ assert.equal(fields[3].props.className,'project-editor-access-footer');
+ assert.equal(nodes(fields[3]).find(node=>node.type==='select').props['aria-describedby'],'project-editor-access-note');
  await h.submit();assert.equal(h.calls.at(-1)[0],'save');assert.equal(h.calls.at(-1)[1].summary,'');
 });
 

@@ -36,12 +36,10 @@ test('owner sees hidden published entries; drafts/session-only previews and hidd
  assert.deepEqual(plain(j.journeyProjects(items,true).map(p=>p.id)),['a','hidden']);
  assert.deepEqual(plain(j.journeyProjects(items,false).map(p=>p.id)),['a']);
 });
-test('Journey gates owner/member/share access and pair requires two different visible projects',()=>{
+test('Timeline pairs ignore legacy privacy flags and require two different visible projects',()=>{
  const profile={showJourney:false,projects:[project('a','2020-01'),project('b','2025-01')],thenNow:{then:'a',now:'b'}};
- assert.equal(j.journeyAllowed(profile,true),true);assert.equal(j.journeyAllowed(profile,false),false);
- assert.ok(j.visiblePair(profile,true));assert.equal(j.visiblePair(profile,false),null);
- profile.showJourney=true;assert.ok(j.visiblePair(profile,false));
- profile.projects[1].isPubliclyVisible=false;assert.equal(j.visiblePair(profile,true),null);assert.equal(j.visiblePair(profile,false),null);
+ for (const showJourney of [false, undefined, true]) assert.ok(j.visiblePair({...profile,showJourney}));
+ profile.projects[1].isPubliclyVisible=false;assert.equal(j.visiblePair(profile),null);
  for(const pair of [{then:'a',now:'a'},{then:'a'},null,[]])assert.equal(j.readThenNow(pair),null);
 });
 test('device view preference is isolated per viewer and creator and survives a remount',()=>{
@@ -74,7 +72,7 @@ test('permission errors and invalid dates/captions never trigger compatibility w
 test('source integration keeps Portfolio separate, restores drafts and protects a gap preset from PDF metadata',()=>{
  const profile=read('src/components/UserProfilePage.tsx'),visitor=read('src/visitor/VisitorProfileGrid.tsx'),app=read('src/App.tsx'),flow=read('src/features/publishing/usePublishProject.ts');
  assert.match(profile,/const showsMobileReorder = !isJourney/);assert.match(profile,/JourneyView[^>]*profile=\{profile\}/);assert.match(profile,/mode !== 'description'/);
- assert.match(visitor,/profile.showJourney === true/);assert.match(visitor,/owner=\{false\}/);
+ assert.doesNotMatch(visitor,/profile.showJourney/);assert.match(visitor,/owner=\{false\}/);
  assert.match(app,/setJourneyMadeIn\(year \? `\$\{year\}-01`/);assert.match(app,/publishedProjectId=\{firstProjectPublisher && isFirstProjectPublish/);
  assert.ok(flow.indexOf('if (saved)')<flow.indexOf('madeIn: presetMadeIn'));assert.match(flow,/setMetadata\(saved.metadata\)/);
  assert.match(read('src/features/publishing/FirstProjectFiles.tsx'),/monthTouched = useRef\(Boolean\(flow.presetMadeIn/);
