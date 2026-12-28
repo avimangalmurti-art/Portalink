@@ -55,7 +55,12 @@ function fixture(options = {}) {
     clearTimeout(id) { timers.delete(id); },
     matchMedia: () => ({ matches: appearance.reduceMotion, addEventListener() {}, removeEventListener() {} }),
   };
-  const globals = { window, document, Error, File, Blob, HTMLElement: Element, requestAnimationFrame(callback) { const id = ++nextTimer; frames.set(id, callback); return id; }, cancelAnimationFrame(id) { frames.delete(id); } };
+  const globals = { window, document, Error, File, Blob, HTMLElement: Element,
+    getComputedStyle(element) {
+      assert.ok(element instanceof Element, 'The editor measures its mounted profile canvas.');
+      return { getPropertyValue: name => name === '--catalogue-content-inset' ? options.bannerContentInset ?? '32px' : '' };
+    },
+    requestAnimationFrame(callback) { const id = ++nextTimer; frames.set(id, callback); return id; }, cancelAnimationFrame(id) { frames.delete(id); } };
   const avatar = { avatar: null, error: null, storageNotice: '', clear() { avatar.avatar = null; }, select() {} };
   const banner = { banner: undefined, position: undefined, sourceUrl: undefined, crop: null, preparing: false, previewUrl: null, error: null, busy: false, dirty: false, select() {}, reposition() {}, applyCrop() {}, cancelCrop() {},
     cancelPending() { if (banner.busy) { Object.assign(banner, { crop: null, preparing: false, busy: false }); dirty = true; } }, remove() {}, reset() {} };
@@ -145,7 +150,7 @@ test('banner controls are WEB-only inside the existing owner editor overview', a
     const banner = h.find(node => node.type === 'banner-editor');
     if (presentation === 'web') {
       assert.ok(banner); assert.equal(banner.props.selection, h.editor.banner); assert.equal(banner.props.disabled, false);
-      assert.equal(banner.props.aspectRatio, 7); assert.equal(banner.props.currentPosition, undefined);
+      assert.equal(banner.props.aspectRatio, (1162 - 64) / 164); assert.equal(banner.props.currentPosition, undefined);
     } else assert.equal(banner, undefined);
     h.unmount();
   }
@@ -161,11 +166,14 @@ test('WEB crop transactions block parent Save and Back until Done or Cancel', as
 });
 
 test('WEB crop aspect measures the CSS-sized profile canvas, rather than the narrower form or full workspace', async () => {
-  for (const bannerCanvasWidth of [652, 1162, 1284]) {
-    const h = await fixture({ presentation: 'web', bannerCanvasWidth }).ready();
+  for (const [bannerCanvasWidth, bannerContentInset, effectiveInset] of [
+    [652, undefined, 32], [1162, undefined, 32], [1284, undefined, 32],
+    [1162, '18px', 18], [1162, '', 32],
+  ]) {
+    const h = await fixture({ presentation: 'web', bannerCanvasWidth, bannerContentInset }).ready();
     const probe = h.find(node => node.props['data-banner-canvas-sizing'] === '');
     assert.equal(probe.props['data-profile-page'], ''); assert.equal(probe.props['aria-hidden'], 'true'); assert.equal(probe.props.style.height, 0);
-    assert.equal(h.find(node => node.type === 'banner-editor').props.aspectRatio, bannerCanvasWidth / 166); h.unmount();
+    assert.equal(h.find(node => node.type === 'banner-editor').props.aspectRatio, (bannerCanvasWidth - effectiveInset * 2) / 164); h.unmount();
   }
 });
 
