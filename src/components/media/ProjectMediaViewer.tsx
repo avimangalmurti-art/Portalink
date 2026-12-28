@@ -5,7 +5,8 @@ import { ProjectPopupOwnerActions } from './MobileProjectPopup';
 import { CitationReferences } from '../../features/citations/CitationReferences';
 import { useInternalContentShare } from '../../features/sharing/InternalContentShare';
 import { CreatorAvatar } from '../profile/CreatorAvatar';
-import { FormattedText } from '../text/FormattedText';
+import { ProjectDetailsContent } from './ProjectDetailsContent';
+import { ProjectDetailsActions } from './ProjectDetailsActions';
 import { useProjectReach } from '../../features/reads/useProjectReach';
 import { useNavigate } from 'react-router-dom';
 import { buildPath } from '../../app/routes';
@@ -77,13 +78,6 @@ const FILE_KIND_LABELS: Record<MediaKind, string> = {
   unknown: 'File',
 };
 const GENERATED_FILE_NAME = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}(?:\.[a-z0-9]+)?$/i;
-
-function formatPublishedDate(value?: string): string | null {
-  if (!value) return null;
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return null;
-  return new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' }).format(date);
-}
 
 /**
  * A project's files, each rendered by its own renderer.
@@ -169,9 +163,6 @@ export function ProjectMediaViewer({
   // its first (possibly non-video) attachment before the memory effect runs.
   const activeId = selection.scope === viewerMemoryKey ? selection.id : resolveInitialAttachment();
   const setActiveId = useCallback((id: string | null) => setSelection({ scope: viewerMemoryKey, id }), [viewerMemoryKey]);
-  // Desktop details remain present while the existing conversation is disclosed
-  // below them. Mobile retains its independent popup controls.
-  const [desktopCommentsOpen, setDesktopCommentsOpen] = useState(true);
   const railContentId = useId();
   const [isProjectShared, setIsProjectShared] = useState(false);
   const [isImmersive, setIsImmersive] = useState(false);
@@ -268,6 +259,11 @@ export function ProjectMediaViewer({
     : pathname;
   const publicUrl = new URL(sharePath.replace(/^\/p\//, '/share/') + search + hash, PUBLIC_ORIGIN).href;
   const shareProject = () => sendContent({title:projectTitle,url:publicUrl,onSent:()=>setIsProjectShared(true)});
+  // Details header actions keep this project target in every page/layout mode.
+  const wholeProjectPath = creator?.id && primaryPortalId
+    ? buildPath('sharedProject', { profileId: creator.id, categoryId: primaryPortalId, projectId })
+    : sharePath.replace(/^\/p\//, '/share/');
+  const shareWholeProject = () => sendContent({ title: projectTitle, url: new URL(wholeProjectPath, PUBLIC_ORIGIN).href });
   const selected = attachments.find((item) => item.id === activeId) ?? attachments[0];
   const singlePageNumber = Number(mediaQuery?.get('page'));
   const explicitPageLink = mediaQuery?.get('view') === 'page' && Number.isSafeInteger(singlePageNumber) && singlePageNumber >= 1
@@ -433,7 +429,6 @@ export function ProjectMediaViewer({
   const previewColumns = normalizePagesPerRow(desktopMediaColumns ?? 1, 1);
   const standaloneWidth = !isMobileViewer && !isImmersive && previewColumns > 1
     ? `clamp(min(240px, 100%), ${100 / previewColumns}%, 100%)` : undefined;
-  const publishedLabel = formatPublishedDate(publishedAt);
   const densitySurfaceRef = useRef<HTMLDivElement>(null);
   const pageSurfaceRef = densitySurfaceRef;
   const linkedReadingPart = orderedReading ? attachments.find(attachment => attachment.id === deepLinkedAttachmentId) : undefined;
@@ -649,30 +644,6 @@ export function ProjectMediaViewer({
     <dt>File</dt><dd>{active.fileName || active.displayName}</dd>
     <dt>Type</dt><dd>{active.typeLabel}</dd>
   </dl> : undefined;
-  const sharedProjectMetadata = <>
-            <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-2 text-[12px] leading-snug">
-              {pageCount !== null && <><dt className="text-[var(--text-tertiary)]">Pages</dt><dd className="text-right font-medium tabular-nums text-[var(--text-primary)]">{pageCount}</dd></>}
-              {publishedLabel && <><dt className="text-[var(--text-tertiary)]">Published</dt><dd className="text-right font-medium text-[var(--text-primary)]">{publishedLabel}</dd></>}
-            </dl>
-            {credits.length > 0 && <div>
-                <h3 className="text-[12px] font-semibold text-[var(--text-primary)]">Credits</h3>
-                <dl className="mt-2 flex flex-col gap-2">
-                  {credits.map((credit, index) => <div key={`${credit.label}-${credit.value}-${index}`} className="text-[12px] leading-snug">
-                      <dt className="text-[var(--text-tertiary)]">{credit.label}</dt>
-                      <dd className="mt-0.5 text-[var(--text-primary)]">{credit.value}</dd>
-                    </div>)}
-                </dl>
-              </div>}
-  </>;
-  const sharedProjectInformation = <div id="shared-project-detail-panel" className="side-panel-content-inset flex flex-col gap-4 py-2">
-            <div>
-              <h3 data-font-preview="" style={{ fontFamily: contentTypefaceStack }} className="text-[17px] font-semibold leading-snug text-[var(--text-primary)]">{projectTitle}</h3>
-            </div>
-            <div>
-              {projectSummary ? <FormattedText style={{ fontFamily: contentTypefaceStack }} className="project-description-text mt-2 whitespace-pre-wrap break-words text-[13px] leading-relaxed text-[var(--text-primary)]" text={projectSummary} /> : <p className="mt-2 text-[13px] leading-relaxed text-[var(--text-secondary)]">No project description has been added.</p>}
-            </div>
-            {sharedProjectMetadata}
-          </div>;
   const rendererProps = (attachment: ProjectAttachment): React.ComponentProps<typeof AttachmentRenderer> => ({
     projectId, projectTitle, attachment, artwork, audioVisual: getAudioVisual(attachments), onClose, onDocumentPageCountResolved,
     audioInitialPosition: isMobileViewer && attachment.kind === 'audio'
@@ -841,10 +812,13 @@ export function ProjectMediaViewer({
         </nav>}
       </aside> : <aside data-resizable-panel="" data-project-response-rail="" data-desktop-details-rail="" data-rail-expanded={isRailOpen}
         style={{ ...(readOnlyShare ? sharedDesktopRailStyle : undefined), width: `${isRailOpen ? responseRailWidth.width : 64}px` }}
-        aria-label={`Project details for ${projectTitle}`} className="ps-panel relative flex shrink-0 flex-none flex-col overflow-y-auto border-l border-[var(--hairline)] bg-transparent transition-opacity duration-[var(--m-base)] ease-[var(--m-enter)] motion-reduce:transition-none">
+        aria-label="Details" className="ps-panel relative flex min-h-0 shrink-0 flex-none flex-col overflow-hidden border-l border-[var(--hairline)] bg-transparent transition-opacity duration-[var(--m-base)] ease-[var(--m-enter)] motion-reduce:transition-none">
         <header data-project-details-header="" data-project-control-header="" data-shared-navigation-header={readOnlyShare ? '' : undefined}
           className={`ps-panel-toolbar global-control-header relative flex shrink-0 items-center ${isRailOpen ? 'side-panel-control-row side-panel-content-inset' : 'justify-center px-1.5'}`}>
-          {isRailOpen && <h2 data-project-details-title="" className="min-w-0 flex-1 truncate text-[13px] font-semibold text-[var(--text-primary)]">Details</h2>}
+          <h2 data-project-details-title="" className="sr-only">Details</h2>
+          {isRailOpen && <div className="min-w-0 flex-1">
+            {showEngagement && <ProjectDetailsActions engagement={engagement} onShare={shareWholeProject} />}
+          </div>}
           <button type="button" data-structural-toggle="" data-project-panel-toggle="" onClick={() => onRailOpenChange(!isRailOpen)}
             aria-expanded={isRailOpen} aria-controls={isRailOpen ? railContentId : undefined}
             aria-label={isRailOpen ? 'Collapse details' : 'Expand details'} title={isRailOpen ? 'Collapse details' : 'Expand details'}
@@ -852,31 +826,16 @@ export function ProjectMediaViewer({
             <InterfaceIcon icon={isRailOpen ? PanelRightCloseIcon : PanelRightOpenIcon} size="lg" weight="medium" mirroredInRtl />
           </button>
         </header>
-        {isRailOpen && <div id={railContentId} data-project-details-content="">
-          {singlePanel === 'response' && (readOnlyShare || onTimelineBack) && <div data-project-details-back="" className="side-panel-content-inset pt-2">
+        {isRailOpen && <ProjectDetailsContent key={`${projectId}:${journeyAuth.user?.id ?? 'guest'}`} id={railContentId}
+          projectId={projectId} projectTitle={projectTitle} projectSummary={projectSummary ?? ''} pageCount={pageCount}
+          publishedAt={publishedAt} contentTypefaceStack={contentTypefaceStack} credits={credits}
+          comments={comments} engagement={showEngagement ? engagement : undefined} showComments={showEngagement}
+          beforeContent={singlePanel === 'response' && (readOnlyShare || onTimelineBack) ? <div data-project-details-back="" className="mb-4">
             <button type="button" data-ui-control="icon" data-control-size="md" data-control-variant="ghost"
               className="side-panel-header-control side-panel-header-icon" aria-label={readOnlyShare ? 'Back' : 'Back to Timeline'} title={readOnlyShare ? 'Back' : 'Back to Timeline'} onClick={readOnlyShare ? onClose : onTimelineBack}>
               <InterfaceIcon icon={ChevronLeftIcon} mirroredInRtl />
             </button>
-          </div>}
-          {sharedProjectInformation}
-          {showEngagement && <>
-            <div data-project-details-actions="" className="side-panel-content-inset flex flex-wrap items-center justify-between gap-2 py-2">
-              <button type="button" data-ui-shape="action" aria-pressed={desktopCommentsOpen} aria-expanded={desktopCommentsOpen}
-                aria-controls={desktopCommentsOpen ? `${railContentId}-comments` : undefined} onClick={() => setDesktopCommentsOpen(open => !open)}
-                aria-label={desktopCommentsOpen ? 'Hide comments' : 'Show comments'} title={desktopCommentsOpen ? 'Hide comments' : 'Show comments'}
-                className="side-panel-header-control flex items-center justify-center gap-1.5 whitespace-nowrap px-2 text-[13px] font-semibold">
-                <InterfaceIcon icon={MessageCircleIcon} size="lg" weight="medium" /><span>Comments</span>
-              </button>
-              <div data-project-rail-actions="" className="min-w-0">
-                <EngagementBar onRequireAccount={requireSharedAccount} engagement={engagement} projectTitle={projectTitle} size="compact" isShared={isProjectShared} onShare={() => void shareProject()} />
-              </div>
-            </div>
-            {desktopCommentsOpen && <div id={`${railContentId}-comments`} className="side-panel-content-inset py-2">
-              <CommentThreadView comments={comments} projectTitle={projectTitle} isOwner={isOwner} />
-            </div>}
-          </>}
-        </div>}
+          </div> : undefined} />}
         {isRailOpen && !readOnlyShare && !singlePanel && <ResizablePanelHandle side="left" value={responseRailWidth.width} min={304} max={440} onResize={responseRailWidth.updateWidth} onResizeEnd={responseRailWidth.commitWidth} onReset={responseRailWidth.resetWidth} label="Resize engagement sidebar. Double-click to restore the default width." />}
       </aside>}
       {isMobileViewer && mobilePopup === 'description' && !mobileNavigation?.isIndexOpen && !isImmersive && <FollowContentInfoPopup key={projectId} projectId={projectId} title={projectTitle} description={projectSummary} fileDetails={audioFileDetails} creatorHeader={creator && <button type="button" className="project-popup-creator" disabled={!creator.id} onClick={() => { if (creator.id) journeyNavigate(buildPath(readOnlyShare ? 'sharedProfile' : 'profile', { profileId: creator.id })); }}><CreatorAvatar name={creator.name} avatar={creator.avatar} shape="squircle" className="h-12 w-12" priority /><span>{creator.name}</span></button>} engagement={engagement} showEngagement={showEngagement} onRequireAccount={showEngagement ? requireSharedAccount : undefined} onComments={showEngagement ? () => { if (requireSharedAccount) requireSharedAccount(); else setMobilePopup('comments'); } : undefined} optionsContent={ownerReader && (descriptionEditor || onDeleteProject || portalProject) ? <ProjectPopupOwnerActions onEditTitle={descriptionEditor ? () => descriptionEditor.open(projectId) : undefined} portalProject={portalProject} onDelete={onDeleteProject} onClose={closeMobilePopup} /> : undefined} onClose={closeMobilePopup} />}

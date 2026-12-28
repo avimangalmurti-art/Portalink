@@ -78,11 +78,12 @@ test('all public header controls share fixed geometry without pressed-state move
   assert.equal((parseInt(tokens['--shared-header-height']) - parseInt(tokens['--shared-header-control'])) / 2, 10);
 });
 
-test('mobile information keeps its icon while desktop details use a title and disclosure', () => {
+test('mobile information keeps its icon while desktop Details keeps an accessible heading and disclosure beside actions', () => {
   const source = read('../src/components/media/ProjectMediaViewer.tsx');
   assert.match(source, /<InterfaceIcon icon=\{InfoIcon\} size="lg" \/>/);
   assert.equal(source.includes('data-shared-info-glyph'), false);
-  assert.match(source, /data-project-details-title=""[^>]*>Details<\/h2>/);
+  assert.match(source, /data-project-details-title="" className="sr-only">Details<\/h2>/);
+  assert.match(source, /<ProjectDetailsActions engagement=\{engagement\} onShare=\{shareWholeProject\}/);
   assert.match(source, /aria-label=\{isRailOpen \? 'Collapse details' : 'Expand details'\}/);
 });
 
@@ -112,7 +113,8 @@ test('page bar owns density and its value while project lists omit the old slide
   assert.match(slider, /max=\{MAX_PAGES_PER_ROW\}/);
   assert.match(source, /pageCount=\{activePageCount\}/);
   const viewer = read('../src/components/media/ProjectMediaViewer.tsx');
-  assert.match(viewer, />Pages<\/dt><dd[^>]*>\{pageCount\}/);
+  assert.match(viewer, /<ProjectDetailsContent[\s\S]*?pageCount=\{pageCount\}/,
+    'Details receives the same page total for its metadata row.');
   assert.equal(Object.keys(declarations(`${scope} [data-shared-page-count]`)).length, 0);
 });
 

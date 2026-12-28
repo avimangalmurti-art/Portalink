@@ -646,7 +646,13 @@
 }
 #root .codex-shell[data-presentation='web'] [data-project-details-content] {
   min-height: 0;
-  padding: 16px 12px;
+  padding: 0;
+}
+#root .codex-shell[data-presentation='web'] [data-desktop-details-rail] [data-project-panel-toggle] {
+  width: 35px;
+  height: 35px;
+  min-width: 35px;
+  min-height: 35px;
 }
 @container project-work (max-width: 520px) {
   #root .codex-shell[data-presentation='web'] [data-project-page-bar] { gap: 8px; padding-inline: 12px; }
