@@ -1,3 +1,7 @@
+## 2026-12-28 UTC - Citation release CI null-safety correction
+
+Initial source71acc91b in PR278 caught a strict TypeScript nullability error in the late project-only reference thumbnail preservation fix. Added optional chaining to the three thumbnail reads without changing project/page target selection or legacy rendering. Fresh exact-source typecheck and the affected reference/client tests pass. Runtime changes remain within the requested project-citation feature; no SQL or data change followed the already-verified migration. The initial failing Quality52370618988 is retained as evidence and must not be published. New exact-source CI, configured build/package binding and browser checks are required before the authorized publication. Existing live Sites33 is unchanged.
+
 ## 2026-12-28 UTC - Project citations activated; release checks in progress
 
 The user requests whole-project citation support and Details-header Cite in every view, retaining page-specific toolbar citations, then publication after checks. Continue isolated logs/project-citations-20261228 / codex/project-citations-20261228 from published Sites33/source ed72306542c45847dff972a16814bd0212b481ed. Root owns source, Git, deployment and final handoff. The separately published profile/font update is preserved; no main merge, history rewrite, dependency, Auth configuration, Storage or independent-worker operation is included.
