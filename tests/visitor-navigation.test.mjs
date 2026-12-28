@@ -337,7 +337,7 @@ function hooks() {
   return { react, render, dispose: () => effects.forEach(effect => effect?.cleanup?.()) };
 }
 function appHarness({ catalogueOrigin = null, timelineViewport = null, portfolioRoot = null, deviceAppearance = appearance, appearanceStorage, systemDark = false } = {}) {
-  const h = hooks(), assigned = [], replaced = [], navigations = [], queryCalls = [], requests = [], audioPreparation = [];
+  const h = hooks(), assigned = [], replaced = [], navigations = [], queryCalls = [], requests = [], audioPreparation = [], appearanceRequests = [];
   const navigate = (path, options) => navigations.push([path, options]);
   let pendingIntent = null;
   const state = { route: { kind: 'sharedProfile', profileId }, location: { pathname: `/share/${profileId}`, search: '', hash: '', state: null }, presentation: 'mobile', handlePending: false, handleError: '',
@@ -357,7 +357,7 @@ function appHarness({ catalogueOrigin = null, timelineViewport = null, portfolio
     requestAnimationFrame: fn => { fn(); return 1; }, cancelAnimationFrame() {} };
   let appearanceHook = () => deviceAppearance;
   if (appearanceStorage) {
-    // The platform/public WEB hooks share a key and synchronize native local choices.
+    // Execute the actual appearance hook against scoped browser-local records.
     const appearanceEvents = new Map();
     window.addEventListener = (type, listener) => {
       if (!appearanceEvents.has(type)) appearanceEvents.set(type, new Set());
@@ -403,7 +403,7 @@ function appHarness({ catalogueOrigin = null, timelineViewport = null, portfolio
     if (name === '../components/profile/usePrepareProfileAudio') return { usePrepareProfileAudio: (...args) => audioPreparation.push(args) };
     if (name === '../features/profile/profileAudioPlayback') return { clearProfileAudioForProfile() {} };
     if (name === '../features/profile/useSharedProfileQuery') return { useSharedProfileQuery: (...args) => { queryCalls.push(args); return args[0] ? state.query : { status: 'idle', profile: null }; } };
-    if (name === '../hooks/useDeviceAppearance') return { useDeviceAppearance: appearanceHook };
+    if (name === '../hooks/useDeviceAppearance') return { useDeviceAppearance: (...args) => { appearanceRequests.push(args); return appearanceHook(...args); } };
     if (name === '../presentation/usePresentation') return { usePresentation: () => state.presentation };
     if (name === '../features/auth/registration') return registration;
     if (name === '../features/sharing/sharedSettings') return sharedSettings;
@@ -416,7 +416,7 @@ function appHarness({ catalogueOrigin = null, timelineViewport = null, portfolio
     if (['AppPresentation', 'MobileBackNavigation', 'SharedProfileSidebar', 'SharedContextActions', 'SharedSignInBar', 'VisitorProfileGrid', 'SharedPortalPopup', 'PortalProjectPopup'].includes(component)) return named(component === 'MobileBackNavigation' ? 'MobileBackProvider' : component);
     throw new Error(name);
   }, browser);
-  return { state, assigned, replaced, navigations, queryCalls, requests, audioPreparation, window, dispose: h.dispose,
+  return { state, assigned, replaced, navigations, queryCalls, requests, audioPreparation, appearanceRequests, window, dispose: h.dispose,
     render: () => h.render(VisitorApp), pending: intent => { pendingIntent = intent; },
     signedIn(overrides = {}) { state.auth = { ...state.auth, phase: 'authenticated', isAuthenticated: true, viewerProfileId: 'viewer', user: { id: 'account', profileId: 'viewer' }, session: { user: { id: 'account', profileId: 'viewer', isEmailVerified: true } }, ...overrides }; },
   };
@@ -456,6 +456,78 @@ test('cold public mobile visit shows the portfolio immediately and keeps the exa
   assert.equal(one(tree, 'lazy:./mobile/PublicPortfolioWelcome'), undefined);
   assert.equal(h.state.location.search + h.state.location.hash, '?via=friend#work');
   assert.equal(h.navigations.length + h.assigned.length + h.replaced.length, 0);
+});
+
+test('WEB Public Catalogue retains an undismissed initial Bio through session loading and remembers dismissal across reader remounts', () => {
+  const h = appHarness(); h.state.presentation = 'web';
+  const grid = () => one(h.render(), 'VisitorProfileGrid');
+  const initial = grid();
+  assert.equal(initial.props.initialBioOpen, true);
+  assert.equal(typeof initial.props.onBioLandingHandled, 'function');
+  assert.equal(grid().props.initialBioOpen, true, 'Rendering cannot consume an undismissed introduction.');
+  assert.equal(grid().props.onBioLandingHandled, initial.props.onBioLandingHandled, 'The dismissal callback stays stable during the same creator entry.');
+  h.signedIn();
+  h.state.query = { ...h.state.query, status: 'loading', profile: null };
+  assert.equal(one(h.render(), 'VisitorProfileGrid'), undefined, 'Session restoration can temporarily unmount the catalogue.');
+  h.state.query = { ...h.state.query, status: 'ready', profile };
+  assert.equal(grid().props.initialBioOpen, true, 'Session loading preserves the introduction until the viewer dismisses it.');
+  initial.props.onBioLandingHandled();
+  assert.equal(grid().props.initialBioOpen, false);
+  h.state.query = { ...h.state.query, status: 'loading', profile: null }; h.render();
+  h.state.query = { ...h.state.query, status: 'ready', profile };
+  assert.equal(grid().props.initialBioOpen, false, 'Later query remounts do not reopen a dismissed introduction.');
+
+  h.state.route = { kind: 'sharedProject', profileId, categoryId: 'portal', projectId: 'work' };
+  h.state.location.pathname = `/share/${profileId}/c/portal/work`;
+  assert.equal(one(h.render(), 'VisitorProfileGrid'), undefined);
+  h.state.route = { kind: 'sharedProfile', profileId };
+  h.state.location.pathname = `/share/${profileId}`;
+  assert.equal(grid().props.initialBioOpen, false, 'Returning from a reader cannot reopen the same creator Bio.');
+
+  const otherId = '22222222-2222-4222-8222-222222222222';
+  h.state.route = { kind: 'sharedProfile', profileId: otherId };
+  h.state.location.pathname = `/share/${otherId}`;
+  h.state.query = { ...h.state.query, profile: { ...profile, id: otherId, name: 'Another creator' } };
+  const other = grid();
+  assert.equal(other.props.initialBioOpen, true, 'A different creator has a separate initial landing.');
+  other.props.onBioLandingHandled();
+  h.state.route = { kind: 'sharedProfile', profileId };
+  h.state.location.pathname = `/share/${profileId}`;
+  h.state.query = { ...h.state.query, profile };
+  assert.equal(grid().props.initialBioOpen, false);
+  assert.equal(h.assigned.length + h.replaced.length + h.navigations.length, 0, 'Opening the initial Bio never rewrites the shared URL.');
+  h.dispose();
+
+  const freshVisit = appHarness(); freshVisit.state.presentation = 'web';
+  assert.equal(one(freshVisit.render(), 'VisitorProfileGrid').props.initialBioOpen, true, 'A fresh catalogue visit has its own introduction.');
+  freshVisit.dispose();
+});
+
+test('MOBILE catalogue handling and exact WEB reader or Portal links do not acquire an initial Bio overlay', () => {
+  const mobile = appHarness();
+  const mobileGrid = one(mobile.render(), 'VisitorProfileGrid');
+  assert.notEqual(mobileGrid.props.initialBioOpen, true);
+  mobileGrid.props.onBioLandingHandled();
+  mobile.state.presentation = 'web';
+  assert.equal(one(mobile.render(), 'VisitorProfileGrid').props.initialBioOpen, false, 'Resizing an already viewed phone catalogue does not show an introduction.');
+  mobile.dispose();
+
+  const directReader = appHarness(); directReader.state.presentation = 'web';
+  directReader.state.route = { kind: 'sharedProject', profileId, categoryId: 'portal', projectId: 'work' };
+  directReader.state.location.pathname = `/share/${profileId}/c/portal/work`;
+  const reader = directReader.render();
+  assert.equal(one(reader, 'VisitorProfileGrid'), undefined);
+  assert.ok(nodes(reader).find(node => node.props?.project?.id === 'work'));
+  assert.equal(one(reader, 'lazy:../features/profile/ProfileBioSheet'), undefined);
+  directReader.dispose();
+
+  const portalLink = appHarness(); portalLink.state.presentation = 'web';
+  portalLink.state.route = { kind: 'sharedCategory', profileId, categoryId: 'portal' };
+  portalLink.state.location = { ...portalLink.state.location, pathname: `/share/${profileId}/c/portal`, search: '?view=portal' };
+  const portal = portalLink.render();
+  assert.equal(one(portal, 'VisitorProfileGrid').props.initialBioOpen, false, 'An addressed Portal keeps its own opening overlay.');
+  assert.ok(one(portal, 'PortalProjectPopup'));
+  portalLink.dispose();
 });
 
 test('a slow mobile Catalogue uses the loading indicator until its content arrives', () => {
@@ -641,6 +713,7 @@ function readerHarness(presentation = 'mobile', width = 390) {
     if (name === '../hooks/useElementSize') return { useElementSize: () => ({ width: state.width, ref: null }) };
     if (name === '../utils/projectPanelLayout') return panels;
     if (name === '../components/media/ProjectMediaViewer') return named('ProjectMediaViewer');
+    if (name === '../components/media/DesktopProjectPageBar') return named('DesktopProjectPageBar');
     if (name === '../components/media/ProjectPagesPerRowControl') return named('ProjectPagesPerRowControl');
     if (name === '../components/ui/InterfaceIcon') return named('InterfaceIcon');
     if (name === '../components/profile/ProjectIndexList') return named('ProjectIndexList');
@@ -679,51 +752,51 @@ test('mobile reader exposes Back and a framed, dismissible, scrollable project l
   assert.equal(button(h.render(), 'Go back'), undefined);
 });
 
-test('desktop collapsed details use a 52px rail and narrow layouts allocate one readable panel', () => {
+test('desktop collapsed details use a 64px rail and narrow layouts allocate one readable panel', () => {
   const h = readerHarness('web', 900); let tree = h.render(), viewer = one(tree, 'ProjectMediaViewer');
-  assert.equal(viewer.props.responseRailWidth.width, 52);
+  assert.equal(viewer.props.responseRailWidth.width, 64);
   assert.equal(viewer.props.mobileNavigation, undefined);
   viewer.props.onRailOpenChange(true); tree = h.render();
   assert.equal(one(tree, 'ProjectMediaViewer').props.responseRailWidth.width, 280);
   h.state.width = 500; tree = h.render(); viewer = one(tree, 'ProjectMediaViewer');
   assert.equal(viewer.props.singlePanel, 'response'); assert.equal(viewer.props.responseRailWidth.width, 500);
   viewer.props.onRailOpenChange(false); tree = h.render();
-  button(tree, 'Project list').props.onClick(); tree = h.render();
+  button(tree, 'Expand project list').props.onClick(); tree = h.render();
   assert.equal(one(tree, 'ProjectMediaViewer').props.singlePanel, 'index');
   assert.equal(one(tree, 'section').props.style.display, 'none');
   one(tree, 'input').props.onChange({ target: { value: 'NEXT' } }); tree = h.render();
   assert.deepEqual(one(tree, 'ProjectIndexList').props.projects.map(item => item.id), ['next']);
 });
 
-test('desktop public reader shows the viewed creator beside density and uses the public profile return', () => {
+test('desktop public project list keeps Portal Back and moves density ownership into the viewer', () => {
   const h = readerHarness('web', 1200);
   h.state.profile = { ...profile, name: 'Project owner', avatar: 'project-owner-avatar.jpg' };
   let tree = h.render();
-  button(tree, 'Close project list').props.onClick();
+  const header = one(tree, 'header');
+  assert.equal(one(header, 'h2').props.children, 'Photography');
+  assert.equal(nodes(header).some(node => 'data-project-owner-profile' in node.props), false);
+  assert.equal(one(header, 'ProjectPagesPerRowControl'), undefined);
+  assert.equal(button(tree, 'Collapse project list').props.title, 'Collapse project list');
+  button(tree, 'Collapse project list').props.onClick();
   tree = h.render();
-  assert.equal(nodes(tree).some(node => 'data-project-owner-profile' in node.props), false, 'The collapsed index retains its existing rail');
-  button(tree, 'Project list').props.onClick();
+  assert.equal(nodes(tree).some(node => 'data-project-owner-profile' in node.props), false);
+  assert.equal(button(tree, 'Expand project list').props.title, 'Expand project list');
+  assert.ok(button(one(tree, 'header'), 'Back'), 'Closed rails keep Back above their expander');
+  button(tree, 'Expand project list').props.onClick();
   tree = h.render();
-  const shortcut = nodes(tree).find(node => 'data-project-owner-profile' in node.props);
-  assert.equal(shortcut.type, 'button');
-  assert.equal(shortcut.props['aria-label'], "Open Project owner's profile");
-  assert.equal(shortcut.props.onClick, h.openProfile, 'The public reader preserves its handle-aware profile-return boundary');
-  const avatar = one(shortcut, 'CreatorAvatar');
-  assert.equal(avatar.props.name, h.state.profile.name);
-  assert.equal(avatar.props.avatar, h.state.profile.avatar);
-  const toolbar = nodes(tree).find(node => 'data-project-index-toolbar' in node.props);
-  assert.ok(nodes(toolbar).indexOf(one(toolbar, 'ProjectPagesPerRowControl')) < nodes(toolbar).indexOf(shortcut), 'The creator occupies the toolbar end after density');
   assert.equal(one(tree, 'ProjectIndexList').props.isOwner, false);
-  shortcut.props.onClick();
-  assert.deepEqual(h.selected, ['profile'], 'The shortcut opens the creator without invoking project Back or project selection');
-  h.state.profile = { ...h.state.profile, avatar: null };
-  assert.equal(one(nodes(h.render()).find(node => 'data-project-owner-profile' in node.props), 'CreatorAvatar').props.avatar, null, 'Profiles without artwork use the existing avatar fallback');
+  const viewer = one(tree, 'ProjectMediaViewer');
+  assert.equal(viewer.props.creator.name, h.state.profile.name);
+  viewer.props.onPagesPerRowChange(4);
+  assert.equal(one(h.render(), 'ProjectMediaViewer').props.pagesPerRow, 4);
+  button(tree, 'Back').props.onClick();
+  assert.deepEqual(h.selected, ['back'], 'The Portal back arrow retains its original boundary');
   h.state.project = null;
   h.state.profile = { ...h.state.profile, projects: [] };
   tree = h.render();
   assert.equal(nodes(tree).some(node => 'data-project-owner-profile' in node.props), false, 'An empty Portal without a selected or pending project cannot expose the reader-only owner shortcut');
   assert.equal(one(tree, 'ProjectPagesPerRowControl'), undefined);
-  assert.deepEqual(h.selected, ['profile'], 'Clearing the reader does not navigate through its project-profile callback');
+  assert.deepEqual(h.selected, ['back'], 'Clearing the reader cannot trigger the former avatar shortcut');
 });
 
 test('document catalog callbacks resolve truthful aggregate page counts without enabling owner density writes', () => {
@@ -766,23 +839,20 @@ test('shared links start on Portfolio and keep Journey one tap away', () => {
   assert.equal(saved.get('viewer:creator'), 'portfolio');
 });
 
-function visitorProfileHarness({ presentation = 'web', showJourney = false, appearanceControls, onOpenPortals } = {}) {
-  const h = hooks(), followed = [], layoutRepair = [], state = { own: true, signedIn: true, resolveError: null, search: new URLSearchParams(), searchWrites: 0, categoryId: null, view: 'portfolio', active: true };
+function visitorProfileHarness({ presentation = 'web', showJourney = false, appearanceControls, onOpenPortals, initialBioOpen = false, onBioLandingHandled, active = true } = {}) {
+  const h = hooks(), followed = [], layoutRepair = [], state = { own: true, signedIn: true, resolveError: null, search: new URLSearchParams(), searchWrites: 0, categoryId: null, view: 'portfolio', active, presentation, initialBioOpen };
   let headerProps;
   const profileDom = { inert: false };
   const bioProfile = { ...profile, headline: 'Jolly Good\nWorking across media.', portfolioHeadline: 'Independent designer', location: 'London', showJourney };
-  // Render the extracted header's real composition without running its DOM observers.
-  const headerReact = { ...React, useRef: value => ({ current: value }), useState: value => [value, () => {}], useLayoutEffect() {} };
-  const { DesktopProfileHeader } = load('components/profile/DesktopProfileHeader.tsx', name => {
-    if (name === 'react') return headerReact;
-    if (name.endsWith('/usePresentation')) return { usePresentation: () => presentation };
-    if (name === './CreatorAvatar') return named('CreatorAvatar');
-    throw new Error(name);
-  });
+  // Child composition seam exposes the reusable header slots without pretending
+  // this element-tree harness establishes browser spacing or motion.
   function renderHeader(tree) {
     if (Array.isArray(tree)) return tree.map(renderHeader);
     if (!React.isValidElement(tree)) return tree;
-    if (tree.type === DesktopProfileHeader) { headerProps = tree.props; return DesktopProfileHeader(tree.props); }
+    if (tree.type === 'CatalogueProfileHeader') {
+      headerProps = tree.props;
+      return React.cloneElement(tree, undefined, [tree.props.navigation, tree.props.zoom, tree.props.links].map(renderHeader));
+    }
     return React.cloneElement(tree, undefined, renderHeader(tree.props.children));
   }
   const { VisitorProfileGrid } = load('visitor/VisitorProfileGrid.tsx', name => {
@@ -800,7 +870,7 @@ function visitorProfileHarness({ presentation = 'web', showJourney = false, appe
     if (name === 'react-router-dom') return { useSearchParams: () => [state.search, update => { state.search = update(state.search); state.searchWrites++; }] };
     if (name === '../app/routes') return routes;
     if (name === '../contexts/AuthContext') return { useAuth: () => ({ isAuthenticated: state.signedIn, viewerProfileId: state.signedIn ? (state.own ? profileId : 'other') : null }) };
-    if (name === '../presentation/usePresentation') return { usePresentation: () => presentation };
+    if (name === '../presentation/usePresentation') return { usePresentation: () => state.presentation };
     if (name === '../features/follows/useFollows') return { useFollows: id => { followed.push(id); return { resolveError: state.resolveError, retryResolve: () => { state.resolveError = null; } }; } };
     if (name === '../features/auth/interactionIntent') return intents;
     if (name === '../features/journey/useJourneySelection') return { useJourneySelection: (_profile, _viewer, remember) => { assert.equal(remember, false); return { view: state.view, select(view) { state.view = view; } }; } };
@@ -808,22 +878,27 @@ function visitorProfileHarness({ presentation = 'web', showJourney = false, appe
     if (name === '../features/profile/useProjectGridDensity') return { useProjectGridDensity: () => ({ columns: 3 }) };
     if (name === '../features/profile/profileLinks') return { resolveProfileLinks: (links, socialLinks) => { assert.equal(links, profile.links); assert.equal(socialLinks, profile.socialLinks); return links; } };
     if (name === '../utils/projectPresentation') return { getProjectAspectRatio: () => 1 };
-    if (name.endsWith('/DesktopProfileHeader')) return { DesktopProfileHeader };
+    if (name.endsWith('/useCatalogueViewDensity')) return { useCatalogueViewDensity: () => ({ columns: 5, setColumns() {} }) };
+    if (name.endsWith('/useCatalogueZoom')) return { useCatalogueZoom: options => ({ columns: options.columns, choose: options.onCommit, active: options.active }) };
     return named(name.split('/').at(-1));
   });
   const render = () => h.render(() => {
-    const tree = VisitorProfileGrid({ profile: bioProfile, categoryId: state.categoryId, active: state.active, appearanceControls, onOpenPortals, onOpen() {}, onMessage() {}, onCollaboration() {}, onBack() { state.categoryId = null; } });
+    const tree = VisitorProfileGrid({ profile: bioProfile, categoryId: state.categoryId, active: state.active, initialBioOpen: state.initialBioOpen, onBioLandingHandled, appearanceControls, onOpenPortals, onOpen() {}, onMessage() {}, onCollaboration() {}, onBack() { state.categoryId = null; } });
     tree.ref.current = profileDom; // React attaches the host before layout effects run.
     return renderHeader(tree);
   });
   return { render, state, followed, bioProfile, profileDom, layoutRepair, get headerProps() { return headerProps; }, dispose: h.dispose };
 }
 
+const publicLinks = tree => one(tree, 'CatalogueProfileLinks') ?? one(tree, 'PlatformGrid');
+const publicWall = tree => one(tree, 'CatalogueProjectGrid') ?? one(tree, 'JustifiedImageWall');
+
 test('the mobile shared header places the Portals drawer trigger between Catalogue and Timeline', () => {
   const { JourneyToggle } = load('features/journey/JourneyToggle.tsx', name => name === 'react' ? React : {});
   for (const [presentation, showJourney, labels] of [
     ['mobile', true, ['Catalogue', 'Portals', 'Timeline']],
-    ['mobile', false, ['Catalogue', 'Portals']],
+    ['mobile', false, ['Catalogue', 'Portals', 'Timeline']],
+    ['web', false, ['Catalogue', 'Timeline']],
     ['web', true, ['Catalogue', 'Timeline']],
   ]) {
     let opened = 0;
@@ -841,7 +916,7 @@ test('the mobile shared header places the Portals drawer trigger between Catalog
       buttons[1].props.onClick();
       assert.equal(opened, 1);
       assert.equal(h.state.view, 'journey');
-      assert.equal(buttons[0].props['aria-pressed'], !showJourney);
+      assert.equal(buttons[0].props['aria-pressed'], false);
     } else {
       assert.equal(one(h.render(), 'JourneyToggle').props.portalsButton, undefined, 'WEB profile Portals stay in the sidebar');
       assert.equal(opened, 0);
@@ -851,7 +926,7 @@ test('the mobile shared header places the Portals drawer trigger between Catalog
   }
 });
 
-test('the public header delegates MOBILE appearance to its named control and retains WEB contrast and translucency', () => {
+test('the public header preserves MOBILE appearance and leaves WEB appearance actions to the sidebar footer', () => {
   for (const presentation of ['mobile', 'web']) {
     const controls = { theme: 'dark', highContrast: false, reduceTranslucency: false,
       onThemeChange(value) { controls.theme = value; },
@@ -874,22 +949,9 @@ test('the public header delegates MOBILE appearance to its named control and ret
       assert.equal(nodes(h.render()).some(node => /Switch to .* mode/.test(node.props['aria-label'] ?? '')), false);
       assert.equal(controls.highContrast, false);
     } else {
-      const actions = React.Children.toArray(nodes(h.render()).find(node => node.props['aria-label'] === 'Catalogue appearance').props.children);
-      assert.equal(actions.some(node => node.type === 'button'), false);
+      assert.equal(nodes(h.render()).some(node => node.props['aria-label'] === 'Catalogue appearance'), false);
       assert.equal(one(h.render(), 'MobileCatalogueAppearance'), undefined);
-    }
-    if (!isMobile) {
-      assert.deepEqual(switches().map(node => node.props.label), ['High Contrast', 'Translucency']);
-      assert.deepEqual(switches().map(node => node.props.isOn), [false, true]);
-      switches()[0].props.onToggle();
-      assert.equal(switches()[0].props.isOn, true);
-      assert.equal(controls.reduceTranslucency, false);
-      switches()[0].props.onToggle();
-      assert.equal(switches()[0].props.isOn, false);
-      switches()[1].props.onToggle();
-      assert.equal(switches()[1].props.isOn, false);
-      switches()[1].props.onToggle();
-      assert.equal(switches()[1].props.isOn, true);
+      assert.equal(switches().length, 0);
     }
     assert.equal(nodes(visitorProfileHarness({ presentation }).render()).some(node => node.type === 'AppearanceSwitch'), false);
     assert.equal(one(visitorProfileHarness({ presentation }).render(), 'MobileCatalogueAppearance'), undefined);
@@ -902,7 +964,7 @@ test('the public audio shortcut is read-only on mobile and desktop, even for the
     const h = visitorProfileHarness({ presentation });
     h.state.signedIn = true;
     h.state.own = true;
-    const grid = nodes(h.render()).find(node => node.type === 'PlatformGrid');
+    const grid = publicLinks(h.render());
     assert.equal(grid.props.isSharedView, true);
     assert.equal(grid.props.profileAudio.profileId, h.bioProfile.id);
     assert.equal(grid.props.profileAudio.editable, false);
@@ -916,7 +978,7 @@ test('public catalogue shortcuts update the same appearance state as settings wi
   const changes = [];
   const deviceAppearance = { ...appearance, chooseAppearance(patch) { changes.push(patch); Object.assign(deviceAppearance, patch); } };
   const h = appHarness({ deviceAppearance }); h.state.presentation = presentation;
-  const controls = () => one(h.render(), 'VisitorProfileGrid').props.appearanceControls;
+  const controls = () => one(h.render(), presentation === 'web' ? 'SharedProfileSidebar' : 'VisitorProfileGrid').props.appearanceControls;
   controls().onHighContrastChange(true);
   controls().onReduceTranslucencyChange(true);
   assert.deepEqual(json(changes), [{ highContrast: true }, { reduceTranslucency: true }]);
@@ -969,30 +1031,75 @@ test('public image catalogue repair owns only the active MOBILE grid and release
   assert.deepEqual(web.layoutRepair, []); web.dispose();
 });
 
+test('an initial WEB Public Catalogue opens the read-only Bio and records handling only when dismissed', () => {
+  let handled = 0;
+  const h = visitorProfileHarness({ initialBioOpen: true, onBioLandingHandled: () => handled++ });
+  const initial = one(h.render(), 'lazy:../features/profile/ProfileBioSheet');
+  assert.ok(initial, 'The first desktop catalogue render includes Bio.');
+  assert.equal(initial.props.bio, h.bioProfile.headline);
+  assert.equal(initial.props.canEdit, false);
+  assert.equal(initial.props.showDesktopTitle, true, 'Public desktop Bio retains the visible heading and Close control.');
+  assert.equal(handled, 0, 'Mounting an automatically opened Bio cannot consume its eligibility before dismissal.');
+  h.render(); assert.equal(handled, 0, 'Rerendering preserves an undismissed introduction.');
+  initial.props.onClose();
+  assert.equal(one(h.render(), 'lazy:../features/profile/ProfileBioSheet'), undefined);
+  assert.equal(handled, 1, 'The actual sheet dismissal records the introduction as handled.');
+  h.state.initialBioOpen = false; h.render();
+  h.state.initialBioOpen = true;
+  assert.equal(one(h.render(), 'lazy:../features/profile/ProfileBioSheet'), undefined, 'Eligibility prop changes cannot override a manual dismissal.');
+  publicLinks(h.render()).props.onOpenBio();
+  assert.ok(one(h.render(), 'lazy:../features/profile/ProfileBioSheet'), 'The existing Bio action still reopens the panel.');
+  h.dispose();
+});
+
+test('a MOBILE initial Bio hint remains closed on entry and resizing while the manual About action remains available', () => {
+  let entries = 0;
+  const h = visitorProfileHarness({ presentation: 'mobile', initialBioOpen: true, onBioLandingHandled: () => entries++ });
+  assert.equal(one(h.render(), 'lazy:../features/profile/ProfileBioSheet'), undefined);
+  assert.equal(entries, 1, 'An active phone catalogue also records the creator visit.');
+  h.state.presentation = 'web';
+  assert.equal(one(h.render(), 'lazy:../features/profile/ProfileBioSheet'), undefined);
+  h.state.presentation = 'mobile';
+  publicLinks(h.render()).props.onOpenBio();
+  const about = one(h.render(), 'lazy:../features/profile/ProfileBioSheet');
+  assert.ok(about); assert.equal(about.props.canEdit, false);
+  about.props.onClose();
+  assert.equal(one(h.render(), 'lazy:../features/profile/ProfileBioSheet'), undefined);
+  h.dispose();
+
+  let inactiveEntries = 0;
+  const retained = visitorProfileHarness({ presentation: 'mobile', active: false, onBioLandingHandled: () => inactiveEntries++ });
+  retained.render(); assert.equal(inactiveEntries, 0, 'An inactive retained catalogue cannot consume a creator landing.');
+  retained.state.active = true; retained.render(); assert.equal(inactiveEntries, 1);
+  retained.dispose();
+});
+
 test('public profile is expanded and preserves Bio while desktop legacy Portals links show Catalogue', () => {
   const { render, state, followed, bioProfile } = visitorProfileHarness();
-  assert.equal(nodes(render()).find(node => node.props?.className?.includes('profile-compact-header')).props['data-expanded'], true);
-  const identity = nodes(render()).find(node => node.props?.className?.includes('profile-identity-copy'));
-  const identityChildren = React.Children.toArray(identity.props.children);
-  assert.deepEqual(identityChildren.slice(0, 2).map(node => node.props.children), ['Creator', 'London']);
-  assert.equal(identityChildren.length, 3);
-  assert.equal(identityChildren[2].props.className, 'profile-identity-view');
+  const header = one(render(), 'CatalogueProfileHeader');
+  assert.equal(header.props.profile, bioProfile);
+  assert.equal(header.props.profile.name, 'Creator');
+  assert.equal(header.props.profile.location, 'London');
+  assert.equal(header.props.navigation.type, 'JourneyToggle');
+  assert.equal(header.props.zoom.type, 'CatalogueZoomDial');
+  assert.equal(header.props.links.type, 'CatalogueProfileLinks');
+  assert.equal(header.props.actions, undefined);
   assert.equal(one(render(), 'lazy:../features/profile/ProfileBioSheet'), undefined);
   assert.equal(button(render(), 'Profile options'), undefined);
-  assert.equal(one(render(), 'PlatformGrid').props.isSharedView, true);
-  one(render(), 'PlatformGrid').props.onOpenBio();
+  assert.equal(publicLinks(render()).props.isSharedView, true);
+  publicLinks(render()).props.onOpenBio();
   const bio = one(render(), 'lazy:../features/profile/ProfileBioSheet');
   assert.equal(bio.props.bio, bioProfile.headline); assert.equal(bio.props.canEdit, false);
   bio.props.onClose();
   assert.equal(one(render(), 'lazy:../features/profile/ProfileBioSheet'), undefined);
   assert.equal(button(render(), 'Follow'), undefined); assert.equal(followed.length, 0);
   state.own = false; state.resolveError = 'Unavailable';
-  assert.equal(one(render(), 'PlatformGrid').props.isSharedView, true);
+  assert.equal(publicLinks(render()).props.isSharedView, true);
   assert.equal(button(render(), 'Follow'), undefined); assert.equal(button(render(), 'Try again'), undefined);
   state.search.set('view', 'portals');
   const collection = one(render(), 'lazy:../components/profile/ProfileCollectionGrid');
   assert.equal(collection, undefined);
-  assert.ok(one(render(), 'JustifiedImageWall'));
+  assert.ok(publicWall(render()));
   assert.equal(state.search.get('view'), 'portals', 'Rendering does not rewrite the shared URL');
   const mobile = visitorProfileHarness({ presentation: 'mobile' });
   mobile.state.search.set('view', 'portals');
@@ -1036,10 +1143,10 @@ test('shared mobile Journey switch stays in every profile header and exits porta
 
 test('a retained inactive catalogue hides from interaction and propagates inactivity to card and Timeline popup owners', () => {
   const h = visitorProfileHarness({ presentation: 'mobile', showJourney: true });
-  const cards = tree => one(tree, 'JustifiedImageWall').props.items.map(item => item.content);
+  const cards = tree => publicWall(tree).props.items.map(item => item.content);
   assert.ok(cards(h.render()).every(card => card.props.active));
   assert.equal(h.profileDom.inert, false);
-  one(h.render(), 'PlatformGrid').props.onOpenBio();
+  publicLinks(h.render()).props.onOpenBio();
   assert.ok(one(h.render(), 'lazy:../features/profile/ProfileBioSheet'));
   h.state.active = false;
   let tree = h.render();
@@ -1061,7 +1168,7 @@ test('retained MOBILE catalogue preserves density and layout markup while all ac
   const active = h.render();
   const content = tree => nodes(tree).find(node => node.props.id === 'profile-content');
   const density = tree => one(tree, 'DensitySeparator');
-  const wall = tree => one(tree, 'JustifiedImageWall');
+  const wall = tree => publicWall(tree);
   const markup = tree => ({
     catalogue: tree.props['data-public-image-catalogue'], rootClass: tree.props.className,
     contentClass: content(tree).props.className, columns: wall(tree).props.columns,
@@ -1074,7 +1181,7 @@ test('retained MOBILE catalogue preserves density and layout markup while all ac
   assert.equal(retained.props.hidden, true); assert.equal(retained.props['aria-hidden'], true); assert.equal(retained.props.style.display, 'none');
   assert.equal(h.profileDom.inert, true); assert.equal(retained.props.onClickCapture, undefined);
   assert.ok(wall(retained).props.items.every(item => item.content.props.active === false));
-  assert.equal(one(retained, 'PlatformGrid').props.profileAudio.active, false);
+  assert.equal(publicLinks(retained).props.profileAudio.active, false);
   assert.equal(h.layoutRepair.at(-1)[0], 'disconnect');
   const inactiveEffects = h.layoutRepair.length;
   h.render(); assert.equal(h.layoutRepair.length, inactiveEffects, 'Preserving markup cannot re-enable inactive catalogue effects');
@@ -1082,8 +1189,12 @@ test('retained MOBILE catalogue preserves density and layout markup while all ac
   assert.deepEqual(markup(h.render()), before); assert.equal(h.profileDom.inert, false);
   assert.deepEqual(h.layoutRepair.slice(-2).map(([action]) => action), ['repair', 'observe']); h.dispose();
   const web = visitorProfileHarness({ presentation: 'web' });
-  assert.ok(density(web.render())); web.state.active = false;
-  assert.equal(density(web.render()), undefined, 'WEB retains its established inactive composition');
+  assert.equal(density(web.render()), undefined, 'WEB removes the old full-width slider');
+  assert.equal(one(web.render(), 'CatalogueZoomDial').props.disabled, false);
+  web.state.active = false;
+  assert.equal(density(web.render()), undefined);
+  assert.equal(one(web.render(), 'CatalogueZoomDial').props.disabled, true);
+  assert.equal(publicWall(web.render()).props.zoom.active, false);
   assert.equal(web.render().props['data-public-image-catalogue'], undefined); web.dispose();
 });
 
@@ -1161,69 +1272,68 @@ test('public MOBILE Timeline portals its real toolbar into the profile header an
  host.ref(null);assert.equal(one(h.render(),'lazy:../features/journey/JourneyView').props.toolbarHost,null);
 });
 
-test('public catalogue, portal views and denied Timeline never mount a mobile toolbar host; WEB keeps its in-flow toolbar',()=>{
+test('public catalogue and portal views omit the mobile Timeline toolbar host; legacy Timeline settings do not hide it',()=>{
  const host=tree=>nodes(tree).find(node=>node.props?.className==='timeline-header-controls');
  const mobile=visitorProfileHarness({presentation:'mobile',showJourney:true});
  assert.equal(host(mobile.render()),undefined);
  mobile.state.view='journey';mobile.state.categoryId='portal';assert.equal(host(mobile.render()),undefined);
  mobile.state.categoryId=null;mobile.state.search.set('view','portals');assert.equal(host(mobile.render()),undefined);
- const denied=visitorProfileHarness({presentation:'mobile',showJourney:false});denied.state.view='journey';
- assert.equal(host(denied.render()),undefined);assert.equal(one(denied.render(),'lazy:../features/journey/JourneyView'),undefined);
+ const legacy=visitorProfileHarness({presentation:'mobile',showJourney:false});legacy.state.view='journey';
+ assert.ok(host(legacy.render()));assert.ok(one(legacy.render(),'lazy:../features/journey/JourneyView'));
  const web=visitorProfileHarness({presentation:'web',showJourney:true});web.state.view='journey';
  const tree=web.render(),timeline=one(tree,'lazy:../features/journey/JourneyView');
  assert.equal(host(tree),undefined);assert.equal(timeline.props.toolbarHost??null,null);assert.equal(timeline.props.owner,false);assert.equal(timeline.props.showPopular,false);
 });
 
-test('shared Journey permission still excludes disabled Timeline on both presentations', () => {
+test('shared profiles always open Timeline for guests, owners and other accounts despite legacy settings', () => {
   const { JourneyToggle } = load('features/journey/JourneyToggle.tsx', name => name === 'react' ? React : {});
-  for (const presentation of ['mobile', 'web']) {
-    const denied = visitorProfileHarness({ presentation, showJourney: false });
-    denied.state.view = 'journey';
-    for (const own of [true, false]) {
-      denied.state.own = own;
-      const tree = denied.render(), toggle = one(tree, 'JourneyToggle');
-      if (presentation === 'mobile') assert.equal(toggle, undefined);
-      else {
-        assert.equal(toggle.props.showTimeline, false);
-        assert.deepEqual(nodes(JourneyToggle(toggle.props)).filter(node => node.type === 'button').map(node => node.props.children), ['Catalogue']);
-      }
-      assert.equal(one(tree, 'lazy:../features/journey/JourneyView'), undefined);
+  for (const presentation of ['mobile', 'web']) for (const showJourney of [false, true, undefined]) {
+    const h = visitorProfileHarness({ presentation, showJourney });
+    h.bioProfile.showJourney = showJourney;
+    for (const [signedIn, own] of [[false, false], [true, false], [true, true]]) {
+      Object.assign(h.state, { signedIn, own });
+      const tabs = () => nodes(JourneyToggle(one(h.render(), 'JourneyToggle').props)).filter(node => node.type === 'button');
+      assert.deepEqual(tabs().map(node => node.props.children), ['Catalogue', 'Timeline']);
+      assert.equal(one(h.render(), 'lazy:../features/journey/JourneyView'), undefined);
+      tabs().find(node => node.props.children === 'Timeline').props.onClick();
+      const timeline = one(h.render(), 'lazy:../features/journey/JourneyView');
+      assert.ok(timeline, `${presentation}/${String(showJourney)}/${signedIn}/${own}`);
+      assert.equal(timeline.props.profile, h.bioProfile);
+      assert.equal(timeline.props.owner, false, 'Shared routes remain read-only, including for the signed-in owner');
+      assert.equal(timeline.props.onEdit, undefined);
+      assert.equal(tabs().find(node => node.props.children === 'Timeline').props['aria-pressed'], true);
+      tabs().find(node => node.props.children === 'Catalogue').props.onClick();
+      assert.equal(one(h.render(), 'lazy:../features/journey/JourneyView'), undefined);
+      assert.ok(publicWall(h.render()));
     }
+    h.dispose();
   }
 });
 
-test('WEB public Catalogue and Timeline navigation sits under identity and is reserved for the compact sticky header', () => {
+test('WEB public Catalogue and Timeline use one reusable header with a reserved zoom slot', () => {
   const web = visitorProfileHarness({ presentation: 'web', showJourney: true });
   for (const view of ['portfolio', 'journey', 'portfolio']) {
-    const previous = one(web.render(), 'JourneyToggle');
-    previous.props.onChange(view);
-    const tree = web.render(), direct = React.Children.toArray(tree.props.children);
-    assert.equal(tree.props['data-web-profile-header'], '', 'WEB opts into the existing compact identity styling');
-    assert.equal(tree.props['data-public-image-catalogue'], undefined, 'The MOBILE catalogue boundary stays separate');
-    assert.equal(nodes(tree).filter(node => node.type === 'JourneyToggle').length, 1);
-    assert.equal(direct.some(node => node.type === 'JourneyToggle'), false, 'No toggle remains below the links or employer overview');
-    const expanded = nodes(tree).find(node => node.props?.className?.includes('profile-header-region'));
-    const identity = nodes(expanded).find(node => node.props?.className?.includes('profile-identity-copy'));
-    const identityChildren = React.Children.toArray(identity.props.children);
-    const identityViews = identityChildren.find(node => node.props?.className === 'profile-identity-view');
-    assert.ok(identityViews, 'Navigation belongs to the name/location identity');
-    assert.ok(identityChildren.indexOf(identityViews) > identityChildren.findIndex(node => node.type === 'p'), 'Navigation follows the city');
-    const toggle = one(identityViews, 'JourneyToggle');
-    const header = nodes(tree).find(node => node.props?.className === 'desktop-profile-header');
-    assert.equal(one(header, 'JourneyToggle'), undefined, 'The expanded sticky header does not duplicate the identity tabs');
-    assert.equal(web.headerProps.navigationWhenCompact, true);
-    assert.equal(web.headerProps.navigation.props.onChange, toggle.props.onChange, 'The compact header receives the same navigation action');
-    assert.equal(web.headerProps.navigation.props.portalsButton, toggle.props.portalsButton);
-    assert.equal(toggle.props.view, view);
-    assert.equal(web.state.view, view);
-    assert.equal(one(nodes(tree).find(node => node.props?.id === 'profile-navigation-tools'), 'JourneyToggle'), undefined);
-    if (view === 'journey') {
-      const journey = one(tree, 'lazy:../features/journey/JourneyView');
-      assert.ok(journey); assert.equal(journey.props.owner, false); assert.equal(journey.props.toolbarHost, null);
-      assert.equal(one(tree, 'JustifiedImageWall'), undefined);
-    } else {
-      assert.ok(one(tree, 'JustifiedImageWall'));
-      assert.equal(one(tree, 'lazy:../features/journey/JourneyView'), undefined);
+    one(web.render(), 'JourneyToggle').props.onChange(view);
+    const tree=web.render(), header=one(tree,'CatalogueProfileHeader'), toggle=one(tree,'JourneyToggle');
+    assert.equal(tree.props['data-catalogue-profile'],'');
+    assert.equal(tree.props['data-web-profile-header'],undefined,'Legacy identity styling is not inherited by the new header');
+    assert.equal(tree.props['data-public-image-catalogue'],undefined);
+    assert.equal(nodes(tree).filter(node=>node.type==='JourneyToggle').length,1);
+    assert.equal(header.props.profile,web.bioProfile);
+    assert.equal(header.props.navigation.props.onChange,toggle.props.onChange);assert.equal(header.props.navigation.props.view,toggle.props.view);
+    assert.equal(header.props.catalogue,view!=='journey');
+    assert.equal(header.props.zoom.type,'CatalogueZoomDial','Timeline keeps the same zoom slot in its header');
+    assert.equal(header.props.zoom.props.zoom.active,view!=='journey');
+    assert.equal(header.props.actions,undefined);
+    assert.equal(header.props.links.props.isSharedView,true);
+    assert.equal(header.props.links.props.profileAudio.editable,false);
+    assert.equal(toggle.props.view,view);
+    if(view==='journey'){
+      const journey=one(tree,'lazy:../features/journey/JourneyView');
+      assert.ok(journey);assert.equal(journey.props.owner,false);assert.equal(journey.props.toolbarHost,null);
+      assert.equal(publicWall(tree),undefined);
+    }else{
+      assert.ok(publicWall(tree));assert.equal(one(tree,'lazy:../features/journey/JourneyView'),undefined);
     }
   }
   web.dispose();
@@ -1238,7 +1348,7 @@ test('WEB Catalogue and Timeline ignore legacy Portals links without losing quer
   assert.deepEqual(buttons().map(node => node.props.children), ['Catalogue', 'Timeline']);
   assert.deepEqual(buttons().map(node => node.props['aria-pressed']), [true, false]);
   assert.equal(one(web.render(), 'lazy:../components/profile/ProfileCollectionGrid'), undefined);
-  assert.ok(one(web.render(), 'JustifiedImageWall'));
+  assert.ok(publicWall(web.render()));
   assert.equal(web.state.searchWrites, 0, 'Rendering preserves the shared mobile URL and history');
   assert.equal(web.state.search.get('view'), 'portals');
   buttons()[1].props.onClick(); let tree = web.render();
@@ -1251,7 +1361,7 @@ test('WEB Catalogue and Timeline ignore legacy Portals links without losing quer
   buttons()[0].props.onClick(); tree = web.render();
   assert.equal(web.state.search.get('keep'), 'value'); assert.equal(web.state.view, 'portfolio');
   assert.equal(web.state.searchWrites, 1); assert.deepEqual(buttons().map(node => node.props['aria-pressed']), [true, false]);
-  assert.ok(one(tree, 'JustifiedImageWall'));
+  assert.ok(publicWall(tree));
   for (const view of ['portfolio', 'journey']) {
     web.state.view = view; web.state.search.set('view', 'portals'); tree = web.render();
     assert.equal(one(tree, 'lazy:../components/profile/ProfileCollectionGrid'), undefined);
@@ -1268,14 +1378,14 @@ test('WEB category keeps Catalogue return and legacy Portals links retain only p
     web.state.view = view;
     web.state.categoryId = 'portal';
     let tree = web.render();
-    assert.equal(tree.props['data-web-profile-header'], '');
+    assert.equal(tree.props['data-catalogue-profile'], '');
     const categoryToggle = one(tree, 'JourneyToggle');
     assert.equal(categoryToggle.props.showTimeline, false);
     assert.deepEqual(nodes(JourneyToggle(categoryToggle.props)).filter(node => node.type === 'button').map(node => node.props.children), ['Catalogue']);
     assert.equal(one(tree, 'lazy:../features/journey/JourneyView'), undefined);
     assert.equal(one(tree, 'h2').props.children, 'Photography');
     assert.ok(button(tree, 'Back to profile'));
-    assert.ok(one(tree, 'JustifiedImageWall'));
+    assert.ok(publicWall(tree));
     categoryToggle.props.onChange('portfolio');
     assert.equal(web.state.categoryId, null);
     web.state.search.set('view', 'portals');
@@ -1287,7 +1397,7 @@ test('WEB category keeps Catalogue return and legacy Portals links retain only p
     assert.deepEqual(portalButtons.map(node => node.props['aria-pressed']), [true, false]);
     assert.equal(one(tree, 'lazy:../features/journey/JourneyView'), undefined);
     assert.equal(one(tree, 'lazy:../components/profile/ProfileCollectionGrid'), undefined);
-    assert.ok(one(tree, 'JustifiedImageWall'));
+    assert.ok(publicWall(tree));
     portalsToggle.props.onChange('portfolio');
     assert.equal(web.state.search.has('view'), false);
   }
@@ -1960,58 +2070,99 @@ test('shared account sign-in opens the signed-in member profile in the full plat
   }
 });
 
-test('shared catalogues persist platform mode with scoped WEB-dark defaults while preserving creator data and visitor accessibility choices', () => {
+test('shared catalogues persist only their public mode while preserving platform records and creator data', () => {
   const platformKey = presentation => `portalinknetworks.interfaceAppearance.${presentation}`;
-  const publicMobileKey = 'portalinknetworks.publicAppearance.mobile';
+  const publicKey = presentation => `portalinknetworks.publicAppearance.${presentation}`;
   for (const presentation of ['web', 'mobile']) {
-    const initialMode = presentation === 'mobile' ? 'dark' : 'light';
-    const oppositeMode = initialMode === 'dark' ? 'light' : 'dark';
-    const publicMobile = { mode: oppositeMode, highContrast: true, reduceTranslucency: true, accentColor: '#af52de', systemGray: 'gray4' };
-    const viewerSettings = { mode: initialMode, highContrast: presentation === 'web', reduceTranslucency: presentation === 'web', accentColor: '#ff375f', systemGray: 'gray2' };
-    const appearanceStorage = new Map([
-      [platformKey(presentation), JSON.stringify(viewerSettings)],
-      [publicMobileKey, JSON.stringify(publicMobile)],
-    ]);
-    const publicAppearance = Object.freeze({ mode: oppositeMode, accentColor: '#34c759', systemGray: 'gray3' });
-    const open = (systemDark = oppositeMode === 'dark') => {
+    const viewerSettings = { mode: 'light', highContrast: false, reduceTranslucency: false, accentColor: '#ff375f', systemGray: 'gray2' };
+    const visitorSettings = { mode: 'dark', highContrast: true, reduceTranslucency: true, accentColor: '#af52de', systemGray: 'gray4' };
+    const appearanceStorage = new Map(['web', 'mobile'].flatMap(target => [
+      [platformKey(target), JSON.stringify(viewerSettings, null, 1)], [publicKey(target), JSON.stringify(visitorSettings)],
+    ]));
+    const platformBefore = ['web', 'mobile'].map(target => appearanceStorage.get(platformKey(target)));
+    const publicAppearance = Object.freeze({ mode: 'light', accentColor: '#34c759', systemGray: 'gray3' });
+    const open = (systemDark = false) => {
       const h = appHarness({ appearanceStorage, systemDark });
-      h.state.presentation = presentation;
-      h.state.query.profile = { ...profile, publicAppearance };
+      h.state.presentation = presentation; h.state.query.profile = { ...profile, publicAppearance };
       return h;
     };
     const assertTheme = (tree, theme) => {
       assert.ok(tree.props.className.includes(`theme-${theme}`));
-      assert.ok(tree.props.className.includes('high-contrast'));
-      assert.ok(tree.props.className.includes('reduce-translucency'));
-      // WEB dark has a separate viewer default; light and MOBILE retain the creator accent.
+      assert.ok(tree.props.className.includes('high-contrast')); assert.ok(tree.props.className.includes('reduce-translucency'));
       const expectedAccent = presentation === 'web' && theme === 'dark' ? '#FF375F' : publicAppearance.accentColor;
       assert.equal(tree.props.style['--accent-color'], expectedAccent);
       assert.equal(one(tree, 'SharedProfileSidebar').props.theme, theme);
     };
-
     const first = open();
-    assertTheme(first.render(), initialMode);
-    if (presentation === 'mobile') {
-      const appearanceControls = one(first.render(), 'VisitorProfileGrid').props.appearanceControls;
-      assert.equal(appearanceControls.theme, initialMode);
-      appearanceControls.onThemeChange(oppositeMode);
-      assertTheme(first.render(), oppositeMode);
-    }
+    assertTheme(first.render(), 'dark');
+    const sibling = presentation === 'web' ? 'mobile' : 'web', siblingBefore = appearanceStorage.get(publicKey(sibling));
+    const controls = presentation === 'web' ? one(first.render(), 'SharedProfileSidebar').props : one(first.render(), 'VisitorProfileGrid').props.appearanceControls;
+    assert.equal(controls.theme, 'dark'); controls.onThemeChange('light');
+    assertTheme(first.render(), 'light');
     first.state.location.search = '?settings=1';
     const settings = one(first.render(), 'lazy:../components/ControlCenterPage');
-    assert.equal(settings.props.appearanceMode, presentation === 'mobile' ? oppositeMode : initialMode);
-    settings.props.onAppearanceModeChange(oppositeMode);
-    assertTheme(first.render(), oppositeMode);
-    assert.deepEqual(JSON.parse(appearanceStorage.get(platformKey(presentation))), { ...viewerSettings, mode: oppositeMode });
-    assert.deepEqual(JSON.parse(appearanceStorage.get(publicMobileKey)), publicMobile);
+    assert.equal(settings.props.appearanceMode, 'light'); settings.props.onAppearanceModeChange('light');
+    assertTheme(first.render(), 'light');
+    assert.equal(JSON.parse(appearanceStorage.get(publicKey(presentation))).mode, 'light');
+    assert.equal(appearanceStorage.get(publicKey(sibling)), siblingBefore);
+    assert.deepEqual(['web', 'mobile'].map(target => appearanceStorage.get(platformKey(target))), platformBefore);
+    assert.ok(first.appearanceRequests.every(([, namespace]) => namespace === 'public'), 'Every visitor appearance read has public scope');
     first.dispose();
-
-    const reloaded = open(initialMode === 'dark');
-    assertTheme(reloaded.render(), oppositeMode);
+    const reloaded = open(true);
+    assertTheme(reloaded.render(), 'light');
     one(reloaded.render(), 'SharedProfileSidebar').props.onThemeChange('auto');
-    assertTheme(reloaded.render(), initialMode);
-    assert.equal(JSON.parse(appearanceStorage.get(platformKey(presentation))).mode, 'auto');
-    assert.deepEqual(publicAppearance, { mode: oppositeMode, accentColor: '#34c759', systemGray: 'gray3' });
+    assertTheme(reloaded.render(), 'dark');
+    assert.equal(JSON.parse(appearanceStorage.get(publicKey(presentation))).mode, 'auto');
+    assert.deepEqual(['web', 'mobile'].map(target => appearanceStorage.get(platformKey(target))), platformBefore);
+    assert.deepEqual(publicAppearance, { mode: 'light', accentColor: '#34c759', systemGray: 'gray3' });
+    reloaded.dispose();
+  }
+});
+
+test('WEB sidebar appearance actions share public settings through reload without changing platform or MOBILE preferences', () => {
+  const platformKey = presentation => `portalinknetworks.interfaceAppearance.${presentation}`;
+  const publicKey = presentation => `portalinknetworks.publicAppearance.${presentation}`;
+  for (const highContrast of [false, true]) for (const reduceTranslucency of [false, true]) {
+    const appearanceStorage = new Map(['web', 'mobile'].flatMap(presentation => [
+      [platformKey(presentation), JSON.stringify({ mode: 'dark', accentColor: '#FFCC00', systemGray: 'gray2', highContrast: false, reduceTranslucency: true }, null, 2)],
+      [publicKey(presentation), JSON.stringify({ mode: 'light', accentColor: '#FF375F', systemGray: 'gray4', highContrast, reduceTranslucency,
+        ...(presentation === 'web' ? { webDarkReduceTranslucency: reduceTranslucency } : {}) })],
+    ]));
+    const protectedBefore = [...['web', 'mobile'].map(platformKey), publicKey('mobile')].map(key => [key, appearanceStorage.get(key)]);
+    const open = () => { const h = appHarness({ appearanceStorage }); h.state.presentation = 'web'; return h; };
+    const sidebar = h => one(h.render(), 'SharedProfileSidebar').props;
+    const first = open();
+    const controls = sidebar(first).appearanceControls;
+    assert.equal(controls.highContrast, highContrast); assert.equal(controls.reduceTranslucency, reduceTranslucency);
+    assert.equal(one(first.render(), 'VisitorProfileGrid').props.appearanceControls.highContrast, highContrast, 'The MOBILE header and WEB footer receive the same public controller');
+    controls.onHighContrastChange(!highContrast);
+    controls.onReduceTranslucencyChange(!reduceTranslucency);
+    let tree = first.render();
+    assert.equal(tree.props.className.includes('high-contrast'), !highContrast);
+    assert.equal(tree.props.className.includes('reduce-translucency'), !reduceTranslucency);
+    assert.equal(first.navigations.length, 0);
+    first.state.location.search = '?settings=1';
+    const settings = one(first.render(), 'lazy:../components/ControlCenterPage').props;
+    assert.equal(settings.highContrast, !highContrast); assert.equal(settings.reduceTranslucency, !reduceTranslucency);
+    assert.deepEqual(protectedBefore.map(([key]) => [key, appearanceStorage.get(key)]), protectedBefore);
+    assert.ok(first.appearanceRequests.every(([, scope]) => scope === 'public'));
+    first.dispose();
+    const reloaded = open();
+    assert.equal(sidebar(reloaded).appearanceControls.highContrast, !highContrast);
+    assert.equal(sidebar(reloaded).appearanceControls.reduceTranslucency, !reduceTranslucency);
+    sidebar(reloaded).onThemeChange('dark');
+    tree = reloaded.render();
+    assert.ok(tree.props.className.includes('theme-dark'));
+    assert.equal(sidebar(reloaded).appearanceControls.highContrast, !highContrast);
+    assert.equal(sidebar(reloaded).appearanceControls.reduceTranslucency, reduceTranslucency, 'WEB dark retains its independent existing translucency choice');
+    sidebar(reloaded).appearanceControls.onReduceTranslucencyChange(!reduceTranslucency);
+    assert.equal(sidebar(reloaded).appearanceControls.reduceTranslucency, !reduceTranslucency);
+    const saved = JSON.parse(appearanceStorage.get(publicKey('web')));
+    assert.equal(saved.mode, 'dark'); assert.equal(saved.highContrast, !highContrast);
+    assert.equal(saved.reduceTranslucency, !reduceTranslucency); assert.equal(saved.webDarkReduceTranslucency, !reduceTranslucency);
+    sidebar(reloaded).onThemeChange('light');
+    assert.equal(sidebar(reloaded).appearanceControls.reduceTranslucency, !reduceTranslucency, 'Changing the dark slot preserves the existing light choice');
+    assert.deepEqual(protectedBefore.map(([key]) => [key, appearanceStorage.get(key)]), protectedBefore);
     reloaded.dispose();
   }
 });
@@ -2023,10 +2174,10 @@ test('a shared catalogue applies the viewer’s chosen accent and restores it on
   const settings = tree => one(tree, 'lazy:../components/ControlCenterPage').props;
   for (const [presentation, chosenAccent, nextAccent] of [['mobile', '#007aff', '#ff9500'], ['web', '#af52de', '#ff375f']]) {
     const platformKey = `portalinknetworks.interfaceAppearance.${presentation}`;
-    const viewerKey = presentation === 'mobile' ? 'portalinknetworks.publicAppearance.mobile' : platformKey;
+    const viewerKey = `portalinknetworks.publicAppearance.${presentation}`;
     const platformAccent = '#ffcc00';
     appearanceStorage.set(platformKey, JSON.stringify({ accentColor: platformAccent }));
-    if (presentation === 'mobile') appearanceStorage.set(viewerKey, JSON.stringify({ accentColor: '#5ac8fa', publicAccentColor: 'url(invalid)' }));
+    appearanceStorage.set(viewerKey, JSON.stringify({ accentColor: '#5ac8fa', publicAccentColor: 'url(invalid)' }));
 
     const open = () => {
       const h = appHarness({ appearanceStorage });
@@ -2119,4 +2270,56 @@ test('legacy preview URLs remain ordinary public catalogues with public appearan
   h.state.location.search = '';
   assert.equal(one(h.render(), 'VisitorPreviewBar'), undefined);
  }
+});
+
+
+test('shared Settings and auth appearance handlers stay in the public presentation through resize and reload', () => {
+  const platformKey = presentation => `portalinknetworks.interfaceAppearance.${presentation}`;
+  const publicKey = presentation => `portalinknetworks.publicAppearance.${presentation}`;
+  for (const presentation of ['web', 'mobile']) {
+    const appearanceStorage = new Map(['web', 'mobile'].flatMap(target => [
+      [platformKey(target), JSON.stringify({ mode: 'light', accentColor: '#FFCC00', systemGray: 'gray6', highContrast: false, reduceTranslucency: true }, null, 2)],
+      [publicKey(target), JSON.stringify({ mode: 'light', accentColor: '#FF375F', publicAccentColor: '#336699', systemGray: 'gray4', highContrast: false, reduceTranslucency: true })],
+    ]));
+    const platformBefore = ['web', 'mobile'].map(target => appearanceStorage.get(platformKey(target)));
+    const creator = Object.freeze({ mode: 'light', accentColor: '#34c759', systemGray: 'gray3' });
+    const open = () => {
+      const h = appHarness({ appearanceStorage }); h.state.presentation = presentation;
+      h.state.query.profile = { ...profile, publicAppearance: creator }; h.state.location.search = '?settings=1'; return h;
+    };
+    const settings = h => one(h.render(), 'lazy:../components/ControlCenterPage').props;
+    const first = open();
+    settings(first).onAppearanceModeChange('dark');
+    settings(first).onAccentColorChange('#AF52DE');
+    settings(first).onSystemGrayChange('gray2');
+    settings(first).onHighContrastChange(true);
+    settings(first).onReduceTranslucencyChange(false);
+    let selected = settings(first);
+    assert.equal(selected.appearanceMode, 'dark'); assert.equal(selected.accentColor, '#AF52DE');
+    assert.equal(selected.systemGray, presentation === 'web' ? 'gray2' : creator.systemGray);
+    assert.equal(JSON.parse(appearanceStorage.get(publicKey(presentation))).systemGray, 'gray2', 'The saved public gray remains independent from the creator palette');
+    assert.equal(selected.highContrast, true); assert.equal(selected.reduceTranslucency, false);
+    let tree = first.render();
+    assert.ok(tree.props.className.includes('high-contrast')); assert.equal(tree.props.className.includes('reduce-translucency'), false);
+    assert.equal(tree.props.style['--accent-color'], '#AF52DE');
+    const sibling = presentation === 'web' ? 'mobile' : 'web', siblingBefore = appearanceStorage.get(publicKey(sibling));
+    one(tree, 'lazy:../features/auth/AuthDialog').props.onAccentColorChange('#0A84FF');
+    assert.equal(settings(first).accentColor, '#0A84FF');
+    first.state.presentation = sibling;
+    assert.equal(settings(first).appearanceMode, 'light'); assert.equal(settings(first).accentColor, '#336699');
+    first.state.presentation = presentation;
+    assert.equal(settings(first).appearanceMode, 'dark'); assert.equal(settings(first).accentColor, '#0A84FF');
+    assert.equal(appearanceStorage.get(publicKey(sibling)), siblingBefore);
+    assert.deepEqual(['web', 'mobile'].map(target => appearanceStorage.get(platformKey(target))), platformBefore);
+    assert.ok(first.appearanceRequests.every(([, namespace]) => namespace === 'public'));
+    first.dispose();
+    const returning = open(); selected = settings(returning);
+    assert.equal(selected.appearanceMode, 'dark'); assert.equal(selected.accentColor, '#0A84FF');
+    assert.equal(selected.systemGray, presentation === 'web' ? 'gray2' : creator.systemGray);
+    assert.equal(JSON.parse(appearanceStorage.get(publicKey(presentation))).systemGray, 'gray2');
+    assert.equal(selected.highContrast, true); assert.equal(selected.reduceTranslucency, false);
+    assert.deepEqual(['web', 'mobile'].map(target => appearanceStorage.get(platformKey(target))), platformBefore);
+    assert.deepEqual(creator, { mode: 'light', accentColor: '#34c759', systemGray: 'gray3' });
+    returning.dispose();
+  }
 });

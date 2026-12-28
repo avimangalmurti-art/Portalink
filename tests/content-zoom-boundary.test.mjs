@@ -52,12 +52,13 @@ test('app boundary contains browser zoom before popup handlers without swallowin
   assert.equal(listeners.size, 0);
 });
 
-function densityHarness({ readOnly = false, mobile = false } = {}) {
+function densityHarness({ readOnly = false, mobile = false, controlled = true, attachments: customAttachments } = {}) {
   let cursor = 0, effectCursor = 0, pages = 3, projectId = 'project';
   const motions = [];
   const slots = [], effects = [], pending = [], listeners = new Map(), timers = new Map(), commits = [];
-  let timerId = 0;
+  let timerId = 0, time = 1000;
   const surface = {
+    dataset: {},
     addEventListener: (type, callback) => listeners.set(type, callback),
     removeEventListener: (type, callback) => { if (listeners.get(type) === callback) listeners.delete(type); },
   };
@@ -94,21 +95,26 @@ function densityHarness({ readOnly = false, mobile = false } = {}) {
     if (name.endsWith('/MobilePageContext')) return { MobilePageContext: React.createContext(null) };
     if (name.endsWith('/useProjectComments')) return { useProjectComments: () => ({}) };
     return new Proxy({}, { get: () => () => null });
-  }, { URL, URLSearchParams, performance: { now: () => 1000 }, WheelEvent: { DOM_DELTA_LINE: 1, DOM_DELTA_PAGE: 2 },
+  }, { URL, URLSearchParams, performance: { now: () => time }, WheelEvent: { DOM_DELTA_LINE: 1, DOM_DELTA_PAGE: 2 },
     window: { location: { search: '', hash: '', pathname: '/p/creator/c/category/project', origin: 'https://portalink.test' }, setTimeout(fn) { timers.set(++timerId, fn); return timerId; }, clearTimeout(id) { timers.delete(id); } },
   });
-  const attachments = ['one', 'two'].map(id => ({ id, kind: 'image', displayName: id, typeLabel: 'Image' }));
+  const attachments = customAttachments ?? ['one', 'two'].map(id => ({ id, kind: 'image', displayName: id, typeLabel: 'Image' }));
   const setPages = next => { pages = next; };
   const commit = next => commits.push(next);
   function attach(node) {
     if (!React.isValidElement(node)) return;
-    if ('data-page-density-surface' in node.props) node.ref.current = surface;
+    if ('data-page-density-surface' in node.props) {
+      node.ref.current = surface;
+      const density = node.props['data-desktop-page-density'];
+      if (density === undefined) delete surface.dataset.desktopPageDensity;
+      else surface.dataset.desktopPageDensity = String(density);
+    }
     React.Children.toArray(node.props.children).forEach(attach);
   }
   function render() {
     cursor = effectCursor = 0;
     attach(ProjectMediaViewer({ projectId, projectTitle: 'Work', attachments, pageCount: null,
-      mobileNavigation: mobile ? { index: null, isIndexOpen: false } : undefined, responseRailWidth: { width: 52 }, singlePanel: null, pagesPerRow: pages, onPagesPerRowChange: setPages,
+      mobileNavigation: mobile ? { index: null, isIndexOpen: false } : undefined, responseRailWidth: { width: 52 }, singlePanel: null, pagesPerRow: pages, onPagesPerRowChange: controlled ? setPages : undefined,
       onPagesPerRowCommit: readOnly ? undefined : commit,
       processing: { resolveState: () => 'ready', resolveMessage: () => '', canRetry: () => false, retrying: [] },
       isRailOpen: false, onRailOpenChange() {}, onClose() {},
@@ -117,7 +123,8 @@ function densityHarness({ readOnly = false, mobile = false } = {}) {
   }
   render();
   const touches = distance => [{ clientX: 0, clientY: 0 }, { clientX: distance, clientY: 0 }];
-  return { motions, commits, timers, listeners, render, get pages() { return pages; },
+  return { motions, commits, timers, listeners, render, surface, get pages() { return pages; },
+    advance(milliseconds) { time += milliseconds; },
     start(distance) { listeners.get('touchstart')({ touches: touches(distance) }); },
     move(distance) {
       const event = { touches: touches(distance), cancelable: true, defaultPrevented: true, preventDefault() { this.prevented = true; } };
@@ -129,6 +136,94 @@ function densityHarness({ readOnly = false, mobile = false } = {}) {
     cleanup() { effects.forEach(effect => effect.cleanup?.()); },
   };
 }
+
+function overviewEntry(parent) {
+  const listeners = new Map(), entries = [];
+  const surface = {
+    closest: selector => selector === '[data-desktop-page-density]' && parent.surface.dataset.desktopPageDensity !== undefined ? parent.surface : null,
+    getBoundingClientRect: () => ({ left: 0, top: 0, right: 400, bottom: 540, width: 400, height: 540 }),
+    querySelectorAll: () => [
+      { dataset: { projectPageNumber: '2' }, getBoundingClientRect: () => ({ left: 0, top: 20, right: 180, bottom: 270, width: 180, height: 250 }) },
+      { dataset: { projectPageNumber: '3' }, getBoundingClientRect: () => ({ left: 200, top: 20, right: 380, bottom: 270, width: 180, height: 250 }) },
+    ],
+    addEventListener: (type, callback) => listeners.set(type, callback),
+    removeEventListener: (type, callback) => { if (listeners.get(type) === callback) listeners.delete(type); },
+  };
+  const { installPageZoomEntry } = compile('../src/components/media/pageZoomEntry.ts', name => {
+    assert.ok(name.endsWith('/contentPinchMotion'));
+    return { beginContentPinch() { assert.fail('This regression exercises native wheel handoff'); }, touchMidpoint() {} };
+  });
+  const cleanup = installPageZoomEntry(surface, (page, zoom) => entries.push({ page, zoom }));
+  return { entries, listeners, cleanup,
+    wheel(detail = {}) {
+      const event = { deltaY: -40, deltaMode: 0, ctrlKey: true, metaKey: false, clientX: 290, clientY: 130,
+        target: { closest: () => null }, cancelable: true, defaultPrevented: true, stopped: false,
+        preventDefault() { this.defaultPrevented = true; }, stopPropagation() { this.stopped = true; }, ...detail };
+      listeners.get('wheel')(event);
+      if (!event.stopped) parent.listeners.get('wheel')?.(event);
+      return event;
+    },
+  };
+}
+
+test('actual WEB page entry hands trackpad input to density for three to two to one before focusing the pointer page', () => {
+  for (const readOnly of [false, true]) {
+    for (const modifier of [{ ctrlKey: true }, { ctrlKey: false, metaKey: true }]) {
+      const h = densityHarness({ readOnly }), entry = overviewEntry(h);
+      const entryListener = entry.listeners.get('wheel');
+      for (const next of [2, 1]) {
+        const event = entry.wheel(modifier);
+        assert.equal(event.stopped, false);
+        assert.equal(h.pages, next);
+        assert.deepEqual(entry.entries, [], 'A density step cannot also focus a page.');
+        h.render(); h.advance(130);
+      }
+      assert.equal(h.surface.dataset.desktopPageDensity, '1');
+      assert.equal(entry.listeners.get('wheel'), entryListener, 'Density changes do not require reinstalling the child listener.');
+      const focused = entry.wheel(modifier);
+      assert.equal(focused.stopped, true);
+      assert.equal(h.pages, 1);
+      assert.equal(entry.entries.length, 1);
+      assert.equal(entry.entries[0].page, 3);
+      assert.ok(entry.entries[0].zoom > 1);
+      assert.deepEqual(h.commits, [], 'Viewer density and entry do not immediately persist owner layout.');
+      entry.cleanup(); h.cleanup();
+      assert.equal(entry.listeners.size, 0); assert.equal(h.listeners.size, 0); assert.equal(h.timers.size, 0);
+    }
+  }
+});
+
+test('WEB density keeps native scrolling and reverse pinch while exposing the parent density for mixed page renderers', () => {
+  for (const [deltaMode, deltaY] of [[0, -40], [1, -2], [2, -1]]) {
+    const h = densityHarness({ attachments: [
+      { id: 'pdf', kind: 'document', displayName: 'PDF', metadata: { pageCount: 3 } },
+      { id: 'image', kind: 'image', displayName: 'Image' },
+    ] }), entry = overviewEntry(h);
+    assert.equal(h.surface.dataset.desktopPageDensity, '3', 'The mixed overview owns density even though its child grids have one column.');
+    const scroll = entry.wheel({ ctrlKey: false, deltaY: 40, defaultPrevented: false });
+    assert.equal(scroll.defaultPrevented, false);
+    assert.equal(scroll.stopped, false);
+    assert.equal(h.pages, 3); assert.deepEqual(entry.entries, []);
+    for (const next of [2, 1]) {
+      entry.wheel({ deltaMode, deltaY });
+      assert.equal(h.pages, next);
+      h.render(); h.advance(130);
+    }
+    const inward = entry.wheel({ deltaMode, deltaY: -deltaY });
+    assert.equal(inward.stopped, false);
+    assert.equal(h.pages, 2, 'Zoom-out in the one-column overview increases density through its existing handler.');
+    assert.deepEqual(entry.entries, []);
+    entry.cleanup(); h.cleanup();
+  }
+});
+
+test('MOBILE, uncontrolled and standalone surfaces never expose the WEB density ownership marker', () => {
+  for (const options of [{ mobile: true }, { controlled: false }, { attachments: [{ id: 'one', kind: 'image', displayName: 'Image' }] }]) {
+    const h = densityHarness(options);
+    assert.equal(h.surface.dataset.desktopPageDensity, undefined);
+    h.cleanup();
+  }
+});
 
 test('project page pinch changes only content density across rerenders and commits its final bounded value', () => {
   const h = densityHarness();

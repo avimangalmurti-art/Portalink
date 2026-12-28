@@ -22,6 +22,8 @@ function load(path, imports) {
   return exports;
 }
 const routes = load('../src/app/routes.ts', { '../components/navigation': { navigationDestinations: [] } });
+const { CatalogueProfileHeader } = load('../src/components/profile/CatalogueProfileHeader.tsx', { react: React, './ProfileAvatar': { ProfileAvatar: 'ProfileAvatar' }, './catalogue-profile-header.css': {} });
+function CatalogueProfileLinks(props) { return React.createElement('PlatformGrid', props); }
 // Expand the extracted header's actual markup without running its scroll effects.
 const { DesktopProfileHeader } = load('../src/components/profile/DesktopProfileHeader.tsx', {
   react: { ...React, useLayoutEffect() {}, useRef: current => ({ current }), useState: value => [value, () => {}] },
@@ -190,7 +192,7 @@ test('opting out of creator-save screen actions preserves direct confirmed savin
 });
 
 const profileNodes = tree => !React.isValidElement(tree) ? [] : [tree,
-  ...(['ProfileIdentityAndLinks', 'DesktopProfileHeader'].includes(tree.type?.name)
+  ...(['ProfileIdentityAndLinks', 'DesktopProfileHeader', 'CatalogueProfileHeader', 'CatalogueProfileLinks'].includes(tree.type?.name)
     ? profileNodes(tree.type(tree.props))
     : React.Children.toArray(tree.props.children).flatMap(profileNodes))];
 
@@ -239,6 +241,9 @@ function timelineActionsHarness(presentation, viewerRole = 'visitor', followStat
     if (name.endsWith('/ServicesContext')) return { useServices: () => ({ profiles: {} }) };
     if (name.endsWith('/usePresentation')) return { usePresentation: () => presentation };
     if (name.endsWith('/DesktopProfileHeader')) return { DesktopProfileHeader };
+    if (name.endsWith('/CatalogueProfileHeader')) return { CatalogueProfileHeader };
+    if (name.endsWith('/CatalogueProfileLinks')) return { CatalogueProfileLinks };
+    if (name.endsWith('/useCatalogueZoom')) return { useCatalogueZoom: ({ columns }) => ({ columns, value: columns, preview() {}, settle() {}, choose() {}, cancel() {}, subscribe: () => () => {} }) };
     if (name.endsWith('/useJourneySelection')) return selection;
     if (name.endsWith('/journey')) return journey;
     if (name.endsWith('/CreatorSaveButton')) return { CreatorSaveButton };

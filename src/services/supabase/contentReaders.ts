@@ -553,7 +553,7 @@ async function loadProfiles(profileId?: string, publicOnly = false, mediaMode: '
     showJourney: row.show_journey === true,
     showOutgoingCitations: row.show_outgoing_citations !== false,
     showIncomingCitations: row.show_incoming_citations !== false,
-    thenNow: (isOwner || row.show_journey === true) && [pair?.then, pair?.now].every(id => id && visibleProjectIds.has(id)) ? pair : null,
+    thenNow: [pair?.then, pair?.now].every(id => id && visibleProjectIds.has(id)) ? pair : null,
     projectGridColumns: normalizeProjectGridColumns(row.project_grid_columns),
     };
   });
@@ -615,7 +615,7 @@ async getSharedProfile(profileId) {
       showJourney: row.show_journey === true,
     showOutgoingCitations: row.show_outgoing_citations !== false,
     showIncomingCitations: row.show_incoming_citations !== false,
-      thenNow: row.show_journey === true ? readThenNow(row.then_now) : null,
+      thenNow: readThenNow(row.then_now),
     };
   },
 

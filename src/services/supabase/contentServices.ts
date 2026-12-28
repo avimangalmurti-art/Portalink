@@ -138,7 +138,8 @@ export const supabaseProfileService: ProfileService = {
           headline: input.headline?.trim() ?? '',
           location: input.location?.trim() ?? '',
           avatar_url: avatarUrl,
-          is_private: input.isPrivate === true,
+          is_private: false,
+          show_journey: true,
           ...(input.publicAppearance ? { public_appearance: normalizePublicAppearance(input.publicAppearance) } : {}),
         })
         .select('id')
@@ -164,7 +165,9 @@ export const supabaseProfileService: ProfileService = {
   async updateProfile(profileId, input) {
     const { data: authData } = await requireSupabase().auth.getSession();
     if (!authData.session?.user) throw new ProfileServiceError('permission_denied', 'Sign in before changing your profile.');
-    if (input.isPrivate === true) await removeProfilePublicCovers(profileId);
+    if (input.isPrivate === true || input.showJourney === false) {
+      throw new ProfileServiceError('invalid_input', 'Accounts and Timelines are public.');
+    }
     const update: Record<string, unknown> = {};
     if (input.name !== undefined) update.name = input.name.trim();
     if (input.headline !== undefined) update.headline = input.headline.trim();

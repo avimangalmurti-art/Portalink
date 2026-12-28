@@ -55,7 +55,6 @@ export type PublicCitationEvent = {
 };
 export type Profile = {
  publicCitationEvents?: PublicCitationEvent[];
-  /** Public Journey is explicitly opt-in; absent older columns remain private. */
   portfolioHeadline?: string | null;
   school?: string;
   availability?: string;
@@ -63,6 +62,7 @@ export type Profile = {
   contactEmail?: string;
   allowPdfDownload?: boolean;
   startHereProjectId?: Id | null;
+  /** Legacy database flag. Timeline availability follows profile access. */
   showJourney?: boolean;
   showOutgoingCitations?: boolean;
   showIncomingCitations?: boolean;
@@ -84,10 +84,8 @@ export type Profile = {
   categories: PortfolioCategory[];
   projects: Project[];
   /**
-   * Whether this profile is withheld from discovery. Optional because existing
-   * records predate it: an absent value means public, which is the state every
-   * seeded profile is actually in. Enforcement belongs to the services that
-   * publish and search — a client cannot make a record private by hiding it.
+   * Legacy database visibility, retained for truthful reads during migration.
+   * Accounts are public; services and the database prohibit hiding new profiles.
    */
   isPrivate?: boolean;
   /** Creator branding shared by every public URL; null until first saved. */

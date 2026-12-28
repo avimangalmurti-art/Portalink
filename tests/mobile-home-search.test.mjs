@@ -7,6 +7,7 @@ import React from 'react';
 import ts from 'typescript';
 const actionMap = sourceModule('src/presentation/mobile/contextActions.ts', { 'lucide-react': new Proxy({}, { get: (_, key) => key }) });
 const gridDensity = sourceModule('src/utils/projectGridDensity.ts');
+const exploreSearch = sourceModule('src/components/home/exploreProjectSearch.ts');
 
 function nodes(node) {
   if (!React.isValidElement(node)) return [];
@@ -16,7 +17,7 @@ function nodes(node) {
 function harness(presentation = 'mobile', props = {}) {
   const slots = []; let cursor = 0;
   let screenActive = true;
-  let layoutEffects = []; let actions=null; let refreshGesture=null; let readiness=null; let refreshMotion=null;
+  let layoutEffects = []; let effects = []; let actions=null; let refreshGesture=null; let readiness=null; let refreshMotion=null;
   const feedArguments = [], feedOptions = [], navigation = [], densityWrites = [];
   let reloads = 0;
   let worldVisits = 0;
@@ -25,9 +26,12 @@ function harness(presentation = 'mobile', props = {}) {
   const scrollMemory = new Map();
   const density = { columns: 5, setColumns(value) { densityWrites.push(value); density.columns = value; }, saveError: null };
   const ownerProfile = { profile: { id: 'owner', projectGridColumns: 5 }, status: 'ready' };
+  const auth = { viewerProfileId: 'owner', isAuthenticated: true, user: { id: 'account' }, loginSession: {} };
+  let pageReads = 0;
   const feed = { status: 'success', featured: null, projects: [{ project: { id: 'first' }, creator:{id:'owner'} }, { project: { id: 'second' }, creator:{id:'other'} }], isEmpty: false,
-    isRefreshing: false, refreshError: null, retry() { reloads++; } };
-  const react = { ...React, useCallback: fn => fn, useMemo: fn => fn(), useEffect() {}, useLayoutEffect(effect) { layoutEffects.push(effect); },
+    isRefreshing: false, refreshError: null, nextCursor: null, isLoadingMore: false, loadMoreError: null,
+    loadMore() { pageReads++; feed.isLoadingMore=true; feed.loadMoreError=null; }, retry() { reloads++; } };
+  const react = { ...React, useCallback: fn => fn, useMemo: fn => fn(), useEffect(effect) { effects.push(effect); }, useLayoutEffect(effect) { layoutEffects.push(effect); },
     useRef(value) { const index = cursor++; return slots[index] ??= { current: value }; },
     useState(value) {
       const index = cursor++;
@@ -52,7 +56,8 @@ function harness(presentation = 'mobile', props = {}) {
     if (name.endsWith('/useMobileFeedResume')) return { useMobileFeedResume: () => ({ restoring: false, handled: false }) };
     if (name.endsWith('/usePresentation')) return { usePresentation: () => presentation };
     if (name.endsWith('/MobileBackNavigation')) return { useMobileScreenActive: () => screenActive };
-    if (name.endsWith('/AuthContext')) return { useAuth: () => ({ viewerProfileId: 'owner', isAuthenticated: true, user: { id: 'account' } }) };
+    if (name.endsWith('/AuthContext')) return { useAuth: () => auth };
+    if (name.endsWith('/exploreProjectSearch')) return exploreSearch;
     if (name.endsWith('/useProjectManagement')) return { useProjectManagement: () => ({ editor: { projectId: null, close() {} }, deletion: { projectId: null, cancel() {} } }) };
     if (name.endsWith('/useProfileGridLayout')) return { useProfileGridLayout: () => ({ ...ownerProfile, layout: ownerProfile.profile }) };
     if (name.endsWith('/useProjectGridDensity')) return { useProjectGridDensity: () => density };
@@ -66,10 +71,10 @@ function harness(presentation = 'mobile', props = {}) {
     return new Proxy({}, { get: (_, key) => key });
   }, document:{scrollingElement},requestAnimationFrame:callback=>{callback();return 1;},cancelAnimationFrame(){} });
   const render = () => {
-    cursor = 0; layoutEffects = [];
+    cursor = 0; layoutEffects = []; effects = [];
     return exports.HomeFeed({ isSidebarCollapsed: true, showSearchPlaceholder: true, onExploreWorld() { worldVisits++; }, onSearchUsers() { userSearchVisits++; }, onOpenProject() {}, onOpenCreator() { throw new Error("Account search must not open the viewer profile"); }, ...props });
   };
-  return { navigation, feedArguments, feedOptions, feed, density, densityWrites, ownerProfile, scrollingElement, scrollMemory, setActive(value){screenActive=value;}, setPresentation(value){presentation=value;}, get readiness(){return readiness;}, get refreshMotion(){return refreshMotion;}, get actions(){return actions;}, pull(){refreshGesture?.();}, get reloads() { return reloads; }, get worldVisits() { return worldVisits; }, get userSearchVisits() { return userSearchVisits; }, render,
+  return { navigation, feedArguments, feedOptions, feed, auth, density, densityWrites, ownerProfile, scrollingElement, scrollMemory, setActive(value){screenActive=value;}, setPresentation(value){presentation=value;}, get readiness(){return readiness;}, get refreshMotion(){return refreshMotion;}, get actions(){return actions;}, pull(){refreshGesture?.();}, get reloads() { return reloads; }, get pageReads() { return pageReads; }, flushEffects(){effects.forEach(effect=>effect());}, get worldVisits() { return worldVisits; }, get userSearchVisits() { return userSearchVisits; }, render,
     restoreScroll(){const tree=render();nodes(tree).find(node=>typeof node.props.onScroll==='function').ref.current={scrollTop:0};layoutEffects.slice(0,3).forEach(effect=>effect());},
     measureLocation(width) {
       const scroller = nodes(render()).find(node => typeof node.props.onScroll === 'function');
@@ -101,11 +106,93 @@ test('opening the active installed Home resets its saved scroll and refreshes a 
   }
 });
 
-test('Explore feed allows the complete Profile density range without a mobile fit restriction',()=>{
- for(const presentation of ['mobile','web']){const h=harness(presentation);const grid=()=>nodes(h.render()).find(n=>n.type===('JustifiedImageWall'));assert.equal(grid().props.columns,5);
+test('MOBILE Explore keeps the complete Profile density range without a fit restriction',()=>{
+ for(const presentation of ['mobile']){const h=harness(presentation);const grid=()=>nodes(h.render()).find(n=>n.type===('JustifiedImageWall'));assert.equal(grid().props.columns,5);
  for(const count of [...Array.from({length:13},(_,index)=>index+1),5]){grid().props.onColumnsChange(count);assert.equal(grid().props.columns,count);assert.equal(grid().props.fitColumns,undefined);}
  h.ownerProfile.status='loading';assert.equal(grid().props.columns,5);const profile=h.ownerProfile.profile;h.ownerProfile.profile=null;assert.equal(grid(),undefined);h.ownerProfile.profile=profile;assert.equal(grid().props.columns,5);
  }
+});
+
+test('WEB Explore fixes five projects per row without layout controls or changing saved preferences', () => {
+ const h=harness('web');
+ for(const saved of [3,5,8,13]) {
+  h.density.columns=saved;
+  const tree=h.render(), grid=nodes(tree).find(n=>n.type==='JustifiedImageWall');
+  assert.equal(grid.props.columns,5);
+  assert.equal(grid.props.onColumnsChange,undefined);
+  assert.equal(grid.props.allowLayoutControls,false);
+  assert.equal(grid.props.allowZoom,false);
+  assert.equal(grid.props.fitColumns,undefined);
+  assert.equal(nodes(tree).some(n=>n.type==='DensitySeparator'),false);
+  assert.equal(h.density.columns,saved,'A fixed desktop presentation does not overwrite the saved Home preference');
+ }
+ assert.deepEqual(h.densityWrites,[]);
+});
+
+const exploreInput = h => nodes(h.render()).find(node => node.type === 'input' && node.props['aria-label'] === 'Search Explore projects');
+const searchFor = (h, value) => exploreInput(h).props.onChange({target:{value}});
+const visibleKeys = h => Array.from(nodes(h.render()).find(node => node.type === 'JustifiedImageWall')?.props.items ?? [], item => item.key);
+const noSearchResults = h => nodes(h.render()).some(node => node.type === 'EmptyState' && node.props.title === 'No matching projects');
+
+test('Explore matches canonical titles, descriptions, creators and tags with case-insensitive terms', () => {
+ const view={project:{title:'Wet Paint',summary:'A study of city textures',tags:['Typography']},creator:{name:'Avi Mangalmurti'}};
+ for(const query of [' PAINT ','CITY','Avi','typography','wet AVI']) assert.equal(exploreSearch.matchesExploreProject(view,query),true,query);
+ for(const query of ['other','paint missing']) assert.equal(exploreSearch.matchesExploreProject(view,query),false,query);
+ assert.equal(exploreSearch.matchesExploreProject({project:{},creator:{}},'anything'),false);
+ assert.equal(exploreSearch.matchesExploreProject(view,'   '),true);
+});
+
+test('desktop Explore filters its actual cards and restores all cards on clear', () => {
+ const h=harness('web'); h.feed.projects[0].project.title='Wet Paint'; h.feed.projects[1].project.title='Ocean';
+ searchFor(h,'paint'); assert.deepEqual(visibleKeys(h),['first']);
+ const grid=nodes(h.render()).find(node=>node.type==='JustifiedImageWall');
+ assert.equal(grid.props.columns,5); assert.equal(grid.props.items[0].content.props.view,h.feed.projects[0]);
+ searchFor(h,'missing'); assert.equal(noSearchResults(h),true);
+ searchFor(h,''); assert.deepEqual(visibleKeys(h),['first','second']); assert.equal(noSearchResults(h),false);
+ assert.deepEqual(h.densityWrites,[]);
+});
+
+test('Explore finds a later-page project and waits for cursor exhaustion before declaring no matches', () => {
+ const h=harness('web'); h.feed.nextCursor={id:'page-2'}; searchFor(h,'horizon');
+ h.render(); h.flushEffects(); assert.equal(h.pageReads,1); assert.equal(noSearchResults(h),false);
+ h.render(); h.flushEffects(); assert.equal(h.pageReads,1,'Do not overlap an in-flight page');
+ h.feed.projects.push({project:{id:'later',title:'Hidden horizon'},creator:{id:'other'}}); h.feed.isLoadingMore=false; h.feed.nextCursor=null;
+ assert.deepEqual(visibleKeys(h),['later']); assert.equal(noSearchResults(h),false);
+ h.render(); h.flushEffects(); assert.equal(h.pageReads,1);
+ searchFor(h,'missing'); assert.equal(noSearchResults(h),true);
+});
+
+test('clearing during pagination stops subsequent automatic reads and restores the loaded feed', () => {
+ const h=harness('web'); h.feed.nextCursor={id:'page-2'}; searchFor(h,'horizon'); h.render(); h.flushEffects();
+ searchFor(h,''); h.feed.isLoadingMore=false; h.feed.nextCursor={id:'page-3'}; h.render(); h.flushEffects();
+ assert.equal(h.pageReads,1); assert.deepEqual(visibleKeys(h),['first','second']);
+ assert.ok(nodes(h.render()).some(node=>node.type==='button'&&node.props.children==='Load more'));
+});
+
+test('search pagination failures pause automatic reads, offer retry and never claim complete no-results', () => {
+ const h=harness('web'); h.feed.nextCursor={id:'page-2'}; searchFor(h,'horizon');
+ h.feed.loadMoreError='Page unavailable'; h.render(); h.flushEffects(); assert.equal(h.pageReads,0); assert.equal(noSearchResults(h),false);
+ nodes(h.render()).find(node=>node.type==='button'&&node.props.children==='Retry loading more').props.onClick();
+ assert.equal(h.pageReads,1); assert.equal(h.feed.loadMoreError,null);
+ h.feed.isLoadingMore=false; h.feed.refreshError='Refresh unavailable'; h.render(); h.flushEffects(); assert.equal(h.pageReads,1); assert.equal(noSearchResults(h),false);
+ h.feed.refreshError=null; h.feed.isRefreshing=true; h.render(); h.flushEffects(); assert.equal(h.pageReads,1);
+});
+
+test('Explore query cannot carry across account or login-session changes', () => {
+ const h=harness('web'); searchFor(h,'private query'); assert.equal(exploreInput(h).props.value,'private query');
+ h.auth.loginSession={}; assert.equal(exploreInput(h).props.value,''); assert.deepEqual(visibleKeys(h),['first','second']);
+ searchFor(h,'another query'); h.auth.user={id:'another-account'}; assert.equal(exploreInput(h).props.value,'');
+ h.feed.nextCursor={id:'page-2'}; h.render(); h.flushEffects(); assert.equal(h.pageReads,0);
+});
+
+test('mobile and City retain their original controls and never start Explore search pagination', () => {
+ for(const [presentation,props] of [['mobile',{}],['mobile',{locationId:'city'}],['web',{locationId:'city'}]]) {
+  const h=harness(presentation,props); h.feed.nextCursor={id:'page-2'}; h.render(); h.flushEffects();
+  assert.equal(exploreInput(h),undefined); assert.equal(h.pageReads,0);
+ }
+ const h=harness('web'); searchFor(h,'query'); h.setPresentation('mobile'); h.render(); h.flushEffects();
+ assert.equal(exploreInput(h),undefined); assert.deepEqual(visibleKeys(h),['first','second']);
+ h.setPresentation('web'); assert.equal(exploreInput(h).props.value,'');
 });
 
 test('startup Home prioritizes visible artwork progressively and preserves essential readiness and terminal retry',()=>{
