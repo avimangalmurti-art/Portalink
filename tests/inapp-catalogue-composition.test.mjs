@@ -101,6 +101,19 @@ test('owner Profile options keeps the existing menu model, references and editin
   assert.deepEqual(h.calls.at(-1), ['edit-profile']);
 });
 
+test('the in-app WEB header reads the canonical saved banner for owners and visitors', () => {
+  for (const role of ['owner', 'visitor', 'guest']) {
+    const h = fixture({ role });
+    assert.equal(one(h.render(), 'CatalogueProfileHeader').props.bannerSrc, undefined);
+    h.profile.bannerUrl = '/saved-banner.webp';
+    assert.equal(one(h.render(), 'CatalogueProfileHeader').props.bannerSrc, '/saved-banner.webp');
+    h.profile.bannerUrl = '/replacement-banner.webp';
+    assert.equal(one(h.render(), 'CatalogueProfileHeader').props.bannerSrc, '/replacement-banner.webp');
+    h.profile.bannerUrl = null;
+    assert.equal(one(h.render(), 'CatalogueProfileHeader').props.bannerSrc, undefined);
+  }
+});
+
 test('reorder retains existing moves and disables catalogue gestures until it finishes', () => {
   const h = fixture(); h.render();
   h.action('reorder').run();

@@ -35,6 +35,23 @@ test('bundle parser keeps public fields and text attachment IDs, with page count
   assert.equal(parseSharedProfileBundle(null, id(11)), null);
 });
 
+test('the public bundle explicitly carries one optional saved banner without admitting private fields', () => {
+  const url = 'https://configured.example/storage/v1/object/public/avatars/account/revision-banner.webp';
+  const value = fixture(); value.profile.banner_url = url; value.profile.private_banner_draft = 'local-only';
+  const parsed = parseSharedProfileBundle(value, id(11));
+  assert.equal(parsed.profile.banner_url, url);
+  assert.equal(parsed.profile.account_id, undefined);
+  assert.equal(parsed.profile.private_banner_draft, undefined);
+  for (const banner of [undefined, null, '']) {
+    value.profile.banner_url = banner;
+    assert.equal(parseSharedProfileBundle(value, id(11)).profile.banner_url, null);
+  }
+  for (const banner of [true, {}, 42]) {
+    value.profile.banner_url = banner;
+    assert.throws(() => parseSharedProfileBundle(value, id(11)), /response is invalid/);
+  }
+});
+
 test('bundle rejects mixed-profile, hidden, duplicate, foreign, unbounded and malformed rows', () => {
   const mutations = [
     value => { value.profile.id = id(12); }, value => { value.profile.is_private = true; },

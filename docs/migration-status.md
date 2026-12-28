@@ -1,3 +1,11 @@
+## Prepared - Profile banner uploading (2026-12-28; not applied)
+
+[profile_banner.sql](../supabase/pending/profile_banner.sql) is a pending additive proposal, SHA256 `41ae753a8d529f55468cce53eb9620a8f3d6863667ea21b12c00ed7fe875aa29`. It adds nullable `profiles.banner_url`, grants authenticated UPDATE on that new column under existing owner RLS, and adds `banner_url` to the explicit shared_profile_bundle profile projection. Existing profiles retain null banners. It reuses the existing avatars bucket and its owner policies; no bucket, policy, backend or data migration is proposed.
+
+Read-only production preflight confirms the field is absent and the current invoker/shared function matches the prepared body exactly except the new banner pair after line-ending normalization. The latest citation-aware function is preserved, including contact/hidden-content/deletion filters. Disposable PGlite replays all 67 existing migrations then this proposal: 11/11 cases pass, no skips. Coverage verifies owner save/replace/remove, foreign/anonymous refusal, public projection parity/privacy, the narrow new-column grant, unchanged existing ACL/RLS/triggers/functions/buckets/data and idempotent reapplication.
+
+No live SQL, Storage upload or migration-history operation has occurred. No timestamped applied migration is claimed. AGENTS.md requires explicit live-SQL approval; apply only this reviewed proposal and verify it before publishing the upload UI. The existing website remains Sites26. See the current handoff for the source branch, browser checks and activation limits.
+
 ## Applied - Public accounts and Timelines (2026-12-27)
 
 The user explicitly approved applying the prepared public-account/Timeline transaction and publishing all seven pending website updates. Supabase recorded [20261227210047_public_accounts_and_timelines.sql](../supabase/migrations/20261227210047_public_accounts_and_timelines.sql). The hosted ledger contains one statement exactly equal to the approved SQL, SHA256 `2afccafea74d68e8a3fa4a3fdb3f6c823c445c6ef93974099d335c55e537d278` (ledger SQL MD5 `f54b21b429480e609e5dffb4d508f194`). Only the local filename/location changed from pending to the actual hosted version; its original preparation comment is retained as historical text.

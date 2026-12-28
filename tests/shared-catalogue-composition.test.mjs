@@ -62,10 +62,14 @@ test('saved profile edits are passed through without a copied public presentatio
   assert.equal(h.calls.filter(([type])=>type==='density'||type==='zoom').length,0,'Loading does not save a layout');
 });
 
-test('banner and High Contrast are presentation inputs, with no owner header controls or uploads',()=>{
-  const h=fixture({viewerProfileId:'creator'}),header=one(h.render({bannerSrc:'/existing-banner.webp'}),'catalogue-header');
+test('the saved profile banner and High Contrast remain view-only even for its owner',()=>{
+  const h=fixture({viewerProfileId:'creator'});h.profile.bannerUrl='/existing-banner.webp';
+  const header=one(h.render(),'catalogue-header');
   assert.equal(header.props.bannerSrc,'/existing-banner.webp');assert.equal(header.props.highContrast,true);
   assert.equal(header.props.onUpload,undefined);assert.equal(header.props.onEdit,undefined);assert.equal(header.props.actions,undefined);
+  h.profile.bannerUrl='/replacement-banner.webp';
+  assert.equal(one(h.render(),'catalogue-header').props.bannerSrc,'/replacement-banner.webp');
+  h.profile.bannerUrl=null;
   assert.equal(one(h.render(),'catalogue-header').props.bannerSrc,undefined);
 });
 

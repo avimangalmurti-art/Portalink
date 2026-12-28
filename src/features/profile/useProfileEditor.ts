@@ -5,6 +5,7 @@ import { useProfileData } from '../../contexts/ProfileDataContext';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
 import { validateLocation, validateProfileLinkLabel, validateProfileLinkUrl, validateProfileName } from './validation';
 import { useAvatarSelection } from './useProfileOnboarding';
+import { useBannerSelection } from './useBannerSelection';
 import { DEFAULT_PROFILE_LINK_ICON, MAX_PROFILE_LINKS, isProfileLinkAction, resolveProfileLinks, normalizeProfileLink } from './profileLinks';
 import type { Id, Profile, ProfileLink, UpdateProfileInput } from '../../types/domain';
 
@@ -71,6 +72,7 @@ export function useProfileEditor(profileId: Id | null, isOpen: boolean, cacheCon
    * and the file rides along on the same save as every other field.
    */
   const avatar = useAvatarSelection();
+  const banner = useBannerSelection(profileId, isOpen);
 
   // The editor always opens on the current record, never a cached snapshot.
   useEffect(() => {
@@ -181,7 +183,7 @@ export function useProfileEditor(profileId: Id | null, isOpen: boolean, cacheCon
       return false;
     }
     // A newly chosen picture is a change like any other.
-    if (avatar.avatar) {
+    if (avatar.avatar || banner.dirty || banner.busy) {
       return true;
     }
     const original = fieldsFromProfile(loadedProfile);
@@ -194,7 +196,7 @@ export function useProfileEditor(profileId: Id | null, isOpen: boolean, cacheCon
     if (fields.showOutgoingCitations !== original.showOutgoingCitations || fields.showIncomingCitations !== original.showIncomingCitations) return true;
     if (['portfolioHeadline','school','availability','contactEmail','contactEmailPublic','allowPdfDownload'].some(key => fields[key as keyof ProfileEditorFields] !== original[key as keyof ProfileEditorFields])) return true;
     return JSON.stringify(persistentLinks(fields.links)) !== JSON.stringify(persistentLinks(original.links));
-  }, [loadedProfile, fields, avatar.avatar]);
+  }, [loadedProfile, fields, avatar.avatar, banner.dirty, banner.busy]);
   const save = useAsyncAction(async (input: UpdateProfileInput) => {
     if (!profileId) {
       throw new Error('No profile to save.');
@@ -235,7 +237,7 @@ export function useProfileEditor(profileId: Id | null, isOpen: boolean, cacheCon
     return !Object.values(nextErrors).some(Boolean) && !Object.values(nextLinkErrors).some((errors) => Boolean(errors.label || errors.href));
   }, [fields]);
   const submit = useCallback(async () => {
-    if (!fields || !loadedProfile || !validate()) {
+    if (!fields || !loadedProfile || loadedProfile.id !== profileId || banner.busy || banner.error || !validate()) {
       return;
     }
     const original = fieldsFromProfile(loadedProfile);
@@ -260,9 +262,10 @@ export function useProfileEditor(profileId: Id | null, isOpen: boolean, cacheCon
       // rewrites the picture.
       ...(avatar.avatar ? {
         avatar: avatar.avatar
-      } : {})
+      } : {}),
+      ...(banner.banner !== undefined ? { banner: banner.banner } : {})
     });
-  }, [fields, validate, save, avatar.avatar, loadedProfile]);
+  }, [fields, validate, save, avatar.avatar, loadedProfile, profileId, banner.banner, banner.busy, banner.error]);
   const phase: ProfileEditorPhase = !loadedProfile ? 'loading' : save.isLoading ? 'saving' : save.status === 'success' ? 'saved' : save.status === 'error' ? 'failed' : 'editing';
   return {
     phase,
@@ -280,10 +283,11 @@ export function useProfileEditor(profileId: Id | null, isOpen: boolean, cacheCon
     reorderProfileLinks,
     /** The profile picture: chosen, validated, and previewed locally. */
     avatar,
+    banner,
     isDirty,
     save,
     submit,
-    canSave: fields !== null && isDirty && !save.isLoading && !avatar.error
+    canSave: fields !== null && isDirty && !save.isLoading && !avatar.error && !banner.error && !banner.busy
       && !validateProfileName(fields.name) && !validateLocation(fields.location)
       && fields.portfolioHeadline.length <= 80 && fields.school.length <= 120 && fields.availability.length <= 120
       && (!fields.contactEmailPublic || validContactEmail(fields.contactEmail.trim()))

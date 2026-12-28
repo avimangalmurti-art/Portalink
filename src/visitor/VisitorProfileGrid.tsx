@@ -35,12 +35,10 @@ const ProfileBioSheet = lazy(() => import('../features/profile/ProfileBioSheet')
 const ProfileCollectionGrid = lazy(() => import('../components/profile/ProfileCollectionGrid').then(module => ({ default: module.ProfileCollectionGrid })));
 
 /** Read-only composition of the same identity, artwork, density and preview UI. */
-export function VisitorProfileGrid({ profile, categoryId, onOpen, onMessage, onBack, active = true, onCaptureOpener, appearanceControls, onOpenPortals, timelineReturn, onLeaveTimeline, initialBioOpen = false, onBioLandingHandled, bannerSrc }: {
+export function VisitorProfileGrid({ profile, categoryId, onOpen, onMessage, onBack, active = true, onCaptureOpener, appearanceControls, onOpenPortals, timelineReturn, onLeaveTimeline, initialBioOpen = false, onBioLandingHandled }: {
   profile: Profile; categoryId: string | null; onOpen: (categoryId: string, projectId: string, timelineSource?: TimelineProjectSource) => void; onMessage: () => void; onBack?: () => void;
   timelineReturn?: TimelineReturn;
   onLeaveTimeline?: () => void;
-  /** Optional display-only artwork; never uploads or mutates the profile. */
-  bannerSrc?: string;
   initialBioOpen?: boolean;
   onBioLandingHandled?: () => void;
   active?: boolean; onCaptureOpener?: React.MouseEventHandler<HTMLDivElement>;
@@ -138,7 +136,7 @@ export function VisitorProfileGrid({ profile, categoryId, onOpen, onMessage, onB
       {mobileImageCatalogue && <DensitySeparator columns={density.columns} onChange={density.setColumns} onPreview={density.previewColumns} label="Projects per row" />}
       </MobileProfileHeaderDetails>
     </div> : <CatalogueProfileHeader profile={profile} navigation={desktopNavigation} catalogue={!isJourney}
-      zoom={<CatalogueZoomDial zoom={zoom} disabled={!active} />} bannerSrc={bannerSrc} highContrast={appearanceControls?.highContrast}
+      zoom={<CatalogueZoomDial zoom={zoom} disabled={!active} />} bannerSrc={profile.bannerUrl || undefined} highContrast={appearanceControls?.highContrast}
       links={<CatalogueProfileLinks links={links} profileName={profile.name} isSharedView onOpenBio={() => setBioOpen(true)}
         onMessage={onMessage} profileAudio={{ profileId: profile.id, accountId: auth.user?.id ?? null, profileAvatar: profile.avatar,
           editable: false, active: active && !auth.isInitializing && !categoryId && !portalsView }} />} />}

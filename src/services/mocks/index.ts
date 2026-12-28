@@ -269,8 +269,12 @@ export const mockProfileService: ProfileService = {
     const {
       handle,
       avatar,
+      banner,
       ...fields
     } = input;
+    if (banner) {
+      throw new ProfileServiceError('network', 'Banner uploading requires the connected account. Your banner has not been uploaded.');
+    }
     const nextHandle = handle === undefined ? null : normalizeHandle(handle);
     if (nextHandle !== null) {
       if (!nextHandle) {
@@ -292,6 +296,7 @@ export const mockProfileService: ProfileService = {
     if (order && input.thenNow === null) timelinePairOrders.set(profileId, order.filter(id => id !== 'legacy'));
     return applyPrototypeProfileUpdate(profileId, {
       ...fields,
+      ...(banner === null ? { bannerUrl: null } : {}),
       handle: nextHandle ? `@${nextHandle}` : current.handle,
       initials: fields.name ? deriveInitials(fields.name) : current.initials
     } as Partial<PrototypeProfile>) as Profile;

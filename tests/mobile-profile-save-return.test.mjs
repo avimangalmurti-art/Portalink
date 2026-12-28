@@ -56,6 +56,7 @@ function fixture(options = {}) {
   };
   const globals = { window, document, Error, File, Blob, HTMLElement: Element, requestAnimationFrame(callback) { const id = ++nextTimer; frames.set(id, callback); return id; }, cancelAnimationFrame(id) { frames.delete(id); } };
   const avatar = { avatar: null, error: null, storageNotice: '', clear() { avatar.avatar = null; }, select() {} };
+  const banner = { banner: undefined, previewUrl: null, error: null, busy: false, dirty: false, select() {}, remove() {}, reset() {} };
   const invalidateProfiles = () => { invalidations.push(now); operations.push('invalidate'); };
   const cacheProfile = value => { cached.push(plain(value)); operations.push('cache'); };
   const services = { profiles: {
@@ -71,6 +72,7 @@ function fixture(options = {}) {
     '../../contexts/AuthContext': { useAuth: () => auth }, '../../presentation/usePresentation': { usePresentation: () => presentation },
     '../../hooks/useAsyncAction': asyncAction, '../employer/employer': sourceModule('src/features/employer/employer.ts'), './validation': validation, './profileLinks': profileLinks,
     './useProfileOnboarding': { useAvatarSelection: () => avatar },
+    './useBannerSelection': { useBannerSelection: () => banner },
   }, globals);
   let pendingLeave = null;
   const { ProfileEditorPage } = sourceModule('src/features/profile/ProfileEditorDialog.tsx', {
@@ -80,6 +82,7 @@ function fixture(options = {}) {
     './useProfileLeaveGuard': { useProfileLeaveGuard: settings => ({ requestLeave(action) { if (settings.blocked) return; if (settings.enabled) { pendingLeave = action; settings.onRequestDiscard(); } else action(); }, confirmLeave() { const action = pendingLeave; pendingLeave = null; if (!settings.blocked) action?.(); }, cancelLeave() { pendingLeave = null; } }) },
     '../../components/ui/InterfaceIcon': { InterfaceIcon: 'interface-icon' }, '../../components/ui/StateViews': { ErrorState: 'error-state', LoadingState: 'loading-state' },
     './useProfileEditor': { useProfileEditor(...args) { editor = profileHook.useProfileEditor(...args); return editor; } }, './ProfileLinksEditor': { ProfileLinksEditor: 'links-editor' }, './validation': validation,
+    './ProfileBannerEditor': { ProfileBannerEditor: 'banner-editor' },
     '../../contexts/AuthContext': { useAuth: () => auth }, '../../presentation/usePresentation': { usePresentation: () => presentation }, './profileEditorPage.css': {},
   }, globals);
   const callbacks = {
@@ -132,6 +135,17 @@ function fixture(options = {}) {
     emit(name) { for (const callback of [...(listeners.get(name) ?? [])]) callback(); },
   };
 }
+
+test('banner controls are WEB-only inside the existing owner editor overview', async () => {
+  for (const presentation of ['web', 'mobile']) {
+    const h = fixture({ presentation }); await h.ready();
+    const banner = h.find(node => node.type === 'banner-editor');
+    if (presentation === 'web') {
+      assert.ok(banner); assert.equal(banner.props.selection, h.editor.banner); assert.equal(banner.props.disabled, false);
+    } else assert.equal(banner, undefined);
+    h.unmount();
+  }
+});
 
 test('MOBILE Save appears only for a changed draft and Back stays available when clean', async () => {
   const h = await fixture().ready();

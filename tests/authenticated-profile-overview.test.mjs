@@ -143,6 +143,23 @@ test('bitmap overview reads only selected cover type hints while keeping identit
   assert.equal(h.multipart.length, 0);
 });
 
+test('owner, member and anonymous profile readers receive the same saved banner from direct and public bundle reads', async () => {
+  const url = 'https://configured.example/storage/v1/object/public/avatars/account/revision-banner.webp';
+  for (const accountId of ['owner', 'member', null]) {
+    for (const banner_url of [url, null, undefined]) {
+      const h = harness({ accountId, profile: { banner_url }, projects: [], attachments: [], sharedBundle: true });
+      const direct = await h.service.getProfileOverview(PROFILE);
+      const shared = await h.service.getSharedProfile(PROFILE);
+      assert.equal(direct.bannerUrl, banner_url ?? null);
+      assert.equal(shared.bannerUrl, direct.bannerUrl);
+      assert.equal(shared.account_id, undefined);
+      assert.equal(h.signing.length, 0);
+    }
+  }
+  const fallback = harness({ accountId: null, profile: { banner_url: url }, projects: [], attachments: [] });
+  assert.equal((await fallback.service.getSharedProfile(PROFILE)).bannerUrl, url);
+});
+
 test('owner overview retains extra Portal placements while the public reader drops hidden ones', async () => {
   const projects = [project('bitmap', { cover_thumbnail: manifest('bitmap') })];
   const featured = new Map([['bitmap', [CATEGORY, HIDDEN_CATEGORY, 'foreign-portal']]]);

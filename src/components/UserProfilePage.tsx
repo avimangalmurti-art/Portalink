@@ -917,7 +917,7 @@ export function UserProfilePage({
       {mobileVisitorHeader && <div data-mobile-profile-leading-controls=""><div className="mobile-profile-action-bar">
         {canDismissMobileProfile && <button type="button" className="mobile-profile-action-back" aria-label="Back to previous screen" onClick={dismissProfile}><InterfaceIcon icon={ArrowLeftIcon} mirroredInRtl /></button>}
       </div></div>}
-      {webProfileHeader ? <CatalogueProfileHeader profile={{ ...profile, name: displayName }} navigation={profileView}
+      {webProfileHeader ? <CatalogueProfileHeader profile={{ ...profile, name: displayName }} navigation={profileView} bannerSrc={profile.bannerUrl || undefined}
         catalogue={activeView === 'projects' && !isJourney && !isReorderingProjects} zoom={<CatalogueZoomDial zoom={catalogueZoom} disabled={!screenActive || profileControlsDisabled} />}
         leadingActions={webVisitorHeader ? desktopProfileActions : undefined} actions={webVisitorHeader ? visitorActions : desktopProfileActions}
         links={<CatalogueProfileLinks links={profileLinks} profileName={displayName} isSharedView={isSharedView} onOpenBio={() => setIsBioOpen(true)} onMessage={onMessage}

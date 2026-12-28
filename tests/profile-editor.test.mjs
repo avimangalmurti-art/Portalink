@@ -71,6 +71,10 @@ function harness(overrides = {}, options = {}) {
     avatar: null, error: null,
     clear() { avatar.avatar = null; clears++; },
   };
+  const banner = {
+    banner: undefined, previewUrl: null, error: null, busy: false, dirty: false,
+    reset() { banner.banner = undefined; banner.error = null; banner.busy = false; banner.dirty = false; },
+  };
   const profiles = {
     async getProfile(id) { assert.equal(id, record.id); reads++; return plain(record); },
     async updateProfile(id, input) {
@@ -90,6 +94,7 @@ function harness(overrides = {}, options = {}) {
     './validation': validation,
     './profileLinks': profileLinks,
     './useProfileOnboarding': { useAvatarSelection: () => avatar },
+    './useBannerSelection': { useBannerSelection: (_id, open) => { if (!open) banner.reset(); return banner; } },
   });
   return {
     writes, record,
@@ -99,6 +104,8 @@ function harness(overrides = {}, options = {}) {
     get reads() { return reads; },
     setOpen(value) { isOpen = value; dirty = true; },
     chooseAvatar(value) { avatar.avatar = value; dirty = true; },
+    chooseBanner(value) { banner.banner = value; banner.dirty = true; dirty = true; },
+    setBannerState(value) { Object.assign(banner, value); dirty = true; },
     async flush() {
       for (let iteration = 0; iteration < 20; iteration++) {
         if (dirty) {
@@ -416,6 +423,44 @@ test('public contact requires an explicitly supplied address and opt-out clears 
 test('headline length is validated before any profile write', async () => {
   const h=harness();await h.flush();h.current.setField('portfolioHeadline','a'.repeat(81));await h.flush();await h.submit();
   assert.equal(h.writes.length,0);assert.ok(h.current.fieldErrors.portfolioHeadline);
+});
+
+test('banner upload and removal are explicit profile patches while unrelated saves preserve it', async () => {
+  const prepared = { file: { type: 'image/png', size: 15 }, fileName: 'banner.png', sizeBytes: 15, widthPixels: 1920, heightPixels: 600 };
+  for (const value of [prepared, null]) {
+    const h = harness({ bannerUrl: 'https://images.example.test/saved-banner.png' }); await h.flush();
+    assert.equal(h.current.isDirty, false);
+    h.chooseBanner(value); await h.flush(); assert.equal(h.current.canSave, true);
+    assert.equal(h.writes.length, 0); await h.submit();
+    assert.deepEqual(h.writes[0].input, { banner: value }); assert.equal(h.invalidations, 1);
+  }
+  const unrelated = harness({ bannerUrl: 'https://images.example.test/saved-banner.png' }); await unrelated.flush();
+  unrelated.current.setField('name', 'Changed name'); await unrelated.flush(); await unrelated.submit();
+  assert.deepEqual(unrelated.writes[0].input, { name: 'Changed name' });
+});
+
+test('banner preparation and errors prevent all profile writes until corrected or undone', async () => {
+  const h = harness(); await h.flush(); h.current.setField('name', 'Changed name'); await h.flush();
+  h.setBannerState({ busy: true }); await h.flush(); assert.equal(h.current.canSave, false); await h.submit(); assert.equal(h.writes.length, 0);
+  h.setBannerState({ busy: false, error: 'Unreadable banner' }); await h.flush(); assert.equal(h.current.canSave, false); await h.submit(); assert.equal(h.writes.length, 0);
+  h.setBannerState({ error: null }); await h.flush(); assert.equal(h.current.canSave, true); await h.submit(); assert.equal(h.writes.length, 1);
+});
+
+test('a failed banner save retains the selected file and removal for an explicit retry', async () => {
+  for (const value of [{ file: { type: 'image/webp', size: 8 }, fileName: 'banner.webp', sizeBytes: 8, widthPixels: 1600, heightPixels: 500 }, null]) {
+    let fail = true;
+    const h = harness({}, { updateProfile: async () => { if (fail) throw Error('Banner save failed'); } }); await h.flush();
+    h.chooseBanner(value); await h.flush(); await h.submit();
+    assert.equal(h.current.phase, 'failed'); assert.equal(h.invalidations, 0); assert.equal(h.current.banner.banner, value); assert.equal(h.current.canSave, true);
+    fail = false; await h.submit(); assert.equal(h.current.phase, 'saved'); assert.equal(h.invalidations, 1);
+    assert.deepEqual(h.writes[0].input, h.writes[1].input);
+  }
+});
+
+test('closing the profile editor discards a staged banner without a service write', async () => {
+  const h = harness(); await h.flush(); h.chooseBanner(null); await h.flush();
+  assert.equal(h.current.isDirty, true); h.setOpen(false); await h.flush(); h.setOpen(true); await h.flush();
+  assert.equal(h.current.banner.banner, undefined); assert.equal(h.current.isDirty, false); assert.equal(h.writes.length, 0);
 });
 
 

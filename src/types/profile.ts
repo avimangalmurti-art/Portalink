@@ -46,6 +46,15 @@ export type PreparedAvatar = {
   crop?: RelativeImageCrop;
 };
 
+/** A decoded banner selection; its file remains local until the profile is saved. */
+export type PreparedBanner = {
+  file: File;
+  fileName: string;
+  sizeBytes: number;
+  widthPixels: number;
+  heightPixels: number;
+};
+
 /** Why a chosen file was rejected before it was ever sent anywhere. */
 export type AvatarRejectionCode = 'unsupported_type' | 'too_large' | 'unreadable';
 

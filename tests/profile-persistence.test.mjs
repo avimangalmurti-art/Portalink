@@ -90,6 +90,16 @@ test('profile identity, links, avatar, public visibility and branding survive a 
   assert.deepEqual(plain(reloaded.publicAppearance),appearance);
 });
 
+test('the canonical profile reader maps the saved banner and tolerates older or empty records', async () => {
+  const h = fixture(), url = 'https://configured.example/storage/v1/object/public/avatars/account/revision-banner.webp';
+  h.db.profiles[0].banner_url = url;
+  assert.equal((await h.profiles.getProfile('owner')).bannerUrl, url);
+  h.db.profiles[0].banner_url = null;
+  assert.equal((await h.profiles.getProfile('owner')).bannerUrl, null);
+  delete h.db.profiles[0].banner_url;
+  assert.equal((await h.profiles.getProfile('owner')).bannerUrl, null);
+});
+
 test('legacy callers cannot hide an account or its Timeline, and rejected updates write nothing', async () => {
   for (const input of [{ isPrivate: true }, { showJourney: false }, { name: 'Must not save', isPrivate: true }]) {
     const h = fixture(), original = plain(h.db.profiles);
