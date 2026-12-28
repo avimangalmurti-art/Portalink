@@ -248,6 +248,7 @@ function timelineActionsHarness(presentation, viewerRole = 'visitor', followStat
     if (name.endsWith('/DesktopProfileHeader')) return { DesktopProfileHeader };
     if (name.endsWith('/CatalogueProfileHeader')) return { CatalogueProfileHeader };
     if (name.endsWith('/CatalogueProfileLinks')) return { CatalogueProfileLinks };
+    if (name.endsWith('/useCatalogueHeaderScroll')) return { useCatalogueHeaderScroll: () => ({ prepareViewChange() {}, onScrollToTop() {} }) };
     if (name.endsWith('/useJourneySelection')) return selection;
     if (name.endsWith('/journey')) return journey;
     if (name.endsWith('/CreatorSaveButton')) return { CreatorSaveButton };

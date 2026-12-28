@@ -286,6 +286,7 @@ function profileHarness(search = '', options = {}) {
     if (name.endsWith('/usePresentation')) return { usePresentation: () => options.presentation ?? 'web' };
     if (name.endsWith('/DesktopProfileHeader')) return { DesktopProfileHeader };
     if (name.endsWith('/CatalogueProfileHeader')) return { CatalogueProfileHeader };
+    if (name.endsWith('/useCatalogueHeaderScroll')) return { useCatalogueHeaderScroll: () => ({ prepareViewChange() {}, onScrollToTop() {} }) };
     if (name.endsWith('/CatalogueProfileLinks')) return { CatalogueProfileLinks };
     if (name.endsWith('/CatalogueProjectGrid')) return { CatalogueProjectGrid };
     if (name.endsWith('/useMobileHeaderMaterial')) return { useMobileHeaderMaterial() {} };

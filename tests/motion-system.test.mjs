@@ -14,6 +14,7 @@ test('finite interface motion is capped at 260ms and interface opacity fades at 
   if(token)return tokens[token[1]];
   if(value==='mobile-message-context-appear 130ms ease-out')return 130;
   if(file==='src/components/home/explore-card-overlay.css'&&selector==='[data-explore-hover] .explore-card-overlay'&&value==='opacity 150ms ease')return 150;
+  if(file==='src/components/profile/catalogue-profile-header.css'&&selector.split(',').map(part=>part.trim()).join(',')===['project-fade','banner::before','banner::after','full-name','short-name','location','scroll-links'].map(part=>`[data-catalogue-reduced-motion='true'] .catalogue-profile-${part}`).join(',')&&value==='opacity 80ms linear')return 80;
   assert.fail(`Unrecognized motion duration: ${value}`);
  };
  for(const {file,root} of sheets)root.walkRules(rule=>{
@@ -48,6 +49,7 @@ test('authored durations use shared motion tokens or the established component t
   ['src/components/auth/professional-entry.css',['160ms']],
   ['src/components/messages/mobile-message-actions.css',['130ms']],
   ['src/components/home/explore-card-overlay.css',['150ms']],
+  ['src/components/profile/catalogue-profile-header.css',['80ms']],
   ['src/presentation/mobile/reader-scroll-controls.css',['0s','0s']],
   ['src/presentation/mobile/mobile.css',['0s']],
  ]);

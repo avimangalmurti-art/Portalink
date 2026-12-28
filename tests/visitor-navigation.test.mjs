@@ -860,6 +860,7 @@ function visitorProfileHarness({ presentation = 'web', showJourney = false, appe
     if (name.endsWith('/projectPortals')) return projectPortals;
     if (name.endsWith('/portalHierarchy')) return portalHierarchy;
     if (name.endsWith('/useMobileHeaderMaterial')) return { useMobileHeaderMaterial() {} };
+    if (name.endsWith('/useCatalogueHeaderScroll')) return { useCatalogueHeaderScroll: () => ({ prepareViewChange() {}, onScrollToTop() {} }) };
     if (name.endsWith('/mobileCatalogueScroll')) return {
       repairMobileCatalogueScroll: root => { layoutRepair.push(['repair', root]); return false; },
       observeMobileCatalogueScroll: root => { layoutRepair.push(['observe', root]); return () => layoutRepair.push(['disconnect', root]); },
