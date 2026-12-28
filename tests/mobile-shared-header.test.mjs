@@ -31,6 +31,7 @@ function fixture(options = {}) {
     onHighContrastChange: value => { controls.highContrast = value; calls.push(['contrast', value]); }, onReduceTranslucencyChange: value => { controls.reduceTranslucency = value; calls.push(['translucency', value]); }, ...options.controls };
   const root = { inert: false };
   const { VisitorProfileGrid } = sourceModule('src/visitor/VisitorProfileGrid.tsx', {
+    '../data/typefaces': { getTypefaceStack: id => `stack:${id}` },
     react, 'react-router-dom': { useSearchParams: () => [state.search, update => { state.search = update(state.search); calls.push(['search', state.search.toString()]); }] },
     '../components/ui/StateViews': { LoadingSkeleton: 'loading' }, '../components/ui/DensitySeparator': { DensitySeparator: 'density' },
     '../features/employer/EmployerOverview': { EmployerOverview: 'employer-overview' }, '../features/journey/JourneyToggle': { JourneyToggle: 'journey-toggle' },

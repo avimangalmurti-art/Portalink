@@ -856,6 +856,7 @@ function visitorProfileHarness({ presentation = 'web', showJourney = false, appe
     return React.cloneElement(tree, undefined, renderHeader(tree.props.children));
   }
   const { VisitorProfileGrid } = load('visitor/VisitorProfileGrid.tsx', name => {
+    if (name === '../data/typefaces') return { getTypefaceStack: id => `stack:${id}` };
     if (name.endsWith('/projectPortals')) return projectPortals;
     if (name.endsWith('/portalHierarchy')) return portalHierarchy;
     if (name.endsWith('/useMobileHeaderMaterial')) return { useMobileHeaderMaterial() {} };

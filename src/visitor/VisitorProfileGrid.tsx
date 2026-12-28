@@ -6,6 +6,7 @@ import type { TimelineProjectSource, TimelineReturn } from '../features/journey/
 import { useJourneySelection } from '../features/journey/useJourneySelection';
 import React, { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Profile } from '../types/domain';
+import { getTypefaceStack } from '../data/typefaces';
 import { ProfileAvatar } from '../components/profile/ProfileAvatar';
 import { CatalogueProfileHeader } from '../components/profile/CatalogueProfileHeader';
 import { CatalogueProfileLinks } from '../components/profile/CatalogueProfileLinks';
@@ -101,7 +102,7 @@ export function VisitorProfileGrid({ profile, categoryId, onOpen, onMessage, onB
       priority="viewport" preferCatalogueThumbnail allowPdfFallback={false} allowVideoFallback={true}
       videoCoverAutoplay={active ? 'active' : 'paused'} sharedCoverFallback /> }));
   return <div ref={profilePageRef} hidden={!active} aria-hidden={!active || undefined}
-    style={!active ? { display: 'none' } : undefined} onClickCapture={isMobile && active ? onCaptureOpener : undefined}
+    style={!isMobile ? { '--app-font': getTypefaceStack('default'), ...(!active ? { display: 'none' } : {}) } as React.CSSProperties : !active ? { display: 'none' } : undefined} onClickCapture={isMobile && active ? onCaptureOpener : undefined}
     data-mobile-shared-header={isMobile ? '' : undefined} data-catalogue-profile={!isMobile ? '' : undefined} data-web-launch-ready={!isMobile && active && !isJourney && !portalsView ? 'catalogue' : undefined} data-profile-journey={isJourney ? '' : undefined} data-public-image-catalogue={mobileImageCatalogue ? '' : undefined} data-profile-page="" data-public-portfolio-grid="" className="user-profile-canvas flex min-h-full w-full flex-col text-[var(--text-primary)]">
     {isMobile ? <div data-profile-header="" className="profile-header-region contents">
       <header className="profile-compact-header" data-expanded>

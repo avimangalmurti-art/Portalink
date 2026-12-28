@@ -5,6 +5,7 @@ import { sourceModule } from './helpers/source-module.mjs';
 
 const nodes=tree=>React.isValidElement(tree)?[tree,...React.Children.toArray(tree.props.children).flatMap(nodes)]:[];
 const one=(tree,type)=>nodes(tree).find(node=>node.type===type);
+const typefaces=sourceModule('src/data/typefaces.ts');
 const {CatalogueProjectGrid}=sourceModule('src/components/profile/CatalogueProjectGrid.tsx',{
   react:React,'./JustifiedImageWall':{JustifiedImageWall:'fixed-wall'},
 });
@@ -18,6 +19,7 @@ function fixture({presentation='web',viewerProfileId=null}={}) {
   const density={columns:5,setColumns:value=>calls.push(['density',value]),previewColumns:value=>calls.push(['preview',value])};
   const {VisitorProfileGrid}=sourceModule('src/visitor/VisitorProfileGrid.tsx',{
     react,'react-router-dom':{useSearchParams:()=>[new URLSearchParams(),()=>{}]},
+    '../data/typefaces':typefaces,
     '../components/ui/StateViews':{LoadingSkeleton:'loading'},'../components/ui/DensitySeparator':{DensitySeparator:'legacy-slider'},
     '../features/employer/EmployerOverview':{EmployerOverview:'employer'},'../features/journey/JourneyToggle':{JourneyToggle:'tabs'},
     '../features/journey/useJourneySelection':{useJourneySelection:()=>({view:state.view,select:value=>{state.view=value;}})},
@@ -88,4 +90,22 @@ test('WEB-only shared redesign preserves MOBILE identity, links, density slider 
   assert.equal(one(tree,'legacy-links').props.profileAudio.editable,false);
   assert.equal(tree.props['data-mobile-shared-header'],'');assert.equal(tree.props['data-catalogue-profile'],undefined);
   assert.equal(one(tree,'legacy-wall').props.items[0].content.props.cataloguePreview,false);
+});
+
+test('the WEB catalogue canvas uses the canonical app font while MOBILE and retained visibility stay unchanged',()=>{
+  const h=fixture();
+  const expected=typefaces.getTypefaceStack('default');
+  let tree=h.render();
+  assert.equal(tree.props.style['--app-font'],expected);
+  assert.equal(tree.props.style.display,undefined);
+  h.state.active=false;tree=h.render();
+  assert.equal(tree.props.style['--app-font'],expected);
+  assert.equal(tree.props.style.display,'none');assert.equal(tree.props.hidden,true);assert.equal(tree.ref.current.inert,true);
+  h.state.presentation='mobile';tree=h.render();
+  assert.equal(tree.props.style['--app-font'],undefined);
+  assert.equal(tree.props.style.display,'none');assert.equal(tree.props.hidden,true);assert.equal(tree.ref.current.inert,true);
+  h.state.active=true;tree=h.render();
+  assert.equal(tree.props.style,undefined);assert.equal(tree.props.hidden,false);assert.equal(tree.ref.current.inert,false);
+  h.state.presentation='web';tree=h.render();
+  assert.equal(tree.props.style['--app-font'],expected);
 });

@@ -29,6 +29,7 @@ function fixture(initial = {}) {
     useState: value => [typeof value === 'function' ? value() : value, () => {}],
   };
   const { VisitorProfileGrid } = sourceModule('src/visitor/VisitorProfileGrid.tsx', {
+    '../data/typefaces': { getTypefaceStack: id => `stack:${id}` },
     '../features/projects/projectPortals': sourceModule('src/features/projects/projectPortals.ts'),
     '../features/profile/portalHierarchy': sourceModule('src/features/profile/portalHierarchy.ts'),
     react,
