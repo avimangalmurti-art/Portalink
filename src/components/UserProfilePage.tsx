@@ -48,6 +48,7 @@ import { ResponsiveImage } from './ui/ResponsiveImage';
 import { ProfileAvatar } from './profile/ProfileAvatar';
 import { DesktopProfileHeader } from './profile/DesktopProfileHeader';
 import { CatalogueProfileHeader } from './profile/CatalogueProfileHeader';
+import { useCatalogueHeaderScroll } from './profile/useCatalogueHeaderScroll';
 import { CatalogueProfileLinks } from './profile/CatalogueProfileLinks';
 import { CatalogueProjectGrid } from './profile/CatalogueProjectGrid';
 import { resolveProfileLinks } from '../features/profile/profileLinks';
@@ -463,6 +464,7 @@ export function UserProfilePage({
   const auth = useAuth();
   const journey = useJourneySelection(profile.id, auth.viewerProfileId, false, Boolean(timelineReturn));
   const selectJourneyView = (view: 'portfolio' | 'journey') => {
+    if (webProfileHeader && view !== journey.view) catalogueScroll.prepareViewChange();
     if (view === 'portfolio') onLeaveTimeline?.();
     journey.select(view);
   };
@@ -483,6 +485,7 @@ export function UserProfilePage({
   const activeView: ProfileContentView = isMobile && mobileContent && mobileContentView ? mobileContentView : ((isMobile && requestedView === 'portals') || (!isSharedView && auth.isAuthenticated && (requestedView === 'followers' || requestedView === 'following'))) ? requestedView : 'projects';
   const isJourney = journey.view === 'journey' && activeView === 'projects' && !mobileContent;
   const setActiveView = (view: ProfileContentView) => {
+    if (webProfileHeader && view !== activeView) catalogueScroll.prepareViewChange();
     if (isMobile && onMobileViewChange) {
       onMobileViewChange(view);
       return;
@@ -509,6 +512,11 @@ export function UserProfilePage({
   const projectManagement = useProjectManagement(showsOwnerTools ? profile.id : null);
   const [isReorderingProjects, setIsReorderingProjects] = useState(false);
   const profilePageRef = useRef<HTMLDivElement>(null);
+  const catalogueHeaderRef = useRef<HTMLDivElement>(null);
+  const catalogueContentRef = useRef<HTMLElement>(null);
+  const catalogueScroll = useCatalogueHeaderScroll({ profileRef: profilePageRef, headerRef: catalogueHeaderRef,
+    contentRef: catalogueContentRef, enabled: webProfileHeader && screenActive,
+    scope: `${profile.id}:${auth.user?.id ?? 'guest'}`, viewKey: `${activeView}:${journey.view}` });
   // AppPresentation owns the shared header material in both presentations.
   const mobileWallScroll = useRef({ profileId: profile.id, top: 0 });
   if (mobileWallScroll.current.profileId !== profile.id) mobileWallScroll.current = { profileId: profile.id, top: 0 };
@@ -916,7 +924,7 @@ export function UserProfilePage({
         {canDismissMobileProfile && <button type="button" className="mobile-profile-action-back" aria-label="Back to previous screen" onClick={dismissProfile}><InterfaceIcon icon={ArrowLeftIcon} mirroredInRtl /></button>}
       </div></div>}
       {webProfileHeader ? <CatalogueProfileHeader profile={{ ...profile, name: displayName }} navigation={profileView} bannerSrc={profile.bannerUrl || undefined} bannerPosition={profile.bannerPosition}
-        active={screenActive}
+        active={screenActive} scrollRef={catalogueHeaderRef} onScrollToTop={catalogueScroll.onScrollToTop}
         leadingActions={webVisitorHeader ? desktopProfileActions : undefined} actions={webVisitorHeader ? visitorActions : desktopProfileActions}
         links={<CatalogueProfileLinks links={profileLinks} profileName={displayName} isSharedView={isSharedView} onOpenBio={() => setIsBioOpen(true)} onMessage={onMessage}
           profileAudio={{ profileId: profile.id, accountId: auth.user?.id ?? null, profileAvatar: profile.avatar, editable: showsOwnerTools,
@@ -1040,7 +1048,7 @@ export function UserProfilePage({
          Holding the photographs off the same margin only narrowed the rows and
          left the sides of the page bare. */}
       {!mobileContent && activeView === 'projects' && <EmployerOverview profile={profile} onOpen={project => onOpenProject(project.id,project.categoryId)} />}
-      <main id="profile-content" data-profile-empty-work={imageryCells.length === 0 && !showsOwnerTools && !isSharedView ? '' : undefined} data-mobile-project-selected={isMobileProject ? '' : undefined} className={isWebWorkspace ? 'contents' : nestedMobileContent || isMobileWall ? "mobile-profile-workspace-content" : webProfileHeader ? "catalogue-profile-content w-full flex-1 pb-8" : "w-full flex-1 px-2 pb-8 pt-1"} aria-label={`${displayName} ${activeView}`}>
+      <main ref={catalogueContentRef} id="profile-content" data-profile-empty-work={imageryCells.length === 0 && !showsOwnerTools && !isSharedView ? '' : undefined} data-mobile-project-selected={isMobileProject ? '' : undefined} className={isWebWorkspace ? 'contents' : nestedMobileContent || isMobileWall ? "mobile-profile-workspace-content" : webProfileHeader ? "catalogue-profile-content w-full flex-1 pb-8" : "w-full flex-1 px-2 pb-8 pt-1"} aria-label={`${displayName} ${activeView}`}>
         {isJourney ? <Suspense fallback={<LoadingSkeleton kind="journey" label="Opening Timeline…"/>}><JourneyView active={screenActive} toolbarHost={isMobile?timelineToolbarHost:null} profile={profile} owner={showsOwnerTools} timelineReturn={journey.restoring ? timelineReturn : undefined} onOpen={(project, categoryId, timelineSource) => onOpenProject(project.id, categoryId ?? project.categoryId, { fromTimeline: true, timelineSource })} onEdit={showsOwnerTools ? project => projectManagement.editor.open(project.id, isMobile ? undefined : 'journey') : undefined} onEditDescription={showsOwnerTools ? project => projectManagement.editor.open(project.id, 'description') : undefined} onDelete={showsOwnerTools ? project => projectManagement.deletion.request(project.id) : undefined} onAdd={showsOwnerTools ? onAddJourneyProject ?? (() => onPublishProject?.()) : undefined} onPair={showsOwnerTools ? () => setPairSelection('') : undefined} onEditPair={showsOwnerTools && isMobile ? pair => setPairEdit({ profileId: profile.id, pair }) : undefined} /></Suspense> : isMobileWall || nestedMobileContent ? <>
           {isMobile && <div className="mobile-profile-wall scrollbar-overlay" hidden={!isMobileWall} style={!isMobileWall ? { display: 'none' } : undefined} aria-hidden={!isMobileWall || mobilePortalOverlay ? true : undefined} onScroll={event => {
             mobileWallScroll.current.top = event.currentTarget.scrollTop;

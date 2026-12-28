@@ -43,6 +43,7 @@ function fixture(options = {}) {
     '../components/ui/AppearanceSwitch': { AppearanceSwitch: 'appearance-switch' }, '../components/profile/PlatformGrid': { PlatformGrid: 'links' },
     '../components/profile/JustifiedImageWall': { JustifiedImageWall: 'wall' }, '../components/profile/ProjectPreviewCard': { ProjectPreviewCard: 'project-card' },
     '../utils/projectPresentation': { getProjectAspectRatio: () => 1 }, '../features/profile/profileLinks': { resolveProfileLinks: links => links },
+    '../components/profile/useCatalogueHeaderScroll': { useCatalogueHeaderScroll: () => ({ prepareViewChange() {}, onScrollToTop() {} }) },
     '../features/profile/useProjectGridDensity': { useProjectGridDensity: (...args) => { densityCalls.push(args); return density; } },
     '../app/routes': { buildPath: (_kind, params) => `/share/${params.profileId}` }, '../contexts/AuthContext': { useAuth: () => ({ viewerProfileId: state.viewerProfileId, user: null, isInitializing: false }) },
     '../presentation/usePresentation': { usePresentation: () => state.presentation },

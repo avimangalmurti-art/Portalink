@@ -72,6 +72,7 @@ function fixture(options = {}) {
     '../features/profile/useProfileVisibility': { useProfileVisibility: () => ({ isPrivate: profile.isPrivate }) },
     '../features/follows/useFollowRequests': { useFollowRequests: () => ({ count: 0, requests: [] }) },
     '../features/follows/useProfileConnections': { useProfileConnections: () => ({ items: [], counts: options.connectionCounts ?? { followers: 1, following: 1 }, loading: false, error: null, nextOffset: null }) },
+    './profile/useCatalogueHeaderScroll': { useCatalogueHeaderScroll: () => ({ prepareViewChange() {}, onScrollToTop() {} }) },
     '../features/profile/useProjectGridDensity': { useProjectGridDensity: () => density },
     './profile/CatalogueProfileHeader': { CatalogueProfileHeader },
     './profile/CatalogueProfileLinks': { CatalogueProfileLinks },

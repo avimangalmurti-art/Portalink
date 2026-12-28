@@ -13,7 +13,7 @@ const {CatalogueProjectGrid}=sourceModule('src/components/profile/CatalogueProje
 function fixture({presentation='web',viewerProfileId=null}={}) {
   const state={presentation,viewerProfileId,view:'portfolio',active:true};
   const profile={id:'creator',name:'Saved Creator',location:'Saved City',avatar:'/saved-avatar.webp',headline:'Saved description',projectGridColumns:5,categories:[{id:'portal',label:'Work'}],links:[{action:'bio',label:'Bio'}],socialLinks:{},projects:[{id:'project',categoryId:'portal',title:'Saved project',publishedAt:'2026-09-01T00:00:00Z'}]};
-  const calls=[],slots=[],effects=[];
+  const calls=[],slots=[],effects=[],scrollCalls=[];
   let cursor=0;
   const react={...React,useState(initial){const i=cursor++;if(!(i in slots))slots[i]=typeof initial==='function'?initial():initial;return[slots[i],value=>{slots[i]=typeof value==='function'?value(slots[i]):value;}];},useRef(initial){const i=cursor++;return slots[i]??={current:initial};},useMemo:create=>create(),useEffect(){},useLayoutEffect(effect){effects.push(effect);}};
   const density={columns:5,setColumns:value=>calls.push(['density',value]),previewColumns:value=>calls.push(['preview',value])};
@@ -28,6 +28,7 @@ function fixture({presentation='web',viewerProfileId=null}={}) {
     '../components/profile/CatalogueProjectGrid':{CatalogueProjectGrid:'catalogue-grid'},
     '../components/profile/PlatformGrid':{PlatformGrid:'legacy-links'},'../components/profile/JustifiedImageWall':{JustifiedImageWall:'legacy-wall'},
     '../components/profile/ProjectPreviewCard':{ProjectPreviewCard:'card'},'../utils/projectPresentation':{getProjectAspectRatio:()=>1},
+    '../components/profile/useCatalogueHeaderScroll': { useCatalogueHeaderScroll: options => {scrollCalls.push(options);return { prepareViewChange:()=>calls.push(['prepare-view']), onScrollToTop:()=>calls.push(['scroll-top']) };} },
     '../features/profile/profileLinks':{resolveProfileLinks:links=>links},'../features/profile/useProjectGridDensity':{useProjectGridDensity:(received,canSave,scope)=>{assert.equal(received,profile);assert.equal(canSave,false);assert.equal(scope,'public-catalogue');return density;}},
     '../app/routes':{buildPath:(_kind,params)=>'/share/'+params.profileId},'../contexts/AuthContext':{useAuth:()=>({viewerProfileId:state.viewerProfileId,user:null,isInitializing:false})},
     '../presentation/usePresentation':{usePresentation:()=>state.presentation},'../components/profile/mobileCatalogueScroll':{repairMobileCatalogueScroll:()=>false,observeMobileCatalogueScroll:()=>()=>{}},
@@ -35,7 +36,7 @@ function fixture({presentation='web',viewerProfileId=null}={}) {
     '../features/projects/projectPortals':sourceModule('src/features/projects/projectPortals.ts'),'./MobileCatalogueAppearance':{MobileCatalogueAppearance:'mobile-appearance'},'./mobile/shared-catalogue-header.css':{},
   });
   const appearance={theme:'dark',highContrast:true,reduceTranslucency:false,onThemeChange(){},onHighContrastChange(){},onReduceTranslucencyChange(){}};
-  return{state,profile,calls,appearance,render(extra={}){cursor=0;effects.length=0;const tree=VisitorProfileGrid({profile,categoryId:null,active:state.active,appearanceControls:appearance,onMessage:()=>calls.push(['message']),onOpen:(...args)=>calls.push(['open',...args]),...extra});tree.ref.current={inert:false};effects.forEach(effect=>effect());return tree;}};
+  return{state,profile,calls,appearance,scrollCalls,render(extra={}){cursor=0;effects.length=0;const tree=VisitorProfileGrid({profile,categoryId:null,active:state.active,appearanceControls:appearance,onMessage:()=>calls.push(['message']),onOpen:(...args)=>calls.push(['open',...args]),...extra});tree.ref.current={inert:false};effects.forEach(effect=>effect());return tree;}};
 }
 
 test('shared WEB uses one saved-profile header and a view-only fixed five-column grid with no zoom controls',()=>{
@@ -108,4 +109,18 @@ test('the WEB catalogue canvas uses the canonical app font while MOBILE and reta
   assert.equal(tree.props.style,undefined);assert.equal(tree.props.hidden,false);assert.equal(tree.ref.current.inert,false);
   h.state.presentation='web';tree=h.render();
   assert.equal(tree.props.style['--app-font'],expected);
+});
+
+test('public scroll header shares only the live WEB controller and preserves MOBILE/inactive readers',()=>{
+  for(const presentation of ['web','mobile']) for(const active of [true,false]){
+    const h=fixture({presentation});h.state.active=active;
+    const tree=h.render(),controller=h.scrollCalls.at(-1);
+    assert.equal(controller.enabled,presentation==='web'&&active);
+    if(presentation==='web'){
+      const header=one(tree,'catalogue-header');
+      assert.equal(header.props.scrollRef,controller.headerRef);
+      header.props.onScrollToTop();assert.deepEqual(h.calls.at(-1),['scroll-top']);
+      header.props.navigation.props.onChange('journey');assert.ok(h.calls.some(call=>call[0]==='prepare-view'));
+    }
+  }
 });

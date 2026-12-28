@@ -9,6 +9,7 @@ import type { Profile } from '../types/domain';
 import { getTypefaceStack } from '../data/typefaces';
 import { ProfileAvatar } from '../components/profile/ProfileAvatar';
 import { CatalogueProfileHeader } from '../components/profile/CatalogueProfileHeader';
+import { useCatalogueHeaderScroll } from '../components/profile/useCatalogueHeaderScroll';
 import { CatalogueProfileLinks } from '../components/profile/CatalogueProfileLinks';
 import { CatalogueProjectGrid } from '../components/profile/CatalogueProjectGrid';
 import { PlatformGrid } from '../components/profile/PlatformGrid';
@@ -64,6 +65,11 @@ export function VisitorProfileGrid({ profile, categoryId, onOpen, onMessage, onB
   const openPortals = isMobile ? onOpenPortals : undefined;
   const isJourney = showTimeline && journey.view === 'journey' && !categoryId && !portalsView;
   const profilePageRef = useRef<HTMLDivElement>(null);
+  const catalogueHeaderRef = useRef<HTMLDivElement>(null);
+  const catalogueContentRef = useRef<HTMLDivElement>(null);
+  const catalogueScroll = useCatalogueHeaderScroll({ profileRef: profilePageRef, headerRef: catalogueHeaderRef,
+    contentRef: catalogueContentRef, enabled: !isMobile && active,
+    scope: `${profile.id}:${auth.user?.id ?? 'guest'}`, viewKey: `${categoryId ?? 'profile'}:${journey.view}:${portalsView}` });
   const imageCataloguePresentation = !isJourney && !portalsView;
   const mobileImageCatalogue = isMobile && imageCataloguePresentation;
   // React 18 does not forward the boolean inert attribute; use the DOM property.
@@ -90,6 +96,7 @@ export function VisitorProfileGrid({ profile, categoryId, onOpen, onMessage, onB
     }} /></div>;
   const desktopNavigation = !isMobile && <JourneyToggle view={isJourney ? 'journey' : 'portfolio'} showTimeline={showTimeline}
     onChange={view => {
+      if (view !== journey.view || categoryId || requestedPortalsView) catalogueScroll.prepareViewChange();
       if (view === 'portfolio') onLeaveTimeline?.();
       journey.select(view);
       if (categoryId) onBack?.();
@@ -131,14 +138,14 @@ export function VisitorProfileGrid({ profile, categoryId, onOpen, onMessage, onB
       {isMobile && isJourney && <div className="timeline-header-controls" ref={setTimelineToolbarHost} />}
       {mobileImageCatalogue && <DensitySeparator columns={density.columns} onChange={density.setColumns} onPreview={density.previewColumns} label="Projects per row" />}
       </MobileProfileHeaderDetails>
-    </div> : <CatalogueProfileHeader profile={profile} navigation={desktopNavigation} active={active}
+    </div> : <CatalogueProfileHeader profile={profile} navigation={desktopNavigation} active={active} scrollRef={catalogueHeaderRef} onScrollToTop={catalogueScroll.onScrollToTop}
       bannerSrc={profile.bannerUrl || undefined} bannerPosition={profile.bannerPosition} highContrast={appearanceControls?.highContrast}
       links={<CatalogueProfileLinks links={links} profileName={profile.name} isSharedView onOpenBio={() => setBioOpen(true)}
         onMessage={onMessage} profileAudio={{ profileId: profile.id, accountId: auth.user?.id ?? null, profileAvatar: profile.avatar,
           editable: false, active: active && !auth.isInitializing && !categoryId && !portalsView }} />} />}
     {active && bioOpen && <Suspense fallback={null}><ProfileBioSheet profileId={profile.id} bio={profile.headline} canEdit={false} showDesktopTitle onClose={() => { setBioOpen(false); onBioLandingHandled?.(); }} /></Suspense>}
     {!categoryId && !portalsView && <EmployerOverview profile={profile} onOpen={project => onOpen(project.categoryId,project.id)} />}
-    <div id="profile-content" className={`min-w-0 w-full pb-4 ${contentGutter}`}>
+    <div ref={catalogueContentRef} id="profile-content" className={`min-w-0 w-full pb-4 ${contentGutter}`}>
       {category && <header className="side-panel-control-row my-3"><button type="button" onClick={onBack} data-ui-control="button" data-control-size="md" data-control-variant="secondary">Back to profile</button><h2 className="min-w-0 truncate px-2 font-semibold">{category.label}</h2></header>}
       {isJourney ? <Suspense fallback={<LoadingSkeleton kind="journey" label="Opening Timeline…"/>}>
         <JourneyView active={active} toolbarHost={isMobile ? timelineToolbarHost : null} profile={profile} owner={false} showPopular={false} timelineReturn={journey.restoring ? timelineReturn : undefined} onOpen={(project, portalId, timelineSource) => onOpen(portalId ?? project.categoryId, project.id, timelineSource)} />

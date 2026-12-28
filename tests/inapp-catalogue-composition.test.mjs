@@ -15,7 +15,7 @@ const { CatalogueProjectGrid } = sourceModule('src/components/profile/CatalogueP
 // are inert. DOM geometry and the common component's gestures have separate QA.
 function fixture(options = {}) {
   const state = { presentation: 'web', role: 'owner', active: true, view: 'portfolio', search: new URLSearchParams(), ...options };
-  const slots = [], calls = [], densityCalls = [], zoomCalls = [];
+  const slots = [], calls = [], densityCalls = [], zoomCalls = [], scrollCalls = [];
   let cursor = 0;
   const react = { ...React,
     useState(initial) { const i = cursor++; if (!(i in slots)) slots[i] = typeof initial === 'function' ? initial() : initial; return [slots[i], value => { slots[i] = typeof value === 'function' ? value(slots[i]) : value; }]; },
@@ -49,6 +49,7 @@ function fixture(options = {}) {
     if (name.endsWith('/useProjectManagement')) return { useProjectManagement: () => ({ editor: { projectId: null } }) };
     if (name.endsWith('/useProfileProjectOrder')) return { useProfileProjectOrder: () => projectOrder };
     if (name.endsWith('/useProjectGridDensity')) return { useProjectGridDensity: (...args) => { densityCalls.push(args); return density; } };
+    if (name.endsWith('/useCatalogueHeaderScroll')) return { useCatalogueHeaderScroll: options => { scrollCalls.push(options); return { prepareViewChange:() => calls.push(['prepare-view']), onScrollToTop:() => calls.push(['scroll-top']) }; } };
     if (name.endsWith('/useCatalogueZoom')) return { useCatalogueZoom: options => { zoomCalls.push(options); return { columns: options.columns, choose: options.onCommit }; } };
     if (name.endsWith('/profileLinks')) return { resolveProfileLinks: () => [{ action: 'bio', label: 'Bio', href: '' }, { action: 'collaboration', label: 'Audio', href: '' }] };
     if (name.endsWith('/projectPresentation')) return { getProjectAspectRatio: () => 1 };
@@ -63,7 +64,7 @@ function fixture(options = {}) {
     return placeholder;
   } });
   const { UserProfilePage } = sourceModule('src/components/UserProfilePage.tsx', imports, { window: { location: { origin: 'https://portalinknetworks.com' } } });
-  return { state, profile, calls, density, densityCalls, zoomCalls, projectOrder,
+  return { state, profile, calls, density, densityCalls, zoomCalls, scrollCalls, projectOrder,
     action(id) { return [...currentActions.primary, ...currentActions.groups.flat()].find(action => action.id === id); },
     render(extra = {}) { cursor = 0; return UserProfilePage({ profile, viewerRole: state.role, isSharedView: state.shared,
       mobileContent: state.mobileContent, mobilePortalsView: React.createElement('portals'), onBack: () => calls.push(['back']),
@@ -166,5 +167,20 @@ test('WEB-only redesign preserves MOBILE and legacy/nested reader composition an
     assert.equal(one(tree, 'CatalogueProjectGrid'), undefined);
     assert.equal(h.densityCalls.at(-1).length, 3);
     assert.equal(h.zoomCalls.length, 0);
+  }
+});
+
+test('shared scroll controller is active only for the live WEB profile and receives its single header ref', () => {
+  for (const options of [{}, {role:'visitor'}, {active:false}, {presentation:'mobile'}, {shared:true}, {mobileContent:React.createElement('reader')}]) {
+    const h = fixture(options), tree = h.render();
+    const controller = h.scrollCalls.at(-1), header = one(tree, 'CatalogueProfileHeader');
+    const enabled = options.active !== false && options.presentation !== 'mobile' && !options.shared && !options.mobileContent;
+    assert.equal(controller.enabled, enabled);
+    if (enabled) {
+      assert.equal(header.props.scrollRef, controller.headerRef);
+      header.props.onScrollToTop(); assert.deepEqual(h.calls.at(-1), ['scroll-top']);
+      header.props.navigation.props.onChange('journey');
+      assert.ok(h.calls.some(call => call[0] === 'prepare-view'));
+    }
   }
 });

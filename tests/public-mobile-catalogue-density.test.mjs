@@ -52,6 +52,7 @@ function fixture(initial = {}) {
     '../components/profile/ProjectPreviewCard': { ProjectPreviewCard: 'project-card' },
     '../utils/projectPresentation': { getProjectAspectRatio: () => 1 },
     '../features/profile/profileLinks': { resolveProfileLinks: links => links },
+    '../components/profile/useCatalogueHeaderScroll': { useCatalogueHeaderScroll: () => ({ prepareViewChange() {}, onScrollToTop() {} }) },
     '../features/profile/useProjectGridDensity': { useProjectGridDensity: (...args) => { calls.push(args); return { columns, ...density }; } },
     '../app/routes': { buildPath: (_kind, params) => `/share/${params.profileId}` },
     '../contexts/AuthContext': { useAuth: () => ({ viewerProfileId: state.viewerProfileId ?? null }) },
