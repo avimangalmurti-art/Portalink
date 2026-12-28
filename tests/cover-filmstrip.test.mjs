@@ -13,6 +13,7 @@ function execute(source, globals = {}) {
 }
 const geometry = execute(read('utils/imageCrop.ts'));
 const assetTypes = execute(read('features/publishing/assetTypes.ts'));
+const cardSummary = execute(read('domain/projects/cardSummary.ts'));
 function callbacks(path, names) {
   const file = ts.createSourceFile(path, read(path), ts.ScriptTarget.Latest, true);
   const found = {};
@@ -131,7 +132,7 @@ test('creation accepts optional blank descriptions and unrestricted prose', () =
     let errors;
     const { validate } = execute(callbacks('features/publishing/usePublishProject.ts', ['validate']), {
       firstProject: false, metadata: { title: 'Project', summary }, validateTitle: validators.validateTitle,
-      FIELD_ORDER: ['title', 'summary'], setFieldErrors: (next) => { errors = next; }, setInvalidField() {},
+      ...cardSummary, FIELD_ORDER: ['title', 'cardSummary', 'summary'], setFieldErrors: (next) => { errors = next; }, setInvalidField() {},
     });
     assert.equal(validate(), true);
     assert.equal(errors.summary, null);

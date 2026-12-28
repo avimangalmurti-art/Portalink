@@ -1387,18 +1387,29 @@ test('desktop invites wait for audience selection then keep Hello World mounted 
 });
 
 
-test('a signed-in desktop invite keeps Home retry behind the clip until playback completes', () => {
+test('a signed-in desktop invite exposes Home Retry while its readiness-controlled opening is pending', () => {
   const h = sharedBootstrap({ path: '/', search: '?welcome=1', presentation: 'web', authenticated: true, homeReady: false });
   h.auth.isInitializing = false;
-  const splash = h.render();
-  assert.equal(h.render().key, splash.key);
+  const opening = h.render();
+  assert.equal(opening.type, 'desktop-splash');
+  assert.equal(opening.props.loading, true);
+  assert.equal(opening.props.landing, undefined, 'A signed-in invite does not choose the account-entry family');
+  assert.equal(h.render().key, opening.key);
   h.timer();
-  assert.equal(h.render().key, splash.key);
-  assert.equal(h.homeError, false);
-
-  splash.props.onComplete();
-  assert.equal(h.render(), null);
+  assert.equal(h.render(), null, 'An unresolved workspace cannot leave its spinning opening over Retry');
   assert.equal(h.homeError.props.children.type, 'home-error');
+  h.homeError.props.children.props.onRetry();
+  const retry = h.render();
+  assert.equal(retry.type, 'desktop-splash');
+  assert.equal(retry.props.introCompleted, false, 'The timed-out attempt did not complete a throw');
+  assert.equal(retry.props.loading, true);
+  assert.equal(retry.props.landing, undefined);
+  assert.equal(h.requested.length, 0, 'Retry cannot introduce account choices or an authentication destination');
+  h.app.props.onHomeStartupReady(true); h.app.props.onHomeStartupShellReady(true);
+  assert.equal(h.render().props.loading, false);
+  retry.props.onComplete();
+  assert.equal(h.render(), null);
+  assert.equal(h.homeError, false);
 });
 
 test('MOBILE selects a single Hello World opening before About for ordinary and invited guests', () => {
@@ -1607,16 +1618,31 @@ test('ready Home cannot truncate either platform opening and enters when its int
   }
 });
 test('WEB Home timeout retains Retry and rejects stale account or startup-attempt completions', () => {
- const h=sharedBootstrap({path:'/',search:'',authenticated:true,presentation:'web',homeReady:false});h.auth.isInitializing=false;
- h.render(); h.render();
- const old=h.app.props;
- h.timer();const opening=h.render();assert.equal(opening.type,'desktop-splash');assert.equal(h.homeError,false);
- opening.props.onComplete();assert.equal(h.render(),null);assert.equal(h.homeError.props.children.type,'home-error');
- h.homeError.props.children.props.onRetry();assert.equal(h.render().props.loading,true);assert.equal(h.render().type,'desktop-splash');assert.equal(h.render().props.introCompleted,true,'Retry holds the completed desktop scene without replay');assert.equal(h.app.props.homeStartupAttempt,1);
- old.onHomeStartupReady(true);old.onHomeStartupShellReady(true);assert.equal(h.render().props.loading,true);
- const retry=h.app.props;h.auth.user={id:'different'};h.auth.session={user:h.auth.user};h.render();
- retry.onHomeStartupReady(true);retry.onHomeStartupShellReady(true);assert.equal(h.render().props.loading,true);
- h.app.props.onHomeStartupReady(true);h.app.props.onHomeStartupShellReady(true);h.render();assert.equal(h.render(),null);
+  const h = sharedBootstrap({ path: '/', search: '', authenticated: true, presentation: 'web', homeReady: false });
+  h.auth.isInitializing = false;
+  const opening = h.render();
+  assert.equal(opening.type, 'desktop-splash'); assert.equal(opening.props.introCompleted, false);
+  const old = h.app.props;
+  h.timer();
+  assert.equal(h.render(), null, 'Retry owns the timed-out pending opening');
+  assert.equal(h.homeError.props.children.type, 'home-error');
+  h.homeError.props.children.props.onRetry();
+  let retry = h.render();
+  assert.equal(retry.type, 'desktop-splash'); assert.equal(retry.props.loading, true);
+  assert.equal(retry.props.introCompleted, false, 'Retry retains an unfinished opening until real readiness releases it');
+  assert.equal(h.app.props.homeStartupAttempt, 1);
+  old.onHomeStartupReady(true); old.onHomeStartupShellReady(true);
+  assert.equal(h.render().props.loading, true, 'The previous attempt cannot release this opening');
+  const previousAccount = h.app.props;
+  h.auth.user = { id: 'different' }; h.auth.session = { user: h.auth.user }; h.render();
+  previousAccount.onHomeStartupReady(true); previousAccount.onHomeStartupShellReady(true);
+  assert.equal(h.render().props.loading, true, 'A previous account cannot manufacture current Home readiness');
+  h.app.props.onHomeStartupReady(true); h.app.props.onHomeStartupShellReady(true);
+  retry = h.render();
+  assert.equal(retry.props.loading, false); assert.equal(retry.props.introCompleted, false);
+  assert.equal(h.homeError, false);
+  retry.props.onComplete();
+  assert.equal(h.render(), null);
 });
 
 test('successful WEB welcome authentication retains the Home readiness handoff without reopening entry actions', () => {

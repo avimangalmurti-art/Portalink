@@ -7,7 +7,7 @@ import { mergeProjectDesign, saveProjectCreationDetails, saveProjectJourneyDetai
 import { applyProjectPresentation, readPresentationPlan, readProjectPresentation, validateProjectPresentation } from '../../features/publishing/projectPresentation';
 import { hydrateProjects, throwProfileError, supabaseProfileReadService } from './contentReaders';
 import type { ProfileRow, CategoryRow, ProjectRow, AttachmentRow } from './contentReaders';
-import { supabaseProjectReadService } from './projectReaders';
+import { loadRequestedProjectPreviewViews, supabaseProjectReadService } from './projectReaders';
 import { supabaseProjectPortalService } from './projectPortalFeatures';
 import { hasSubPortals, isMissingCreateSubPortal, isPortalParentDeleteError } from './portalHierarchy';
 import { withProjectLocation } from '../../features/publishing/projectLocation';
@@ -59,6 +59,9 @@ import { refreshProjectCoverThumbnail, removePrivateCoverThumbnails, removeProfi
 import { validateHandle } from '../../features/profile/validation';
 import { createProfileHandle } from '../../utils/profileHandle';
 import { normalizePublicAppearance } from '../../utils/publicAppearance';
+import { validateCardSummary } from '../../domain/projects/cardSummary';
+import { validateBannerFile } from '../../features/profile/bannerValidation';
+import type { PreparedBanner } from '../../types/profile';
 import { MAX_PROJECT_GRID_COLUMNS, MIN_PROJECT_GRID_COLUMNS, normalizeProjectGridColumns } from '../../utils/projectGridDensity';
 
 export { PROJECT_MEDIA_BUCKET } from './contentReaders';
@@ -71,6 +74,7 @@ type DraftRow = {
   category_id: string;
   title: string;
   summary: string;
+  card_summary?: string;
   created_at: string;
   updated_at?: string;
 };
@@ -98,6 +102,31 @@ async function uploadAvatar(accountId: string, input: CreateProfileInput['avatar
     upsert: Boolean(stableKey),
   });
   if (error) throw new ProfileServiceError('network', `Your avatar could not be uploaded: ${error.message}`);
+  return bucket.getPublicUrl(path).data.publicUrl;
+}
+
+function assertPreparedBanner(input: PreparedBanner): void {
+  const file = input?.file;
+  if (!file || typeof file.arrayBuffer !== 'function') {
+    throw new ProfileServiceError('invalid_input', 'Choose an image for your banner.');
+  }
+  const rejection = validateBannerFile(file);
+  if (rejection) throw new ProfileServiceError('invalid_input', rejection);
+  if (input.sizeBytes !== file.size || typeof input.fileName !== 'string' || !input.fileName
+    || !Number.isSafeInteger(input.widthPixels) || input.widthPixels <= 0
+    || !Number.isSafeInteger(input.heightPixels) || input.heightPixels <= 0) {
+    throw new ProfileServiceError('invalid_input', 'Choose a readable image for your banner.');
+  }
+}
+
+async function uploadBanner(accountId: string, input: PreparedBanner): Promise<string> {
+  const extension = ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' } as Record<string, string>)[input.file.type];
+  const path = `${accountId}/${crypto.randomUUID()}-banner.${extension}`;
+  const bucket = requireSupabase().storage.from(AVATAR_BUCKET);
+  const { error } = await bucket.upload(path, input.file, { contentType: input.file.type, upsert: false });
+  if (error) throw new ProfileServiceError('network', 'Your banner could not be uploaded. Try saving again.');
+  // Keep immutable revisions, including after an ambiguous save/read response.
+  // Deleting here could remove an image another tab or a committed save references.
   return bucket.getPublicUrl(path).data.publicUrl;
 }
 
@@ -138,7 +167,8 @@ export const supabaseProfileService: ProfileService = {
           headline: input.headline?.trim() ?? '',
           location: input.location?.trim() ?? '',
           avatar_url: avatarUrl,
-          is_private: input.isPrivate === true,
+          is_private: false,
+          show_journey: true,
           ...(input.publicAppearance ? { public_appearance: normalizePublicAppearance(input.publicAppearance) } : {}),
         })
         .select('id')
@@ -164,7 +194,24 @@ export const supabaseProfileService: ProfileService = {
   async updateProfile(profileId, input) {
     const { data: authData } = await requireSupabase().auth.getSession();
     if (!authData.session?.user) throw new ProfileServiceError('permission_denied', 'Sign in before changing your profile.');
-    if (input.isPrivate === true) await removeProfilePublicCovers(profileId);
+    if (input.isPrivate === true || input.showJourney === false) {
+      throw new ProfileServiceError('invalid_input', 'Accounts and Timelines are public.');
+    }
+    if (input.banner !== undefined) {
+      if (input.banner !== null) assertPreparedBanner(input.banner);
+      // Resolve ownership and rollout readiness before any storage write.
+      const { data: owner, error } = await requireSupabase().from('profiles')
+        .select('id,account_id,banner_url').eq('id', profileId).eq('account_id', authData.session.user.id).single();
+      if (error && ['42703', 'PGRST204'].includes(error.code) && /banner_url/.test(error.message)) {
+        throw new ProfileServiceError('invalid_input', 'Banner uploading is not enabled yet. Your changes have not been saved.');
+      }
+      if (error && error.code !== 'PGRST116') {
+        throwProfileError(error, 'Your banner settings could not be loaded. Try again.');
+      }
+      if (error || !owner || owner.id !== profileId || owner.account_id !== authData.session.user.id) {
+        throw new ProfileServiceError('permission_denied', 'You can only change the banner on your own profile.');
+      }
+    }
     const update: Record<string, unknown> = {};
     if (input.name !== undefined) update.name = input.name.trim();
     if (input.headline !== undefined) update.headline = input.headline.trim();
@@ -207,8 +254,14 @@ export const supabaseProfileService: ProfileService = {
       update.public_appearance = appearance;
     }
     if (input.avatar) update.avatar_url = await uploadAvatar(authData.session.user.id, input.avatar);
+    if (input.banner !== undefined) {
+      update.banner_url = input.banner === null ? null : await uploadBanner(authData.session.user.id, input.banner);
+    }
     if (Object.keys(update).length === 0) return this.getProfile(profileId);
     const { error } = await requireSupabase().from('profiles').update(update).eq('id', profileId).eq('account_id', authData.session.user.id).select('id').single();
+    if (error && ['42703', 'PGRST204'].includes(error.code) && /banner_url/.test(error.message)) {
+      throw new ProfileServiceError('invalid_input', 'Banner uploading is not enabled yet. Your changes have not been saved.');
+    }
     if (error && ['42703','PGRST204'].includes(error.code) && /portfolio_headline|school|availability|contact_email|allow_pdf_download|start_here_project_id/.test(error.message)) throw new Error('These catalogue settings are not enabled yet. Your changes have not been saved.');
     if (error && ['42703', 'PGRST204'].includes(error.code) && /show_journey|then_now/.test(error.message)) throw new Error('Timeline sharing and pairs are not enabled yet. Your changes have not been saved.');
     if (error?.code === '23514' && error.message === 'Choose exactly two projects for Then/Now.'
@@ -381,7 +434,7 @@ function draftFromRow(row: DraftRow): ProjectDraft {
     id: row.id,
     profileId: row.profile_id,
     categoryId: row.category_id,
-    metadata: { title: row.title, summary: row.summary },
+    metadata: { title: row.title, summary: row.summary, ...(typeof row.card_summary === 'string' ? { cardSummary: row.card_summary } : {}) },
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -559,12 +612,21 @@ export const supabaseProjectService: ProjectService = {
   },
 
   async updateDraft(draftId, metadata) {
-    const { data, error } = await requireSupabase()
+    const cardError = validateCardSummary(metadata.cardSummary);
+    if (cardError) throw new PublishServiceError('invalid_metadata', cardError);
+    const patch = { title: metadata.title.trim(), summary: metadata.summary.trim(),
+      ...(metadata.cardSummary !== undefined ? { card_summary: metadata.cardSummary.trim() } : {}) };
+    const save = (values: typeof patch) => requireSupabase()
       .from('project_drafts')
-      .update({ title: metadata.title.trim(), summary: metadata.summary.trim() })
+      .update(values)
       .eq('id', draftId)
       .select('*')
       .single();
+    let { data, error } = await save(patch);
+    if (error && ['42703', 'PGRST204'].includes(error.code) && error.message.includes('card_summary')) {
+      if (metadata.cardSummary?.trim()) throw new PublishServiceError('network', 'Card summaries are not available yet. Your draft is still here.');
+      ({ data, error } = await save({ title: patch.title, summary: patch.summary }));
+    }
     if (error) throw new PublishServiceError(error.code === 'PGRST116' ? 'draft_not_found' : 'network', error.message);
     return draftFromRow(data as unknown as DraftRow);
   },
@@ -588,6 +650,8 @@ export const supabaseProjectService: ProjectService = {
     if (!input.metadata.title.trim()) {
       throw new PublishServiceError('invalid_metadata', 'A project title is required.');
     }
+    const cardError = validateCardSummary(input.metadata.cardSummary);
+    if (cardError) throw new PublishServiceError('invalid_metadata', cardError);
     if (!input.attachments?.length || input.media?.length) {
       throw new PublishServiceError('invalid_media', 'Upload at least one file before publishing.');
     }
@@ -602,7 +666,9 @@ export const supabaseProjectService: ProjectService = {
     const categoryResult = await requireSupabase().from('portfolio_categories').select('label').eq('id', input.categoryId).eq('profile_id', input.profileId).single();
     if (categoryResult.error) throw new PublishServiceError('category_not_found', 'That catalogue category could not be found.');
     const relevance = withProjectLocation(input.relevance ?? projectRelevanceForPersistence(input.metadata, String((categoryResult.data as { label?: string }).label ?? '')), input.location);
-    const extended = await requireSupabase().rpc('publish_project_citation_fields', {
+    const hasCardSummary = Boolean(input.metadata.cardSummary?.trim());
+    const extended = await requireSupabase().rpc(hasCardSummary ? 'publish_project_card_fields' : 'publish_project_citation_fields', {
+      ...(hasCardSummary ? { p_card_summary: input.metadata.cardSummary?.trim() } : {}),
       p_made_on: input.metadata.madeOn || null,
       p_access_level: input.metadata.accessLevel ?? 'public',
       p_draft_id: input.draftId,
@@ -620,7 +686,7 @@ export const supabaseProjectService: ProjectService = {
     // the existing RPC and derive the same metadata when the project is read.
     const needsLegacyRpc = extended.error && (extended.error.code === 'PGRST202' || extended.error.message.includes('function'));
     if (needsLegacyRpc) {
-      throw new PublishServiceError('network', 'Your project access and date could not be saved. Your draft is still here. Please try again after the database update.');
+      throw new PublishServiceError('network', hasCardSummary ? 'Card summaries are not available yet. Your draft is still here. Please try again after the database update.' : 'Your project access and date could not be saved. Your draft is still here. Please try again after the database update.');
     }
     const result = needsLegacyRpc
       ? await requireSupabase().rpc('publish_project', {
@@ -666,6 +732,8 @@ export const supabaseProjectService: ProjectService = {
     if (!input.metadata.title.trim()) {
       throw new ProjectMutationError('invalid_metadata', 'A title is required.');
     }
+    const cardError = validateCardSummary(input.metadata.cardSummary);
+    if (cardError) throw new ProjectMutationError('invalid_metadata', cardError);
     // Existing editors can keep editing titles/covers without choosing a new
     // presentation. Validate composed projects against their surviving originals
     // before any mutation or storage cleanup, and retain new files as support.
@@ -685,7 +753,7 @@ export const supabaseProjectService: ProjectService = {
       const issues = validateProjectPresentation(presentation, [...kept, ...added]);
       if (issues.length) throw new ProjectMutationError('invalid_media', issues[0]);
     }
-    const { data, error } = await requireSupabase().rpc('update_project_citation_fields', {
+    const rpcArgs = {
       p_made_on: input.metadata.madeOn ?? null,
       p_access_level: input.metadata.accessLevel ?? null,
       p_project_id: input.projectId,
@@ -695,8 +763,15 @@ export const supabaseProjectService: ProjectService = {
       p_kept: input.attachments,
       p_added: added,
       p_expected_revision: input.expectedRevision ?? null,
+    };
+    const changesCardSummary = input.metadata.cardSummary !== undefined && input.metadata.cardSummary.trim() !== (current.cardSummary ?? '');
+    const { data, error } = await requireSupabase().rpc(changesCardSummary ? 'update_project_card_fields' : 'update_project_citation_fields', {
+      ...rpcArgs, ...(changesCardSummary ? { p_card_summary: input.metadata.cardSummary?.trim() } : {}),
     });
     if (error) {
+      if (changesCardSummary && ['PGRST202', '42883'].includes(error.code)) {
+        throw new ProjectMutationError('network', 'Card summaries are not available yet. Your changes are still here. Please try again after the database update.');
+      }
       const normalized = error.message.toLowerCase();
       const code = normalized.includes('revision') ? 'conflict' : normalized.includes('owner') ? 'permission_denied' : normalized.includes('media') ? 'invalid_media' : 'network';
       throw new ProjectMutationError(code, error.message);
@@ -819,7 +894,7 @@ async function projectIdsForProfiles(profileIds: string[]): Promise<string[]> {
   return projectIds;
 }
 
-async function projectViewsForIds(projectIds: string[]): Promise<ProjectView[]> {
+async function projectViewsForIds(projectIds: string[], previewOnly = false): Promise<ProjectView[]> {
   const batchSize = 100;
   const viewsById = new Map<string, ProjectView>();
   // Keep REST `in(...)` URLs bounded, and cap concurrent hydration groups so an
@@ -829,7 +904,8 @@ async function projectViewsForIds(projectIds: string[]): Promise<ProjectView[]> 
     const windowIds = projectIds.slice(windowStart, windowStart + batchSize * 4);
     const batches = Array.from({ length: Math.ceil(windowIds.length / batchSize) }, (_, index) =>
       windowIds.slice(index * batchSize, (index + 1) * batchSize));
-    const views = await Promise.all(batches.map((ids) => supabaseProjectService.listProjectViews(ids)));
+    const views = await Promise.all(batches.map((ids) => previewOnly
+      ? loadRequestedProjectPreviewViews(ids) : supabaseProjectService.listProjectViews(ids)));
     views.flat().forEach((view) => viewsById.set(view.project.id, view));
   }
   return projectIds.map((id) => viewsById.get(id)).filter((view): view is ProjectView => Boolean(view));
@@ -853,8 +929,8 @@ type FeedRow = {
   cover: AttachmentRow | null;
 };
 
-async function readFeedPage(scope: 'global' | 'home', cursor?: ProjectFeedCursor, limit = 30) {
-  const { data, error } = await requireSupabase().rpc('project_feed_page', {
+async function readFeedPage(scope: 'global' | 'home', cursor?: ProjectFeedCursor, limit = 30, previewOnly = false) {
+  const { data, error } = await requireSupabase().rpc(previewOnly ? 'project_feed_preview_page' : 'project_feed_page', {
     p_scope: scope,
     p_before_date: cursor?.publishedAt ?? null,
     p_before_id: cursor?.id ?? null,
@@ -890,7 +966,7 @@ async function discoveryContext(scope: 'global' | 'home' = 'global', cursor?: Pr
 
   const blockedRequest = readBlockedProfileIds();
   const pageSize = scope === 'home' ? 30 : 120;
-  const pageRequest = Promise.all([readFeedPage('global', cursor, pageSize), blockedRequest]).then(async ([first, blocked]) => {
+  const pageRequest = Promise.all([readFeedPage('global', cursor, pageSize, scope === 'home'), blockedRequest]).then(async ([first, blocked]) => {
     let page = first;
     const seen = new Set<string>();
     // A page containing only blocked work must not hide later permitted work.
@@ -899,7 +975,7 @@ async function discoveryContext(scope: 'global' | 'home' = 'global', cursor?: Pr
       const key = `${page.nextCursor.publishedAt}:${page.nextCursor.id}`;
       if (seen.has(key)) throw new Error('Projects could not be loaded. Please try again.');
       seen.add(key);
-      page = await readFeedPage('global', page.nextCursor, pageSize);
+      page = await readFeedPage('global', page.nextCursor, pageSize, scope === 'home');
     }
     assertProfileBlockReadCurrent(blocked);
     return page ? { ...page, rows: page.rows.filter(row => !blocked.has(row.creator.id)) } : null;
@@ -933,7 +1009,7 @@ async function discoveryContext(scope: 'global' | 'home' = 'global', cursor?: Pr
     : await latestProjectIds(120);
   const preparedHome = preparedHomeRequest ? await preparedHomeRequest : null;
   if (preparedHome && 'error' in preparedHome) throw preparedHome.error;
-  const availableProjects = (page ? preparedHome?.views ?? await feedViews(page.rows, scope === 'home') : await projectViewsForIds(projectIds))
+  const availableProjects = (page ? preparedHome?.views ?? await feedViews(page.rows, scope === 'home') : await projectViewsForIds(projectIds, scope === 'home'))
     .filter(view => !blocked.has(view.creator.id));
   // Ranking only needs identity and location. Reloading the complete portfolio
   // here would repeat projects, attachments and signing after the feed is ready.
@@ -973,6 +1049,28 @@ async function discoveryContext(scope: 'global' | 'home' = 'global', cursor?: Pr
 
 export const supabaseDiscoveryService: DiscoveryService = {
   listPublicPortals,
+  async matchExploreProjects(projectIds, query) {
+    const requested = [...new Set(projectIds)];
+    const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    if (!requested.length || !terms.length) return [];
+    await requireDirectoryAccount();
+    const blocked = await readBlockedProfileIds();
+    const matches = new Set<string>();
+    // Search only already-loaded IDs. The server returns IDs, never full prose.
+    for (let start = 0; start < requested.length; start += 100) {
+      assertProfileBlockReadCurrent(blocked);
+      const batch = requested.slice(start, start + 100);
+      const { data, error } = await requireSupabase().rpc('match_explore_project_previews', {
+        p_project_ids: batch, p_terms: terms,
+      });
+      if (error) throw new Error(error.code === 'PGRST202' || error.code === '42883'
+        ? 'Explore search is unavailable. Try again later.' : 'Explore search could not be completed. Try again.');
+      assertProfileBlockReadCurrent(blocked);
+      const permitted = new Set(batch);
+      for (const id of data ?? []) if (typeof id === 'string' && permitted.has(id)) matches.add(id);
+    }
+    return requested.filter(id => matches.has(id));
+  },
   async getHomeDiscovery(cursor) {
     const context = await discoveryContext('home', cursor);
     return { ...rankHomeProjects(context.availableProjects, context.sphere, new Date(), context.homeMode), nextCursor: context.nextCursor };

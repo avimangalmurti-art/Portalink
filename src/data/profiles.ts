@@ -26,6 +26,7 @@ export type ProjectEntry = {
   additionalPortalIds?: string[];
   title: string;
   summary: string;
+  cardSummary?: string;
   cover: string;
   coverAlt: string;
   coverKind?: 'video' | 'document';
