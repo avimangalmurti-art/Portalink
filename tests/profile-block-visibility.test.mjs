@@ -13,14 +13,18 @@ const deferred = () => { let resolve; const promise = new Promise(done => { reso
 const tick = async () => { for (let index = 0; index < 12; index++) await Promise.resolve(); };
 
 function visibilityFixture() {
-  let account = 'account-a', anonymous = false, profileAvailable = true, failure = null, blockGate = null;
+  let account = 'account-a', anonymous = false, profileAvailable = true, failure = null, blockGate = null, sessionGate = null;
   const authListeners = new Set(), calls = [], events = new EventTarget();
   const blocked = new Map([['viewer-a', ['creator']], ['viewer-b', ['other-creator']]]);
   const profiles = new Map([['account-a', 'viewer-a'], ['account-b', 'viewer-b']]);
   const session = () => account ? { user: { id: account, is_anonymous: anonymous } } : null;
   const client = {
     auth: {
-      getSession: async () => ({ data: { session: session() }, error: failure === 'auth' ? { message: 'sensitive auth error' } : null }),
+      async getSession() {
+        const current = session();
+        await sessionGate?.promise;
+        return { data: { session: current }, error: failure === 'auth' ? { message: 'sensitive auth error' } : null };
+      },
       onAuthStateChange(callback) { authListeners.add(callback); return { data: { subscription: { unsubscribe: () => authListeners.delete(callback) } } }; },
     },
     from(table) {
@@ -44,15 +48,18 @@ function visibilityFixture() {
       return query;
     },
   };
+  let activeClient = client;
   const eventModule = sourceModule('src/features/profile/profileBlockEvents.ts', {}, { window: events, CustomEvent });
   const helper = sourceModule('src/services/supabase/profileBlockVisibility.ts', {
-    './client': { requireSupabase: () => client }, '../../types/profile': { ProfileServiceError },
+    './client': { requireSupabase: () => activeClient }, '../../types/profile': { ProfileServiceError },
     '../../features/profile/profileBlockEvents': eventModule,
   }, { window: events });
   return { ...helper, ...eventModule, calls, blocked, profiles, events, authListeners,
     setAccount(next, event = next ? 'SIGNED_IN' : 'SIGNED_OUT') { account = next; for (const listener of authListeners) listener(event, session()); },
     setAnonymous(value) { anonymous = value; }, missingProfile() { profileAvailable = false; }, fail(value) { failure = value; },
+    replaceClient() { activeClient = { ...client }; },
     gate() { blockGate = deferred(); return blockGate; },
+    gateSession() { sessionGate = deferred(); return sessionGate; },
   };
 }
 
@@ -79,6 +86,84 @@ test('guest, anonymous and profile-less accounts do not hide public work or read
     assert.equal(h.calls.some(call => call.table === 'direct_message_blocks'), false);
     if (mode !== 'no-profile') assert.deepEqual(h.calls, []);
   }
+});
+
+for (const event of ['INITIAL_SESSION', 'TOKEN_REFRESHED', 'SIGNED_IN']) {
+  test(`same-account ${event} preserves pending and returned block snapshots`, async () => {
+    const h = visibilityFixture(), previous = await h.readBlockedProfileIds();
+    const gate = h.gate(), pending = h.readBlockedProfileIds();
+    await tick();
+    h.setAccount('account-a', event);
+    gate.resolve();
+    const current = await pending;
+    assert.deepEqual([...current], ['creator']);
+    assert.doesNotThrow(() => h.assertProfileBlockReadCurrent(previous));
+    assert.doesNotThrow(() => h.assertProfileBlockReadCurrent(current));
+    assert.equal(h.calls.filter(call => call.table === 'direct_message_blocks').length, 2);
+  });
+}
+
+for (const initiallyAnonymous of [true, false]) {
+  test(`${initiallyAnonymous ? 'anonymous to authenticated' : 'authenticated to anonymous'} with the same UUID rejects old visibility snapshots`, async () => {
+    const h = visibilityFixture();
+    h.setAnonymous(initiallyAnonymous);
+    const previous = await h.readBlockedProfileIds();
+    const gate = h.gateSession(), pending = h.readBlockedProfileIds();
+    await tick();
+    h.setAnonymous(!initiallyAnonymous);
+    h.setAccount('account-a', 'SIGNED_IN');
+    gate.resolve();
+    await assert.rejects(pending, /account or block settings changed/);
+    assert.throws(() => h.assertProfileBlockReadCurrent(previous), /account or block settings changed/);
+    const current = await h.readBlockedProfileIds();
+    assert.deepEqual([...current], initiallyAnonymous ? ['creator'] : []);
+    assert.doesNotThrow(() => h.assertProfileBlockReadCurrent(current));
+  });
+}
+
+test('sign-out then return to the same account rejects the previous login lifetime', async () => {
+  const h = visibilityFixture(), previous = await h.readBlockedProfileIds();
+  const gate = h.gate(), pending = h.readBlockedProfileIds();
+  await tick();
+  h.setAccount(null, 'SIGNED_OUT');
+  h.setAccount('account-a', 'SIGNED_IN');
+  gate.resolve();
+  await assert.rejects(pending, /account or block settings changed/);
+  assert.throws(() => h.assertProfileBlockReadCurrent(previous), /account or block settings changed/);
+  const current = await h.readBlockedProfileIds();
+  assert.deepEqual([...current], ['creator']);
+  assert.doesNotThrow(() => h.assertProfileBlockReadCurrent(current));
+});
+
+test('SIGNED_OUT retires even a null-account snapshot and pending read', async () => {
+  const h = visibilityFixture();
+  h.setAccount(null);
+  const previous = await h.readBlockedProfileIds();
+  const gate = h.gateSession(), pending = h.readBlockedProfileIds();
+  await tick();
+  h.setAccount(null, 'SIGNED_OUT');
+  gate.resolve();
+  await assert.rejects(pending, /account or block settings changed/);
+  assert.throws(() => h.assertProfileBlockReadCurrent(previous), /account or block settings changed/);
+  const current = await h.readBlockedProfileIds();
+  assert.deepEqual([...current], []);
+  assert.doesNotThrow(() => h.assertProfileBlockReadCurrent(current));
+});
+
+test('replacing the SDK client rejects old reads and snapshots for the same account', async () => {
+  const h = visibilityFixture(), previous = await h.readBlockedProfileIds();
+  const gate = h.gate(), pending = h.readBlockedProfileIds();
+  await tick();
+  h.replaceClient();
+  const latest = h.readBlockedProfileIds();
+  await tick();
+  gate.resolve();
+  await assert.rejects(pending, /account or block settings changed/);
+  assert.throws(() => h.assertProfileBlockReadCurrent(previous), /account or block settings changed/);
+  const current = await latest;
+  assert.deepEqual([...current], ['creator']);
+  assert.doesNotThrow(() => h.assertProfileBlockReadCurrent(current));
+  assert.equal(h.authListeners.size, 1);
 });
 
 test('A→B→A rejects an old pending read and an old returned snapshot, while each new account reads its own edges', async () => {

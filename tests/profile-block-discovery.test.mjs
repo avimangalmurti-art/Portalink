@@ -82,7 +82,7 @@ function fixture({ rows = [feedRow('own', 'viewer-a'), feedRow('blocked-work', '
     throwProfileError: error => { throw new Error(error.message); },
   });
   return { service: exports.service, listPublicPortals: publicPortals.listPublicPortals, visibility, calls, plan, blockers,
-    account(next) { currentAccount = next; for (const listener of authListeners) listener(next ? 'SIGNED_IN' : 'SIGNED_OUT', session()); },
+    account(next, event = next ? 'SIGNED_IN' : 'SIGNED_OUT') { currentAccount = next; for (const listener of authListeners) listener(event, session()); },
     acknowledgedBlock(target, value = true) { const viewer = viewerIds.get(currentAccount), ids = blockers.get(viewer) ?? new Set(); if (value) ids.add(target); else ids.delete(target); blockers.set(viewer, ids); eventModule.notifyProfileBlockChanged({ viewerProfileId: viewer, targetProfileId: target, blocked: value }); },
   };
 }
@@ -125,6 +125,41 @@ test('discover excludes blocked creators from ranking and the second selected-co
   assert.deepEqual(plain(result.yourWorld.map(view => view.project.id)), ['own', 'allowed-work']);
   assert.deepEqual(plain(h.calls.hydration), [{ ids: ['own', 'allowed-work'], covers: [] }, { ids: ['own', 'allowed-work'], covers: ['cover-own', 'cover-allowed-work'] }]);
   assert.equal(h.calls.ranking[0].projects.some(view => view.creator.id === 'blocked'), false);
+});
+
+for (const mode of ['home', 'discover']) for (const event of ['INITIAL_SESSION', 'TOKEN_REFRESHED', 'SIGNED_IN']) {
+  test(`${mode} finishes delayed cover preparation after same-account ${event}`, async () => {
+    const h = fixture({ feedRpc: mode === 'home' ? 'project_feed_preview_page' : 'project_feed_page' });
+    const gate = deferred();
+    h.plan.hydrate = call => call.covers.length ? gate.promise : undefined;
+    const pending = mode === 'home' ? h.service.getHomeDiscovery() : h.service.getDiscoverSections('balanced');
+    await tick();
+    assert.ok(h.calls.hydration.some(call => call.covers.length), 'The auth event must race real pending cover preparation');
+    h.account('account-a', event);
+    gate.resolve();
+    const result = await pending, projects = mode === 'home' ? result.projects : result.yourWorld;
+    assert.deepEqual(plain(projects.map(view => view.project.id)), ['own', 'allowed-work']);
+    assert.ok(h.calls.hydration.every(call => !call.ids.includes('blocked-work')));
+    assert.ok(h.calls.ranking.every(call => call.projects.every(view => view.creator.id !== 'blocked')));
+    assert.equal(h.calls.rpc.length, 1, 'A duplicate auth notification must not restart the completed account query');
+  });
+}
+
+test('sign-out and return to the same account rejects Home and discover from the prior login lifetime', async () => {
+  for (const mode of ['home', 'discover']) {
+    const h = fixture({ feedRpc: mode === 'home' ? 'project_feed_preview_page' : 'project_feed_page' });
+    const gate = deferred();
+    h.plan.hydrate = call => call.covers.length ? gate.promise : undefined;
+    const pending = mode === 'home' ? h.service.getHomeDiscovery() : h.service.getDiscoverSections('balanced');
+    await tick();
+    assert.ok(h.calls.hydration.some(call => call.covers.length));
+    h.account(null, 'SIGNED_OUT');
+    h.account('account-a', 'SIGNED_IN');
+    gate.resolve();
+    await assert.rejects(pending, /account or block settings changed/);
+    const result = mode === 'home' ? await h.service.getHomeDiscovery() : await h.service.getDiscoverSections('balanced');
+    assert.deepEqual(plain((mode === 'home' ? result.projects : result.yourWorld).map(view => view.project.id)), ['own', 'allowed-work']);
+  }
 });
 
 test('late block/account changes reject Home and discover after long cover preparation', async () => {
