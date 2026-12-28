@@ -3,6 +3,7 @@ import { projectBelongsToPortal } from '../../features/projects/projectPortals';
 import { sameTimelineCoverPosition } from '../../features/journey/journey';
 import { normalizePublicAppearance } from '../../utils/publicAppearance';
 import { projectRelevanceForPersistence } from '../../domain/discovery/ranking';
+import { validateCardSummary } from '../../domain/projects/cardSummary';
 /**
  * Mock implementations of every service interface.
  *
@@ -692,9 +693,12 @@ export const mockProjectService: ProjectService = {
     if (!current) {
       throw new PublishServiceError('draft_not_found', 'That draft is no longer available.');
     }
+    const cardError = validateCardSummary(metadata.cardSummary);
+    if (cardError) throw new PublishServiceError('invalid_metadata', cardError);
     const next: ProjectDraft = {
       ...current,
-      metadata
+      metadata: { ...metadata, ...(metadata.cardSummary !== undefined ? { cardSummary: metadata.cardSummary.trim() }
+        : current.metadata.cardSummary !== undefined ? { cardSummary: current.metadata.cardSummary } : {}) }
     };
     drafts.set(draftId, next);
     return resolve(next, 140);
@@ -725,6 +729,8 @@ export const mockProjectService: ProjectService = {
     if (!input.metadata.title.trim()) {
       throw new PublishServiceError('invalid_metadata', 'A title is required.');
     }
+    const cardError = validateCardSummary(input.metadata.cardSummary);
+    if (cardError) throw new PublishServiceError('invalid_metadata', cardError);
     const preparedMedia = input.media ?? [];
     const persistedAttachments = input.attachments ?? [];
     if (preparedMedia.length === 0 && persistedAttachments.length === 0) {
@@ -760,6 +766,7 @@ export const mockProjectService: ProjectService = {
       categoryId: input.categoryId,
       title: input.metadata.title.trim(),
       summary: input.metadata.summary.trim(),
+      cardSummary: (input.metadata.cardSummary ?? draft.metadata.cardSummary ?? '').trim(),
       creationDetails: input.metadata.creationDetails,
       cover,
       relevance: withProjectLocation(input.relevance ?? projectRelevanceForPersistence(input.metadata), input.location),
@@ -805,6 +812,8 @@ export const mockProjectService: ProjectService = {
     if (!input.metadata.title.trim()) {
       throw new ProjectMutationError('invalid_metadata', 'A title is required.');
     }
+    const cardError = validateCardSummary(input.metadata.cardSummary);
+    if (cardError) throw new ProjectMutationError('invalid_metadata', cardError);
     if (input.metadata.title.trim().toLowerCase() === PROTOTYPE_PUBLISH_FAILURE_TITLE) {
       // Exercises the failure path: nothing is written, so the published project
       // and every file it uses are left exactly as they were.
@@ -845,6 +854,7 @@ export const mockProjectService: ProjectService = {
       ...current,
       title: input.metadata.title.trim(),
       summary: input.metadata.summary.trim(),
+      ...(input.metadata.cardSummary !== undefined ? { cardSummary: input.metadata.cardSummary.trim() } : {}),
       creationDetails: input.metadata.creationDetails,
       cover: coverAsset?.sourceUrl ?? current.cover,
       coverAlt: input.metadata.title.trim(),

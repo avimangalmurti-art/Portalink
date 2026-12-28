@@ -20,6 +20,7 @@ function harness(presentation = 'mobile', props = {}) {
   let layoutEffects = []; let effects = []; let actions=null; let refreshGesture=null; let readiness=null; let refreshMotion=null;
   const feedArguments = [], feedOptions = [], navigation = [], densityWrites = [];
   let reloads = 0;
+  let remoteSearchError = null, searchRetries = 0;
   let worldVisits = 0;
   let userSearchVisits = 0;
   const scrollingElement = { scrollTop: 0 };
@@ -58,6 +59,7 @@ function harness(presentation = 'mobile', props = {}) {
     if (name.endsWith('/MobileBackNavigation')) return { useMobileScreenActive: () => screenActive };
     if (name.endsWith('/AuthContext')) return { useAuth: () => auth };
     if (name.endsWith('/exploreProjectSearch')) return exploreSearch;
+    if (name.endsWith('/useExploreProjectSearch')) return { useExploreProjectSearch: (projects, query, enabled) => ({ projects: remoteSearchError ? [] : enabled && query ? projects.filter(view => exploreSearch.matchesExploreProject(view, query)) : projects, pending: false, error: remoteSearchError, retry() { searchRetries++; remoteSearchError = null; } }) };
     if (name.endsWith('/useProjectManagement')) return { useProjectManagement: () => ({ editor: { projectId: null, close() {} }, deletion: { projectId: null, cancel() {} } }) };
     if (name.endsWith('/useProfileGridLayout')) return { useProfileGridLayout: () => ({ ...ownerProfile, layout: ownerProfile.profile }) };
     if (name.endsWith('/useProjectGridDensity')) return { useProjectGridDensity: () => density };
@@ -74,7 +76,7 @@ function harness(presentation = 'mobile', props = {}) {
     cursor = 0; layoutEffects = []; effects = [];
     return exports.HomeFeed({ isSidebarCollapsed: true, showSearchPlaceholder: true, onExploreWorld() { worldVisits++; }, onSearchUsers() { userSearchVisits++; }, onOpenProject() {}, onOpenCreator() { throw new Error("Account search must not open the viewer profile"); }, ...props });
   };
-  return { navigation, feedArguments, feedOptions, feed, auth, density, densityWrites, ownerProfile, scrollingElement, scrollMemory, setActive(value){screenActive=value;}, setPresentation(value){presentation=value;}, get readiness(){return readiness;}, get refreshMotion(){return refreshMotion;}, get actions(){return actions;}, pull(){refreshGesture?.();}, get reloads() { return reloads; }, get pageReads() { return pageReads; }, flushEffects(){effects.forEach(effect=>effect());}, get worldVisits() { return worldVisits; }, get userSearchVisits() { return userSearchVisits; }, render,
+  return { navigation, feedArguments, feedOptions, feed, auth, density, densityWrites, ownerProfile, scrollingElement, scrollMemory, setRemoteSearchError(value){remoteSearchError=value;}, get searchRetries(){return searchRetries;}, setActive(value){screenActive=value;}, setPresentation(value){presentation=value;}, get readiness(){return readiness;}, get refreshMotion(){return refreshMotion;}, get actions(){return actions;}, pull(){refreshGesture?.();}, get reloads() { return reloads; }, get pageReads() { return pageReads; }, flushEffects(){effects.forEach(effect=>effect());}, get worldVisits() { return worldVisits; }, get userSearchVisits() { return userSearchVisits; }, render,
     restoreScroll(){const tree=render();nodes(tree).find(node=>typeof node.props.onScroll==='function').ref.current={scrollTop:0};layoutEffects.slice(0,3).forEach(effect=>effect());},
     measureLocation(width) {
       const scroller = nodes(render()).find(node => typeof node.props.onScroll === 'function');
@@ -176,6 +178,14 @@ test('search pagination failures pause automatic reads, offer retry and never cl
  assert.equal(h.pageReads,1); assert.equal(h.feed.loadMoreError,null);
  h.feed.isLoadingMore=false; h.feed.refreshError='Refresh unavailable'; h.render(); h.flushEffects(); assert.equal(h.pageReads,1); assert.equal(noSearchResults(h),false);
  h.feed.refreshError=null; h.feed.isRefreshing=true; h.render(); h.flushEffects(); assert.equal(h.pageReads,1);
+});
+
+test('server matching failure has its own retry and cannot declare no-results or resume pagination', () => {
+ const h=harness('web'); h.feed.nextCursor={id:'page-2'}; searchFor(h,'horizon'); h.setRemoteSearchError('Search unavailable');
+ h.render(); h.flushEffects(); assert.equal(h.pageReads,0); assert.equal(noSearchResults(h),false);
+ const retry=nodes(h.render()).find(node=>node.type==='button'&&node.props.children==='Try again');
+ assert.ok(retry); retry.props.onClick(); assert.equal(h.searchRetries,1); assert.equal(h.pageReads,0);
+ h.render(); h.flushEffects(); assert.equal(h.pageReads,1);
 });
 
 test('Explore query cannot carry across account or login-session changes', () => {

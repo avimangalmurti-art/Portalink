@@ -332,6 +332,8 @@ export type Project = {
   additionalPortalIds?: Id[];
   title: string;
   summary: string;
+  /** Optional single-line text for Explore cards; legacy projects use their description. */
+  cardSummary?: string;
   /** Canonical publication time, used for recency without inventing an age. */
   publishedAt?: string;
   /** Published index grouping, readable without loading owner arrangement tools. */

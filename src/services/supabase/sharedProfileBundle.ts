@@ -22,6 +22,7 @@ export type SharedProjectRow = {
   then_now_caption?: string | null;
   made_in?: string | null; field?: string | null; story_answers?: unknown;
   id: string; profile_id: string; category_id: string; title: string; summary: string;
+  card_summary?: string;
   design: unknown; position: number; is_hidden: false; is_pinned: boolean;
   made_on?: string; citation_permitted?: boolean;
   published_at: string; revision: string; cover_thumbnail: unknown;
@@ -110,6 +111,7 @@ export function parseSharedProfileBundle(value: unknown, expectedProfileId: stri
     if (!object(row) || !uuid(row.id) || row.profile_id !== p.id || !uuid(row.category_id) || !categoryIds.has(row.category_id)
       || row.is_hidden !== false || typeof row.is_pinned !== 'boolean' || !uuid(row.revision)
       || !strings(row, ['title', 'summary', 'published_at']) || !Number.isFinite(Date.parse(row.published_at as string))
+      || (row.card_summary !== undefined && typeof row.card_summary !== 'string')
       || !integer(row.position) || !('design' in row) || !('cover_thumbnail' in row)
       || (row.cover_thumbnail !== null && !object(row.cover_thumbnail))
       || (row.topic_keys !== undefined && (!Array.isArray(row.topic_keys) || row.topic_keys.some(key => typeof key !== 'string')))
@@ -122,6 +124,7 @@ export function parseSharedProfileBundle(value: unknown, expectedProfileId: stri
       made_on: typeof row.made_on==='string'?row.made_on:undefined,
       citation_permitted: row.citation_permitted===true,
       summary: row.summary as string, design: row.design, position: row.position as number, is_hidden: false,
+      ...(typeof row.card_summary === 'string' ? { card_summary: row.card_summary } : {}),
       is_pinned: row.is_pinned, published_at: row.published_at as string, revision: row.revision,
       cover_thumbnail: row.cover_thumbnail,
       ...(typeof row.then_now_caption === 'string' || row.then_now_caption === null ? { then_now_caption: row.then_now_caption } : {}),

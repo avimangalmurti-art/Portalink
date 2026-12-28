@@ -194,6 +194,8 @@ export interface ProjectService {
    * caller ever carries its own copy of it.
    */
   getProjectView(projectId: Id): Promise<ProjectView>;
+  /** Full inline media with preview-safe metadata; excludes the complete description. */
+  getProjectPreviewView?(projectId: Id): Promise<ProjectView>;
   /**
    * Resolves several projects by id, in the order asked for. Ids that no longer
    * name a project are omitted rather than substituted, so a stale curation
@@ -348,6 +350,8 @@ export interface MediaService {
 export interface DiscoveryService {
   /** One coherent Home snapshot: ranking, hero, and the sphere that produced it. */
   getHomeDiscovery(cursor?: ProjectFeedCursor): Promise<HomeDiscovery>;
+  /** Match loaded Explore IDs against full server text without returning descriptions. */
+  matchExploreProjects?(projectIds: Id[], query: string): Promise<Id[]>;
   /** Persists an understandable Home objective, never raw scoring weights. */
   setHomeFeedMode(mode: HomeFeedMode): Promise<HomeDiscovery>;
   /** Bounded, separately ranked Discover zones. */

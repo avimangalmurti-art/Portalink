@@ -57,6 +57,23 @@ function harness(overrides = {}, presentation = 'mobile') {
   return { flow, calls, render, submit, exports };
 }
 
+test('both create presentations put optional Card summary directly above Description and forward edits', () => {
+  for (const presentation of ['mobile', 'web']) {
+    const h = harness({ unifiedStage: 'details' }, presentation);
+    h.flow.metadata.cardSummary = 'A short card note';
+    const all = nodes(h.render());
+    const cardIndex = all.findIndex(node => node.type === 'CardSummaryField');
+    const descriptionIndex = all.findIndex(node => node.type === 'ProfileField' && node.props.id === 'publish-summary');
+    assert.ok(cardIndex > 0 && cardIndex < descriptionIndex);
+    const field = all[cardIndex];
+    assert.equal(field.props.id, 'publish-cardSummary');
+    assert.equal(field.props.value, 'A short card note');
+    assert.equal(field.props.disabled, false);
+    field.props.onChange('Updated card note');
+    assert.equal(h.flow.metadata.cardSummary, 'Updated card note');
+  }
+});
+
 test('one common journey requires an explicit type and role review before visitor preview and final publication', async () => {
   const h = harness();
   let tree = h.render();

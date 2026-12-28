@@ -18,8 +18,27 @@ test('feed RPC pages every eligible project in stable order and preserves public
     await db.query("select set_config('request.jwt.claim.role',$1,false)", [n ? 'authenticated' : 'anon']);
     await db.exec(`set role ${n ? 'authenticated' : 'anon'}`);
   };
-  const feed = async (scope, date = null, cursor = null, limit = 121) =>
-    (await db.query('select * from project_feed_page($1,$2,$3,$4)', [scope, date, cursor, limit])).rows;
+  const feed = async (scope, date = null, cursor = null, limit = 121) => {
+    const args = [scope, date, cursor, limit];
+    const original = (await db.query('select * from project_feed_page($1,$2,$3,$4)', args)).rows;
+    const previews = (await db.query('select * from project_feed_preview_page($1,$2,$3,$4)', args)).rows;
+    assert.deepEqual(previews.map(row => ({ ...row, project: { ...row.project, summary: undefined } })),
+      original.map(row => ({ ...row, project: { ...row.project, summary: undefined } })),
+      'Preview transport preserves every eligible row, cursor, cover and other field under this caller identity');
+    for (let index = 0; index < previews.length; index++) {
+      const summary = previews[index].project.summary;
+      assert.ok(summary.length <= 240);
+      assert.equal(/\s{2}|[\r\n\t]/.test(summary), false);
+      const full = original[index].project.summary.replace(/\s+/g, ' ').trim();
+      if (full.length <= 240) assert.equal(summary, full);
+      else if (summary) {
+        assert.ok(summary.endsWith('...'));
+        assert.ok(full.startsWith(summary.slice(0, -3)));
+        assert.equal(full[summary.length - 3], ' ', 'Long previews end at a complete word');
+      }
+    }
+    return previews;
+  };
   try {
     await db.exec(`
       create role anon; create role authenticated; create role service_role bypassrls;
@@ -54,11 +73,21 @@ test('feed RPC pages every eligible project in stable order and preserves public
     for (const [n, profile, category, hidden] of [[200, 12, 22, false], [201, 11, 21, true], [202, 11, 29, false]]) {
       await db.query("insert into projects(id,profile_id,category_id,title,summary,is_hidden,published_at) values($1,$2,$3,'Protected','Existing',$4,'2026-09-02')", [id(n), id(profile), id(category), hidden]);
     }
+    const longDescription = 'A growing collection of building textures. ' + 'Photographed in San Francisco. '.repeat(100) + 'TailMarker';
+    await db.query('update projects set summary=$1 where id=$2', [longDescription, id(100)]);
+    await db.query('update projects set summary=$1 where id=$2', ['  First line.\n\nSecond\tline.  ', id(101)]);
+    await db.query('update projects set summary=$1 where id=$2', ['x'.repeat(500), id(102)]);
+    await db.query('update projects set design=$1 where id=$2', [{ tags: ['Bridge', '', null, 42, true, 'MIXED'] }, id(101)]);
+    await db.query('update projects set summary=$1 where id=$2', ['Literal %_ is searchable.', id(103)]);
     for (const target of [11, 12]) await db.query("insert into profile_follows(follower_account_id,follower_profile_id,target_profile_id,status) values($1,$2,$3,'following')", [id(3), id(13), id(target)]);
     await db.query("insert into profile_follows(follower_account_id,follower_profile_id,target_profile_id,status) values($1,$2,$3,'pending')", [id(4), id(14), id(12)]);
     const original = (await db.query('select * from projects order by id')).rows;
     await db.exec(source(migration)); await db.exec(source(migration));
+    const proposal = readFileSync(new URL('../supabase/pending/explore_card_previews.sql', import.meta.url), 'utf8');
+    await db.exec(proposal); await db.exec(proposal);
     assert.deepEqual((await db.query('select * from projects order by id')).rows, original);
+    assert.equal((await db.query('select summary from projects where id=$1', [id(100)])).rows[0].summary, longDescription,
+      'A feed projection never modifies the project-page description');
 
     await asUser(null);
     assert.equal((await feed('home')).length, 0);
@@ -66,9 +95,20 @@ test('feed RPC pages every eligible project in stable order and preserves public
     assert.equal(global.length, 70);
     assert.ok(global.every(row => row.creator.id === id(11) && row.category.id === id(21)));
     assert.equal(global[0].creator.account_id, undefined);
+    assert.equal(global.find(row => row.project.id === id(101)).project.summary, 'First line. Second line.');
+    assert.equal(global.find(row => row.project.id === id(102)).project.summary, '');
     assert.equal((await feed('invalid')).length, 0);
+    await assert.rejects(db.query('select * from match_explore_project_previews($1,$2)', [[id(100)], ['tailmarker']]), /permission denied/);
 
     await asUser(1);
+    const matches = async (ids, terms) => (await db.query('select * from match_explore_project_previews($1,$2)', [ids, terms])).rows.map(row => row.match_explore_project_previews);
+    assert.deepEqual(await matches([id(101), id(100), id(200), id(201), id(202)], ['tailmarker', 'public', 'profile']), [id(100)],
+      'Search includes text beyond the preview and terms spanning title, description and creator');
+    assert.deepEqual(await matches([id(100), id(101)], ['bridge', 'mixed']), [id(101)], 'Only string-valued tags join searchable text');
+    assert.deepEqual(await matches([id(101)], ['42']), []);
+    assert.deepEqual(await matches([id(103)], ['%_']), [id(103)], 'Wildcards retain literal substring semantics');
+    assert.deepEqual(await matches([id(100)], []), []);
+    assert.deepEqual(await matches(Array(201).fill(id(100)), ['tailmarker']), [], 'The server caps candidate batches');
     const found = [];
     let cursor = null;
     do {
@@ -83,6 +123,11 @@ test('feed RPC pages every eligible project in stable order and preserves public
     const following = await feed('home');
     assert.equal(following.length, 71); assert.equal(following[0].project.id, id(200));
     assert.equal((await feed('global')).length, 70);
+    assert.deepEqual(await matches([id(200), id(201), id(202)], ['existing']), [], 'Private creators, hidden work and hidden Portals never match');
+    await db.exec('reset role');
+    await db.query('insert into direct_message_blocks(blocker_profile_id,blocked_profile_id) values($1,$2)', [id(13), id(11)]);
+    await asUser(3);
+    assert.deepEqual(await matches([id(100)], ['tailmarker']), [], 'Blocked creators are omitted from search even for known IDs');
     await asUser(4);
     assert.equal((await feed('home')).length, 0);
     await asUser(2);

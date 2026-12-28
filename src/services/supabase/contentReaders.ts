@@ -70,6 +70,7 @@ type ProjectRow = {
   category_id: string;
   title: string;
   summary: string;
+  card_summary?: string;
   design: unknown;
   position: number;
   is_hidden: boolean;
@@ -360,6 +361,7 @@ async function hydrateProjects(
       additionalPortalIds: featuredPortals?.get(row.id)?.filter(id => id !== row.category_id && categoryLabels.has(id)),
       title: row.title,
       summary: row.summary,
+      ...(typeof row.card_summary === 'string' ? { cardSummary: row.card_summary } : {}),
       tags: row.design && typeof row.design === 'object' && Array.isArray((row.design as { tags?: unknown }).tags)
         ? ((row.design as { tags: unknown[] }).tags).filter((tag): tag is string => typeof tag === 'string') : undefined,
       creationDetails: readCreationDetails(row),
