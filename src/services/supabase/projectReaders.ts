@@ -9,17 +9,30 @@ import { readFeaturedPortals } from './projectPortalFeatures';
 import { projectBelongsToPortal } from '../../features/projects/projectPortals';
 import { assertProfileBlockReadCurrent, readBlockedProfileIds } from './profileBlockVisibility';
 
-async function loadRequestedProjectViews(projectIds: string[], publicAudio = false, rejectBlocked = false, visibilityRead?: Promise<ReadonlySet<string>>): Promise<ProjectView[]> {
+// The pre-migration Explore fallback can show artwork without fetching complete
+// descriptions. Explicit columns also prevent a future description field from
+// silently entering this preview-only read.
+const PREVIEW_PROJECT_COLUMNS = 'id,profile_id,category_id,title,design,position,is_hidden,is_pinned,published_at,revision,cover_thumbnail,topic_keys,content_location,geographic_scope,geography_confidence,made_on,citation_permitted,made_in,field,story_answers,then_now_caption';
+
+async function loadRequestedProjectViews(projectIds: string[], publicAudio = false, rejectBlocked = false, visibilityRead?: Promise<ReadonlySet<string>>, previewOnly = false): Promise<ProjectView[]> {
   const requestedIds = [...new Set(projectIds)];
   if (requestedIds.length === 0) return [];
   const client = requireSupabase();
-  const [projectResult, blocked] = await Promise.all([
-    client.from('projects').select('*').in('id', requestedIds),
+  const [initialProjectResult, blocked] = await Promise.all([
+    client.from('projects').select(previewOnly ? `${PREVIEW_PROJECT_COLUMNS},card_summary` : '*').in('id', requestedIds),
     publicAudio ? null : visibilityRead ?? readBlockedProfileIds(),
   ]);
+  // Older schemas can still show cards; only the absent optional column permits
+  // retrying the same description-free projection.
+  const absentCardSummary = previewOnly && initialProjectResult.error
+    && ['42703', 'PGRST204'].includes(initialProjectResult.error.code)
+    && initialProjectResult.error.message.includes('card_summary');
+  const projectResult = absentCardSummary
+    ? await client.from('projects').select(PREVIEW_PROJECT_COLUMNS).in('id', requestedIds) : initialProjectResult;
   if (projectResult.error) throw new Error(projectResult.error.message);
   if (blocked) assertProfileBlockReadCurrent(blocked);
-  const fetchedRows = (projectResult.data ?? []) as unknown as ProjectRow[];
+  const fetchedRows = ((projectResult.data ?? []) as unknown as ProjectRow[])
+    .map(row => previewOnly ? { ...row, summary: '' } : row);
   if (rejectBlocked && fetchedRows.some(row => blocked?.has(row.profile_id))) {
     throw new ProfileServiceError('blocked', 'You blocked this creator. Unblock them in Messages → Blocked people to view their work.');
   }
@@ -66,10 +79,10 @@ async function loadRequestedProjectViews(projectIds: string[], publicAudio = fal
   return projectIds.map((id) => viewsById.get(id)).filter((view): view is ProjectView => Boolean(view));
 }
 
-async function loadProjectView(projectId: string, publicAudio = false): Promise<ProjectView> {
+async function loadProjectView(projectId: string, publicAudio = false, previewOnly = false): Promise<ProjectView> {
   const visibilityRead = publicAudio ? undefined : readBlockedProfileIds();
   const [views, featured, blocked] = await Promise.all([
-    loadRequestedProjectViews([projectId], publicAudio, true, visibilityRead), readFeaturedPortals([projectId]), visibilityRead,
+    loadRequestedProjectViews([projectId], publicAudio, true, visibilityRead, previewOnly), readFeaturedPortals([projectId]), visibilityRead,
   ]);
   if (blocked) assertProfileBlockReadCurrent(blocked);
   const view = views[0];
@@ -99,13 +112,17 @@ async function loadProjectDesigns(projectIds: string[], publicRead = false, reje
   return Object.fromEntries(rows.filter(row => readableIds.has(row.category_id)).map(row => [row.id, asDesign(row.design) ?? { typefaceId: 'default' }]));
 }
 
-export const supabaseProjectReadService: Pick<ProjectService, 'getProject' | 'getProjectView' | 'listProjectViews' | 'listProjects' | 'getProjectDesign' | 'listProjectDesigns'> = {
+export const supabaseProjectReadService: Pick<ProjectService, 'getProject' | 'getProjectView' | 'getProjectPreviewView' | 'listProjectViews' | 'listProjects' | 'getProjectDesign' | 'listProjectDesigns'> = {
 async getProject(projectId) {
     return (await this.getProjectView(projectId)).project;
   },
 
 async getProjectView(projectId) {
     return loadProjectView(projectId);
+  },
+
+async getProjectPreviewView(projectId) {
+    return loadProjectView(projectId, false, true);
   },
 
 async listProjectViews(projectIds) {
@@ -132,6 +149,7 @@ async listProjectDesigns(projectIds) {
 export const supabasePublicProjectReadService: typeof supabaseProjectReadService = {
   ...supabaseProjectReadService,
   getProjectView: projectId => loadProjectView(projectId, true),
+  getProjectPreviewView: projectId => loadProjectView(projectId, true, true),
   listProjectViews: projectIds => loadRequestedProjectViews(projectIds, true),
   listProjectDesigns: projectIds => loadProjectDesigns(projectIds, true),
   async getProjectDesign(projectId) {
@@ -146,3 +164,8 @@ export const supabasePublicProjectReadService: typeof supabaseProjectReadService
 };
 
 export { loadRequestedProjectViews };
+
+/** A missing preview RPC must never fall back to downloading descriptions. */
+export function loadRequestedProjectPreviewViews(projectIds: string[]): Promise<ProjectView[]> {
+  return loadRequestedProjectViews(projectIds, false, false, undefined, true);
+}

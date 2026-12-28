@@ -19,7 +19,8 @@ test('multiple pairs retain legacy, remove duplicate/hidden pairs, and reject la
   await h.flush();
   assert.deepEqual(Array.from(h.value.pairs, pair => pair.id), ['legacy', 'new']);
   h.options([{ ...b, showJourney: false }, false]); await h.flush();
-  assert.equal(h.value.pairs.length, 0);
+  assert.deepEqual(Array.from(h.value.pairs, pair => pair.id), ['legacy', 'new']);
+  assert.equal(h.value.saveOrder, undefined);
 });
 
 test('load failure preserves the legacy pair and exposes an error instead of fabricated data', async () => {

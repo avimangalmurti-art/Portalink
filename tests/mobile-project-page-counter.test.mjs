@@ -117,7 +117,7 @@ test('shows the actual most-visible page while a nested renderer scrolls', () =>
   h.cleanup(); assert.equal(h.clean, true);
 });
 
-test('desktop reports the page in the top badge and reaches a short final page at scroll end', () => {
+test('desktop reports the page in its header and reaches a short final page at scroll end', () => {
   const first = page(1, 3, rect(0, 600)), second = page(2, 3, rect(602, 1202)), third = page(3, 3, rect(1204, 1450));
   const h = mount([first, second, third], { desktop: true });
   h.flush();
@@ -135,6 +135,19 @@ test('desktop reports the page in the top badge and reaches a short final page a
   assert.equal(h.render('other-project'), null);
   h.surface.pages = [page(1, 1, rect(0, 600))];
   h.mutate(); assertCount(1, 1);
+  h.cleanup(); assert.equal(h.clean, true);
+});
+
+test('desktop canonical totals keep the page counter present until actual pages are measured', () => {
+  const h = mount([], { desktop: true, delayedRef: true });
+  const count = (scope, total) => nodes(h.render(scope, { fallbackTotal: total })).slice(1)
+    .map(node => React.Children.toArray(node.props.children).join(''));
+  assert.deepEqual(count(undefined, 9), ['1 / 9', 'Page 1 of 9']);
+  for (const invalid of [null, undefined, 0, -1, 2.5, Infinity, NaN]) assert.equal(h.render(undefined, { fallbackTotal: invalid }), null);
+  h.surfaceRef.current = h.surface;
+  h.surface.pages = [page(3, 5, rect(0, 600))]; h.flush();
+  assert.deepEqual(count(undefined, 9), ['3 / 5', 'Page 3 of 5'], 'Rendered pages replace the provisional metadata count');
+  assert.deepEqual(count('new-project', 7), ['1 / 7', 'Page 1 of 7'], 'An old visible page cannot leak its position into a new project');
   h.cleanup(); assert.equal(h.clean, true);
 });
 

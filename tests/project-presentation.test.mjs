@@ -7,6 +7,7 @@ import { sourceModule } from './helpers/source-module.mjs';
 
 const registry = sourceModule('src/features/publishing/assetTypes.ts');
 const presentation = sourceModule('src/features/publishing/projectPresentation.ts', { './assetTypes': registry });
+const { validateCardSummary } = sourceModule('src/domain/projects/cardSummary.ts');
 const { createPresentationPlan, suggestedPresentationType, allowedFileRoles, suggestPresentationRoles, validateProjectPresentation, applyProjectPresentation, readProjectPresentation, readPresentationPlan, normalizeProjectResourcePath } = presentation;
 const { attachmentsFromPersistedMedia } = sourceModule('src/features/media/persistedMediaAttachments.ts', { '../publishing/assetTypes': registry });
 const plain = value => JSON.parse(JSON.stringify(value));
@@ -169,7 +170,7 @@ function visit(node) { if (ts.isMethodDeclaration(node) && node.name.getText(ser
 visit(servicesSource);
 function serviceHarness() {
   const calls = [], chain = { select: () => chain, eq: () => chain, single: async () => ({ data: { label: 'Art' } }) };
-  const context = { exports: {}, ...presentation, PublishServiceError: class extends Error { constructor(code, message) { super(message); this.code = code; } }, withProjectLocation: () => ({ topicKeys: [] }), projectRelevanceForPersistence: () => ({}), refreshProjectCoverThumbnail: async () => undefined, requireSupabase: () => ({ from: () => chain, rpc: async (name, input) => { calls.push({ name, input }); return { data: 'published-project', error: null }; } }) };
+  const context = { exports: {}, ...presentation, validateCardSummary, PublishServiceError: class extends Error { constructor(code, message) { super(message); this.code = code; } }, withProjectLocation: () => ({ topicKeys: [] }), projectRelevanceForPersistence: () => ({}), refreshProjectCoverThumbnail: async () => undefined, requireSupabase: () => ({ from: () => chain, rpc: async (name, input) => { calls.push({ name, input }); return { data: 'published-project', error: null }; } }) };
   vm.runInNewContext(ts.transpileModule(`exports.service = { ${publishSource} };`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, context);
   return { service: context.exports.service, calls };
 }
@@ -194,7 +195,7 @@ function findUpdate(node) { if (ts.isMethodDeclaration(node) && node.name.getTex
 findUpdate(servicesSource);
 function updateHarness(project) {
   const calls = [], context = {
-    exports: {}, ...presentation,
+    exports: {}, ...presentation, validateCardSummary,
     ProjectMutationError: class extends Error { constructor(code, message) { super(message); this.code = code; } },
     removeStoredMedia: async paths => calls.push(['cleanup', paths]),
     refreshProjectCoverThumbnail: async () => undefined,

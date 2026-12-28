@@ -11,6 +11,7 @@ import './mobile-cover-files.css';
 import { MediaPicker } from '../../components/publishing/MediaPicker';
 import { CoverFilmstrip } from '../../components/publishing/CoverFilmstrip';
 import { ProfileField } from '../../components/profile/ProfileField';
+import { CardSummaryField } from '../../components/publishing/CardSummaryField';
 import { Button } from '../../components/ui/Button';
 import type { usePublishProject } from './usePublishProject';
 import { TITLE_MAX_LENGTH, validateTitle } from './validation';
@@ -122,6 +123,7 @@ export function MobilePublishFlow({ flow, editingStep, onEditingStepChange, cate
       {flow.localDraftError && <p role="alert" className="mobile-publish-error">{flow.localDraftError} Your work is still open here.</p>}
       {stage === 'files' ? <MobileCoverFiles onboarding={onboarding} media={flow.media} upload={flow.upload} disabled={busy} /> : stage === 'details' ? <section className="project-form-details" aria-labelledby={singleHeading ? screenTitleId : 'mobile-publish-step-title'}>
         <ProfileField id="publish-title" label="Title" required requiredIndicator="asterisk" workspace clearable value={flow.metadata.title} maxLength={TITLE_MAX_LENGTH} placeholder="Project title" error={flow.fieldErrors.title} disabled={busy} onChange={value => flow.setField('title', value)} />
+        <CardSummaryField id="publish-cardSummary" value={flow.metadata.cardSummary} optionalParentheses error={flow.fieldErrors.cardSummary} disabled={busy} onChange={value => flow.setField('cardSummary', value)} />
         <ProfileField id="publish-summary" label="Description" formatting optional optionalParentheses workspace multiline value={flow.metadata.summary} placeholder="Describe the work" error={flow.fieldErrors.summary} disabled={busy} onChange={value => flow.setField('summary', value)} />
         <ProjectCitationFields metadata={flow.metadata} disabled={busy} onChange={flow.setCitationFields}/>
         {onboarding && !mobile ? flow.inferredRelevance.contentGeography ? <div className="rounded-[9px] border border-[var(--hairline)] px-3 py-2 text-[11px] leading-relaxed text-[var(--text-secondary)]">

@@ -12,6 +12,7 @@ import { validateTitle } from './validation';
 import type { Id } from '../../types/domain';
 import type { DraftMetadata, DraftState, PersistedAttachment, ProjectDraft, PublishResult } from '../../types/publishing';
 import { deriveProjectRelevance } from '../../domain/discovery/ranking';
+import { limitCardSummary, validateCardSummary } from '../../domain/projects/cardSummary';
 import { allowedFileRoles, applyProjectPresentation, createPresentationPlan, PROJECT_PRESENTATION_TYPES, readPresentationPlan, suggestPresentationRoles, validateProjectPresentation } from './projectPresentation';
 import { attachmentsFromPersistedMedia } from '../media/persistedMediaAttachments';
 import type { ProjectFileRole, ProjectPresentationMode, ProjectPresentationPlan, ProjectPresentationType } from '../../types/projectPresentation';
@@ -33,11 +34,12 @@ export type PublishStep = 'metadata' | 'preview' | 'done';
 const EMPTY_METADATA: DraftMetadata = {
   accessLevel: 'public',
   title: '',
+  cardSummary: '',
   summary: ''
 };
 /** The order fields are validated and focused in — the order they are read. */
-const FIELD_ORDER: Array<'title' | 'summary'> = ['title', 'summary'];
-export function usePublishProject(profileId: Id | null, categoryId: Id | null, isOpen: boolean, categoryLabel = '', manualLocation = false, firstProject = false, presetMadeIn = '', workspace?: { initialMetadata?: Pick<DraftMetadata, 'title' | 'summary'> & { sourceSetup?: SetupDraft }; persist: boolean; resume?: ProjectDraft; activation?: boolean; awaitProfile?: boolean; deferPortalSelection?: boolean }) {
+const FIELD_ORDER: Array<'title' | 'cardSummary' | 'summary'> = ['title', 'cardSummary', 'summary'];
+export function usePublishProject(profileId: Id | null, categoryId: Id | null, isOpen: boolean, categoryLabel = '', manualLocation = false, firstProject = false, presetMadeIn = '', workspace?: { initialMetadata?: Pick<DraftMetadata, 'title' | 'summary' | 'cardSummary'> & { sourceSetup?: SetupDraft }; persist: boolean; resume?: ProjectDraft; activation?: boolean; awaitProfile?: boolean; deferPortalSelection?: boolean }) {
   const {
     projects: projectService, profiles: profileService
   } = useServices();
@@ -110,7 +112,7 @@ export function usePublishProject(profileId: Id | null, categoryId: Id | null, i
   const [selectedPortalLabel, setSelectedPortalLabel] = useState<string | null>(null);
   const persistWorkspace = Boolean(workspace?.persist || uploadRecoveryScope.enabled);
   const activation = Boolean(workspace?.activation);
-  const initialTitle = workspace?.initialMetadata?.title, initialSummary = workspace?.initialMetadata?.summary;
+  const initialTitle = workspace?.initialMetadata?.title, initialSummary = workspace?.initialMetadata?.summary, initialCardSummary = workspace?.initialMetadata?.cardSummary;
   const sourceSetup = workspace?.initialMetadata?.sourceSetup;
   const checkpointSignature = useRef<string | null>(null);
   const [checkpointStatus, setCheckpointStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
@@ -208,7 +210,7 @@ export function usePublishProject(profileId: Id | null, categoryId: Id | null, i
         setHasCommittedProject(Boolean(saved.committed));
         setCheckpointStatus('saved');
       } else if (resumeId) setMetadata(existing.metadata);
-      else if (initialTitle !== undefined) setMetadata({...EMPTY_METADATA,title:initialTitle,summary:initialSummary??''});
+      else if (initialTitle !== undefined) setMetadata({...EMPTY_METADATA,title:initialTitle,summary:initialSummary??'',cardSummary:initialCardSummary??''});
       else if (firstProject) setMetadata(activation ? { ...EMPTY_METADATA, tags: '' } : { ...EMPTY_METADATA, creationDetails: { ...structuredClone(EMPTY_CREATION), madeIn: presetMadeIn } });
       setRestoringDraft(false);
     }).catch((caught) => {
@@ -220,7 +222,7 @@ export function usePublishProject(profileId: Id | null, categoryId: Id | null, i
     return () => {
       isCurrent = false;
     };
-  }, [isOpen, profileId, categoryId, isOwner, projectService, firstProject, presetMadeIn, auth.user?.id, restoreMedia, restoreUpload, resumeId, activation, initialTitle, initialSummary, opening, draftAttempt, deferPortalSelection, workspace?.resume?.localOnly]);
+  }, [isOpen, profileId, categoryId, isOwner, projectService, firstProject, presetMadeIn, auth.user?.id, restoreMedia, restoreUpload, resumeId, activation, initialTitle, initialSummary, initialCardSummary, opening, draftAttempt, deferPortalSelection, workspace?.resume?.localOnly]);
   useEffect(() => {
     if (!isOpen) {
       setDraft(null);
@@ -257,10 +259,10 @@ export function usePublishProject(profileId: Id | null, categoryId: Id | null, i
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reset only on close.
   }, [isOpen]);
-  const setField = useCallback((key: 'title' | 'summary' | 'tags', value: string) => {
+  const setField = useCallback((key: 'title' | 'summary' | 'cardSummary' | 'tags', value: string) => {
     setMetadata((current) => ({
       ...current,
-      [key]: value
+      [key]: key === 'cardSummary' ? limitCardSummary(value) : value
     }));
     setFieldErrors((current) => ({
       ...current,
@@ -333,7 +335,7 @@ export function usePublishProject(profileId: Id | null, categoryId: Id | null, i
     if (snapshot.restoringDraft || !snapshot.draft || initializedOpening.current?.opening !== opening || initializedOpening.current.draftId !== snapshot.draft.id || snapshot.draft.profileId !== profileId || (!deferPortalSelection && snapshot.draft.categoryId !== categoryId)) {
       throw new Error('Your draft is still opening. Wait a moment before leaving.');
     }
-    if (!snapshot.metadata.title.trim() && !snapshot.metadata.summary.trim() && !snapshot.location.trim() && !snapshot.media.length && !committedPublish.current && checkpointSignature.current === null) return;
+    if (!snapshot.metadata.title.trim() && !snapshot.metadata.summary.trim() && !(snapshot.metadata.cardSummary ?? '').trim() && !snapshot.location.trim() && !snapshot.media.length && !committedPublish.current && checkpointSignature.current === null) return;
     const revision = ++checkpointRevision.current;
     try {
       const confirmed = getUploadCheckpoint();
@@ -363,7 +365,7 @@ export function usePublishProject(profileId: Id | null, categoryId: Id | null, i
           const setup = readSetupDraft(auth.user.id, profileId);
           const matches = deferPortalSelection
             ? sourceSetup && JSON.stringify(setup) === JSON.stringify(sourceSetup)
-            : setup?.portal === categoryId && setup.title.trim() === initialTitle.trim() && setup.summary.trim() === (initialSummary??'').trim();
+            : setup?.portal === categoryId && setup.title.trim() === initialTitle.trim() && setup.summary.trim() === (initialSummary??'').trim() && (setup.cardSummary??'').trim() === (initialCardSummary??'').trim();
           if (matches) clearSetupDraft(auth.user.id, profileId);
         } catch { /* Keeping an extra setup copy cannot lose this saved work. */ }
       }
@@ -372,7 +374,7 @@ export function usePublishProject(profileId: Id | null, categoryId: Id | null, i
       if (current() && revision === checkpointRevision.current) setLocalDraftError(error instanceof Error ? error.message : 'Your draft could not be saved on this device.');
       throw error;
     }
-  }, [firstProject, persistWorkspace, resumeId, auth.user?.id, profileId, categoryId, opening, getUploadCheckpoint, projectService, initialTitle, initialSummary, sourceSetup, deferPortalSelection]);
+  }, [firstProject, persistWorkspace, resumeId, auth.user?.id, profileId, categoryId, opening, getUploadCheckpoint, projectService, initialTitle, initialSummary, initialCardSummary, sourceSetup, deferPortalSelection]);
 
   const setPortal = useCallback(async (nextCategoryId: string, nextCategoryLabel?: string): Promise<boolean> => {
     const current = () => opening.active && currentOpening.current === opening && !draftCompleted.current;
@@ -420,7 +422,7 @@ export function usePublishProject(profileId: Id | null, categoryId: Id | null, i
     window.addEventListener('pagehide', flush);
     return () => { document.removeEventListener('visibilitychange', hidden); window.removeEventListener('pagehide', flush); };
   }, [isOpen, persistWorkspace, saveLocalDraft]);
-  const isDirty = useMemo(() => FIELD_ORDER.some((key) => metadata[key].trim() !== '') || location.trim() !== '' || media.items.length > 0, [metadata, location, media.items.length]);
+  const isDirty = useMemo(() => FIELD_ORDER.some((key) => (metadata[key] ?? '').trim() !== '') || location.trim() !== '' || media.items.length > 0, [metadata, location, media.items.length]);
   const inferredRelevance = useMemo(() => deriveProjectRelevance({
     title: metadata.title,
     summary: metadata.summary,
@@ -429,6 +431,7 @@ export function usePublishProject(profileId: Id | null, categoryId: Id | null, i
   const validate = useCallback(() => {
     const nextErrors = {
       title: validateTitle(metadata.title),
+      cardSummary: validateCardSummary(metadata.cardSummary ?? ''),
       // Descriptions are prose, not captions: do not impose a character cap.
       summary: null
     };
@@ -723,7 +726,7 @@ export function usePublishProject(profileId: Id | null, categoryId: Id | null, i
     catch { if (current()) setDiscardError('The saved copy could not be removed from this device. Try again.'); return false; }
     finally { if (current()) setIsDiscarding(false); }
   }, [resumeId, auth.user?.id, profileId, draft, draftError, opening]);
-  const state: DraftState = publish.isLoading || upload.isBusy ? 'publishing' : publish.status === 'error' || upload.phase === 'failed' ? 'failed' : result ? 'published' : media.isComplete && !validateTitle(metadata.title) ? 'ready' : 'editing';
+  const state: DraftState = publish.isLoading || upload.isBusy ? 'publishing' : publish.status === 'error' || upload.phase === 'failed' ? 'failed' : result ? 'published' : media.isComplete && !validateTitle(metadata.title) && !validateCardSummary(metadata.cardSummary ?? '') ? 'ready' : 'editing';
   /**
    * Retrying after a PUBLISH failure must not re-upload. The persisted
    * attachments are still held by the transport hook, so this repeats only the
@@ -747,9 +750,9 @@ export function usePublishProject(profileId: Id | null, categoryId: Id | null, i
       await publish.run(uploaded);
     }
   }, [draft, profileId, upload, publish, opening]);
-  const isMetadataComplete = !validateTitle(metadata.title);
+  const isMetadataComplete = !validateTitle(metadata.title) && !validateCardSummary(metadata.cardSummary ?? '');
   // Stated plainly rather than leaving a disabled control unexplained.
-  const blockingReason = !media.isComplete ? 'Add at least one file to continue.' : validateTitle(metadata.title);
+  const blockingReason = !media.isComplete ? 'Add at least one file to continue.' : validateTitle(metadata.title) ?? validateCardSummary(metadata.cardSummary ?? '');
   /**
    * Whether publishing will actually store the files. False while no storage
    * backend is connected, and the UI must say so rather than implying an upload.

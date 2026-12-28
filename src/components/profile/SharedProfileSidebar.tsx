@@ -1,10 +1,12 @@
 import { useCompactNavigation } from '../../hooks/useCompactNavigation';
-import React, { useEffect, useState } from 'react';
-import { ChevronLeftIcon, ChevronRightIcon, LayoutGridIcon, ListIcon, MoonIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SettingsIcon, SunIcon } from 'lucide-react';
+import React, { useEffect, useId, useState } from 'react';
+import { BlendIcon, ContrastIcon, ChevronLeftIcon, ChevronRightIcon, LayoutGridIcon, ListIcon, MoonIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SettingsIcon, SunIcon } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { getCategoryIcon } from './categoryIcons';
 import { CatalogueRowName } from './PreviewCreatorName';
-import { InterfaceIcon } from '../ui/InterfaceIcon';
+import { CreatorAvatar } from './CreatorAvatar';
+import { InterfaceIcon, type InterfaceIconSource } from '../ui/InterfaceIcon';
+import { Button } from '../ui/Button';
 import type { Profile } from '../../types/domain';
 import type { AppearanceTheme } from '../../utils/appearancePreferences';
 import { buildPath } from '../../app/routes';
@@ -14,6 +16,44 @@ import { usePresentation } from '../../presentation/usePresentation';
 import { useMobilePortalScrollFade } from '../../presentation/mobile/useMobilePortalScrollFade';
 import { PublicProfileDrawer } from '../../visitor/mobile/PublicProfileDrawer';
 import { portalChildren, portalRootId } from '../../features/profile/portalHierarchy';
+import './shared-profile-appearance.css';
+
+type SidebarAppearanceControls = {
+  highContrast: boolean;
+  reduceTranslucency: boolean;
+  onHighContrastChange: (value: boolean) => void;
+  onReduceTranslucencyChange: (value: boolean) => void;
+};
+
+/** Icon presentation only; the public appearance controller owns every setting. */
+function FooterIconButton({ label, tooltip = label, icon, control, pressed, onClick }: {
+  label: string;
+  tooltip?: string;
+  icon: InterfaceIconSource;
+  control: 'settings' | 'theme' | 'high-contrast' | 'translucency';
+  pressed?: boolean;
+  onClick: () => void;
+}) {
+  const tooltipId = useId();
+  const [tip, setTip] = useState({ hovered: false, focused: false, dismissed: false });
+  const visible = (tip.hovered || tip.focused) && !tip.dismissed;
+  return <div className="shared-catalogue-footer-slot" data-footer-control={control}
+    onPointerEnter={() => setTip(current => ({ ...current, hovered: true, dismissed: false }))}
+    onPointerLeave={() => setTip(current => ({ ...current, hovered: false }))}>
+    <Button variant="ghost" aria-label={label} aria-pressed={pressed} aria-describedby={visible ? tooltipId : undefined}
+      data-system-color="" data-ui-shape="icon" className="sidebar-primary-control shared-catalogue-footer-button" onClick={onClick}
+      onFocus={() => setTip(current => ({ ...current, focused: true, dismissed: false }))}
+      onBlur={() => setTip(current => ({ ...current, focused: false }))}
+      onKeyDown={event => {
+        if (event.key !== 'Escape' || !visible) return;
+        event.preventDefault(); event.stopPropagation();
+        setTip(current => ({ ...current, dismissed: true }));
+      }}>
+      <InterfaceIcon icon={icon} size="sm" weight="medium" />
+    </Button>
+    <span id={tooltipId} role="tooltip" hidden={!visible} className="shared-catalogue-footer-tooltip">{tooltip}</span>
+  </div>;
+}
 
 type SharedProfileSidebarProps = {
   profile: Profile;
@@ -23,6 +63,9 @@ type SharedProfileSidebarProps = {
   activeCategoryId: string | null;
   theme: AppearanceTheme;
   desktopNavigationStyle?: React.CSSProperties;
+  appearanceControls?: SidebarAppearanceControls;
+  /** Align public project navigation with the desktop viewer's header. */
+  projectViewer?: boolean;
   onThemeChange: (theme: AppearanceTheme) => void;
   onOpenCategory: (categoryId: string) => void;
   onSettingsOpen: () => void;
@@ -42,11 +85,14 @@ export function SharedProfileSidebar({
   activeCategoryId,
   theme,
   desktopNavigationStyle,
+  appearanceControls,
+  projectViewer = false,
   onThemeChange,
   onOpenCategory,
   onSettingsOpen
 }: SharedProfileSidebarProps) {
   const isMobile = usePresentation() === 'mobile';
+  const isProjectViewer = projectViewer && !isMobile;
   const rootPortals = portalChildren(profile.categories);
   const activeRootId = portalRootId(profile.categories, activeCategoryId);
   const sharedSidebarWidth = useResizablePanelWidth({
@@ -70,18 +116,23 @@ export function SharedProfileSidebar({
   const compactNavigation = useCompactNavigation(preferredCollapsed, setIsCollapsed);
   const isCollapsed = !isMobile && compactNavigation.collapsed;
   const sidebarStyle = isMobile ? undefined : isCollapsed ? desktopNavigationStyle : { ...desktopNavigationStyle, width: `${sharedSidebarWidth.width}px` };
-  const toggleLabel = isMobile ? 'Close profile navigation' : isCollapsed ? 'Expand navigation' : 'Collapse navigation';
-  const renderSidebar = (closeDrawer?: () => void) => <aside data-mobile-shared-sidebar={isMobile || undefined} data-resizable-panel="" data-collapsed={isCollapsed ? 'true' : 'false'} style={sidebarStyle} aria-label={`${profile.name} shared profile navigation`} className={`shared-profile-sidebar sidebar-starfield relative flex h-full min-h-0 shrink-0 flex-col bg-transparent ${isCollapsed ? 'w-[48px] sm:w-[52px]' : ''}`}>
-      <div data-shared-navigation-header="" className={`global-control-header shrink-0 ${isCollapsed ? 'justify-center' : 'px-2'}`}>
+  const toggleLabel = isMobile ? 'Close profile navigation' : isProjectViewer ? isCollapsed ? 'Expand sidebar' : 'Collapse sidebar' : isCollapsed ? 'Expand navigation' : 'Collapse navigation';
+  const renderToggle = (closeDrawer?: () => void) => <button type="button" onClick={() => { if (closeDrawer) closeDrawer(); else compactNavigation.toggle(); }} aria-label={toggleLabel} title={toggleLabel} aria-expanded={!isCollapsed} aria-controls="shared-profile-portals" data-sidebar-toggle="" data-structural-toggle="" className="side-panel-header-control side-panel-header-icon shape-compact flex shrink-0 items-center justify-center text-[var(--text-secondary)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">
+      <InterfaceIcon icon={isCollapsed ? PanelLeftOpenIcon : PanelLeftCloseIcon} size="sm" weight="medium" />
+    </button>;
+  const renderSidebar = (closeDrawer?: () => void) => <aside data-mobile-shared-sidebar={isMobile || undefined} data-project-viewer-sidebar={isProjectViewer ? '' : undefined} data-resizable-panel="" data-collapsed={isCollapsed ? 'true' : 'false'} style={sidebarStyle} aria-label={`${profile.name} shared profile navigation`} className={`shared-profile-sidebar sidebar-starfield relative flex h-full min-h-0 shrink-0 flex-col bg-transparent ${isCollapsed ? isProjectViewer ? 'w-[64px]' : 'w-[48px] sm:w-[52px]' : ''}`}>
+      <div data-shared-navigation-header="" data-project-viewer-sidebar-header={isProjectViewer ? '' : undefined} className={`global-control-header shrink-0 ${isCollapsed ? 'justify-center' : 'px-2'}`}>
         <div data-shared-navigation-row="" className={`flex h-full w-full min-w-0 flex-1 items-center ${isCollapsed ? 'justify-center' : 'side-panel-control-row'}`}>
-          {!isCollapsed ? <Link onClick={closeDrawer} to={buildPath('sharedProfile', { profileId: profile.id })} data-shared-profile-home="" aria-label={`Return to ${profile.name}'s profile landing page`} aria-current={activeCategoryId ? undefined : 'page'} className="group flex h-10 min-w-0 flex-1 items-center rounded-[10px] bg-transparent text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">
+          {isProjectViewer ? <Link onClick={closeDrawer} to={buildPath('sharedProfile', { profileId: profile.id })} data-shared-profile-home="" data-project-viewer-profile="" aria-label={`Open ${profile.name}'s profile`} title={`${profile.name}'s profile`} className={`flex h-10 min-w-0 items-center gap-3 rounded-[10px] bg-transparent text-left text-[var(--text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${isCollapsed ? 'justify-center' : 'flex-1'}`}>
+            <CreatorAvatar name={profile.name} avatar={profile.avatar} className="h-9 w-9" />
+            {!isCollapsed && <span className="cdx-dense-label min-w-0 flex-1 truncate text-[14px] font-semibold">{profile.name}</span>}
+          </Link> : !isCollapsed ? <Link onClick={closeDrawer} to={buildPath('sharedProfile', { profileId: profile.id })} data-shared-profile-home="" aria-label={`Return to ${profile.name}'s profile landing page`} aria-current={activeCategoryId ? undefined : 'page'} className="group flex h-10 min-w-0 flex-1 items-center rounded-[10px] bg-transparent text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">
             <span className={`cdx-dense-label min-w-0 flex-1 truncate text-[14px] font-semibold transition-colors duration-[var(--m-fast)] group-hover:text-[var(--accent-text)] group-focus-visible:text-[var(--accent-text)] group-active:text-[var(--accent-text)] ${activeCategoryId ? 'text-[var(--text-primary)]' : 'text-[var(--accent-text)]'}`}>{profile.name}</span>
           </Link> : null}
-          {!isMobile && <button type="button" onClick={() => { if (closeDrawer) closeDrawer(); else compactNavigation.toggle(); }} aria-label={toggleLabel} title={toggleLabel} aria-expanded={!isCollapsed} aria-controls="shared-profile-portals" data-sidebar-toggle="" data-structural-toggle="" className="side-panel-header-control side-panel-header-icon shape-compact flex shrink-0 items-center justify-center text-[var(--text-secondary)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">
-            <InterfaceIcon icon={isCollapsed ? PanelLeftOpenIcon : PanelLeftCloseIcon} size="sm" weight="medium" />
-          </button>}
+          {!isMobile && (!isProjectViewer || !isCollapsed) && renderToggle(closeDrawer)}
         </div>
       </div>
+      {isProjectViewer && isCollapsed && <div data-project-viewer-sidebar-expand="" className="flex shrink-0 items-center justify-center">{renderToggle(closeDrawer)}</div>}
 
       <nav id="shared-profile-portals" aria-label={`${profile.name} portals`} className={`min-h-0 flex-1 overflow-y-auto py-2 ${isCollapsed ? 'px-0' : 'px-2'}`}>
         <h2 className={isCollapsed ? 'sr-only' : 'relative my-2 flex h-7 w-full shrink-0 items-center'}>
@@ -110,15 +161,16 @@ export function SharedProfileSidebar({
       </nav>
 
       <div data-shared-account-footer="" className={`relative z-40 shrink-0 border-t border-[var(--hairline)] py-2 ${isCollapsed ? 'px-0' : 'px-2'}`}>
-        <div className={`relative items-center ${isCollapsed ? 'flex flex-col gap-1.5' : 'grid grid-cols-2 gap-[var(--side-panel-row-gap)]'}`}>
-          <button type="button" onClick={() => { closeDrawer?.(); onSettingsOpen(); }} aria-label="Open settings" className={`nav-button ${isCollapsed ? 'sidebar-rail-slot' : 'sidebar-primary-control'} shape-compact flex shrink-0 items-center justify-center bg-transparent text-[var(--text-secondary)] transition-colors duration-[var(--m-fast)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]`}>
-            <InterfaceIcon icon={SettingsIcon} size="sm" weight="medium" />
-            {isMobile && <span>Settings</span>}
-          </button>
-          <button type="button" onClick={() => onThemeChange(theme === 'dark' ? 'light' : 'dark')} aria-label={theme === 'dark' ? 'Switch shared Portalink to light mode' : 'Switch shared Portalink to dark mode'} title={theme === 'dark' ? 'Light mode' : 'Dark mode'} data-system-color="" className={`shared-profile-theme-toggle nav-button ${isCollapsed ? 'sidebar-rail-slot' : 'sidebar-primary-control'} shape-compact flex shrink-0 items-center justify-center bg-transparent text-[var(--text-secondary)] transition-colors duration-[var(--m-fast)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]`}>
-            {theme === 'dark' ? <InterfaceIcon icon={SunIcon} size="sm" weight="medium" /> : <InterfaceIcon icon={MoonIcon} size="sm" weight="medium" />}
-            {isMobile && <span>Appearance</span>}
-          </button>
+        <div data-shared-footer-controls="" className={`relative items-center ${isCollapsed ? 'flex flex-col gap-1.5' : `grid ${appearanceControls ? 'grid-cols-4' : 'grid-cols-2'} gap-[var(--side-panel-row-gap)]`}`}>
+          <FooterIconButton control="settings" label="Open settings" tooltip="Settings" icon={SettingsIcon} onClick={() => { closeDrawer?.(); onSettingsOpen(); }} />
+          <FooterIconButton control="theme" label={theme === 'dark' ? 'Switch shared Portalink to light mode' : 'Switch shared Portalink to dark mode'}
+            tooltip={theme === 'dark' ? 'Light mode' : 'Dark mode'} icon={theme === 'dark' ? SunIcon : MoonIcon} onClick={() => onThemeChange(theme === 'dark' ? 'light' : 'dark')} />
+          {appearanceControls && <>
+            <FooterIconButton control="high-contrast" label="High Contrast" icon={ContrastIcon} pressed={appearanceControls.highContrast}
+              onClick={() => appearanceControls.onHighContrastChange(!appearanceControls.highContrast)} />
+            <FooterIconButton control="translucency" label="Translucency" icon={BlendIcon} pressed={!appearanceControls.reduceTranslucency}
+              onClick={() => appearanceControls.onReduceTranslucencyChange(!appearanceControls.reduceTranslucency)} />
+          </>}
         </div>
       </div>
     </aside>;
