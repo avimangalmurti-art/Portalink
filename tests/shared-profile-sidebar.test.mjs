@@ -31,6 +31,7 @@ function harness(initialPresentation = 'web') {
       return [state[index], (value) => { state[index] = typeof value === 'function' ? value(state[index]) : value; }];
     },
     useRef: () => ({ current: null }), useEffect() {},
+    useId() { return `shared-footer-${cursor++}`; },
   };
   const { SharedProfileSidebar } = compile('../src/components/profile/SharedProfileSidebar.tsx', (name) => {
     if (name.endsWith('/useMenuFocus')) return { useMenuFocus: () => ({ onTriggerKeyDown() {} }) };
@@ -40,6 +41,7 @@ function harness(initialPresentation = 'web') {
     if (name.endsWith('/portalHierarchy')) return portalHierarchy;
     if (name.endsWith('/MobileContextActions')) return { MobileContextButton: 'context-button' };
     if (name === 'react') return react;
+    if (name === '../ui/Button') return { Button: 'button' };
     if (name === '../../app/routes') return routes;
     if (name === '../../utils/panelLayoutDefaults') return layoutDefaults;
     if (name.endsWith('/useCompactNavigation')) return { useCompactNavigation: (collapsed, change) => ({ collapsed, toggle: () => change(!collapsed), closeCompact() {} }) };
@@ -61,7 +63,14 @@ function harness(initialPresentation = 'web') {
     activeCategoryId: null, theme: 'light', onThemeChange: (theme) => calls.push(theme),
     onOpenCategory: (id) => calls.push(id), onSettingsOpen: () => calls.push('settings'),
   };
-  return { calls, setPresentation(value) { presentation = value; }, render(changes = {}) { cursor = 0; return SharedProfileSidebar({ ...props, ...changes }); } };
+  const expandFooter = tree => {
+    if (Array.isArray(tree)) return React.Children.toArray(tree).map(expandFooter);
+    if (!React.isValidElement(tree)) return tree;
+    if (typeof tree.type === 'function' && tree.type.name === 'FooterIconButton') return React.cloneElement(expandFooter(tree.type(tree.props)), { key: tree.key });
+    if (typeof tree.props.children === 'function') return tree;
+    return React.cloneElement(tree, {}, expandFooter(tree.props.children));
+  };
+  return { calls, setPresentation(value) { presentation = value; }, render(changes = {}) { cursor = 0; return expandFooter(SharedProfileSidebar({ ...props, ...changes })); } };
 }
 function nodes(tree) {
   if (!tree || typeof tree !== 'object') return [];
@@ -80,6 +89,67 @@ test('public navigation starts expanded at the compact standard width with the c
   assert.ok(nodes(home(tree)).some((node) => node.props?.children === 'Creator Name'));
   assert.deepEqual(portals(tree).map(row => nodes(row).find(node => node.type === 'CatalogueRowName')?.props.name), ['Photography', 'Typography']);
   assert.doesNotMatch(nodes(tree).find(node => node.props?.id === 'shared-profile-portals').props.className, /\bsidebar-scroll-fade\b/);
+});
+
+test('public project header shares one creator profile link and keeps the existing footer in either theme', () => {
+  for (const theme of ['light', 'dark']) {
+    const h = harness(), profile = { id: 'visitor-creator', name: 'Viewed Creator', avatar: '/fictional-avatar.png', categories: [] };
+    const original = h.render({ theme, profile }), tree = h.render({ projectViewer: true, theme, profile });
+    assert.equal(tree.props['data-project-viewer-sidebar'], '');
+    const header = nodes(tree).find(node => node.props?.['data-project-viewer-sidebar-header'] !== undefined);
+    assert.equal(nodes(header).filter(node => node.type === 'Link').length, 1);
+    assert.equal(home(header).props.to, '/share/visitor-creator');
+    assert.equal(home(header).props['aria-label'], "Open Viewed Creator's profile");
+    const avatar = nodes(home(header)).find(node => node.type === 'CreatorAvatar');
+    assert.equal(avatar.props.name, profile.name); assert.equal(avatar.props.avatar, profile.avatar);
+    assert.ok(nodes(home(header)).some(node => node.props.children === profile.name));
+    assert.equal(toggle(header).props['aria-label'], 'Collapse sidebar');
+    assert.equal(toggle(header).props.title, 'Collapse sidebar');
+    const footer = view => nodes(view).find(node => node.props?.['data-shared-account-footer'] !== undefined);
+    const describeFooter = view => nodes(footer(view)).map(node => [node.type, node.props.className, node.props['aria-label'], node.props.icon, node.props['data-system-color']]);
+    assert.deepEqual(describeFooter(tree), describeFooter(original));
+    nodes(footer(tree)).find(node => node.props['aria-label'] === 'Open settings').props.onClick();
+    nodes(nodes(footer(tree)).find(node => node.props['data-footer-control'] === 'theme')).find(node => node.type === 'button').props.onClick();
+    assert.deepEqual(h.calls, ['settings', theme === 'dark' ? 'light' : 'dark']);
+  }
+});
+
+test('public project rail keeps its avatar link above one named expand action and retains portal navigation', () => {
+  const h = harness();
+  toggle(h.render({ projectViewer: true })).props.onClick();
+  let tree = h.render({ projectViewer: true, activeCategoryId: 'photos' });
+  assert.match(tree.props.className, /w-\[64px\]/); assert.equal(tree.props['data-collapsed'], 'true');
+  const header = nodes(tree).find(node => node.props?.['data-project-viewer-sidebar-header'] !== undefined);
+  assert.equal(home(header).props.to, '/share/creator');
+  assert.ok(nodes(home(header)).some(node => node.type === 'CreatorAvatar'));
+  assert.equal(nodes(home(header)).some(node => node.props?.children === 'Creator Name'), false);
+  assert.equal(toggle(header), undefined, 'The closed header contains only the avatar link');
+  const row = nodes(tree).find(node => node.props?.['data-project-viewer-sidebar-expand'] !== undefined);
+  assert.equal(toggle(row).props['aria-label'], 'Expand sidebar');
+  assert.equal(toggle(row).props.title, 'Expand sidebar');
+  assert.equal(toggle(row).props['aria-expanded'], false);
+  assert.equal(nodes(tree).filter(node => node.props?.['data-sidebar-toggle'] !== undefined).length, 1);
+  assert.deepEqual(portals(tree).map(node => node.props['aria-label']), ['Photography', 'Typography']);
+  assert.equal(portals(tree)[0].props['aria-current'], 'page');
+  portals(tree)[1].props.onClick(); assert.deepEqual(h.calls, ['type']);
+  toggle(row).props.onClick(); tree = h.render({ projectViewer: true });
+  assert.equal(tree.props['data-collapsed'], 'false'); assert.equal(toggle(tree).props['aria-label'], 'Collapse sidebar');
+  assert.equal(nodes(tree).some(node => node.props?.['data-project-viewer-sidebar-expand'] !== undefined), false);
+});
+
+test('project header opt-in leaves MOBILE creator navigation and non-viewer WEB headers unchanged', () => {
+  const desktop = harness(), plain = desktop.render();
+  assert.equal(plain.props['data-project-viewer-sidebar'], undefined);
+  assert.equal(nodes(plain).some(node => node.type === 'CreatorAvatar'), false);
+  assert.equal(toggle(plain).props['aria-label'], 'Collapse navigation');
+  for (const theme of ['light', 'dark']) {
+    const h = harness('mobile'), close = () => h.calls.push('close');
+    const before = h.render({ theme }).props.children(close), after = h.render({ projectViewer: true, theme }).props.children(close);
+    const describe = tree => nodes(tree).map(node => [node.type, node.props?.className, node.props?.['aria-label'], node.props?.to, node.props?.['aria-current']]);
+    assert.deepEqual(describe(after), describe(before));
+    assert.equal(nodes(after).some(node => node.props?.['data-project-viewer-sidebar'] !== undefined || node.type === 'CreatorAvatar'), false);
+    portals(after)[0].props.onClick(); assert.deepEqual(h.calls, ['close', 'photos']);
+  }
 });
 
 test('viewer navigation tokens reach the expanded and collapsed WEB rail only', () => {
@@ -160,7 +230,7 @@ test('settings and theme remain usable in the collapsed rail for both themes', (
     const h = harness();
     toggle(h.render({ theme })).props.onClick();
     let tree = h.render({ theme });
-    nodes(tree).find((node) => node.props?.['data-system-color'] !== undefined).props.onClick();
+    nodes(nodes(tree).find(node => node.props?.['data-footer-control'] === 'theme')).find(node => node.type === 'button').props.onClick();
     assert.deepEqual(h.calls, [theme === 'dark' ? 'light' : 'dark']);
     nodes(tree).find((node) => node.props?.['aria-label'] === 'Open settings').props.onClick();
     tree = h.render({ theme });
@@ -257,4 +327,96 @@ test('MOBILE forwards portal Back requests to the existing drawer while retainin
   assert.equal(web.type, 'aside');
   assert.equal(nodes(web).some(node => node.type === 'PublicProfileDrawer'), false);
   assert.equal(home(web).props.to, '/share/creator');
+});
+
+
+test('WEB footer appearance buttons retain their values, icons and inverted Translucency action in either navigation state', () => {
+  for (const theme of ['light', 'dark']) for (const collapsed of [false, true]) for (const highContrast of [false, true]) for (const reduceTranslucency of [false, true]) {
+    const h = harness(), appearanceCalls = [];
+    const appearanceControls = {
+      highContrast, reduceTranslucency,
+      onHighContrastChange(value) { appearanceCalls.push(['contrast', value]); appearanceControls.highContrast = value; },
+      onReduceTranslucencyChange(value) { appearanceCalls.push(['reduce-translucency', value]); appearanceControls.reduceTranslucency = value; },
+    };
+    const render = () => h.render({ theme, appearanceControls });
+    if (collapsed) toggle(render()).props.onClick();
+    const footer = tree => nodes(tree).find(node => node.props?.['data-shared-account-footer'] !== undefined);
+    const slots = () => nodes(footer(render())).filter(node => node.props?.['data-footer-control']);
+    const button = control => nodes(slots().find(node => node.props['data-footer-control'] === control)).find(node => node.type === 'button');
+    assert.deepEqual(slots().map(node => node.props['data-footer-control']), ['settings', 'theme', 'high-contrast', 'translucency']);
+    assert.equal(nodes(render()).filter(node => node.props?.['data-footer-control']).length, 4, 'The controls occur once, inside the existing footer');
+    assert.deepEqual(slots().map(slot => nodes(slot).find(node => node.type === 'button').props['aria-label']), [
+      'Open settings', `Switch shared Portalink to ${theme === 'dark' ? 'light' : 'dark'} mode`, 'High Contrast', 'Translucency',
+    ]);
+    assert.equal(button('settings').props['aria-pressed'], undefined);
+    assert.equal(button('theme').props['aria-pressed'], undefined);
+    assert.equal(button('high-contrast').props['aria-pressed'], highContrast);
+    assert.equal(button('translucency').props['aria-pressed'], !reduceTranslucency);
+    assert.equal(nodes(button('high-contrast')).find(node => node.type === 'InterfaceIcon').props.icon, 'ContrastIcon');
+    assert.equal(nodes(button('translucency')).find(node => node.type === 'InterfaceIcon').props.icon, 'BlendIcon');
+    assert.ok(slots().every(slot => nodes(slot).find(node => node.type === 'button').props['data-system-color'] !== undefined));
+    assert.deepEqual(appearanceCalls, [], 'Rendering and collapsing never commit an appearance choice');
+    button('high-contrast').props.onClick();
+    assert.equal(button('high-contrast').props['aria-pressed'], !highContrast);
+    assert.equal(button('translucency').props['aria-pressed'], !reduceTranslucency);
+    button('translucency').props.onClick();
+    assert.equal(button('translucency').props['aria-pressed'], reduceTranslucency);
+    button('high-contrast').props.onClick(); button('translucency').props.onClick();
+    assert.deepEqual(appearanceCalls, [['contrast', !highContrast], ['reduce-translucency', !reduceTranslucency], ['contrast', highContrast], ['reduce-translucency', reduceTranslucency]]);
+    button('settings').props.onClick(); button('theme').props.onClick();
+    assert.deepEqual(h.calls, ['settings', theme === 'dark' ? 'light' : 'dark']);
+    assert.equal(render().props['data-collapsed'], String(collapsed));
+  }
+});
+
+test('footer labels support pointer and keyboard focus, remain while focused, and dismiss on Escape without changing settings', () => {
+  for (const collapsed of [false, true]) {
+    const h = harness(), appearanceCalls = [];
+    const appearanceControls = { highContrast: true, reduceTranslucency: false,
+      onHighContrastChange: value => appearanceCalls.push(value), onReduceTranslucencyChange: value => appearanceCalls.push(value) };
+    const render = () => h.render({ appearanceControls });
+    if (collapsed) toggle(render()).props.onClick();
+    const slots = () => nodes(render()).filter(node => node.props?.['data-footer-control']);
+    const slot = control => slots().find(node => node.props['data-footer-control'] === control);
+    const button = control => nodes(slot(control)).find(node => node.type === 'button');
+    const tooltip = control => nodes(slot(control)).find(node => node.props?.role === 'tooltip');
+    assert.equal(new Set(slots().map(item => nodes(item).find(node => node.props?.role === 'tooltip').props.id)).size, 4);
+    for (const [control, label] of [['settings', 'Settings'], ['theme', 'Dark mode'], ['high-contrast', 'High Contrast'], ['translucency', 'Translucency']]) {
+      assert.equal(tooltip(control).props.children, label);
+      assert.equal(tooltip(control).props.hidden, true);
+      assert.equal(button(control).props['aria-describedby'], undefined);
+      slot(control).props.onPointerEnter();
+      assert.equal(tooltip(control).props.hidden, false);
+      assert.equal(button(control).props['aria-describedby'], tooltip(control).props.id);
+      let prevented = 0, stopped = 0;
+      button(control).props.onKeyDown({ key: 'Tab', preventDefault() { prevented++; }, stopPropagation() { stopped++; } });
+      assert.equal(prevented + stopped, 0);
+      button(control).props.onKeyDown({ key: 'Escape', preventDefault() { prevented++; }, stopPropagation() { stopped++; } });
+      assert.equal(prevented, 1); assert.equal(stopped, 1);
+      assert.equal(tooltip(control).props.hidden, true);
+      assert.equal(button(control).props['aria-describedby'], undefined);
+      slot(control).props.onPointerLeave();
+      button(control).props.onFocus();
+      assert.equal(tooltip(control).props.hidden, false);
+      slot(control).props.onPointerEnter(); slot(control).props.onPointerLeave();
+      assert.equal(tooltip(control).props.hidden, false, 'Pointer exit must not hide a keyboard-focused label');
+      button(control).props.onBlur();
+      assert.equal(tooltip(control).props.hidden, true);
+    }
+    assert.deepEqual(appearanceCalls, []);
+    assert.deepEqual(h.calls, []);
+  }
+});
+
+test('MOBILE drawers ignore desktop footer appearance controls and preserve their existing portal navigation', () => {
+  for (const highContrast of [false, true]) for (const reduceTranslucency of [false, true]) {
+    const h = harness('mobile'), appearanceCalls = [];
+    const appearanceControls = { highContrast, reduceTranslucency,
+      onHighContrastChange: value => appearanceCalls.push(value), onReduceTranslucencyChange: value => appearanceCalls.push(value) };
+    const close = () => h.calls.push('close'), drawer = h.render({ appearanceControls }).props.children(close);
+    assert.equal(nodes(drawer).some(node => node.props?.['data-shared-account-footer'] !== undefined || node.props?.['data-footer-control'] !== undefined || node.props?.role === 'tooltip'), false);
+    portals(drawer)[0].props.onClick();
+    assert.deepEqual(h.calls, ['close', 'photos']);
+    assert.deepEqual(appearanceCalls, []);
+  }
 });

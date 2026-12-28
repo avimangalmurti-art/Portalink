@@ -6,6 +6,8 @@ import { portalIconNames } from '../../components/profile/categoryIcons';
 import { useDialogViewport } from '../../hooks/useDialogViewport';
 import { useModalFocus } from '../../hooks/useModalFocus';
 import { useAuthoringFocus } from '../../components/publishing/useAuthoringFocus';
+import { CardSummaryField } from '../../components/publishing/CardSummaryField';
+import { validateCardSummary } from '../../domain/projects/cardSummary';
 import { usePresentation } from '../../presentation/usePresentation';
 import { validateTitle, TITLE_MAX_LENGTH } from './validation';
 import { validateCategoryLabel } from '../profile/useCategoryManagement';
@@ -13,7 +15,7 @@ import type { PortfolioCategory } from '../../types/domain';
 import type { DraftMetadata, ProjectDraft, PublishResult } from '../../types/publishing';
 import { readSetupDraft, saveSetupDraft, type SetupDraft } from './setupDraft';
 import './projectSetup.css';
-export type ProjectSetup = { categoryId: string; categoryLabel: string; title: string; summary: string };
+export type ProjectSetup = { categoryId: string; categoryLabel: string; title: string; summary: string; cardSummary?: string };
 const DEFAULT_PORTAL_ICON='shapes';
 function projectMessage(message:string){return message.replace(/\bIdea\b/g,'Project').replace(/\bidea\b/g,'project');}
 export function ProjectSetupScreen({categories,initialCategoryId,accountId,profileId,recoveryDraft,recoveryError,onResumeDraft,onCreatePortal,onConfirmPortal,onContinue,onClose}:{categories:PortfolioCategory[];initialCategoryId?:string|null;accountId?:string;profileId?:string;recoveryDraft?:{draft:ProjectDraft;metadata:DraftMetadata;committed?:PublishResult};recoveryError?:string;onResumeDraft?:(draft:ProjectDraft)=>void;onCreatePortal:(name:string,iconName:string)=>Promise<PortfolioCategory|null>;onConfirmPortal?:(category:PortfolioCategory)=>Promise<void>;onContinue:(value:ProjectSetup)=>void;onClose:()=>void}) {
@@ -30,7 +32,9 @@ export function ProjectSetupScreen({categories,initialCategoryId,accountId,profi
  const availableCategories=retainedPortal&&!categories.some(c=>c.id===retainedPortal.id)?[...categories,retainedPortal]:categories;
  const selectedPortal=availableCategories.find(c=>c.id===portal);
  const [title,setTitle]=useState(initial.current.value?.title??''),[summary,setSummary]=useState(initial.current.value?.summary??''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
- const validationError=validateTitle(title)||(!selectedPortal?'Choose a portal.':null);
+ const [cardSummary,setCardSummary]=useState(initial.current.value?.cardSummary??'');
+ const cardSummaryError=validateCardSummary(cardSummary);
+ const validationError=validateTitle(title)||cardSummaryError||(!selectedPortal?'Choose a portal.':null);
  const [portalDraft,setPortalDraft]=useState<{name:string;iconName:string}|null>(()=>{
   const saved=initial.current?.value;
   if(!saved||(saved.portal!=='new'&&!saved.creatingPortal))return null;
@@ -44,10 +48,10 @@ export function ProjectSetupScreen({categories,initialCategoryId,accountId,profi
  const hasOpenedNewPortal=useRef(false);
  const [storageError,setStorageError]=useState(initial.current.error);
  const lastSaved=useRef(initial.current.value?JSON.stringify(initial.current.value):'');
- const setup:SetupDraft={title,summary,portal,name:portalDraft?.name??'',iconName:portalDraft?.iconName??DEFAULT_PORTAL_ICON,
+ const setup:SetupDraft={title,summary,cardSummary,portal,name:portalDraft?.name??'',iconName:portalDraft?.iconName??DEFAULT_PORTAL_ICON,
   ...(portalDraft?{creatingPortal:true}:{})};
  function saveSetup(value:SetupDraft=setup){
-  const hasDetails=Boolean(value.title||value.summary||value.name||value.iconName!==DEFAULT_PORTAL_ICON||value.portal!==initial.current?.defaultPortal||lastSaved.current);
+  const hasDetails=Boolean(value.title||value.summary||value.cardSummary||value.name||value.iconName!==DEFAULT_PORTAL_ICON||value.portal!==initial.current?.defaultPortal||lastSaved.current);
   if(!accountId||!profileId||!hasDetails)return true;
   try{const signature=JSON.stringify(value);if(signature!==lastSaved.current){saveSetupDraft(accountId,profileId,value);lastSaved.current=signature;}setStorageError('');return true;}
   catch(caught){setStorageError(caught instanceof Error?caught.message:'Project details could not be saved on this device. Keep this screen open.');return false;}
@@ -102,7 +106,7 @@ export function ProjectSetupScreen({categories,initialCategoryId,accountId,profi
  useEffect(()=>{
   if(!showNewPortal&&hasOpenedNewPortal.current)newPortalButton.current?.focus({preventScroll:true});
  },[showNewPortal]);
- useEffect(()=>{saveSetup();},[accountId,profileId,title,summary,portal,portalDraft]); // eslint-disable-line react-hooks/exhaustive-deps -- save the current authored fields, not status updates.
+ useEffect(()=>{saveSetup();},[accountId,profileId,title,summary,cardSummary,portal,portalDraft]); // eslint-disable-line react-hooks/exhaustive-deps -- save the current authored fields, not status updates.
  async function createPortal(name:string,iconName:string){
   if(flight.current)return;
   const invalid=validateCategoryLabel(name,availableCategories,null);
@@ -115,14 +119,14 @@ export function ProjectSetupScreen({categories,initialCategoryId,accountId,profi
    setRetainedPortal(category);
    setPortal(category.id);
    setError('');
-   saveSetup({title,summary,portal:category.id,name:'',iconName:DEFAULT_PORTAL_ICON});
+   saveSetup({title,summary,cardSummary,portal:category.id,name:'',iconName:DEFAULT_PORTAL_ICON});
    closeNewPortal();
   }catch(caught){if(active.current)setPortalCreateError(caught instanceof Error?caught.message:'The portal could not be created. Try again.');}
   finally{flight.current=false;if(active.current)setBusy(false);}
  }
  async function proceed(){
   if(flight.current||showNewPortal)return;
-  if(validationError||!selectedPortal){setError(validationError??'Choose a portal.');return;}
+  if(validationError||!selectedPortal){setError(validationError??'Choose a portal.');if(!validateTitle(title)&&cardSummaryError)document.getElementById('project-setup-cardSummary')?.focus();return;}
   flight.current=true;setBusy(true);setError('');
   try{
    // Keep the chosen portal available if the confirmation refresh fails.
@@ -130,7 +134,7 @@ export function ProjectSetupScreen({categories,initialCategoryId,accountId,profi
    saveSetup();
    await onConfirmPortal?.(selectedPortal);
    if(!active.current)return;
-   onContinue({categoryId:selectedPortal.id,categoryLabel:selectedPortal.label,title:title.trim(),summary:summary.trim()});
+   onContinue({categoryId:selectedPortal.id,categoryLabel:selectedPortal.label,title:title.trim(),summary:summary.trim(),cardSummary:cardSummary.trim()});
   }catch(caught){if(active.current)setError((caught instanceof Error?caught.message:'Could not confirm this portal.')+' Your details are still here. Try again or choose another portal.');}
   finally{flight.current=false;if(active.current)setBusy(false);}
  }
@@ -169,6 +173,7 @@ export function ProjectSetupScreen({categories,initialCategoryId,accountId,profi
     </div> : <div className="project-setup-portal-choice"><label className="project-setup-row"><span>Portal</span><select aria-label="Portal" data-ui-shape="field" value={portal==='new'?'':portal} onChange={e=>{if(e.target.value==='new')openNewPortal();else setPortal(e.target.value);}} disabled={busy}>{portal==='new'&&<option value="" disabled>Select a Portal</option>}{portal!=='new'&&!selectedPortal&&<option value={portal} disabled>Portal unavailable — choose another</option>}{availableCategories.map(c=><option key={c.id} value={c.id}>{c.label}</option>)}<option value="new">Create a Portal</option></select></label>
      <button type="button" ref={newPortalButton} className="project-setup-add-portal" aria-label="Create a Portal" aria-haspopup="dialog" disabled={busy} onClick={openNewPortal}><PlusIcon size={18} aria-hidden="true"/></button>
     </div>}
+    <CardSummaryField id="project-setup-cardSummary" setup value={cardSummary} error={cardSummaryError} disabled={busy} onChange={setCardSummary} />
     <label className="project-setup-description"><span>Note <span className="project-setup-optional">(optional)</span></span><textarea data-ui-shape="composer" value={summary} onChange={e=>setSummary(e.target.value)} placeholder="Capture a thought…" rows={2} disabled={busy}/>
      <span className="project-setup-note-measure" aria-hidden="true">{summary}{summary.endsWith('\n')?'\u200b':null}</span>
     </label>

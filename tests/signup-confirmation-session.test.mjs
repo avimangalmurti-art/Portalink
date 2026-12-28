@@ -98,7 +98,7 @@ test('signup metadata survives email confirmation in a fresh service without a l
   assert.equal(submitted.options.emailRedirectTo, officialAuthOrigin);
   const saved = submitted.options.data.portalink_registration;
   assert.equal(saved.name, 'Example Creator'); assert.equal(saved.location, 'London, GB');
-  assert.equal(saved.isPrivate, true); assert.equal(saved.systemGray, 'gray4'); assert.equal(saved.accentColor, '#AF52DE');
+  assert.equal(saved.isPrivate, undefined, 'The email confirmation handoff strips legacy private-account metadata'); assert.equal(saved.systemGray, 'gray4'); assert.equal(saved.accentColor, '#AF52DE');
   assert.equal(saved.id, registrationId); assert.equal(saved.profileId, undefined);
   assert.equal(saved.returnPath, '/share/example?view=portals');
   h.state.fresh.email_confirmed_at = '2026-09-27T00:00:00Z';
@@ -112,7 +112,7 @@ test('signup metadata survives email confirmation in a fresh service without a l
 
 test('invalid registration rejects before calling signup instead of silently dropping metadata', async () => {
   const h = serviceHarness();
-  for (const change of [{ version: 2 }, { id: 'bad' }, { name: '' }, { location: 42 }, { accentColor: 'invalid' }, { hasAvatar: 'yes' }, { isPrivate: 'private' }]) {
+  for (const change of [{ version: 2 }, { id: 'bad' }, { name: '' }, { location: 42 }, { accentColor: 'invalid' }, { hasAvatar: 'yes' }]) {
     await assert.rejects(h.auth.signUp({ email: 'creator@example.test', password: 'synthetic-test-password', registration: draft(change) }), /profile details could not be saved/i);
   }
   assert.equal(h.state.signup.length, 0);
@@ -199,4 +199,17 @@ test('unavailable fresh-user or local storage reads do not discard an otherwise 
   assert.equal(await h.auth.getSession(), null);
   assert.equal(h.state.profileReads.length, reads);
   assert.equal(h.state.profileWrites, 0);
+});
+
+
+test('legacy private-account metadata cannot survive a new signup or its confirmation metadata', async () => {
+  for (const isPrivate of [true, false, 'private', null]) {
+    const h = serviceHarness();
+    await h.auth.signUp({ email: 'creator@example.test', password: 'synthetic-test-password', registration: draft({ isPrivate }) });
+    assert.equal(h.state.signup.length, 1);
+    const saved = h.state.signup[0].options.data.portalink_registration;
+    assert.equal(saved.isPrivate, undefined);
+    assert.equal(saved.name, 'Example Creator'); assert.equal(saved.systemGray, 'gray4');
+    assert.equal(h.state.profileWrites, 0, 'Signup still waits for verified profile completion');
+  }
 });

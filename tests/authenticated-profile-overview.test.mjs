@@ -89,6 +89,7 @@ function harness({ projects = [project('bitmap', { cover_thumbnail: manifest('bi
     exports, requireSupabase: () => client,
     readBlockedProfileIds: async () => new Set(), assertProfileBlockReadCurrent() {},
     ...sourceModule('src/features/publishing/firstProject.ts'), ...sourceModule('src/features/journey/journey.ts'),
+    ...sourceModule('src/features/profile/bannerFraming.ts'),
     ...sourceModule('src/features/employer/employer.ts'), ...covers, ...hierarchy,
     PROJECT_MEDIA_BUCKET: 'project-media', MAX_PAGES_PER_ROW: 8, MIN_PAGES_PER_ROW: 1,
     ProfileServiceError: class extends Error { constructor(code, message) { super(message); this.code = code; } },
@@ -141,6 +142,40 @@ test('bitmap overview reads only selected cover type hints while keeping identit
     { key: 'project_id', values: ['first', 'second'] }]);
   assert.equal(h.signing.length, 0);
   assert.equal(h.multipart.length, 0);
+});
+
+test('owner, member and anonymous profile readers receive the same saved banner from direct and public bundle reads', async () => {
+  const url = 'https://configured.example/storage/v1/object/public/avatars/account/revision-banner.webp';
+  for (const accountId of ['owner', 'member', null]) {
+    for (const banner_url of [url, null, undefined]) {
+      const h = harness({ accountId, profile: { banner_url }, projects: [], attachments: [], sharedBundle: true });
+      const direct = await h.service.getProfileOverview(PROFILE);
+      const shared = await h.service.getSharedProfile(PROFILE);
+      assert.equal(direct.bannerUrl, banner_url ?? null);
+      assert.equal(shared.bannerUrl, direct.bannerUrl);
+      assert.equal(shared.account_id, undefined);
+      assert.equal(h.signing.length, 0);
+    }
+  }
+  const fallback = harness({ accountId: null, profile: { banner_url: url }, projects: [], attachments: [] });
+  assert.equal((await fallback.service.getSharedProfile(PROFILE)).bannerUrl, url);
+});
+
+test('owner, member and anonymous readers apply identical source-bound framing through every read path', async () => {
+  const sourceUrl = 'https://configured.example/original-banner.gif', position = { x: 0.1, y: 0.9, zoom: 2.5 };
+  for (const accountId of ['owner', 'member', null]) {
+    for (const sharedBundle of [true, false]) {
+      for (const banner_framing of [undefined, null, { sourceUrl, ...position },
+        { sourceUrl: 'obsolete-banner', ...position }, { sourceUrl, ...position, privateFutureKey: true },
+        { sourceUrl, ...position, x: 3 }]) {
+        const h = harness({ accountId, profile: { banner_url: sourceUrl, banner_framing }, projects: [], attachments: [], sharedBundle });
+        const direct = await h.service.getProfile(PROFILE), shared = await h.service.getSharedProfile(PROFILE);
+        const expected = banner_framing?.sourceUrl === sourceUrl && banner_framing.x === position.x && !banner_framing.privateFutureKey ? position : null;
+        assert.equal(direct.bannerUrl, sourceUrl); assert.equal(shared.bannerUrl, sourceUrl);
+        assert.deepEqual(plain(direct.bannerPosition), expected); assert.deepEqual(plain(shared.bannerPosition), expected);
+      }
+    }
+  }
 });
 
 test('owner overview retains extra Portal placements while the public reader drops hidden ones', async () => {

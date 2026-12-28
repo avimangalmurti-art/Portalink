@@ -6,6 +6,9 @@ import { sourceModule } from './helpers/source-module.mjs';
 const nodes = tree => React.isValidElement(tree) ? [tree, ...React.Children.toArray(tree.props.children).flatMap(nodes)] : [];
 const withClass = (tree, name) => nodes(tree).find(node => node.props.className?.split(' ').includes(name));
 const { JourneyToggle } = sourceModule('src/features/journey/JourneyToggle.tsx', { react: React, './journey.css': {} });
+const { CatalogueProjectGrid } = sourceModule('src/components/profile/CatalogueProjectGrid.tsx', {
+  react: React, './JustifiedImageWall': { JustifiedImageWall: 'fixed-wall' },
+});
 
 // Real public-grid composition and state; only child widgets, route and data
 // reads are inert. Browser measurements and Instagram/Safari are verified in
@@ -28,11 +31,15 @@ function fixture(options = {}) {
     onHighContrastChange: value => { controls.highContrast = value; calls.push(['contrast', value]); }, onReduceTranslucencyChange: value => { controls.reduceTranslucency = value; calls.push(['translucency', value]); }, ...options.controls };
   const root = { inert: false };
   const { VisitorProfileGrid } = sourceModule('src/visitor/VisitorProfileGrid.tsx', {
+    '../data/typefaces': { getTypefaceStack: id => `stack:${id}` },
     react, 'react-router-dom': { useSearchParams: () => [state.search, update => { state.search = update(state.search); calls.push(['search', state.search.toString()]); }] },
     '../components/ui/StateViews': { LoadingSkeleton: 'loading' }, '../components/ui/DensitySeparator': { DensitySeparator: 'density' },
     '../features/employer/EmployerOverview': { EmployerOverview: 'employer-overview' }, '../features/journey/JourneyToggle': { JourneyToggle: 'journey-toggle' },
     '../features/journey/useJourneySelection': { useJourneySelection: () => ({ view: state.view, select: value => { state.view = value; } }) },
-    '../components/profile/ProfileAvatar': { ProfileAvatar: 'avatar' }, '../components/profile/DesktopProfileHeader': { DesktopProfileHeader: 'desktop-header' },
+    '../components/profile/ProfileAvatar': { ProfileAvatar: 'avatar' },
+    '../components/profile/CatalogueProfileHeader': { CatalogueProfileHeader: 'catalogue-header' },
+    '../components/profile/CatalogueProfileLinks': { CatalogueProfileLinks: 'catalogue-links' },
+    '../components/profile/CatalogueProjectGrid': { CatalogueProjectGrid: 'catalogue-grid' },
     '../components/ui/AppearanceSwitch': { AppearanceSwitch: 'appearance-switch' }, '../components/profile/PlatformGrid': { PlatformGrid: 'links' },
     '../components/profile/JustifiedImageWall': { JustifiedImageWall: 'wall' }, '../components/profile/ProjectPreviewCard': { ProjectPreviewCard: 'project-card' },
     '../utils/projectPresentation': { getProjectAspectRatio: () => 1 }, '../features/profile/profileLinks': { resolveProfileLinks: links => links },
@@ -153,7 +160,7 @@ test('Bio, audio, density and project callbacks retain read-only public ownershi
   }
 });
 
-test('inactive retained catalogues gate appearance and audio while WEB keeps its original switches and header', () => {
+test('inactive retained catalogues gate appearance and audio while WEB keeps its header and delegates appearance to the footer', () => {
   const h = fixture(); h.render();
   h.state.active = false;
   let tree = h.render();
@@ -169,34 +176,65 @@ test('inactive retained catalogues gate appearance and audio while WEB keeps its
   assert.equal(nodes(tree).some(node => node.type === 'catalogue-appearance'), false);
   assert.equal(withClass(tree, 'mobile-shared-profile-name'), undefined);
   assert.equal(withClass(tree, 'mobile-shared-profile-navigation'), undefined);
-  const desktopNavigation = withClass(withClass(tree, 'profile-identity-copy'), 'profile-identity-view');
-  assert.ok(desktopNavigation, 'WEB navigation follows the name and location');
-  const desktopToggle = nodes(desktopNavigation).find(node => node.type === 'journey-toggle');
+  const header = nodes(tree).find(node => node.type === 'catalogue-header');
+  assert.equal(header.props.profile, h.profile, 'WEB header reads the same saved profile object');
+  const desktopToggle = header.props.navigation;
   assert.deepEqual(nodes(JourneyToggle(desktopToggle.props)).filter(node => node.type === 'button').map(node => node.props.children), ['Catalogue', 'Timeline']);
-  assert.equal(nodes(tree).find(node => node.type === 'desktop-header').props.navigationWhenCompact, true);
-  assert.equal(React.Children.toArray(withClass(tree, 'profile-identity-copy').props.children)[0].type, 'h1');
-  assert.deepEqual(nodes(tree).filter(node => node.type === 'appearance-switch').map(node => node.props.label), ['High Contrast', 'Translucency']);
-  assert.equal(nodes(tree).filter(node => node.type === 'desktop-header').length, 1);
+  assert.equal(header.props.zoom, undefined);
+  const fixed = CatalogueProjectGrid(nodes(tree).find(node => node.type === 'catalogue-grid').props).props.children;
+  assert.equal(fixed.props.columns, 5);
+  assert.equal(fixed.props.fitColumns(13, 420), 2);
+  assert.equal(fixed.props.allowZoom, false);
+  assert.equal(fixed.props.onColumnsChange, undefined);
+  assert.equal(header.props.links.type, 'catalogue-links');
+  assert.equal(header.props.links.props.isSharedView, true);
+  assert.equal(header.props.links.props.profileAudio.editable, false);
+  assert.equal(header.props.highContrast, h.controls.highContrast);
+  assert.equal(header.props.actions, undefined);
+  assert.equal(nodes(tree).some(node => node.type === 'density' || node.type === 'desktop-header'), false, 'WEB has no old header or full-width slider');
+  assert.equal(nodes(tree).some(node => node.type === 'appearance-switch'), false, 'WEB appearance controls live in the sidebar footer without duplicate grid switches');
+  assert.equal(withClass(tree, 'public-profile-appearance-controls'), undefined);
+  assert.equal(nodes(tree).some(node => node.props['aria-label'] === 'Catalogue appearance'), false);
+  assert.equal(nodes(tree).filter(node => node.type === 'catalogue-header').length, 1);
   h.state.presentation = 'mobile'; tree = h.render();
   assert.equal(nodes(tree).filter(node => node.type === 'catalogue-appearance').length, 1);
+  assert.equal(nodes(tree).find(node => node.type === 'catalogue-appearance').props.active, true);
+  assert.equal(nodes(tree).find(node => node.type === 'links').props.profileAudio.active, true);
   assert.equal(h.root.inert, false);
 });
 
-test('missing appearance settings add no placeholder control and no Timeline preference is invented', () => {
-  for (const theme of ['light', 'dark']) {
-    const h = fixture({ controls: { theme } }); h.profile.showJourney = false;
+test('missing appearance settings add no placeholder while legacy profiles retain actual Catalogue and Timeline selection', () => {
+  for (const theme of ['light', 'dark']) for (const showJourney of [false, undefined]) {
+    const h = fixture({ controls: { theme } }); h.profile.showJourney = showJourney;
     let tree = h.render({ appearanceControls: undefined });
     assert.equal(nodes(tree).some(node => node.type === 'catalogue-appearance' || node.type === 'appearance-switch'), false);
     const navigation = withClass(withClass(tree, 'profile-identity-copy'), 'mobile-shared-profile-navigation');
     assert.ok(navigation, 'Tabs keep their identity position without an Appearance control');
     const toggle = nodes(navigation).find(node => node.type === 'journey-toggle');
-    assert.deepEqual(nodes(JourneyToggle(toggle.props)).filter(node => node.type === 'button').map(node => node.props.children), ['Catalogue', 'Portals']);
-    tree = h.render({ onOpenPortals: undefined });
-    assert.equal(nodes(tree).some(node => node.type === 'journey-toggle'), false);
-    h.profile.showJourney = true;
-    tree = h.render({ onOpenPortals: undefined });
+    const tabs = nodes(JourneyToggle(toggle.props)).filter(node => node.type === 'button');
+    assert.deepEqual(tabs.map(node => node.props.children), ['Catalogue', 'Portals', 'Timeline']);
+    assert.equal(tabs[0].props['aria-pressed'], true);
+    assert.equal(h.state.view, 'portfolio', 'Availability alone does not change the selected view');
+    assert.deepEqual(h.calls, []);
+    tree = h.render({ appearanceControls: undefined, onOpenPortals: undefined });
     const withoutPortals = nodes(withClass(tree, 'profile-identity-copy')).find(node => node.type === 'journey-toggle');
-    assert.deepEqual(nodes(JourneyToggle(withoutPortals.props)).filter(node => node.type === 'button').map(node => node.props.children), ['Catalogue', 'Timeline']);
+    const remainingTabs = nodes(JourneyToggle(withoutPortals.props)).filter(node => node.type === 'button');
+    assert.deepEqual(remainingTabs.map(node => node.props.children), ['Catalogue', 'Timeline']);
+    remainingTabs[1].props.onClick();
+    tree = h.render({ appearanceControls: undefined, onOpenPortals: undefined });
+    assert.equal(h.state.view, 'journey');
+    const timeline = nodes(tree).find(node => node.props.profile === h.profile && node.props.showPopular === false);
+    assert.ok(timeline);
+    assert.equal(timeline.props.owner, false);
+    assert.equal(nodes(tree).some(node => node.type === 'wall'), false);
+    const selected = nodes(JourneyToggle(nodes(tree).find(node => node.type === 'journey-toggle').props)).filter(node => node.type === 'button');
+    assert.equal(selected[1].props['aria-pressed'], true);
+    selected[0].props.onClick();
+    tree = h.render({ appearanceControls: undefined, onOpenPortals: undefined });
+    assert.equal(h.state.view, 'portfolio'); assert.deepEqual(h.calls.at(-1), ['leave-timeline']);
+    assert.ok(nodes(tree).find(node => node.type === 'wall'));
+    assert.equal(nodes(tree).some(node => node.type === 'catalogue-appearance' || node.type === 'appearance-switch'), false);
+    assert.equal(h.profile.showJourney, showJourney, 'Reading a public Timeline never rewrites a legacy profile');
     h.dispose();
   }
 });
