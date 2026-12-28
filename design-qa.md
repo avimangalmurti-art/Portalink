@@ -31,3 +31,11 @@ Fictional services/Auth/engagement and image/rendered-PDF artwork; no live Auth/
 ## Main platform follow-up
 
 The user explicitly requested the same completed redesign on the main platform. Its runtime wiring was already present. No application source change was needed. The new ignored main-platform.html comparison uses actual main Sidebar/ProfileCategoryPage for owner and signed-in visitor roles on canonical /p/... routes, with distinct fictional account/creator IDs. Browser inspection of all four open/closed states confirms64px headers,64px closed rails, persistent page bar, no desktop Info, correct creator identity link and owner-only actions. Owner1280x800 dark/light expand/collapse controls and original Settings/theme footer pass; console errors0. Full-page screenshot emitted in the verification turn. Main platform preview: http://127.0.0.1:5242/current/assets/main-platform.html. Product source unchanged; previous mobile/footer tests and geometry evidence remain valid. Live authenticated App entry and physical devices remain unverified.
+
+## Shared desktop catalogue reusable header and dial - 2026-12-28
+
+Implemented only in VisitorProfileGrid with reusable header/link overflow/dial/grid components. In-app and sidebar/footer are unchanged. 185 focused tests, typecheck, lint and final configured production build pass. Actual-component browser checks cover1280dark/light, HC/banner/Translucency,640longname, keyboard/drag/metadata/Timeline/links/project opening; consoleerrors0. Loaded420x912mobileall20cardgeometry exactly matches publishedsource. Optionalbannerdisplayonly; no image/schema/upload invented. Exact128avatar plus18opticalspacing produces129.8375pxcapstack; dialbottom1.8375pxlower, documented in handoff. Physical devices/trackpad/frame-rate/liveauthoring unverified. Full evidence in ignored logs/catalogue-header-qa/browser-report.json. Local/unpublished.
+
+## Both profile catalogues - 2026-12-28
+
+The same reusable WEB components now compose in-app and public profiles. Owner actions/save queue/reordering remain in-app; shared remains view-only. Mobile and nested readers are preserved. Actual owner menu, keyboard reorder save and density callback checks pass, loaded20-cardphonegeometry matches published e3d exactly; final CI/package/live release checks pending.

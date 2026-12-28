@@ -32,7 +32,13 @@ function fixture(options = {}) {
     '../components/ui/StateViews': { LoadingSkeleton: 'loading' }, '../components/ui/DensitySeparator': { DensitySeparator: 'density' },
     '../features/employer/EmployerOverview': { EmployerOverview: 'employer-overview' }, '../features/journey/JourneyToggle': { JourneyToggle: 'journey-toggle' },
     '../features/journey/useJourneySelection': { useJourneySelection: () => ({ view: state.view, select: value => { state.view = value; } }) },
-    '../components/profile/ProfileAvatar': { ProfileAvatar: 'avatar' }, '../components/profile/DesktopProfileHeader': { DesktopProfileHeader: 'desktop-header' },
+    '../components/profile/ProfileAvatar': { ProfileAvatar: 'avatar' },
+    '../components/profile/CatalogueProfileHeader': { CatalogueProfileHeader: 'catalogue-header' },
+    '../components/profile/CatalogueProfileLinks': { CatalogueProfileLinks: 'catalogue-links' },
+    '../components/profile/CatalogueZoomDial': { CatalogueZoomDial: 'zoom-dial' },
+    '../components/profile/CatalogueProjectGrid': { CatalogueProjectGrid: 'catalogue-grid' },
+    '../features/profile/useCatalogueViewDensity': { useCatalogueViewDensity: () => density },
+    '../features/profile/useCatalogueZoom': { useCatalogueZoom: options => ({ columns: options.columns, choose: options.onCommit, active: options.active }) },
     '../components/ui/AppearanceSwitch': { AppearanceSwitch: 'appearance-switch' }, '../components/profile/PlatformGrid': { PlatformGrid: 'links' },
     '../components/profile/JustifiedImageWall': { JustifiedImageWall: 'wall' }, '../components/profile/ProjectPreviewCard': { ProjectPreviewCard: 'project-card' },
     '../utils/projectPresentation': { getProjectAspectRatio: () => 1 }, '../features/profile/profileLinks': { resolveProfileLinks: links => links },
@@ -169,16 +175,21 @@ test('inactive retained catalogues gate appearance and audio while WEB keeps its
   assert.equal(nodes(tree).some(node => node.type === 'catalogue-appearance'), false);
   assert.equal(withClass(tree, 'mobile-shared-profile-name'), undefined);
   assert.equal(withClass(tree, 'mobile-shared-profile-navigation'), undefined);
-  const desktopNavigation = withClass(withClass(tree, 'profile-identity-copy'), 'profile-identity-view');
-  assert.ok(desktopNavigation, 'WEB navigation follows the name and location');
-  const desktopToggle = nodes(desktopNavigation).find(node => node.type === 'journey-toggle');
+  const header = nodes(tree).find(node => node.type === 'catalogue-header');
+  assert.equal(header.props.profile, h.profile, 'WEB header reads the same saved profile object');
+  const desktopToggle = header.props.navigation;
   assert.deepEqual(nodes(JourneyToggle(desktopToggle.props)).filter(node => node.type === 'button').map(node => node.props.children), ['Catalogue', 'Timeline']);
-  assert.equal(nodes(tree).find(node => node.type === 'desktop-header').props.navigationWhenCompact, true);
-  assert.equal(React.Children.toArray(withClass(tree, 'profile-identity-copy').props.children)[0].type, 'h1');
+  assert.equal(header.props.zoom.type, 'zoom-dial');
+  assert.equal(header.props.links.type, 'catalogue-links');
+  assert.equal(header.props.links.props.isSharedView, true);
+  assert.equal(header.props.links.props.profileAudio.editable, false);
+  assert.equal(header.props.highContrast, h.controls.highContrast);
+  assert.equal(header.props.actions, undefined);
+  assert.equal(nodes(tree).some(node => node.type === 'density' || node.type === 'desktop-header'), false, 'WEB has no old header or full-width slider');
   assert.equal(nodes(tree).some(node => node.type === 'appearance-switch'), false, 'WEB appearance controls live in the sidebar footer without duplicate grid switches');
   assert.equal(withClass(tree, 'public-profile-appearance-controls'), undefined);
   assert.equal(nodes(tree).some(node => node.props['aria-label'] === 'Catalogue appearance'), false);
-  assert.equal(nodes(tree).filter(node => node.type === 'desktop-header').length, 1);
+  assert.equal(nodes(tree).filter(node => node.type === 'catalogue-header').length, 1);
   h.state.presentation = 'mobile'; tree = h.render();
   assert.equal(nodes(tree).filter(node => node.type === 'catalogue-appearance').length, 1);
   assert.equal(nodes(tree).find(node => node.type === 'catalogue-appearance').props.active, true);

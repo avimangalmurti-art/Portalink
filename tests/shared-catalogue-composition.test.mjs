@@ -1,0 +1,78 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import React from 'react';
+import { sourceModule } from './helpers/source-module.mjs';
+
+const nodes=tree=>React.isValidElement(tree)?[tree,...React.Children.toArray(tree.props.children).flatMap(nodes)]:[];
+const one=(tree,type)=>nodes(tree).find(node=>node.type===type);
+
+function fixture({presentation='web',viewerProfileId=null}={}) {
+  const state={presentation,viewerProfileId,view:'portfolio',active:true};
+  const profile={id:'creator',name:'Saved Creator',location:'Saved City',avatar:'/saved-avatar.webp',headline:'Saved description',projectGridColumns:5,categories:[{id:'portal',label:'Work'}],links:[{action:'bio',label:'Bio'}],socialLinks:{},projects:[{id:'project',categoryId:'portal',title:'Saved project',publishedAt:'2026-09-01T00:00:00Z'}]};
+  const calls=[],slots=[],effects=[];
+  let cursor=0;
+  const react={...React,useState(initial){const i=cursor++;if(!(i in slots))slots[i]=typeof initial==='function'?initial():initial;return[slots[i],value=>{slots[i]=typeof value==='function'?value(slots[i]):value;}];},useRef(initial){const i=cursor++;return slots[i]??={current:initial};},useMemo:create=>create(),useEffect(){},useLayoutEffect(effect){effects.push(effect);}};
+  const density={columns:5,setColumns:value=>calls.push(['density',value]),previewColumns:value=>calls.push(['preview',value])};
+  const zoom={columns:5,active:true,choose:value=>calls.push(['zoom',value])};
+  const {VisitorProfileGrid}=sourceModule('src/visitor/VisitorProfileGrid.tsx',{
+    react,'react-router-dom':{useSearchParams:()=>[new URLSearchParams(),()=>{}]},
+    '../components/ui/StateViews':{LoadingSkeleton:'loading'},'../components/ui/DensitySeparator':{DensitySeparator:'legacy-slider'},
+    '../features/employer/EmployerOverview':{EmployerOverview:'employer'},'../features/journey/JourneyToggle':{JourneyToggle:'tabs'},
+    '../features/journey/useJourneySelection':{useJourneySelection:()=>({view:state.view,select:value=>{state.view=value;}})},
+    '../components/profile/ProfileAvatar':{ProfileAvatar:'avatar'},'../components/profile/CatalogueProfileHeader':{CatalogueProfileHeader:'catalogue-header'},
+    '../components/profile/CatalogueProfileLinks':{CatalogueProfileLinks:'catalogue-links'},'../components/profile/CatalogueZoomDial':{CatalogueZoomDial:'zoom-dial'},
+    '../components/profile/CatalogueProjectGrid':{CatalogueProjectGrid:'catalogue-grid'},'../features/profile/useCatalogueZoom':{useCatalogueZoom:options=>{zoom.active=options.active;zoom.columns=options.columns;calls.push(['zoom-options',options]);return zoom;}},
+    '../features/profile/useCatalogueViewDensity':{useCatalogueViewDensity:received=>{assert.equal(received,profile);return density;}},
+    '../components/profile/PlatformGrid':{PlatformGrid:'legacy-links'},'../components/profile/JustifiedImageWall':{JustifiedImageWall:'legacy-wall'},
+    '../components/profile/ProjectPreviewCard':{ProjectPreviewCard:'card'},'../utils/projectPresentation':{getProjectAspectRatio:()=>1},
+    '../features/profile/profileLinks':{resolveProfileLinks:links=>links},'../features/profile/useProjectGridDensity':{useProjectGridDensity:(received,canSave,scope)=>{assert.equal(received,profile);assert.equal(canSave,false);assert.equal(scope,'public-catalogue');return density;}},
+    '../app/routes':{buildPath:(_kind,params)=>'/share/'+params.profileId},'../contexts/AuthContext':{useAuth:()=>({viewerProfileId:state.viewerProfileId,user:null,isInitializing:false})},
+    '../presentation/usePresentation':{usePresentation:()=>state.presentation},'../components/profile/mobileCatalogueScroll':{repairMobileCatalogueScroll:()=>false,observeMobileCatalogueScroll:()=>()=>{}},
+    '../components/profile/profile-header.css':{},'../components/profile/MobileProfileHeaderDetails':{MobileProfileHeaderDetails:'mobile-details'},
+    '../features/projects/projectPortals':sourceModule('src/features/projects/projectPortals.ts'),'./MobileCatalogueAppearance':{MobileCatalogueAppearance:'mobile-appearance'},'./mobile/shared-catalogue-header.css':{},
+  });
+  const appearance={theme:'dark',highContrast:true,reduceTranslucency:false,onThemeChange(){},onHighContrastChange(){},onReduceTranslucencyChange(){}};
+  return{state,profile,calls,zoom,appearance,render(extra={}){cursor=0;effects.length=0;const tree=VisitorProfileGrid({profile,categoryId:null,active:state.active,appearanceControls:appearance,onMessage:()=>calls.push(['message']),onOpen:(...args)=>calls.push(['open',...args]),...extra});tree.ref.current={inert:false};effects.forEach(effect=>effect());return tree;}};
+}
+
+test('shared WEB uses saved profile props for its single reusable header and view-only project grid',()=>{
+  for(const viewerProfileId of [null,'creator','another']){
+    const h=fixture({viewerProfileId}),tree=h.render(),header=one(tree,'catalogue-header'),grid=one(tree,'catalogue-grid');
+    assert.equal(header.props.profile,h.profile);assert.equal(header.props.actions,undefined);
+    assert.equal(header.props.links.props.profileName,h.profile.name);
+    assert.equal(header.props.links.props.profileAudio.editable,false);
+    assert.equal(header.props.links.props.isSharedView,true);
+    assert.equal(header.props.zoom.props.zoom,grid.props.zoom);
+    assert.equal(grid.props.items[0].content.props.project,h.profile.projects[0]);
+    assert.equal(grid.props.items[0].content.props.creator,h.profile);
+    assert.equal(grid.props.items[0].content.props.metadataSecondary,'date');
+    assert.equal(one(tree,'legacy-slider'),undefined);assert.equal(one(tree,'legacy-links'),undefined);assert.equal(one(tree,'legacy-wall'),undefined);
+    assert.equal(nodes(tree).some(node=>node.props['aria-label']==='Profile options'),false);
+    grid.props.items[0].content.props.onOpen();assert.deepEqual(h.calls.at(-1),['open','portal','project']);
+    header.props.links.props.onOpenBio();const bio=nodes(h.render()).find(node=>node.props.profileId==='creator'&&node.props.canEdit===false);assert.ok(bio);
+  }
+});
+
+test('saved profile edits are passed through without a copied public presentation record',()=>{
+  const h=fixture();h.render();
+  h.profile.name='Edited name';h.profile.location='Edited location';h.profile.avatar='/edited-avatar.webp';h.profile.projects[0].title='Edited project';h.profile.links.push({label:'Website',href:'https://example.com'});
+  const tree=h.render(),header=one(tree,'catalogue-header'),grid=one(tree,'catalogue-grid');
+  assert.equal(header.props.profile,h.profile);assert.equal(header.props.profile.name,'Edited name');assert.equal(header.props.profile.location,'Edited location');assert.equal(header.props.profile.avatar,'/edited-avatar.webp');
+  assert.equal(header.props.links.props.links,h.profile.links);assert.equal(grid.props.items[0].content.props.project.title,'Edited project');
+  assert.equal(h.calls.filter(([type])=>type==='density'||type==='zoom').length,0,'Loading does not save a layout');
+});
+
+test('banner and High Contrast are presentation inputs, with no owner header controls or uploads',()=>{
+  const h=fixture({viewerProfileId:'creator'}),header=one(h.render({bannerSrc:'/existing-banner.webp'}),'catalogue-header');
+  assert.equal(header.props.bannerSrc,'/existing-banner.webp');assert.equal(header.props.highContrast,true);
+  assert.equal(header.props.onUpload,undefined);assert.equal(header.props.onEdit,undefined);assert.equal(header.props.actions,undefined);
+  assert.equal(one(h.render(),'catalogue-header').props.bannerSrc,undefined);
+});
+
+test('MOBILE retains its old identity, links, slider and wall instead of receiving desktop replacements',()=>{
+  const h=fixture({presentation:'mobile'}),tree=h.render();
+  assert.equal(one(tree,'catalogue-header'),undefined);assert.equal(one(tree,'catalogue-grid'),undefined);
+  assert.ok(one(tree,'avatar'));assert.ok(one(tree,'legacy-slider'));assert.ok(one(tree,'legacy-wall'));assert.ok(one(tree,'legacy-links'));
+  assert.equal(one(tree,'legacy-links').props.profileAudio.editable,false);
+  assert.equal(tree.props['data-mobile-shared-header'],'');assert.equal(tree.props['data-catalogue-profile'],undefined);assert.equal(h.zoom.active,false);
+});

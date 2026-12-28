@@ -47,6 +47,11 @@ import { InterfaceIcon } from './ui/InterfaceIcon';
 import { ResponsiveImage } from './ui/ResponsiveImage';
 import { ProfileAvatar } from './profile/ProfileAvatar';
 import { DesktopProfileHeader } from './profile/DesktopProfileHeader';
+import { CatalogueProfileHeader } from './profile/CatalogueProfileHeader';
+import { CatalogueProfileLinks } from './profile/CatalogueProfileLinks';
+import { CatalogueZoomDial } from './profile/CatalogueZoomDial';
+import { CatalogueProjectGrid } from './profile/CatalogueProjectGrid';
+import { useCatalogueZoom } from '../features/profile/useCatalogueZoom';
 import { resolveProfileLinks } from '../features/profile/profileLinks';
 import { ProjectPreviewCard } from './profile/ProjectPreviewCard';
 import { DeleteProjectDialog, ProjectEditorDialog } from '../features/projects/ProjectEditorDialog';
@@ -499,10 +504,13 @@ export function UserProfilePage({
   // reach a profile that bypassed projects, publishing, and the media services
   // entirely, and that vanished on reload. Media now enters only through the
   // publishing flow.
-  const density = useProjectGridDensity(profile, showsOwnerTools && !isSharedView, isSharedView ? 'public-catalogue' : 'profile');
+  const density = useProjectGridDensity(profile, showsOwnerTools && !isSharedView, isSharedView ? 'public-catalogue' : 'profile',
+    ...(webProfileHeader ? [{ defaultWebProfileColumns: 5 }] as const : [] as const));
   const columnsPerRow = density.columns;
   const projectManagement = useProjectManagement(showsOwnerTools ? profile.id : null);
   const [isReorderingProjects, setIsReorderingProjects] = useState(false);
+  const catalogueZoom = useCatalogueZoom({ columns: density.columns, onCommit: density.setColumns,
+    active: webProfileHeader && screenActive && activeView === 'projects' && !isJourney && !isReorderingProjects && projectManagement.editor.projectId === null, scope: profile.id });
   const profilePageRef = useRef<HTMLDivElement>(null);
   // AppPresentation owns the shared header material in both presentations.
   const mobileWallScroll = useRef({ profileId: profile.id, top: 0 });
@@ -692,7 +700,7 @@ export function UserProfilePage({
             creator={profile}
             isSharedView={isSharedView}
             showMobileMetadata
-            metadataSecondary={auth.viewerProfileId === profile.id ? 'date' : 'none'}
+            metadataSecondary={webProfileHeader || auth.viewerProfileId === profile.id ? 'date' : 'none'}
             disabled={isReorderingProjects}
             onOpen={() => onOpenProject(project.id, project.categoryId)}
             onOpenComments={!isSharedView ? () => onOpenProject(project.id, project.categoryId, { openComments: true }) : undefined}
@@ -721,7 +729,7 @@ export function UserProfilePage({
             onRepositionPreview={project.cover && showsOwnerTools && !isSharedView && !isReorderingProjects && projectManagement.editor.projectId === null ? () => projectManagement.editor.open(project.id, 'cover') : undefined}
           />
         </div>
-  })), [orderedCardProjects, profile, onOpenProject, isSharedView, showsOwnerTools, isReorderingProjects, projectManagement.editor, projectManagement.deletion, setSearchParams, readsNavigate, isMobile, screenActive, mobileProjectSelected, auth.viewerProfileId]);
+  })), [orderedCardProjects, profile, onOpenProject, isSharedView, showsOwnerTools, isReorderingProjects, projectManagement.editor, projectManagement.deletion, setSearchParams, readsNavigate, isMobile, screenActive, mobileProjectSelected, auth.viewerProfileId, webProfileHeader]);
   useEffect(() => {
     if (!isSharedView && !showsOwnerTools) rememberAccount(auth.user?.id, { id: profile.id, name: profile.name, avatar: profile.avatar, kind: '', location: profile.location });
   }, [auth.user?.id, isSharedView, showsOwnerTools, profile.id, profile.name, profile.avatar, profile.location]);
@@ -830,7 +838,6 @@ export function UserProfilePage({
   const isWebWorkspace = !isMobile && Boolean(mobileContent);
   const isMobileProject = isMobile && Boolean(mobileContent) && mobileProjectSelected;
   const mobileCatalogueSpacing = isMobile && !isSharedView && !mobileContent && !mobileProjectSelected && activeView === 'projects' && !isJourney;
-  const showsWebDensity = webProfileHeader && activeView === 'projects' && !isJourney && !isReorderingProjects;
   const profileControlsDisabled = isReorderingProjects || projectManagement.editor.projectId !== null;
   const profileView = <JourneyToggle view={isJourney ? 'journey' : 'portfolio'} disabled={profileControlsDisabled} portalsOpen={isMobile && mobilePortalsOpen}
     portalsButton={mobilePortalTab && <button type="button" aria-haspopup="dialog" aria-expanded={mobilePortalsOpen} disabled={profileControlsDisabled} onClick={() => selectProfileContent('portals')}>Portals</button>}
@@ -881,18 +888,21 @@ export function UserProfilePage({
             else openProfileMenu();
           }}><InterfaceIcon icon={MoreHorizontalIcon} /></button> : undefined;
   const projectWall = isMobile && showsOwnerTools && profile.projects.length === 0 ? <div className="first-project-empty-grid"><button type="button" className="first-project-empty-tile" onClick={onPublishProject}><span aria-hidden="true">+</span><span>Publish your first project</span></button></div> : imageryCells.length === 0 ? <EmptyState title="No work published yet" description={showsOwnerTools ? 'Add a project to start building your catalogue and share your work.' : `${displayName} has not published any work yet.`} action={showsOwnerTools && onPublishProject ? { label: 'Add a project', onClick: onPublishProject } : undefined} /> : <div className="w-full" style={{ maxWidth: gridWidth ? `${gridWidth}px` : undefined }}>
-    <JustifiedImageWall key={profile.id} label={`${displayName} — profile imagery`} columns={columnsPerRow} onColumnsChange={density.setColumns} allowLayoutControls={!isSharedView} showDensityControl={!webProfileHeader} items={imageryCells} reorderMode={isReorderingProjects ? {
+    {webProfileHeader ? <CatalogueProjectGrid key={profile.id} zoom={catalogueZoom} label={`${displayName} — profile imagery`} items={imageryCells}
+      active={screenActive && !isReorderingProjects && projectManagement.editor.projectId === null} reorderMode={isReorderingProjects ? {
+        enabled: isReorderingProjects, disabled: projectOrder.isSaving, onMove: projectOrder.move, onMoveByOffset: projectOrder.moveByOffset,
+      } : undefined} /> : <JustifiedImageWall key={profile.id} label={`${displayName} — profile imagery`} columns={columnsPerRow} onColumnsChange={density.setColumns} allowLayoutControls={!isSharedView} showDensityControl={!webProfileHeader} items={imageryCells} reorderMode={isReorderingProjects ? {
       enabled: isReorderingProjects,
       disabled: projectOrder.isSaving,
       onMove: projectOrder.move,
       onMoveByOffset: projectOrder.moveByOffset
-    } : undefined} />
+    } : undefined} />}
     {isMobile && showsOwnerTools && <PortfolioLiveCard profile={profile} publishedProjectId={publishedProjectId} onBeforeShare={onBeforeShare} onOpenShare={openShare} />}
   </div>;
   // Mobile keeps one body scroller when the profile identity is hidden;
   // the display-contents wrapper preserves the desktop document flow.
   if (mobileShareOpen && !profile.isPrivate) return <DeferredSurfaceOwnerContext.Provider value={{ active: true, onClose: closeShare }}><Suspense fallback={<PortfolioShareLoading profile={profile} counts={{followers, following}} onClose={closeShare}/>}><ProfileShareDialog profile={profile} counts={{ followers, following }} owner={showsOwnerTools} automatic={shareAuto} onBeforeShare={onBeforeShare} onClose={closeShare} /></Suspense></DeferredSurfaceOwnerContext.Provider>;
-  return <div ref={profilePageRef} data-mobile-visitor-header={mobileVisitorHeader ? '' : undefined} data-web-profile-header={webProfileHeader ? '' : undefined} data-mobile-catalogue-spacing={mobileCatalogueSpacing ? '' : undefined} data-profile-reordering={isMobile && isReorderingProjects ? "" : undefined} data-profile-journey={isJourney ? '' : undefined} data-saved-change-scope="" data-profile-page={isWebWorkspace ? undefined : ''} data-profile-nested={isMobile && (nestedMobileContent || isMobileWall) ? '' : undefined} className={isWebWorkspace ? 'contents' : 'user-profile-canvas flex min-h-full w-full flex-col text-[var(--text-primary)]'}>
+  return <div ref={profilePageRef} data-mobile-visitor-header={mobileVisitorHeader ? '' : undefined} data-web-profile-header={webProfileHeader ? '' : undefined} data-catalogue-profile={webProfileHeader ? '' : undefined} data-mobile-catalogue-spacing={mobileCatalogueSpacing ? '' : undefined} data-profile-reordering={isMobile && isReorderingProjects ? "" : undefined} data-profile-journey={isJourney ? '' : undefined} data-saved-change-scope="" data-profile-page={isWebWorkspace ? undefined : ''} data-profile-nested={isMobile && (nestedMobileContent || isMobileWall) ? '' : undefined} className={isWebWorkspace ? 'contents' : 'user-profile-canvas flex min-h-full w-full flex-col text-[var(--text-primary)]'}>
       {moderation.dialog && <ProfileModerationDialog name={profile.name} moderation={moderation} />}
       {profileMenuOpen && <ProfileActionsMenu key={profile.id} id={profileMenuId} menuRef={profileMenuRef} triggerRef={profileOptionsRef}
         model={profileActions} onClose={closeProfileMenu} onAction={runWebProfileAction} />}
@@ -907,7 +917,12 @@ export function UserProfilePage({
       {mobileVisitorHeader && <div data-mobile-profile-leading-controls=""><div className="mobile-profile-action-bar">
         {canDismissMobileProfile && <button type="button" className="mobile-profile-action-back" aria-label="Back to previous screen" onClick={dismissProfile}><InterfaceIcon icon={ArrowLeftIcon} mirroredInRtl /></button>}
       </div></div>}
-      <header className="profile-compact-header" data-web-profile-visitor={webVisitorHeader ? '' : undefined} data-expanded={isMobileToolsOpen || undefined}>
+      {webProfileHeader ? <CatalogueProfileHeader profile={{ ...profile, name: displayName }} navigation={profileView}
+        catalogue={activeView === 'projects' && !isJourney && !isReorderingProjects} zoom={<CatalogueZoomDial zoom={catalogueZoom} disabled={!screenActive || profileControlsDisabled} />}
+        leadingActions={webVisitorHeader ? desktopProfileActions : undefined} actions={webVisitorHeader ? visitorActions : desktopProfileActions}
+        links={<CatalogueProfileLinks links={profileLinks} profileName={displayName} isSharedView={isSharedView} onOpenBio={() => setIsBioOpen(true)} onMessage={onMessage}
+          profileAudio={{ profileId: profile.id, accountId: auth.user?.id ?? null, profileAvatar: profile.avatar, editable: showsOwnerTools,
+            active: screenActive && !mobileProjectSelected && !nestedMobileContent }} />} /> : <header className="profile-compact-header" data-web-profile-visitor={webVisitorHeader ? '' : undefined} data-expanded={isMobileToolsOpen || undefined}>
         {webVisitorHeader && !desktopHeaderCompact && <div data-web-profile-back="">{desktopProfileActions}</div>}
         <ProfileIdentityAndLinks profile={profile} displayName={displayName} links={profileLinks} showLinks={false} avatarPriority={isSharedView}
           nameActions={mobileVisitorHeader && screenActive && !mobileProjectSelected && canOpenProfileActions ? <div data-inline-screen-actions=""><MobileContextButton /></div> : undefined}
@@ -919,7 +934,7 @@ export function UserProfilePage({
           <Button variant="secondary" disabled={projectOrder.isSaving} onClick={cancelReordering}>Cancel</Button>
           <Button variant="primary" isLoading={projectOrder.isSaving} onClick={() => { void finishReordering(); }}>{projectOrder.isSaving ? 'Saving…' : 'Done'}</Button>
         </div>}
-      </header>
+      </header>}
       <MobileProfileHeaderDetails scope={profile.id} active={screenActive && !isReorderingProjects && !isRequestsOpen && !isMobileProject && !nestedMobileContent}>
       {mobileVisitorHeader && visitorActions && <div className="mobile-profile-relationship-row">{visitorActions}</div>}
       {showsOwnerTools && !isReorderingProjects && <SavedChangeNotice history={projectOrder.history} />}
@@ -928,7 +943,7 @@ export function UserProfilePage({
       {isMobile && isReorderingProjects && <div data-profile-reorder-controls="" className="px-2 pb-2 text-[12px] text-[var(--text-secondary)]">
         <p role="status">{projectOrder.saveError ? 'The order wasn’t saved. Tap Done to try again.' : 'Swipe to scroll. Hold a project to move it. Tap outside the cards to save.'}</p>
       </div>}
-      {(!isJourney || showsOwnerTools) && ((isMobile && !showsOwnerTools && !isSharedView) || isMobileToolsOpen) && <header style={{ display: isMobileToolsOpen ? undefined : 'none' }} id="profile-navigation-tools" className="user-profile-canvas ps-panel-toolbar global-control-header profile-navigation-header side-panel-content-inset relative z-20 w-full">
+      {(!webProfileHeader || followRequests.count > 0) && (!isJourney || showsOwnerTools) && ((isMobile && !showsOwnerTools && !isSharedView) || isMobileToolsOpen) && <header style={{ display: isMobileToolsOpen ? undefined : 'none' }} id="profile-navigation-tools" className="user-profile-canvas ps-panel-toolbar global-control-header profile-navigation-header side-panel-content-inset relative z-20 w-full">
         <div className="side-panel-control-row w-full min-w-0 flex-wrap">
           {showsOwnerTools && followRequests.count > 0 && <div className="relative">
               <button type="button" data-follow-requests-control="" data-system-color="" onClick={() => setIsRequestsOpen((open) => !open)} aria-expanded={isRequestsOpen} aria-haspopup="dialog" aria-label={`${followRequests.count} pending follow ${followRequests.count === 1 ? 'request' : 'requests'}`} className="side-panel-primary-control side-panel-control-row border border-[var(--social-unread)] px-3 text-[11px] font-semibold text-[var(--social-unread)] transition-colors duration-[var(--m-fast)] hover:bg-[var(--surface-hover)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">
@@ -964,7 +979,7 @@ export function UserProfilePage({
                   </ul>
                 </div>}
             </div>}
-          {!isJourney && <div data-mobile-profile-links="" className={webVisitorHeader ? 'min-w-0 flex-[1_1_176px]' : 'w-full min-w-0 basis-full'}>
+          {!webProfileHeader && !isJourney && <div data-mobile-profile-links="" className={webVisitorHeader ? 'min-w-0 flex-[1_1_176px]' : 'w-full min-w-0 basis-full'}>
             <PlatformGrid links={profileLinks} profileName={displayName} isSharedView={isSharedView} onOpenBio={() => setIsBioOpen(true)} onMessage={onMessage}
               profileAudio={{ profileId: profile.id, accountId: auth.user?.id ?? null, profileAvatar: profile.avatar, editable: showsOwnerTools, active: screenActive && !mobileProjectSelected && !nestedMobileContent }} />
           </div>}
@@ -977,12 +992,11 @@ export function UserProfilePage({
       {isMobileWall && !isSharedView && !isReorderingProjects && <DensitySeparator columns={columnsPerRow} onChange={density.setColumns} onPreview={density.previewColumns} label="Profile content per row" />}
       </MobileProfileHeaderDetails>
       </div>
-      {!isMobile && !isWebWorkspace && <DesktopProfileHeader profile={profile} displayName={displayName} active={screenActive}
+      {!isMobile && !isWebWorkspace && !webProfileHeader && <DesktopProfileHeader profile={profile} displayName={displayName} active={screenActive}
         navigation={profileView} navigationWhenCompact
         leadingActions={webVisitorHeader && desktopHeaderCompact ? desktopProfileActions : undefined}
         actions={!webVisitorHeader && (!expandedDesktopActions || desktopHeaderCompact) ? desktopProfileActions : undefined}
         onCompactChange={webProfileHeader ? setDesktopHeaderCompact : undefined}>
-        {showsWebDensity && !isSharedView && !isReorderingProjects && <DensitySeparator columns={columnsPerRow} onChange={density.setColumns} onPreview={density.previewColumns} label="Profile content per row" />}
       </DesktopProfileHeader>}
       {isBioOpen && <ProfileBioSheet key={profile.id} profileId={profile.id} bio={profile.headline}
         profileStats={isMobile || !isSharedView ? <div className="profile-about-counts"><ProfileStats projectCount={projectCount} portalCount={profile.categories.length}
@@ -1028,7 +1042,7 @@ export function UserProfilePage({
          Holding the photographs off the same margin only narrowed the rows and
          left the sides of the page bare. */}
       {!mobileContent && activeView === 'projects' && <EmployerOverview profile={profile} onOpen={project => onOpenProject(project.id,project.categoryId)} />}
-      <main id="profile-content" data-profile-empty-work={imageryCells.length === 0 && !showsOwnerTools && !isSharedView ? '' : undefined} data-mobile-project-selected={isMobileProject ? '' : undefined} className={isWebWorkspace ? 'contents' : nestedMobileContent || isMobileWall ? "mobile-profile-workspace-content" : "w-full flex-1 px-2 pb-8 pt-1"} aria-label={`${displayName} ${activeView}`}>
+      <main id="profile-content" data-profile-empty-work={imageryCells.length === 0 && !showsOwnerTools && !isSharedView ? '' : undefined} data-mobile-project-selected={isMobileProject ? '' : undefined} className={isWebWorkspace ? 'contents' : nestedMobileContent || isMobileWall ? "mobile-profile-workspace-content" : webProfileHeader ? "catalogue-profile-content w-full flex-1 pb-8" : "w-full flex-1 px-2 pb-8 pt-1"} aria-label={`${displayName} ${activeView}`}>
         {isJourney ? <Suspense fallback={<LoadingSkeleton kind="journey" label="Opening Timeline…"/>}><JourneyView active={screenActive} toolbarHost={isMobile?timelineToolbarHost:null} profile={profile} owner={showsOwnerTools} timelineReturn={journey.restoring ? timelineReturn : undefined} onOpen={(project, categoryId, timelineSource) => onOpenProject(project.id, categoryId ?? project.categoryId, { fromTimeline: true, timelineSource })} onEdit={showsOwnerTools ? project => projectManagement.editor.open(project.id, isMobile ? undefined : 'journey') : undefined} onEditDescription={showsOwnerTools ? project => projectManagement.editor.open(project.id, 'description') : undefined} onDelete={showsOwnerTools ? project => projectManagement.deletion.request(project.id) : undefined} onAdd={showsOwnerTools ? onAddJourneyProject ?? (() => onPublishProject?.()) : undefined} onPair={showsOwnerTools ? () => setPairSelection('') : undefined} onEditPair={showsOwnerTools && isMobile ? pair => setPairEdit({ profileId: profile.id, pair }) : undefined} /></Suspense> : isMobileWall || nestedMobileContent ? <>
           {isMobile && <div className="mobile-profile-wall scrollbar-overlay" hidden={!isMobileWall} style={!isMobileWall ? { display: 'none' } : undefined} aria-hidden={!isMobileWall || mobilePortalOverlay ? true : undefined} onScroll={event => {
             mobileWallScroll.current.top = event.currentTarget.scrollTop;

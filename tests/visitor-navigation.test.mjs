@@ -844,18 +844,15 @@ function visitorProfileHarness({ presentation = 'web', showJourney = false, appe
   let headerProps;
   const profileDom = { inert: false };
   const bioProfile = { ...profile, headline: 'Jolly Good\nWorking across media.', portfolioHeadline: 'Independent designer', location: 'London', showJourney };
-  // Render the extracted header's real composition without running its DOM observers.
-  const headerReact = { ...React, useRef: value => ({ current: value }), useState: value => [value, () => {}], useLayoutEffect() {} };
-  const { DesktopProfileHeader } = load('components/profile/DesktopProfileHeader.tsx', name => {
-    if (name === 'react') return headerReact;
-    if (name.endsWith('/usePresentation')) return { usePresentation: () => state.presentation };
-    if (name === './CreatorAvatar') return named('CreatorAvatar');
-    throw new Error(name);
-  });
+  // Child composition seam exposes the reusable header slots without pretending
+  // this element-tree harness establishes browser spacing or motion.
   function renderHeader(tree) {
     if (Array.isArray(tree)) return tree.map(renderHeader);
     if (!React.isValidElement(tree)) return tree;
-    if (tree.type === DesktopProfileHeader) { headerProps = tree.props; return DesktopProfileHeader(tree.props); }
+    if (tree.type === 'CatalogueProfileHeader') {
+      headerProps = tree.props;
+      return React.cloneElement(tree, undefined, [tree.props.navigation, tree.props.zoom, tree.props.links].map(renderHeader));
+    }
     return React.cloneElement(tree, undefined, renderHeader(tree.props.children));
   }
   const { VisitorProfileGrid } = load('visitor/VisitorProfileGrid.tsx', name => {
@@ -881,7 +878,8 @@ function visitorProfileHarness({ presentation = 'web', showJourney = false, appe
     if (name === '../features/profile/useProjectGridDensity') return { useProjectGridDensity: () => ({ columns: 3 }) };
     if (name === '../features/profile/profileLinks') return { resolveProfileLinks: (links, socialLinks) => { assert.equal(links, profile.links); assert.equal(socialLinks, profile.socialLinks); return links; } };
     if (name === '../utils/projectPresentation') return { getProjectAspectRatio: () => 1 };
-    if (name.endsWith('/DesktopProfileHeader')) return { DesktopProfileHeader };
+    if (name.endsWith('/useCatalogueViewDensity')) return { useCatalogueViewDensity: () => ({ columns: 5, setColumns() {} }) };
+    if (name.endsWith('/useCatalogueZoom')) return { useCatalogueZoom: options => ({ columns: options.columns, choose: options.onCommit, active: options.active }) };
     return named(name.split('/').at(-1));
   });
   const render = () => h.render(() => {
@@ -891,6 +889,9 @@ function visitorProfileHarness({ presentation = 'web', showJourney = false, appe
   });
   return { render, state, followed, bioProfile, profileDom, layoutRepair, get headerProps() { return headerProps; }, dispose: h.dispose };
 }
+
+const publicLinks = tree => one(tree, 'CatalogueProfileLinks') ?? one(tree, 'PlatformGrid');
+const publicWall = tree => one(tree, 'CatalogueProjectGrid') ?? one(tree, 'JustifiedImageWall');
 
 test('the mobile shared header places the Portals drawer trigger between Catalogue and Timeline', () => {
   const { JourneyToggle } = load('features/journey/JourneyToggle.tsx', name => name === 'react' ? React : {});
@@ -963,7 +964,7 @@ test('the public audio shortcut is read-only on mobile and desktop, even for the
     const h = visitorProfileHarness({ presentation });
     h.state.signedIn = true;
     h.state.own = true;
-    const grid = nodes(h.render()).find(node => node.type === 'PlatformGrid');
+    const grid = publicLinks(h.render());
     assert.equal(grid.props.isSharedView, true);
     assert.equal(grid.props.profileAudio.profileId, h.bioProfile.id);
     assert.equal(grid.props.profileAudio.editable, false);
@@ -1046,7 +1047,7 @@ test('an initial WEB Public Catalogue opens the read-only Bio and records handli
   h.state.initialBioOpen = false; h.render();
   h.state.initialBioOpen = true;
   assert.equal(one(h.render(), 'lazy:../features/profile/ProfileBioSheet'), undefined, 'Eligibility prop changes cannot override a manual dismissal.');
-  one(h.render(), 'PlatformGrid').props.onOpenBio();
+  publicLinks(h.render()).props.onOpenBio();
   assert.ok(one(h.render(), 'lazy:../features/profile/ProfileBioSheet'), 'The existing Bio action still reopens the panel.');
   h.dispose();
 });
@@ -1059,7 +1060,7 @@ test('a MOBILE initial Bio hint remains closed on entry and resizing while the m
   h.state.presentation = 'web';
   assert.equal(one(h.render(), 'lazy:../features/profile/ProfileBioSheet'), undefined);
   h.state.presentation = 'mobile';
-  one(h.render(), 'PlatformGrid').props.onOpenBio();
+  publicLinks(h.render()).props.onOpenBio();
   const about = one(h.render(), 'lazy:../features/profile/ProfileBioSheet');
   assert.ok(about); assert.equal(about.props.canEdit, false);
   about.props.onClose();
@@ -1075,28 +1076,30 @@ test('a MOBILE initial Bio hint remains closed on entry and resizing while the m
 
 test('public profile is expanded and preserves Bio while desktop legacy Portals links show Catalogue', () => {
   const { render, state, followed, bioProfile } = visitorProfileHarness();
-  assert.equal(nodes(render()).find(node => node.props?.className?.includes('profile-compact-header')).props['data-expanded'], true);
-  const identity = nodes(render()).find(node => node.props?.className?.includes('profile-identity-copy'));
-  const identityChildren = React.Children.toArray(identity.props.children);
-  assert.deepEqual(identityChildren.slice(0, 2).map(node => node.props.children), ['Creator', 'London']);
-  assert.equal(identityChildren.length, 3);
-  assert.equal(identityChildren[2].props.className, 'profile-identity-view');
+  const header = one(render(), 'CatalogueProfileHeader');
+  assert.equal(header.props.profile, bioProfile);
+  assert.equal(header.props.profile.name, 'Creator');
+  assert.equal(header.props.profile.location, 'London');
+  assert.equal(header.props.navigation.type, 'JourneyToggle');
+  assert.equal(header.props.zoom.type, 'CatalogueZoomDial');
+  assert.equal(header.props.links.type, 'CatalogueProfileLinks');
+  assert.equal(header.props.actions, undefined);
   assert.equal(one(render(), 'lazy:../features/profile/ProfileBioSheet'), undefined);
   assert.equal(button(render(), 'Profile options'), undefined);
-  assert.equal(one(render(), 'PlatformGrid').props.isSharedView, true);
-  one(render(), 'PlatformGrid').props.onOpenBio();
+  assert.equal(publicLinks(render()).props.isSharedView, true);
+  publicLinks(render()).props.onOpenBio();
   const bio = one(render(), 'lazy:../features/profile/ProfileBioSheet');
   assert.equal(bio.props.bio, bioProfile.headline); assert.equal(bio.props.canEdit, false);
   bio.props.onClose();
   assert.equal(one(render(), 'lazy:../features/profile/ProfileBioSheet'), undefined);
   assert.equal(button(render(), 'Follow'), undefined); assert.equal(followed.length, 0);
   state.own = false; state.resolveError = 'Unavailable';
-  assert.equal(one(render(), 'PlatformGrid').props.isSharedView, true);
+  assert.equal(publicLinks(render()).props.isSharedView, true);
   assert.equal(button(render(), 'Follow'), undefined); assert.equal(button(render(), 'Try again'), undefined);
   state.search.set('view', 'portals');
   const collection = one(render(), 'lazy:../components/profile/ProfileCollectionGrid');
   assert.equal(collection, undefined);
-  assert.ok(one(render(), 'JustifiedImageWall'));
+  assert.ok(publicWall(render()));
   assert.equal(state.search.get('view'), 'portals', 'Rendering does not rewrite the shared URL');
   const mobile = visitorProfileHarness({ presentation: 'mobile' });
   mobile.state.search.set('view', 'portals');
@@ -1140,10 +1143,10 @@ test('shared mobile Journey switch stays in every profile header and exits porta
 
 test('a retained inactive catalogue hides from interaction and propagates inactivity to card and Timeline popup owners', () => {
   const h = visitorProfileHarness({ presentation: 'mobile', showJourney: true });
-  const cards = tree => one(tree, 'JustifiedImageWall').props.items.map(item => item.content);
+  const cards = tree => publicWall(tree).props.items.map(item => item.content);
   assert.ok(cards(h.render()).every(card => card.props.active));
   assert.equal(h.profileDom.inert, false);
-  one(h.render(), 'PlatformGrid').props.onOpenBio();
+  publicLinks(h.render()).props.onOpenBio();
   assert.ok(one(h.render(), 'lazy:../features/profile/ProfileBioSheet'));
   h.state.active = false;
   let tree = h.render();
@@ -1165,7 +1168,7 @@ test('retained MOBILE catalogue preserves density and layout markup while all ac
   const active = h.render();
   const content = tree => nodes(tree).find(node => node.props.id === 'profile-content');
   const density = tree => one(tree, 'DensitySeparator');
-  const wall = tree => one(tree, 'JustifiedImageWall');
+  const wall = tree => publicWall(tree);
   const markup = tree => ({
     catalogue: tree.props['data-public-image-catalogue'], rootClass: tree.props.className,
     contentClass: content(tree).props.className, columns: wall(tree).props.columns,
@@ -1178,7 +1181,7 @@ test('retained MOBILE catalogue preserves density and layout markup while all ac
   assert.equal(retained.props.hidden, true); assert.equal(retained.props['aria-hidden'], true); assert.equal(retained.props.style.display, 'none');
   assert.equal(h.profileDom.inert, true); assert.equal(retained.props.onClickCapture, undefined);
   assert.ok(wall(retained).props.items.every(item => item.content.props.active === false));
-  assert.equal(one(retained, 'PlatformGrid').props.profileAudio.active, false);
+  assert.equal(publicLinks(retained).props.profileAudio.active, false);
   assert.equal(h.layoutRepair.at(-1)[0], 'disconnect');
   const inactiveEffects = h.layoutRepair.length;
   h.render(); assert.equal(h.layoutRepair.length, inactiveEffects, 'Preserving markup cannot re-enable inactive catalogue effects');
@@ -1186,8 +1189,12 @@ test('retained MOBILE catalogue preserves density and layout markup while all ac
   assert.deepEqual(markup(h.render()), before); assert.equal(h.profileDom.inert, false);
   assert.deepEqual(h.layoutRepair.slice(-2).map(([action]) => action), ['repair', 'observe']); h.dispose();
   const web = visitorProfileHarness({ presentation: 'web' });
-  assert.ok(density(web.render())); web.state.active = false;
-  assert.equal(density(web.render()), undefined, 'WEB retains its established inactive composition');
+  assert.equal(density(web.render()), undefined, 'WEB removes the old full-width slider');
+  assert.equal(one(web.render(), 'CatalogueZoomDial').props.disabled, false);
+  web.state.active = false;
+  assert.equal(density(web.render()), undefined);
+  assert.equal(one(web.render(), 'CatalogueZoomDial').props.disabled, true);
+  assert.equal(publicWall(web.render()).props.zoom.active, false);
   assert.equal(web.render().props['data-public-image-catalogue'], undefined); web.dispose();
 });
 
@@ -1297,44 +1304,36 @@ test('shared profiles always open Timeline for guests, owners and other accounts
       assert.equal(tabs().find(node => node.props.children === 'Timeline').props['aria-pressed'], true);
       tabs().find(node => node.props.children === 'Catalogue').props.onClick();
       assert.equal(one(h.render(), 'lazy:../features/journey/JourneyView'), undefined);
-      assert.ok(one(h.render(), 'JustifiedImageWall'));
+      assert.ok(publicWall(h.render()));
     }
     h.dispose();
   }
 });
 
-test('WEB public Catalogue and Timeline navigation sits under identity and is reserved for the compact sticky header', () => {
+test('WEB public Catalogue and Timeline use one reusable header with a reserved zoom slot', () => {
   const web = visitorProfileHarness({ presentation: 'web', showJourney: true });
   for (const view of ['portfolio', 'journey', 'portfolio']) {
-    const previous = one(web.render(), 'JourneyToggle');
-    previous.props.onChange(view);
-    const tree = web.render(), direct = React.Children.toArray(tree.props.children);
-    assert.equal(tree.props['data-web-profile-header'], '', 'WEB opts into the existing compact identity styling');
-    assert.equal(tree.props['data-public-image-catalogue'], undefined, 'The MOBILE catalogue boundary stays separate');
-    assert.equal(nodes(tree).filter(node => node.type === 'JourneyToggle').length, 1);
-    assert.equal(direct.some(node => node.type === 'JourneyToggle'), false, 'No toggle remains below the links or employer overview');
-    const expanded = nodes(tree).find(node => node.props?.className?.includes('profile-header-region'));
-    const identity = nodes(expanded).find(node => node.props?.className?.includes('profile-identity-copy'));
-    const identityChildren = React.Children.toArray(identity.props.children);
-    const identityViews = identityChildren.find(node => node.props?.className === 'profile-identity-view');
-    assert.ok(identityViews, 'Navigation belongs to the name/location identity');
-    assert.ok(identityChildren.indexOf(identityViews) > identityChildren.findIndex(node => node.type === 'p'), 'Navigation follows the city');
-    const toggle = one(identityViews, 'JourneyToggle');
-    const header = nodes(tree).find(node => node.props?.className === 'desktop-profile-header');
-    assert.equal(one(header, 'JourneyToggle'), undefined, 'The expanded sticky header does not duplicate the identity tabs');
-    assert.equal(web.headerProps.navigationWhenCompact, true);
-    assert.equal(web.headerProps.navigation.props.onChange, toggle.props.onChange, 'The compact header receives the same navigation action');
-    assert.equal(web.headerProps.navigation.props.portalsButton, toggle.props.portalsButton);
-    assert.equal(toggle.props.view, view);
-    assert.equal(web.state.view, view);
-    assert.equal(one(nodes(tree).find(node => node.props?.id === 'profile-navigation-tools'), 'JourneyToggle'), undefined);
-    if (view === 'journey') {
-      const journey = one(tree, 'lazy:../features/journey/JourneyView');
-      assert.ok(journey); assert.equal(journey.props.owner, false); assert.equal(journey.props.toolbarHost, null);
-      assert.equal(one(tree, 'JustifiedImageWall'), undefined);
-    } else {
-      assert.ok(one(tree, 'JustifiedImageWall'));
-      assert.equal(one(tree, 'lazy:../features/journey/JourneyView'), undefined);
+    one(web.render(), 'JourneyToggle').props.onChange(view);
+    const tree=web.render(), header=one(tree,'CatalogueProfileHeader'), toggle=one(tree,'JourneyToggle');
+    assert.equal(tree.props['data-catalogue-profile'],'');
+    assert.equal(tree.props['data-web-profile-header'],undefined,'Legacy identity styling is not inherited by the new header');
+    assert.equal(tree.props['data-public-image-catalogue'],undefined);
+    assert.equal(nodes(tree).filter(node=>node.type==='JourneyToggle').length,1);
+    assert.equal(header.props.profile,web.bioProfile);
+    assert.equal(header.props.navigation.props.onChange,toggle.props.onChange);assert.equal(header.props.navigation.props.view,toggle.props.view);
+    assert.equal(header.props.catalogue,view!=='journey');
+    assert.equal(header.props.zoom.type,'CatalogueZoomDial','Timeline keeps the same zoom slot in its header');
+    assert.equal(header.props.zoom.props.zoom.active,view!=='journey');
+    assert.equal(header.props.actions,undefined);
+    assert.equal(header.props.links.props.isSharedView,true);
+    assert.equal(header.props.links.props.profileAudio.editable,false);
+    assert.equal(toggle.props.view,view);
+    if(view==='journey'){
+      const journey=one(tree,'lazy:../features/journey/JourneyView');
+      assert.ok(journey);assert.equal(journey.props.owner,false);assert.equal(journey.props.toolbarHost,null);
+      assert.equal(publicWall(tree),undefined);
+    }else{
+      assert.ok(publicWall(tree));assert.equal(one(tree,'lazy:../features/journey/JourneyView'),undefined);
     }
   }
   web.dispose();
@@ -1349,7 +1348,7 @@ test('WEB Catalogue and Timeline ignore legacy Portals links without losing quer
   assert.deepEqual(buttons().map(node => node.props.children), ['Catalogue', 'Timeline']);
   assert.deepEqual(buttons().map(node => node.props['aria-pressed']), [true, false]);
   assert.equal(one(web.render(), 'lazy:../components/profile/ProfileCollectionGrid'), undefined);
-  assert.ok(one(web.render(), 'JustifiedImageWall'));
+  assert.ok(publicWall(web.render()));
   assert.equal(web.state.searchWrites, 0, 'Rendering preserves the shared mobile URL and history');
   assert.equal(web.state.search.get('view'), 'portals');
   buttons()[1].props.onClick(); let tree = web.render();
@@ -1362,7 +1361,7 @@ test('WEB Catalogue and Timeline ignore legacy Portals links without losing quer
   buttons()[0].props.onClick(); tree = web.render();
   assert.equal(web.state.search.get('keep'), 'value'); assert.equal(web.state.view, 'portfolio');
   assert.equal(web.state.searchWrites, 1); assert.deepEqual(buttons().map(node => node.props['aria-pressed']), [true, false]);
-  assert.ok(one(tree, 'JustifiedImageWall'));
+  assert.ok(publicWall(tree));
   for (const view of ['portfolio', 'journey']) {
     web.state.view = view; web.state.search.set('view', 'portals'); tree = web.render();
     assert.equal(one(tree, 'lazy:../components/profile/ProfileCollectionGrid'), undefined);
@@ -1379,14 +1378,14 @@ test('WEB category keeps Catalogue return and legacy Portals links retain only p
     web.state.view = view;
     web.state.categoryId = 'portal';
     let tree = web.render();
-    assert.equal(tree.props['data-web-profile-header'], '');
+    assert.equal(tree.props['data-catalogue-profile'], '');
     const categoryToggle = one(tree, 'JourneyToggle');
     assert.equal(categoryToggle.props.showTimeline, false);
     assert.deepEqual(nodes(JourneyToggle(categoryToggle.props)).filter(node => node.type === 'button').map(node => node.props.children), ['Catalogue']);
     assert.equal(one(tree, 'lazy:../features/journey/JourneyView'), undefined);
     assert.equal(one(tree, 'h2').props.children, 'Photography');
     assert.ok(button(tree, 'Back to profile'));
-    assert.ok(one(tree, 'JustifiedImageWall'));
+    assert.ok(publicWall(tree));
     categoryToggle.props.onChange('portfolio');
     assert.equal(web.state.categoryId, null);
     web.state.search.set('view', 'portals');
@@ -1398,7 +1397,7 @@ test('WEB category keeps Catalogue return and legacy Portals links retain only p
     assert.deepEqual(portalButtons.map(node => node.props['aria-pressed']), [true, false]);
     assert.equal(one(tree, 'lazy:../features/journey/JourneyView'), undefined);
     assert.equal(one(tree, 'lazy:../components/profile/ProfileCollectionGrid'), undefined);
-    assert.ok(one(tree, 'JustifiedImageWall'));
+    assert.ok(publicWall(tree));
     portalsToggle.props.onChange('portfolio');
     assert.equal(web.state.search.has('view'), false);
   }
