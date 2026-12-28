@@ -1,3 +1,9 @@
+## 2026-12-28 UTC - High Contrast/Translucency regression corrected before deployment
+
+Exact-source Linux Quality52238932369 completed4,986tests:4,985passed/1failed/0skipped. The sole failure was the existing appearance-independence check: the new High Contrast banner text backing used a fully opaque canvas color. It now uses99percent canvas instead of normal97percent, strengthening contrast without flattening the independently controlled translucent material. Existingappearance/header10casespass. This is one scopedCSSdeclaration; no functionality, layout, account/data/backend or MOBILE change.
+
+Sites25/source25701185900011a975dd97a9969ae630959d8123 was saved/archive-backed but NEVER deployed. Existingpubliclive24 remains unchanged. Its29-gatearchive and receipts are preserved. The same PR271 receives this scopedcorrection plus this note, then fresh final CI/build/package/audit/save/deploy; do not deploy saved25. Root retains release ownership. No publication completion is claimed yet.
+
 ## 2026-12-28 UTC - Release test fixture correction; runtime remains unchanged
 
 A broader targeted profile-entry check found two older element-tree fixtures did not supply the newly imported useCatalogueZoom hook. The source application/browser checks were sound; creator-saves and mobile-other-profile-header now expand the actual common header/links slot and provide the controlled hook. Their38cases pass with MOBILE privacy/follow/bookmark/menu checks retained. The redundant broader run was stopped and is not claimed passing. Remaining4profile-reference suites passed28/28; priorcombinedfocus282/282 and87legacyprofile/publication cases passed.

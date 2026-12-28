@@ -192,7 +192,7 @@
   background: linear-gradient(to right, var(--surface-canvas), color-mix(in srgb, var(--surface-canvas) 98%, transparent) 48%, transparent 80%);
 }
 .catalogue-profile-header[data-banner][data-high-contrast] .catalogue-profile-copy::before,
-.high-contrast .catalogue-profile-header[data-banner] .catalogue-profile-copy::before { background: var(--surface-canvas); }
+.high-contrast .catalogue-profile-header[data-banner] .catalogue-profile-copy::before { background: color-mix(in srgb, var(--surface-canvas) 99%, transparent); }
 @container (max-width: 430px) {
   .catalogue-profile-identity { grid-template-columns: minmax(0, 1fr); gap: 18px; }
   .catalogue-profile-copy { width: 100%; }
