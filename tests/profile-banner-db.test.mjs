@@ -1,10 +1,11 @@
-// Disposable PostgreSQL only: this proposal never touches a hosted database.
+// Disposable PostgreSQL only: no network, production credentials or user rows.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { pgliteModulePath, replaySupabaseSchema } from './support/replay-supabase-schema.mjs';
 
-const proposal = readFileSync(new URL('../supabase/pending/profile_banner.sql', import.meta.url), 'utf8');
+const migrationName = '20261228071626_profile_banner.sql';
+const migration = readFileSync(new URL(`../supabase/migrations/${migrationName}`, import.meta.url), 'utf8');
 const id = n => `41000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const savedBanner = `https://images.example.test/storage/v1/object/public/avatars/${id(1)}/${id(101)}-banner.webp`;
 const replacementBanner = `https://images.example.test/storage/v1/object/public/avatars/${id(1)}/${id(102)}-banner.png`;
@@ -13,11 +14,38 @@ const withoutBanner = bundle => bundle ? {
   profile: Object.fromEntries(Object.entries(bundle.profile).filter(([key]) => key !== 'banner_url')),
 } : null;
 
-test('profile banner proposal preserves the existing schema and shared visibility through actual PostgreSQL roles',
+test('the complete current schema includes the profile banner migration, owner grant and public projection',
   { skip: !pgliteModulePath, timeout: 120000 }, async t => {
     const { db, files } = await replaySupabaseSchema();
     t.after(() => db.close());
-    assert.ok(files.length >= 67, 'The proposal is tested after the complete current numbered schema');
+    assert.ok(files.length >= 68, 'Fresh replay includes every current numbered migration');
+    assert.ok(files.includes(migrationName), 'The applied banner migration participates in the default replay');
+    const account = id(901), profile = id(902), session = id(903);
+    await db.query('insert into auth.users(id,email) values($1,$2)', [account, 'current-banner@example.test']);
+    await db.query('insert into auth.sessions(id,user_id) values($1,$2)', [session, account]);
+    await db.query(`insert into public.profiles(id,account_id,name,handle) values($1,$2,'Current banner creator','currentbanner')`, [profile, account]);
+    assert.deepEqual((await db.query('select banner_url from public.profiles where id=$1', [profile])).rows, [{ banner_url: null }]);
+    assert.equal((await db.query("select has_column_privilege('authenticated','public.profiles','banner_url','update') as allowed")).rows[0].allowed, true);
+    await db.query("select set_config('request.jwt.claims',$1,false)", [JSON.stringify({ role: 'authenticated', sub: account, session_id: session, is_anonymous: false })]);
+    await db.exec('set role authenticated');
+    const banner = `https://images.example.test/storage/v1/object/public/avatars/${account}/${id(904)}-banner.webp`;
+    assert.deepEqual((await db.query('update public.profiles set banner_url=$1 where id=$2 returning banner_url', [banner, profile])).rows, [{ banner_url: banner }]);
+    await db.exec('reset role');
+    await db.query("select set_config('request.jwt.claims',$1,false)", [JSON.stringify({ role: 'anon' })]);
+    await db.exec('set role anon');
+    const shared = (await db.query('select public.shared_profile_bundle($1) as bundle', [profile])).rows[0].bundle;
+    assert.equal(shared.profile.banner_url, banner);
+    assert.equal(shared.profile.id, profile);
+    assert.equal('account_id' in shared.profile, false);
+    assert.deepEqual((await db.query('update public.profiles set banner_url=null where id=$1 returning id', [profile])).rows, []);
+  });
+
+test('profile banner migration preserves the predecessor schema and shared visibility through actual PostgreSQL roles',
+  { skip: !pgliteModulePath, timeout: 120000 }, async t => {
+    const { db, files } = await replaySupabaseSchema({ excludeMigrations: [migrationName] });
+    t.after(() => db.close());
+    assert.ok(files.length >= 67, 'Historical coverage includes every predecessor migration');
+    assert.equal(files.includes(migrationName), false, 'Only this before/after fixture defers the banner migration');
     const scalar = async (sql, args = []) => Object.values((await db.query(sql, args)).rows[0])[0];
     const admin = async () => {
       await db.exec('reset role');
@@ -111,7 +139,7 @@ test('profile banner proposal preserves the existing schema and shared visibilit
     const pendingDeletionBundle = await bundle(id(13));
     assert.equal(pendingDeletionBundle, null);
     await admin();
-    await db.exec(proposal);
+    await db.exec(migration);
 
     await t.test('the nullable text column adds no banner or placeholder to existing and new profiles', async () => {
       const column = (await db.query(`select data_type,is_nullable,column_default from information_schema.columns
@@ -243,7 +271,7 @@ test('profile banner proposal preserves the existing schema and shared visibilit
       await db.query('update public.profiles set banner_url=$1 where id=$2', [savedBanner, id(11)]);
       await admin();
       const before = Object.fromEntries(await Promise.all(['public.profiles', ...retainedTables].map(async table => [table, await rows(table)])));
-      await db.exec(proposal);
+      await db.exec(migration);
       for (const [table, original] of Object.entries(before)) assert.deepEqual(await rows(table), original, table);
       assert.deepEqual(await sharedFunctionAccess(), originalSharedAccess);
       assert.deepEqual(await policies(), originalPolicies);
