@@ -258,7 +258,7 @@ test('Cite dismisses a fast downward drag even before the move state renders',()
   react,'../../presentation/motion/useSheetMotion':{useSheetMotion:onClose=>({closing:false,close:onClose})},
   '../../presentation/usePresentation':{usePresentation:()=> 'web'},'lucide-react':{CheckIcon:'check-icon'},'../../components/ui/InterfaceIcon':{InterfaceIcon:'interface-icon'},
   './formats':{formatCitation:()=>'',citationFormatLabels:{mla:'MLA'}},'./publicOrigin':{PUBLIC_ORIGIN:'https://example.test'},'../../contexts/AuthContext':{useAuth:()=>({isAuthenticated:true,viewerProfileId:'owner'})},
-  '../../components/ui/ModalPortal':{ModalPortal:'portal'},'../../services/supabase/client':{},'./model':{},'./service':{},'./citations.css':{},'../../hooks/useModalFocus':{useModalFocus(){}},
+  '../../components/ui/ModalPortal':{ModalPortal:'portal'},'../../services/supabase/client':{},'./model':sourceModule('src/features/citations/model.ts'),'./service':{},'./citations.css':{},'../../hooks/useModalFocus':{useModalFocus(){}},
  },{Element:ElementStub});
  const tree=CiteSheet({item:{creatorId:'owner'},onClose:()=>closed++});
  const header=React.Children.toArray(React.Children.toArray(tree.props.children)[0].props.children)[0].props.children[0];
