@@ -1,5 +1,8 @@
 .profile-banner-editor .profile-settings-group { overflow:hidden; }
 .profile-banner-editor-preview { padding:12px 12px 0; }
-.profile-banner-editor-viewport { width:100%; overflow:hidden; border-radius:10px; background:var(--profile-settings-background); }
+.profile-banner-editor-viewport { position:relative; width:100%; overflow:hidden; border-radius:var(--project-thumbnail-radius); background:var(--profile-settings-background); }
 .profile-banner-editor-preview img { display:block; width:100%; height:100%; object-fit:cover; }
 .profile-banner-editor .profile-settings-helper { overflow-wrap:anywhere; }
+.profile-banner-preview-overlay { position:absolute; inset:0; pointer-events:none; }
+.catalogue-banner-position-preview.image-reposition-stage { border-radius:var(--project-thumbnail-radius); }
+.catalogue-banner-position-preview .image-reposition-viewport { border-radius:var(--project-thumbnail-radius) !important; }

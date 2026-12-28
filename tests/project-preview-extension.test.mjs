@@ -61,6 +61,7 @@ function cardHarness(presentation = 'mobile', inlineContent = {}) {
     if (name.endsWith('/MobileProjectPopup')) return { MobileProjectPopup: 'project-popup' };
     if (name === './CreatorAvatar') return { CreatorAvatar: 'creator-avatar' };
     if (name === './ProjectHoverDetails') return { ProjectHoverDetails: 'details' };
+    if (name === './CatalogueProjectTitle') return { CatalogueProjectTitle: 'catalogue-title' };
     if (name === './ProjectPreviewExtension') return { ProjectPreviewExtension: 'loaded-extension' };
     return {};
   });
@@ -104,6 +105,33 @@ test('Explore video preview reuses its feed cover without downloading full proje
   h.setInline(true);
   h.render({ explorePreview: true });
   assert.equal(h.contentRequests.at(-1).previewOnly, true, 'One-column browsing also keeps full descriptions out of automatic reads');
+});
+
+test('catalogue cards reuse the artwork overlay without replacing project menus or opening a first-tap preview', () => {
+  for (const presentation of ['web', 'mobile']) {
+    const h = cardHarness(presentation);
+    h.setColumns(3);
+    let tree = h.render({ cataloguePreview: true, showMobileMetadata: true, project: { ...project, publishedAt: '2026-09-03T00:00:00Z' } }, true);
+    let all = nodes(tree);
+    assert.equal(tree.props['data-catalogue-preview'], true);
+    assert.equal(tree.props['data-expanded'], false);
+    assert.equal(tree.props['data-project-hover-grow'], undefined);
+    assert.equal(tree.props['data-has-extension'], false);
+    assert.equal(h.previewRequests.at(-1)[2], true);
+    assert.equal(all.some(node => node.type === 'details' || node.type === h.LazyExtension), false);
+    const overlay = all.find(node => node.type === 'explore-overlay');
+    assert.ok(overlay, 'Keyboard focus can reveal the same Save control at every responsive size');
+    assert.equal(overlay.props.showCount, false);
+    assert.equal(all.find(node => node.type === 'catalogue-title').props.title, project.title);
+    assert.equal(all.find(node => node.type === 'time').props.children, new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date('2026-09-03T00:00:00Z')));
+    all.find(node => node.props['data-preview-open'] !== undefined).props.onClick({});
+    assert.equal(h.openCount(), 1);
+    all.find(detailsButton).props.onClick({ preventDefault() {}, stopPropagation() {} });
+    tree = h.render({ cataloguePreview: true, showMobileMetadata: true });
+    all = nodes(tree);
+    assert.ok(all.find(node => node.type === 'project-popup'), 'The existing catalogue menu, not the Explore menu, remains');
+    assert.equal(h.contentRequests.at(-1).previewOnly, false, 'Catalogue video/content reads retain their existing contract');
+  }
 });
 
 test('shared bitmap cards do not load the animated extension on WEB or MOBILE, even when details expand', () => {

@@ -9,7 +9,7 @@ import './explore-card-overlay.css';
 const countFormat = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 });
 
 /** Explore keeps the artwork as its only project-opening target. */
-export function ExploreCardOverlay({ project, active = true }: { project: Project; active?: boolean }) {
+export function ExploreCardOverlay({ project, active = true, showCount = true, minimumTextWidth = 120 }: { project: Project; active?: boolean; showCount?: boolean; minimumTextWidth?: number }) {
   const engagement = useProjectEngagement(active ? project.id : null);
   const rowRef = useRef<HTMLDivElement>(null);
   const measureRef = useRef<HTMLSpanElement>(null);
@@ -18,9 +18,10 @@ export function ExploreCardOverlay({ project, active = true }: { project: Projec
   const [attemptedProject, setAttemptedProject] = useState<string | null>(null);
   const saved = engagement.isEngaged('save');
   const count = engagement.count('save');
+  const guest = engagement.canEngage === false;
   const failed = attemptedProject === project.id && engagement.failure?.kind === 'save';
-  const resolveFailed = Boolean(engagement.resolveError);
-  const busy = engagement.isPending('save') || engagement.isResolving;
+  const resolveFailed = !guest && Boolean(engagement.resolveError);
+  const busy = !guest && (engagement.isPending('save') || engagement.isResolving);
   const previewSource = exploreCardPreviewSource(project);
 
   useLayoutEffect(() => {
@@ -33,7 +34,7 @@ export function ExploreCardOverlay({ project, active = true }: { project: Projec
       if (disposed) return;
       const width = row.getBoundingClientRect().width - button.getBoundingClientRect().width - 12;
       measure.style.width = `${Math.max(0, width)}px`;
-      const next = width < 120 ? '' : fitExploreCardPreview(previewSource, project.title, candidate => {
+      const next = width < minimumTextWidth ? '' : fitExploreCardPreview(previewSource, project.title, candidate => {
         measure.textContent = candidate;
         return measure.scrollHeight <= 36 && measure.scrollWidth <= width + .5;
       });
@@ -51,16 +52,22 @@ export function ExploreCardOverlay({ project, active = true }: { project: Projec
       observer?.disconnect();
       document.fonts?.removeEventListener('loadingdone', update);
     };
-  }, [project.id, previewSource, project.title, count]);
+  }, [project.id, previewSource, project.title, count, minimumTextWidth]);
 
   return <div className="explore-card-overlay" data-keep-color="" data-explore-save-failed={failed || undefined}>
-    <div ref={rowRef} className="explore-card-overlay-row">
+    <div ref={rowRef} className="explore-card-overlay-row" data-explore-countless={!showCount || undefined}>
       <span className="explore-card-preview" aria-hidden="true">{text}</span>
       <button ref={buttonRef} type="button" data-keep-color="" data-explore-save="" className="explore-card-save"
         aria-label={saved ? 'Remove from saved' : 'Save project'} aria-pressed={saved} aria-busy={busy || undefined} aria-disabled={busy || undefined}
         onClick={event => {
           event.preventDefault();
           event.stopPropagation();
+          // The canonical store opens sign-in without a write or queued Save.
+          // Guest entry must not wait for an engagement read to resolve.
+          if (guest) {
+            engagement.toggle('save');
+            return;
+          }
           if (busy) return;
           if (resolveFailed) {
             engagement.retryResolve();
@@ -70,7 +77,7 @@ export function ExploreCardOverlay({ project, active = true }: { project: Projec
           engagement.toggle('save');
         }}>
         <InterfaceIcon icon={BookmarkIcon} size="sm" weight="medium" keepColor fill={saved ? 'currentColor' : 'none'} />
-        {count !== null && count > 0 && <span className="explore-card-save-count">{countFormat.format(count)}</span>}
+        {showCount && count !== null && count > 0 && <span className="explore-card-save-count">{countFormat.format(count)}</span>}
       </button>
     </div>
     <span ref={measureRef} className="explore-card-preview explore-card-preview-measure" aria-hidden="true" />

@@ -9,10 +9,7 @@ import type { Profile } from '../types/domain';
 import { ProfileAvatar } from '../components/profile/ProfileAvatar';
 import { CatalogueProfileHeader } from '../components/profile/CatalogueProfileHeader';
 import { CatalogueProfileLinks } from '../components/profile/CatalogueProfileLinks';
-import { CatalogueZoomDial } from '../components/profile/CatalogueZoomDial';
 import { CatalogueProjectGrid } from '../components/profile/CatalogueProjectGrid';
-import { useCatalogueZoom } from '../features/profile/useCatalogueZoom';
-import { useCatalogueViewDensity } from '../features/profile/useCatalogueViewDensity';
 import { PlatformGrid } from '../components/profile/PlatformGrid';
 import { JustifiedImageWall } from '../components/profile/JustifiedImageWall';
 import { ProjectPreviewCard } from '../components/profile/ProjectPreviewCard';
@@ -78,8 +75,6 @@ export function VisitorProfileGrid({ profile, categoryId, onOpen, onMessage, onB
   const [timelineToolbarHost, setTimelineToolbarHost] = useState<HTMLDivElement | null>(null);
   const category = profile.categories.find(item => item.id === categoryId);
   const density = useProjectGridDensity(profile, false, 'public-catalogue');
-  const catalogueDensity = useCatalogueViewDensity(profile);
-  const zoom = useCatalogueZoom({ columns: catalogueDensity.columns, onCommit: catalogueDensity.setColumns, active: active && !isMobile && imageCataloguePresentation, scope: profile.id });
   const projects = useMemo(() => categoryId ? profile.projects.filter(project => projectBelongsToPortal(project, categoryId)) : profile.projects, [profile.projects, categoryId]);
   const contentGutter = !isMobile ? 'catalogue-profile-content' : 'px-[var(--content-gutter)]';
   const links = resolveProfileLinks(profile.links, profile.socialLinks);
@@ -100,7 +95,7 @@ export function VisitorProfileGrid({ profile, categoryId, onOpen, onMessage, onB
       else if (requestedPortalsView) setSearch(previous => { const next = new URLSearchParams(previous); next.delete('view'); return next; });
     }} />;
   const items = projects.map(project => ({ key: project.id, ratio: getProjectAspectRatio(project), content:
-    <ProjectPreviewCard active={active} project={project} creator={profile} onOpen={() => onOpen(categoryId ?? project.categoryId, project.id)}
+    <ProjectPreviewCard active={active} cataloguePreview={!isMobile} project={project} creator={profile} onOpen={() => onOpen(categoryId ?? project.categoryId, project.id)}
       creatorHref={buildPath('sharedProfile', { profileId: profile.id })} showCreator={false} showEngagementMetrics={false}
       showMobileMetadata metadataSecondary={!isMobile || auth.viewerProfileId === profile.id ? 'date' : 'none'}
       priority="viewport" preferCatalogueThumbnail allowPdfFallback={false} allowVideoFallback={true}
@@ -135,8 +130,8 @@ export function VisitorProfileGrid({ profile, categoryId, onOpen, onMessage, onB
       {isMobile && isJourney && <div className="timeline-header-controls" ref={setTimelineToolbarHost} />}
       {mobileImageCatalogue && <DensitySeparator columns={density.columns} onChange={density.setColumns} onPreview={density.previewColumns} label="Projects per row" />}
       </MobileProfileHeaderDetails>
-    </div> : <CatalogueProfileHeader profile={profile} navigation={desktopNavigation} catalogue={!isJourney}
-      zoom={<CatalogueZoomDial zoom={zoom} disabled={!active} />} bannerSrc={profile.bannerUrl || undefined} bannerPosition={profile.bannerPosition} highContrast={appearanceControls?.highContrast}
+    </div> : <CatalogueProfileHeader profile={profile} navigation={desktopNavigation} active={active}
+      bannerSrc={profile.bannerUrl || undefined} bannerPosition={profile.bannerPosition} highContrast={appearanceControls?.highContrast}
       links={<CatalogueProfileLinks links={links} profileName={profile.name} isSharedView onOpenBio={() => setBioOpen(true)}
         onMessage={onMessage} profileAudio={{ profileId: profile.id, accountId: auth.user?.id ?? null, profileAvatar: profile.avatar,
           editable: false, active: active && !auth.isInitializing && !categoryId && !portalsView }} />} />}
@@ -153,7 +148,7 @@ export function VisitorProfileGrid({ profile, categoryId, onOpen, onMessage, onB
       </Suspense>
         : projects.length ? isMobile
           ? <JustifiedImageWall label={`${profile.name} — profile imagery`} columns={density.columns} onColumnsChange={density.setColumns} allowLayoutControls={false} items={items} />
-          : <CatalogueProjectGrid zoom={zoom} label={`${profile.name} — profile imagery`} items={items} active={active} />
+          : <CatalogueProjectGrid label={`${profile.name} — profile imagery`} items={items} />
         : <p className="px-3 py-10 text-[var(--text-secondary)]">No published projects here yet.</p>}
     </div>
   </div>;

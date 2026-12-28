@@ -1,7 +1,9 @@
 import React, { useId, useRef } from 'react';
 import type { ImagePosition } from '../../types/imageCrop';
+import type { Profile } from '../../types/domain';
 import { CENTER_IMAGE_POSITION, imagePositionStyle } from '../../utils/imageCrop';
 import { ImageRepositionDialog } from '../../components/media/ImageRepositionDialog';
+import { CatalogueBannerPreview } from '../../components/profile/CatalogueProfileHeader';
 import type { BannerSelection } from './useBannerSelection';
 import './profileBannerEditor.css';
 
@@ -10,11 +12,12 @@ type ProfileBannerEditorProps = {
   currentUrl?: string | null;
   currentPosition?: ImagePosition | null;
   aspectRatio?: number;
+  profile?: Pick<Profile, 'id' | 'name' | 'avatar' | 'location'>;
   disabled: boolean;
 };
 
 /** Owner editor only; the public header receives the saved URL, never this control. */
-export function ProfileBannerEditor({ selection, currentUrl, currentPosition, aspectRatio = 6, disabled }: ProfileBannerEditorProps) {
+export function ProfileBannerEditor({ selection, currentUrl, currentPosition, aspectRatio = 6, profile, disabled }: ProfileBannerEditorProps) {
   const input = useRef<HTMLInputElement>(null);
   const headingId = useId();
   const helperId = useId();
@@ -29,6 +32,7 @@ export function ProfileBannerEditor({ selection, currentUrl, currentPosition, as
     <div className="profile-settings-group">
       {preview && <div className="profile-banner-editor-preview"><div className="profile-banner-editor-viewport" style={{ aspectRatio: ratio }}>
         <img src={preview} alt="Banner preview" draggable={false} style={imagePositionStyle(position ?? CENTER_IMAGE_POSITION)} />
+        {profile && <div className="profile-banner-preview-overlay"><CatalogueBannerPreview profile={profile} aspectRatio={ratio} overlayOnly /></div>}
       </div></div>}
       <input ref={input} type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="sr-only" tabIndex={-1}
         aria-label="Choose banner image" disabled={locked} onChange={event => {
@@ -51,6 +55,7 @@ export function ProfileBannerEditor({ selection, currentUrl, currentPosition, as
     {selection.error && <p id={errorId} className="profile-settings-error" role="alert">{selection.error}</p>}
     {crop && <ImageRepositionDialog key={crop.id} title="Crop and reposition banner" source={crop.source} alt="Banner"
       aspectRatio={ratio} initialPosition={crop.position} saveLabel="Done" disabled={disabled}
+      previewClassName="catalogue-banner-position-preview" previewOverlay={profile ? <CatalogueBannerPreview profile={profile} aspectRatio={ratio} overlayOnly /> : undefined}
       onClose={() => selection.cancelCrop(crop.id)} onSavePosition={next => {
         if (!selection.applyCrop(crop.id, next)) throw new Error('This banner is no longer being edited. Choose it again.');
       }} />}

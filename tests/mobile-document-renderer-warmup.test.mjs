@@ -70,6 +70,7 @@ function fixture({ presentation = 'mobile', project: nextProject = {}, ...props 
     './CreatorAvatar': { CreatorAvatar: 'creator-avatar' },
     '../media/ProjectCover': { ProjectCover: 'project-cover' }, './ProjectHoverDetails': { ProjectHoverDetails: 'hover-details' },
     '../home/ExploreCardOverlay': { ExploreCardOverlay: 'explore-overlay' },
+    './CatalogueProjectTitle': { CatalogueProjectTitle: 'catalogue-title' },
     '../home/ExploreProjectPopup': { ExploreProjectPopup: 'explore-popup' },
     '../ui/InterfaceIcon': { InterfaceIcon: 'interface-icon' }, '../media/warmDocumentRenderer': { warmProjectDocumentRenderer: warm.warm },
     './project-preview-actions.css': {},

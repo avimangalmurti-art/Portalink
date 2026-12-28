@@ -174,6 +174,7 @@ test('real preview-card href uses the presentation-specific image target and pre
       './CreatorAvatar': { CreatorAvatar: 'creator-avatar' },
       '../media/ProjectCover': { ProjectCover: 'cover' }, './ProjectHoverDetails': { ProjectHoverDetails: 'details' },
       '../home/ExploreCardOverlay': { ExploreCardOverlay: 'explore-overlay' },
+      './CatalogueProjectTitle': { CatalogueProjectTitle: 'catalogue-title' },
       '../home/ExploreProjectPopup': { ExploreProjectPopup: 'explore-popup' },
       '../ui/InterfaceIcon': { InterfaceIcon: 'icon' }, '../media/MobileProjectPopup': { MobileProjectPopup: 'popup' },
       '../media/warmDocumentRenderer': { warmProjectDocumentRenderer() {} }, './project-preview-actions.css': {},

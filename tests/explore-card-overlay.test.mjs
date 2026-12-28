@@ -54,6 +54,7 @@ function overlayHarness(initialCount = 0) {
   let failure = null;
   const calls = [];
   const engagement = {
+    canEngage: true,
     isEngaged: () => saved,
     count: () => total,
     isPending: () => pending,
@@ -61,7 +62,7 @@ function overlayHarness(initialCount = 0) {
     resolveError: null,
     get failure() { return failure; },
     retryResolve() { calls.push('retry-resolve'); },
-    toggle(kind) { calls.push(kind); saved = !saved; total = total === null ? null : total + (saved ? 1 : -1); pending = true; },
+    toggle(kind) { if (!this.canEngage) { calls.push('sign-in'); return; } calls.push(kind); saved = !saved; total = total === null ? null : total + (saved ? 1 : -1); pending = true; },
   };
   const react = { ...React, useLayoutEffect() {}, useRef: () => ({ current: null }), useState(initial) {
     const slot = cursor++;
@@ -83,6 +84,7 @@ function overlayHarness(initialCount = 0) {
     finish() { pending = false; },
     reject() { pending = false; saved = false; total = initialCount; failure = { kind: 'save', message: 'Network failed' }; },
     failResolve() { engagement.resolveError = 'Network failed'; },
+    guestWithPendingRead() { engagement.canEngage = false; engagement.isResolving = true; engagement.resolveError = 'Network failed'; },
   };
 }
 const saveButton = tree => nodes(tree).find(node => node.props['data-explore-save'] !== undefined);
@@ -126,6 +128,31 @@ test('only positive known totals display, and inactive previews do not resolve a
   const tree = h.render({ active: false });
   assert.equal(text(nodes(tree).find(node => node.props.className === 'explore-card-save-count')), '4');
   assert.deepEqual(h.calls, [['ensure', null]]);
+});
+
+test('catalogue reuse hides known Save totals without changing the canonical saved state or action', () => {
+  const h = overlayHarness(42);
+  let tree = h.render({ showCount: false });
+  assert.equal(nodes(tree).some(node => node.props.className === 'explore-card-save-count'), false);
+  saveButton(tree).props.onClick({ preventDefault() {}, stopPropagation() {} });
+  tree = h.render({ showCount: false });
+  assert.equal(saveButton(tree).props['aria-pressed'], true);
+  assert.equal(nodes(tree).some(node => node.props.className === 'explore-card-save-count'), false);
+  assert.equal(h.calls.filter(call => call === 'save').length, 1);
+});
+
+test('a guest Save opens canonical sign-in even while the public engagement read is unresolved', () => {
+  const h = overlayHarness(0);
+  h.guestWithPendingRead();
+  const tree = h.render({ showCount: false });
+  const button = saveButton(tree);
+  assert.equal(button.props['aria-disabled'], undefined);
+  assert.equal(nodes(tree).some(node => node.props.role === 'status'), false);
+  button.props.onClick({ preventDefault() {}, stopPropagation() {} });
+  assert.ok(h.calls.includes('sign-in'));
+  assert.equal(h.calls.includes('save'), false);
+  assert.equal(h.calls.includes('retry-resolve'), false);
+  assert.equal(saveButton(h.render({ showCount: false })).props['aria-pressed'], false);
 });
 
 test('failed state resolution offers retry through the same button without issuing a blind save', () => {

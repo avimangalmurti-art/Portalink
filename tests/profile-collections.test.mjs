@@ -34,15 +34,17 @@ const { DesktopProfileHeader } = compile('../src/components/profile/DesktopProfi
   if (name.endsWith('/usePresentation')) return { usePresentation: () => 'web' };
   return placeholder;
 });
-const { CatalogueProfileHeader } = compile('../src/components/profile/CatalogueProfileHeader.tsx', name => name === 'react' ? React : placeholder);
+const { CatalogueProfileHeader } = compile('../src/components/profile/CatalogueProfileHeader.tsx', name => name === 'react'
+  ? { ...React, useCallback: callback => callback, useLayoutEffect() {}, useRef: current => ({ current }), useState: value => [value, () => {}] }
+  : placeholder);
 function CatalogueProfileLinks(props) { return React.createElement('PlatformGrid', props); }
-function CatalogueProjectGrid(props) { return React.createElement('JustifiedImageWall', { ...props, columns: props.zoom.columns, allowLayoutControls: false, showDensityControl: false, allowZoom: false }); }
+const { CatalogueProjectGrid } = compile('../src/components/profile/CatalogueProjectGrid.tsx', name => name === 'react' ? React : placeholder);
 const identityHeader = tree => nodes(tree).find(node => node.type === CatalogueProfileHeader || node.type?.name === 'ProfileIdentityAndLinks');
 const identityView = identity => identity.props.navigation ?? identity.props.profileView;
 
 function nodes(tree, includeHidden = false) {
   if (!tree || typeof tree !== 'object' || (!includeHidden && (tree.props?.hidden || tree.props?.style?.display === 'none'))) return [];
-  return [tree, ...(['ProfileIdentityAndLinks','ProfileStats','DesktopProfileHeader','CatalogueProfileHeader','CatalogueProfileLinks','CatalogueProjectGrid'].includes(tree.type?.name)
+  return [tree, ...(['ProfileIdentityAndLinks','ProfileStats','DesktopProfileHeader','CatalogueProfileHeader','CatalogueProfileSurface','CatalogueProfileLinks','CatalogueProjectGrid'].includes(tree.type?.name)
     ? nodes(tree.type(tree.props), includeHidden)
     : React.Children.toArray(tree.props?.children).flatMap(child => nodes(child, includeHidden)))];
 }
@@ -286,8 +288,6 @@ function profileHarness(search = '', options = {}) {
     if (name.endsWith('/CatalogueProfileHeader')) return { CatalogueProfileHeader };
     if (name.endsWith('/CatalogueProfileLinks')) return { CatalogueProfileLinks };
     if (name.endsWith('/CatalogueProjectGrid')) return { CatalogueProjectGrid };
-    if (name.endsWith('/CatalogueZoomDial')) return { CatalogueZoomDial: 'CatalogueZoomDial' };
-    if (name.endsWith('/useCatalogueZoom')) return { useCatalogueZoom: args => ({ columns: args.columns, value: args.columns, preview: value => density.visualPreviews.push(value), settle: value => args.onCommit(value), choose: value => args.onCommit(value), cancel() {}, subscribe: () => () => {} }) };
     if (name.endsWith('/useMobileHeaderMaterial')) return { useMobileHeaderMaterial() {} };
     if (name.endsWith('/useProfileSwipeReturn')) return { useProfileSwipeReturn() {} };
     if (name.endsWith('/useMobilePortalPopupSize')) return { useMobilePortalPopupSize: () => ({ current: null }) };
@@ -329,8 +329,8 @@ test('main-app shared catalogue routes use public density without enabling owner
     const privateProfile = profileHarness('', { presentation, viewerRole });
     privateProfile.render();
     const call = privateProfile.densityCalls.at(-1);
-    assert.deepEqual(Array.from(call.slice(0, 3)), [privateProfile.profile, viewerRole === 'owner', 'profile']);
-    assert.equal(call[3]?.defaultWebProfileColumns, presentation === 'web' ? 5 : undefined);
+    assert.deepEqual(Array.from(call.slice(0, 3)), [privateProfile.profile, viewerRole === 'owner' && presentation === 'mobile', 'profile']);
+    assert.equal(call[3], undefined, 'Fixed WEB catalogues do not need a saved starting zoom preference.');
   }
 });
 
@@ -1943,29 +1943,27 @@ test('mobile Profile separator changes the existing wall density and stays absen
  assert.equal(nodes(profileHarness('',{presentation:'mobile',isSharedView:true,projects:reorderProjects}).render()).some(n=>n.props.label==='Profile content per row'),false);
 });
 
-test('WEB compact dial previews locally and commits the established density without duplicate gallery controls', () => {
+test('WEB catalogues ignore saved density and expose a fixed responsive wall without zoom controls or writes', () => {
   for (const viewerRole of ['owner', 'visitor']) {
-    const h = profileHarness('', { presentation: 'web', viewerRole, projects: reorderProjects, columns: 5 });
-    const dials = () => nodes(h.render()).filter(node => node.type === 'CatalogueZoomDial');
-    assert.equal(dials().length, 1);
-    const dial = dials()[0];
-    assert.equal(dial.props.zoom.columns, 5);
+    const h = profileHarness('', { presentation: 'web', viewerRole, projects: reorderProjects, columns: 13 });
+    const tree = h.render(), header = identityHeader(tree);
+    assert.equal(header.props.zoom, undefined);
+    assert.equal(nodes(tree).some(node => node.props.role === 'slider' || node.type === 'CatalogueZoomDial'), false);
+    assert.equal(wall(tree).props.columns, 5);
+    assert.equal(wall(tree).props.fitColumns(13, 1200), 5);
+    assert.equal(wall(tree).props.fitColumns(13, 420), 2);
     assert.equal(wall(h.render()).props.showDensityControl, false);
-    assert.equal(wall(h.render()).props.allowLayoutControls, false, 'The reusable wrapper owns zoom and keeps the old toolbar absent.');
-    assert.equal(wall(h.render()).props.allowZoom, false, 'The old integer zoom listener cannot double-apply a dial gesture.');
+    assert.equal(wall(h.render()).props.allowLayoutControls, false);
+    assert.equal(wall(h.render()).props.allowZoom, false);
+    assert.equal(wall(h.render()).props.onColumnsChange, undefined);
     assert.equal(nodes(h.render()).some(node => node.props?.label === 'Profile content per row'), false);
-    dial.props.zoom.preview(8.3);
-    assert.deepEqual(h.density.visualPreviews, [8.3]);
+    assert.deepEqual(h.density.visualPreviews, []);
     assert.deepEqual(h.density.commits, []);
-    assert.equal(wall(h.render()).props.columns, 5, 'Fractional movement is a visual transform, not a committed wall reflow.');
-    dial.props.zoom.choose(13);
-    assert.deepEqual(h.density.commits, [13]);
-    assert.equal(dials()[0].props.zoom.columns, 13);
-    assert.equal(wall(h.render()).props.columns, 13);
+    assert.ok(h.densityCalls.every(([, canSave]) => canSave === false));
   }
 });
 
-test('WEB compact dial stays out of shared, nested reader, collection, Timeline and reorder views', () => {
+test('WEB zoom controls stay absent across shared, nested reader, collection, Timeline and reorder views', () => {
   const hasSlider = tree => nodes(tree).some(node => node.type === 'CatalogueZoomDial');
   for (const options of [
     { isSharedView: true },
@@ -1979,7 +1977,9 @@ test('WEB compact dial stays out of shared, nested reader, collection, Timeline 
   for (const view of ['followers', 'following']) {
     assert.equal(hasSlider(profileHarness(`view=${view}`, { presentation: 'web', projects: reorderProjects }).render()), false);
   }
-  assert.equal(hasSlider(profileHarness('view=portals', { presentation: 'web', projects: reorderProjects }).render()), true, 'A legacy desktop Portals query uses Catalogue density');
+  const legacy = profileHarness('view=portals', { presentation: 'web', projects: reorderProjects, columns: 7 }).render();
+  assert.equal(hasSlider(legacy), false);
+  assert.equal(wall(legacy).props.columns, 5, 'Legacy desktop Portals URLs resolve to the fixed Catalogue layout.');
   const h = profileHarness('', { presentation: 'web', projects: reorderProjects });
   chooseWebProfileAction(h, 'reorder');
   const reordering = h.render();

@@ -3,186 +3,114 @@ import assert from 'node:assert/strict';
 import React from 'react';
 import { sourceModule } from './helpers/source-module.mjs';
 
-const api = sourceModule('src/features/profile/useCatalogueZoom.ts', { react: React });
-function setup(initial = 5, reduced = false) {
-  let time = 0, sequence = 0, enabled = true;
-  const frames = new Map(), commits = [], paints = [];
-  const zoom = api.createCatalogueZoomController(initial, value => commits.push(value), {
-    requestFrame: callback => { frames.set(++sequence, callback); return sequence; },
-    cancelFrame: id => frames.delete(id), now: () => time, reducedMotion: () => reduced,
-  }, () => enabled);
-  zoom.subscribe((value, adjusting) => paints.push({ value, adjusting }));
-  const tick = (elapsed = 20) => { time += elapsed; const current = [...frames.values()]; frames.clear(); current.forEach(frame => frame(time)); };
-  return { zoom, frames, commits, paints, tick, disable: () => { enabled = false; } };
-}
+const grid = sourceModule('src/components/profile/CatalogueProjectGrid.tsx', {
+  react: React, './JustifiedImageWall': { JustifiedImageWall: 'wall' },
+});
+const fitColumns = grid.CatalogueProjectGrid({ items: [], label: 'Projects' }).props.children.props.fitColumns;
+const rowModel = sourceModule('src/components/profile/projectCardRows.ts');
+const density = sourceModule('src/utils/projectGridDensity.ts');
+const pinch = sourceModule('src/utils/pinchGesture.ts');
+const nodes = tree => !React.isValidElement(tree) ? [] : [tree, ...React.Children.toArray(tree.props.children).flatMap(nodes)];
+const items = Array.from({ length: 12 }, (_, index) => ({
+  key: 'project-' + index, ratio: [.7, 1.3, 1, .72, 1.5][index % 5],
+  content: React.createElement('artwork', { id: index }),
+}));
 
-test('catalogue controller has bounded whole committed steps without any mount write', () => {
-  for (const [value, expected] of [[5,5], [NaN,5], [-2,3], [30,13], [6.6,7]]) {
-    const h = setup(value);
-    assert.equal(h.zoom.columns, expected); assert.equal(h.zoom.value, expected);
-    assert.deepEqual(h.commits, []); assert.equal(h.frames.size, 0);
+test('both catalogues use five desktop cards without density controls or persistence callbacks', () => {
+  const tree = grid.CatalogueProjectGrid({ items, label: 'Creator projects' });
+  const wall = tree.props.children;
+  assert.equal(wall.type, 'wall');
+  assert.equal(wall.props.items, items);
+  assert.equal(wall.props.label, 'Creator projects');
+  assert.equal(wall.props.columns, 5);
+  assert.equal(wall.props.allowZoom, false);
+  assert.equal(wall.props.allowLayoutControls, false);
+  assert.equal(wall.props.showDensityControl, false);
+  assert.equal(wall.props.onColumnsChange, undefined);
+  assert.equal(wall.props.fitColumns, fitColumns);
+  assert.equal(nodes(tree).some(node => node.props.role === 'slider' || node.type === 'input'), false);
+});
+
+test('responsive fitting ignores former zoom values and refits from one through five cards', () => {
+  for (const formerColumns of [1, 4, 7, 13]) {
+    for (const [width, expected] of [[1600, 5], [878, 5], [800, 5], [799, 4], [640, 4], [639, 3], [480, 3], [479, 2], [280, 2], [279, 1], [0, 1]]) {
+      assert.equal(fitColumns(formerColumns, width), expected);
+    }
   }
 });
 
-test('fractional gesture previews coalesce into one paint and never commit', () => {
-  const h = setup();
-  h.zoom.preview(5.2); h.zoom.preview(6.1); h.zoom.preview(6.45);
-  assert.equal(h.frames.size, 1); assert.equal(h.zoom.value, 6.45); assert.equal(h.zoom.columns, 5);
-  assert.deepEqual(h.commits, []); assert.equal(h.paints.length, 1);
-  h.tick(); assert.equal(h.paints.length, 2); assert.deepEqual(h.paints[1], { value:6.45, adjusting:true });
-});
-
-test('release eases to the nearest whole step and commits exactly once', () => {
-  const h = setup(); h.zoom.preview(6.7); h.tick(); h.zoom.settle();
-  h.tick(80); assert.ok(h.zoom.value > 6.7 && h.zoom.value < 7); assert.deepEqual(h.commits, []);
-  h.tick(80); assert.equal(h.zoom.value, 7); assert.equal(h.zoom.columns, 7); assert.deepEqual(h.commits, [7]);
-  h.zoom.settle(); assert.deepEqual(h.commits, [7]); assert.equal(h.frames.size, 0);
-});
-
-test('gesture cancellation restores the committed view and cannot write later', () => {
-  const h = setup(); h.zoom.preview(11.2); h.tick(); h.zoom.settle(); h.tick(40); h.zoom.cancel();
-  assert.equal(h.frames.size, 0); h.tick(300);
-  assert.equal(h.zoom.value, 5); assert.equal(h.zoom.columns, 5); assert.deepEqual(h.commits, []);
-  assert.deepEqual(h.paints.at(-1), { value:5, adjusting:false });
-});
-
-test('a new gesture interrupts a pending snap and only the final choice commits', () => {
-  const h = setup(); h.zoom.choose(12); h.tick(40); h.zoom.preview(4.2); h.tick(); h.zoom.settle(); h.tick(160);
-  assert.deepEqual(h.commits, [4]); assert.equal(h.zoom.columns, 4);
-});
-
-test('external saved values cancel stale movement without creating a save', () => {
-  const h = setup(); h.zoom.preview(9.4); h.zoom.settle(); h.zoom.sync(8); h.tick(200);
-  assert.equal(h.zoom.columns, 8); assert.equal(h.zoom.value, 8); assert.deepEqual(h.commits, []);
-});
-
-test('inactive and disposed controllers cannot complete old profile gestures', () => {
-  const h = setup(); h.zoom.choose(9); h.disable(); h.tick(300); assert.deepEqual(h.commits, []);
-  const disposed = setup(); disposed.zoom.preview(12); disposed.zoom.dispose(); disposed.tick(300); disposed.zoom.choose(4);
-  assert.equal(disposed.frames.size, 0); assert.deepEqual(disposed.commits, []);
-});
-
-test('reduced motion snaps immediately and bounded edge attempts do not duplicate commits', () => {
-  const h = setup(5, true); h.zoom.preview(6.6); h.zoom.settle();
-  assert.equal(h.frames.size, 0); assert.equal(h.zoom.columns, 7); assert.deepEqual(h.commits, [7]);
-  h.zoom.choose(-30); h.zoom.choose(-1); h.zoom.choose(99); h.zoom.choose(30);
-  assert.deepEqual(h.commits, [7,3,13]);
-});
-
-function dial(zoom, disabled = false) {
-  const module = sourceModule('src/components/profile/CatalogueZoomDial.tsx', {
-    react: { ...React, useRef: current => ({ current }), useEffect() {}, useId: () => 'dial-help' },
-    '../../features/profile/useCatalogueZoom': api, './catalogue-zoom.css': {},
+// Exercise the real fixed wall and zoom hook with measurement/text seams only.
+function wallHarness() {
+  let width = 1200;
+  const effects = [], listeners = [], callbacks = [];
+  const react = { ...React,
+    useMemo: fn => fn(), useCallback: fn => fn,
+    useState: initial => [typeof initial === 'function' ? initial() : initial, () => {}],
+    useRef: initial => ({ current: initial }), useEffect: fn => effects.push(fn),
+    lazy: () => 'reorder-wall',
+  };
+  const contentZoom = sourceModule('src/hooks/useContentZoom.ts', {
+    react, '../utils/pinchGesture': pinch, '../utils/projectGridDensity': density,
+    '../presentation/usePresentation': { usePresentation: () => 'web' },
+  }, { window: { setTimeout() { assert.fail('Fixed catalogue cannot schedule a zoom timer.'); }, clearTimeout() {} } });
+  const { JustifiedImageWall } = sourceModule('src/components/profile/JustifiedImageWall.tsx', {
+    react,
+    '../../hooks/useElementSize': { useElementSize: () => ({ width, ref: { current: null } }) },
+    '../../hooks/useContentZoom': { useContentZoom: (...args) => { callbacks.push(args); return contentZoom.useContentZoom(...args); } },
+    '../ui/ZoomReadout': { ZoomReadout: 'zoom-readout' },
+    '../../presentation/usePresentation': { usePresentation: () => 'web' },
+    '../../presentation/web/WebGalleryControls': { WebGalleryControls: 'gallery-controls' },
+    './ImageWallLayout': { ImageWallRows: 'wall-rows', WALL_GAP: 4 },
+    './ProjectPageBrowsingContext': { ProjectPageBrowsingProvider: 'page-browsing' },
+    './projectCardRows': rowModel,
+    './useProjectCardMetadata': { useProjectCardMetadata: () => ({ heights: {}, compactKeys: new Set() }) },
   });
-  return React.Children.toArray(module.CatalogueZoomDial({ zoom, disabled }).props.children)[0];
-}
-function key(node, value) {
-  let prevented = false;
-  node.props.onKeyDown({ key:value, preventDefault() { prevented = true; }, stopPropagation() {} });
-  return prevented;
+  return { listeners, callbacks,
+    render(nextWidth = width, reorderMode) {
+      width = nextWidth;
+      const props = grid.CatalogueProjectGrid({ items, label: 'Projects', reorderMode }).props.children.props;
+      const tree = JustifiedImageWall(props);
+      tree.ref.current = { addEventListener: name => listeners.push(name), removeEventListener() {} };
+      for (const effect of effects.splice(0)) effect();
+      const list = nodes(tree).find(node => node.props['data-profile-wall-columns'] !== undefined);
+      const rows = nodes(tree).find(node => ['wall-rows', 'reorder-wall'].includes(node.type));
+      return { tree, list, ...rows.props };
+    },
+  };
 }
 
-test('dial exposes a named slider, descriptive density, ruler-only visuals and keyboard help', () => {
-  const h = setup(), control = dial(h.zoom);
-  assert.equal(control.props.role, 'slider'); assert.equal(control.props['aria-label'], 'Zoom projects');
-  assert.equal(control.props.title, 'Zoom projects'); assert.equal(control.props['aria-valuetext'], '5 projects per row');
-  assert.equal(control.props['aria-valuemin'], 0); assert.equal(control.props['aria-valuemax'], 10);
-  assert.equal(control.props['aria-valuenow'], 8); assert.equal(control.props['aria-describedby'], 'dial-help');
-});
-
-test('right/up keys zoom in, left/down zoom out, and Home/End reach both bounds', () => {
-  const h = setup(5, true), control = dial(h.zoom);
-  assert.equal(key(control, 'ArrowRight'), true); assert.equal(h.zoom.columns, 4);
-  key(control, 'ArrowLeft'); assert.equal(h.zoom.columns, 5);
-  key(control, 'ArrowUp'); key(control, 'ArrowDown'); assert.equal(h.zoom.columns, 5);
-  key(control, 'Home'); assert.equal(h.zoom.columns, 13);
-  key(control, 'End'); assert.equal(h.zoom.columns, 3);
-  assert.equal(key(control, 'Tab'), false);
-  const disabled = dial(h.zoom, true); assert.equal(disabled.props.tabIndex, -1); assert.equal(key(disabled, 'Home'), false);
-});
-
-function event(x, time, target) { return { clientX:x, pointerId:1, button:0, isPrimary:true, timeStamp:time, currentTarget:target, preventDefault(){}, stopPropagation(){} }; }
-function target() { return { focus(){}, setPointerCapture(){}, hasPointerCapture:()=>true, releasePointerCapture(){}, getBoundingClientRect:()=>({left:0,width:224}) }; }
-
-test('clicking a right tick chooses fewer larger projects without an intermediate save', () => {
-  const h = setup(8, true), control = dial(h.zoom), element = target();
-  control.props.onPointerDown(event(152, 0, element)); control.props.onPointerUp(event(152, 40, element));
-  assert.deepEqual(h.commits, [6]);
-});
-
-test('dragging right previews continuously and cancellation restores the starting layout', () => {
-  const h = setup(8, true), control = dial(h.zoom), element = target();
-  control.props.onPointerDown(event(112, 0, element)); control.props.onPointerMove(event(125, 100, element));
-  assert.equal(h.zoom.value, 7.35); assert.deepEqual(h.commits, []);
-  control.props.onPointerCancel(); assert.equal(h.zoom.value, 8); assert.deepEqual(h.commits, []);
-});
-
-test('grid delegates packing and card behavior to the existing wall with no duplicate controls or zoom handler', () => {
-  const h = setup(9), items = [{key:'one',ratio:1,content:null}];
-  const module = sourceModule('src/components/profile/CatalogueProjectGrid.tsx', {
-    react: { ...React, useRef: current => ({ current }), useEffect() {}, useLayoutEffect() {} },
-    './JustifiedImageWall': { JustifiedImageWall:'Wall' }, './projectCardRows':{packProjectCardRows(){}}, './catalogue-zoom.css':{},
-  });
-  const tree = module.CatalogueProjectGrid({zoom:h.zoom,items,label:'Projects'}), wall = tree.props.children;
-  assert.equal(tree.props['data-catalogue-condensed'], true); assert.equal(wall.type,'Wall'); assert.equal(wall.props.items,items);
-  assert.equal(wall.props.columns,9); assert.equal(wall.props.allowLayoutControls,false); assert.equal(wall.props.showDensityControl,false); assert.equal(wall.props.allowZoom,false);
-});
-
-function mountedGrid(initial = 9) {
-  const h = setup(initial, true), effects = [], timers = new Map(), listeners = new Map(); let nextTimer = 0;
-  const element = { dataset:{columns:String(initial)},style:{removeProperty(){}},removeAttribute(){},
-    getBoundingClientRect:()=>({left:0,top:0,width:1200,height:900}),querySelectorAll:()=>[],
-    addEventListener(type, callback){listeners.set(type,callback);},removeEventListener(type){listeners.delete(type);} };
-  const module = sourceModule('src/components/profile/CatalogueProjectGrid.tsx', {
-    react:{...React,useRef:current=>({current}),useLayoutEffect(){},useEffect:fn=>effects.push(fn)},
-    './JustifiedImageWall':{JustifiedImageWall:'Wall'},
-    './projectCardRows':{packProjectCardRows:()=>[]},'./catalogue-zoom.css':{},
-  }, { window:{setTimeout(fn){timers.set(++nextTimer,fn);return nextTimer;},clearTimeout(id){timers.delete(id);},addEventListener(){},removeEventListener(){},cancelAnimationFrame(){}},
-    document:{addEventListener(){},removeEventListener(){}} });
-  const tree=module.CatalogueProjectGrid({zoom:h.zoom,items:[],label:'Projects'});tree.ref.current=element;
-  const cleanup=effects.map(fn=>fn());
-  return {...h,element,listeners,timers,flushTimers(){const pending=[...timers.values()];timers.clear();pending.forEach(fn=>fn());},cleanup(){cleanup.forEach(fn=>fn?.());}};
+function verifyPacking(view, width, expectedColumns) {
+  assert.equal(view.list.props['data-profile-wall-columns'], expectedColumns);
+  assert.equal(nodes(view.tree).find(node => node.type === 'page-browsing').props.columns, expectedColumns);
+  assert.deepEqual(Array.from(view.rows).flatMap(row => Array.from(row.items, item => item.key)), items.map(item => item.key));
+  for (const row of view.rows) {
+    const occupied = row.items.reduce((sum, item) => sum + item.width, 4 * (row.items.length - 1));
+    assert.ok(occupied <= width + .001);
+    if (row.items.length === expectedColumns) assert.ok(Math.abs(occupied - width) < .001);
+    for (const item of row.items) {
+      assert.ok(Math.abs(item.width / item.height - item.ratio) < .0001, 'Original artwork ratios are retained.');
+      assert.equal(item.content, items.find(original => original.key === item.key).content);
+    }
+  }
 }
 
-test('ordinary grid wheel still scrolls; modified wheel previews and settles only the local zoom',()=>{
-  const h=mountedGrid(5);let prevented=0;
-  const event={deltaY:80,deltaMode:0,ctrlKey:false,metaKey:false,preventDefault(){prevented++;},stopPropagation(){}};
-  h.listeners.get('wheel')(event);assert.equal(prevented,0);assert.equal(h.zoom.value,5);assert.deepEqual(h.commits,[]);
-  h.listeners.get('wheel')({...event,ctrlKey:true});assert.equal(prevented,1);assert.equal(h.zoom.value,6.2);assert.deepEqual(h.commits,[]);
-  h.flushTimers();assert.deepEqual(h.commits,[6]);h.cleanup();assert.equal(h.listeners.size,0);
+test('real wall refits below the desktop gesture minimum while retaining natural packing and card identity', () => {
+  const h = wallHarness();
+  for (const [width, columns] of [[1200, 5], [878, 5], [700, 4], [600, 3], [420, 2], [260, 1], [1200, 5]]) {
+    verifyPacking(h.render(width), width, columns);
+  }
+  assert.deepEqual(h.listeners, [], 'Fixed catalogues leave scrolling, pinch and keyboard input to the browser.');
+  assert.ok(h.callbacks.every(([, enabled, , onChange]) => enabled === false && onChange === undefined));
 });
 
-test('two-finger pinch changes density while one-finger movement does not cancel native scrolling',()=>{
-  const h=mountedGrid(8);let prevented=0;
-  const touch=distance=>({touches:[{clientX:0,clientY:0},{clientX:distance,clientY:0}],cancelable:true,preventDefault(){prevented++;}});
-  h.listeners.get('touchstart')(touch(100));h.listeners.get('touchmove')(touch(150));
-  assert.equal(prevented,1);assert.ok(h.zoom.value<8);assert.deepEqual(h.commits,[]);
-  h.listeners.get('touchend')();assert.deepEqual(h.commits,[6]);
-  h.listeners.get('touchstart')({touches:[{clientX:0,clientY:0}]});
-  h.listeners.get('touchmove')({touches:[{clientX:20,clientY:80}],preventDefault(){assert.fail('one-finger scrolling must remain native');}});
-  h.cleanup();
-});
-
-test('dense touch hold reveals metadata and suppresses the release click without a time limit',()=>{
-  const h=mountedGrid(9),card={dataset:{},removeAttribute(){delete this.dataset.catalogueRevealed;}};
-  const down={pointerType:'touch',isPrimary:true,pointerId:1,clientX:20,clientY:20,target:{closest:()=>card}};
-  h.listeners.get('pointerdown')(down);h.flushTimers();assert.equal(card.dataset.catalogueRevealed,'');
-  h.listeners.get('pointerup')();let blocked=0;
-  h.listeners.get('click')({preventDefault(){blocked++;},stopPropagation(){}});assert.equal(blocked,1);
-  h.listeners.get('pointerdown')(down);h.listeners.get('pointermove')({...down,clientY:40});h.flushTimers();
-  h.listeners.get('pointerup')();h.listeners.get('click')({preventDefault(){blocked++;},stopPropagation(){}});assert.equal(blocked,1,'a subsequent ordinary tap is not suppressed');
-  h.cleanup();assert.equal(card.dataset.catalogueRevealed,undefined);
-});
-
-
-test('in-app ordering keeps the existing reorder callbacks and removes dense metadata hiding', () => {
-  const module = sourceModule('src/components/profile/CatalogueProjectGrid.tsx', {
-    react: { ...React, useRef: current => ({ current }), useEffect() {}, useLayoutEffect() {} },
-    './JustifiedImageWall': { JustifiedImageWall: 'Wall' }, './projectCardRows': { packProjectCardRows: () => [] }, './catalogue-zoom.css': {},
-  });
-  const reorderMode = { enabled: true, onMove() {}, onMoveByOffset() {} };
-  const h = setup(11), tree = module.CatalogueProjectGrid({ zoom: h.zoom, items: [], label: 'Projects', reorderMode });
-  assert.equal(tree.props['data-catalogue-condensed'], undefined);
-  assert.equal(tree.props.children.props.reorderMode, reorderMode);
-  assert.equal(tree.props.children.props.allowZoom, false);
+test('reorder reuses the same fixed responsive wall and retains its existing callbacks', () => {
+  const h = wallHarness(), moved = [];
+  const reorderMode = { enabled: true, onMove: (...args) => moved.push(args), onMoveByOffset() {}, onFinish() {} };
+  const normal = h.render(800), reordered = h.render(800, reorderMode);
+  assert.deepEqual(reordered.rows, normal.rows);
+  assert.equal(reordered.reorderMode, reorderMode);
+  reordered.reorderMode.onMove('project-0', 'project-4');
+  assert.deepEqual(moved, [['project-0', 'project-4']]);
+  verifyPacking(h.render(800), 800, 5);
+  assert.deepEqual(h.listeners, []);
 });

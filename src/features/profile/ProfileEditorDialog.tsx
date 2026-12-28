@@ -93,7 +93,8 @@ export function ProfileEditorPage({
     // The sizing-only canvas reuses WEB's actual profile-width CSS constraint.
     const measure = () => {
       const width = canvas.getBoundingClientRect?.().width;
-      if (width && Number.isFinite(width)) setBannerAspectRatio(width / 166);
+      const inset = parseFloat(getComputedStyle(canvas).getPropertyValue('--catalogue-content-inset')) || 32;
+      if (width && Number.isFinite(width)) setBannerAspectRatio(Math.max(1, width - inset * 2) / 164);
     };
     measure();
     if (typeof ResizeObserver === 'undefined') return;
@@ -235,6 +236,7 @@ export function ProfileEditorPage({
             </button>
           </div>
           {!isMobile && <ProfileBannerEditor selection={editor.banner} currentUrl={editor.profile?.bannerUrl} currentPosition={editor.profile?.bannerPosition}
+            profile={{ id: profileId ?? '', name: fields.name, location: fields.location, avatar: editor.avatar.avatar?.previewUrl ?? editor.profile?.avatar ?? '' }}
             aspectRatio={bannerAspectRatio} disabled={isBusy || hasSaved} />}
           <section className="profile-settings-section" aria-labelledby="profile-visibility-heading">
             <h2 id="profile-visibility-heading" className="profile-settings-section-title">Visibility</h2>

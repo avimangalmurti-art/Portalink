@@ -49,9 +49,7 @@ import { ProfileAvatar } from './profile/ProfileAvatar';
 import { DesktopProfileHeader } from './profile/DesktopProfileHeader';
 import { CatalogueProfileHeader } from './profile/CatalogueProfileHeader';
 import { CatalogueProfileLinks } from './profile/CatalogueProfileLinks';
-import { CatalogueZoomDial } from './profile/CatalogueZoomDial';
 import { CatalogueProjectGrid } from './profile/CatalogueProjectGrid';
-import { useCatalogueZoom } from '../features/profile/useCatalogueZoom';
 import { resolveProfileLinks } from '../features/profile/profileLinks';
 import { ProjectPreviewCard } from './profile/ProjectPreviewCard';
 import { DeleteProjectDialog, ProjectEditorDialog } from '../features/projects/ProjectEditorDialog';
@@ -249,6 +247,7 @@ function ProfileProjectTile({
   onOpen,
   onOpenComments,
   showEngagementMetrics,
+  cataloguePreview = false,
   descriptionEditor,
   onEditDescription,
   onEditProject,
@@ -269,6 +268,7 @@ function ProfileProjectTile({
   onOpen: () => void;
   onOpenComments?: () => void;
   showEngagementMetrics: boolean;
+  cataloguePreview?: boolean;
   descriptionEditor?: InlineDescriptionEditor;
   onEditDescription?: () => void;
   onEditProject?: () => void;
@@ -298,7 +298,7 @@ function ProfileProjectTile({
   };
 
   return <ProjectPreviewCard active={active} onEditDescription={onEditDescription} contextHandlers={{ reads: onReads, startHere: onUseAsStartHere, thenNow: onUseInThenNow, edit: onEditProject, cover: onChangeCover, delete: onDeleteProject }} project={project} creator={creator} onOpen={onOpen} onOpenComments={onOpenComments}
-      preferCatalogueThumbnail
+      preferCatalogueThumbnail cataloguePreview={cataloguePreview}
       sharedCoverFallback={isSharedView}
       allowPdfFallback={!isSharedView}
       allowVideoFallback={!isSharedView}
@@ -504,13 +504,10 @@ export function UserProfilePage({
   // reach a profile that bypassed projects, publishing, and the media services
   // entirely, and that vanished on reload. Media now enters only through the
   // publishing flow.
-  const density = useProjectGridDensity(profile, showsOwnerTools && !isSharedView, isSharedView ? 'public-catalogue' : 'profile',
-    ...(webProfileHeader ? [{ defaultWebProfileColumns: 5 }] as const : [] as const));
-  const columnsPerRow = density.columns;
+  const density = useProjectGridDensity(profile, showsOwnerTools && !isSharedView && !webProfileHeader, isSharedView ? 'public-catalogue' : 'profile');
+  const columnsPerRow = webProfileHeader ? 5 : density.columns;
   const projectManagement = useProjectManagement(showsOwnerTools ? profile.id : null);
   const [isReorderingProjects, setIsReorderingProjects] = useState(false);
-  const catalogueZoom = useCatalogueZoom({ columns: density.columns, onCommit: density.setColumns,
-    active: webProfileHeader && screenActive && activeView === 'projects' && !isJourney && !isReorderingProjects && projectManagement.editor.projectId === null, scope: profile.id });
   const profilePageRef = useRef<HTMLDivElement>(null);
   // AppPresentation owns the shared header material in both presentations.
   const mobileWallScroll = useRef({ profileId: profile.id, top: 0 });
@@ -699,12 +696,13 @@ export function UserProfilePage({
             project={project}
             creator={profile}
             isSharedView={isSharedView}
+            cataloguePreview={webProfileHeader}
             showMobileMetadata
             metadataSecondary={webProfileHeader || auth.viewerProfileId === profile.id ? 'date' : 'none'}
             disabled={isReorderingProjects}
             onOpen={() => onOpenProject(project.id, project.categoryId)}
             onOpenComments={!isSharedView ? () => onOpenProject(project.id, project.categoryId, { openComments: true }) : undefined}
-            showEngagementMetrics={!isSharedView}
+            showEngagementMetrics={!isSharedView && !webProfileHeader}
             descriptionEditor={projectManagement.editor.projectId === project.id && projectManagement.editor.mode === 'description' ? {
               phase: projectManagement.editor.phase,
               value: projectManagement.editor.metadata.summary,
@@ -888,8 +886,8 @@ export function UserProfilePage({
             else openProfileMenu();
           }}><InterfaceIcon icon={MoreHorizontalIcon} /></button> : undefined;
   const projectWall = isMobile && showsOwnerTools && profile.projects.length === 0 ? <div className="first-project-empty-grid"><button type="button" className="first-project-empty-tile" onClick={onPublishProject}><span aria-hidden="true">+</span><span>Publish your first project</span></button></div> : imageryCells.length === 0 ? <EmptyState title="No work published yet" description={showsOwnerTools ? 'Add a project to start building your catalogue and share your work.' : `${displayName} has not published any work yet.`} action={showsOwnerTools && onPublishProject ? { label: 'Add a project', onClick: onPublishProject } : undefined} /> : <div className="w-full" style={{ maxWidth: gridWidth ? `${gridWidth}px` : undefined }}>
-    {webProfileHeader ? <CatalogueProjectGrid key={profile.id} zoom={catalogueZoom} label={`${displayName} — profile imagery`} items={imageryCells}
-      active={screenActive && !isReorderingProjects && projectManagement.editor.projectId === null} reorderMode={isReorderingProjects ? {
+    {webProfileHeader ? <CatalogueProjectGrid key={profile.id} label={`${displayName} — profile imagery`} items={imageryCells}
+      reorderMode={isReorderingProjects ? {
         enabled: isReorderingProjects, disabled: projectOrder.isSaving, onMove: projectOrder.move, onMoveByOffset: projectOrder.moveByOffset,
       } : undefined} /> : <JustifiedImageWall key={profile.id} label={`${displayName} — profile imagery`} columns={columnsPerRow} onColumnsChange={density.setColumns} allowLayoutControls={!isSharedView} showDensityControl={!webProfileHeader} items={imageryCells} reorderMode={isReorderingProjects ? {
       enabled: isReorderingProjects,
@@ -918,7 +916,7 @@ export function UserProfilePage({
         {canDismissMobileProfile && <button type="button" className="mobile-profile-action-back" aria-label="Back to previous screen" onClick={dismissProfile}><InterfaceIcon icon={ArrowLeftIcon} mirroredInRtl /></button>}
       </div></div>}
       {webProfileHeader ? <CatalogueProfileHeader profile={{ ...profile, name: displayName }} navigation={profileView} bannerSrc={profile.bannerUrl || undefined} bannerPosition={profile.bannerPosition}
-        catalogue={activeView === 'projects' && !isJourney && !isReorderingProjects} zoom={<CatalogueZoomDial zoom={catalogueZoom} disabled={!screenActive || profileControlsDisabled} />}
+        active={screenActive}
         leadingActions={webVisitorHeader ? desktopProfileActions : undefined} actions={webVisitorHeader ? visitorActions : desktopProfileActions}
         links={<CatalogueProfileLinks links={profileLinks} profileName={displayName} isSharedView={isSharedView} onOpenBio={() => setIsBioOpen(true)} onMessage={onMessage}
           profileAudio={{ profileId: profile.id, accountId: auth.user?.id ?? null, profileAvatar: profile.avatar, editable: showsOwnerTools,

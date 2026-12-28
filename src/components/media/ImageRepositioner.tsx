@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { MoveIcon, RotateCcwIcon } from 'lucide-react';
 import type { ImageCropResult, ImagePosition, RelativeImageCrop } from '../../types/imageCrop';
 import { CENTER_IMAGE_POSITION, cropFromPosition, normalizeImagePosition, panImage, positionFromCrop, renderImageCrop, zoomImage } from '../../utils/imageCrop';
@@ -34,6 +34,9 @@ export type ImageRepositionerProps = ImageRepositionSave & {
   onSavingChange?: (saving: boolean) => void;
   instructions?: string;
   saveLabel?: string;
+  /** Decorative framing overlay; pointer/keyboard input stays on the image. */
+  previewOverlay?: ReactNode;
+  previewClassName?: string;
 };
 
 type CropPointer = Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType'>;
@@ -47,7 +50,7 @@ function getPinch(pointers: ReadonlyMap<number, CropPointer>) {
 }
 
 /** Local, transactional crop editor. Only Save exports or invokes the caller. */
-export function ImageRepositioner({ source, alt, aspectRatio = 16 / 9, shape = 'rectangle', initialPosition, initialCrop, startEditing = false, pinchToZoom = false, disabled = false, outputWidth, mimeType, exportCircle = false, onSave, onSavePosition, onCancel, onEditingChange, onSavingChange, instructions = 'Drag to reposition. Scroll or use the slider to zoom. Arrow keys make small adjustments.', saveLabel = 'Save' }: ImageRepositionerProps) {
+export function ImageRepositioner({ source, alt, aspectRatio = 16 / 9, shape = 'rectangle', initialPosition, initialCrop, startEditing = false, pinchToZoom = false, disabled = false, outputWidth, mimeType, exportCircle = false, onSave, onSavePosition, onCancel, onEditingChange, onSavingChange, instructions = 'Drag to reposition. Scroll or use the slider to zoom. Arrow keys make small adjustments.', saveLabel = 'Save', previewOverlay, previewClassName = '' }: ImageRepositionerProps) {
   const ratio = shape === 'rectangle' && Number.isFinite(aspectRatio) && aspectRatio > 0 ? aspectRatio : 1;
   const [image, setImage] = useState<HTMLImageElement | null>(null);
   const [position, setPosition] = useState<ImagePosition>(CENTER_IMAGE_POSITION);
@@ -219,7 +222,7 @@ export function ImageRepositioner({ source, alt, aspectRatio = 16 / 9, shape = '
   return <div className="image-repositioner min-w-0" onKeyDown={(event) => {
     if (event.key === 'Escape' && editing) { event.preventDefault(); event.stopPropagation(); cancel(); }
   }}>
-    <div className="image-reposition-stage relative isolate overflow-hidden rounded-[12px] bg-[var(--surface-sunken)]">
+    <div className={`image-reposition-stage relative isolate overflow-hidden rounded-[12px] bg-[var(--surface-sunken)] ${previewClassName}`}>
       <div ref={viewportRef} role={editing ? 'group' : undefined} aria-label={editing ? `Reposition ${alt}` : undefined} aria-describedby={editing ? instructionsId : undefined} tabIndex={canEdit ? 0 : undefined}
         style={{ '--crop-ratio': ratio, aspectRatio: ratio, borderRadius: radius, touchAction: canEdit ? 'none' : 'auto', cursor: canEdit ? 'grab' : 'default', overflow: editing ? 'visible' : 'hidden' } as React.CSSProperties}
         className="image-reposition-viewport relative mx-auto outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
@@ -236,6 +239,7 @@ export function ImageRepositioner({ source, alt, aspectRatio = 16 / 9, shape = '
           update(panImage(positionRef.current, { width: image.naturalWidth, height: image.naturalHeight }, bounds, ...delta));
         }}>
         {image && crop ? <img src={image.src} alt={alt} draggable={false} className="pointer-events-none absolute select-none" style={{ maxWidth: 'none', width: `${100 / crop.width}%`, height: `${100 / crop.height}%`, left: `${-100 * crop.x / crop.width}%`, top: `${-100 * crop.y / crop.height}%` }} /> : <span className="absolute inset-0 flex items-center justify-center px-4 text-center text-[14px] text-[var(--text-secondary)]" role="status">{error ? 'Preview unavailable' : 'Loading image…'}</span>}
+        {image && previewOverlay ? <div aria-hidden="true" className="pointer-events-none absolute inset-0">{previewOverlay}</div> : null}
         {editing && image ? <span aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 border border-white/70" style={{ borderRadius: radius, boxShadow: '0 0 0 9999px rgb(0 0 0 / 0.45)' }} /> : null}
       </div>
     </div>

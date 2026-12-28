@@ -7,6 +7,9 @@ const placeholder = new Proxy({}, { get: (_, key) => key });
 const { contextActions } = sourceModule('src/presentation/mobile/contextActions.ts', { 'lucide-react': placeholder });
 const nodes = tree => React.isValidElement(tree) ? [tree, ...React.Children.toArray(tree.props.children).flatMap(nodes)] : [];
 const one = (tree, type) => nodes(tree).find(node => node.type === type);
+const { CatalogueProjectGrid } = sourceModule('src/components/profile/CatalogueProjectGrid.tsx', {
+  react: React, './JustifiedImageWall': { JustifiedImageWall: 'fixed-wall' },
+});
 
 // The real page makes its capability/gating decisions; children and services
 // are inert. DOM geometry and the common component's gestures have separate QA.
@@ -69,21 +72,27 @@ function fixture(options = {}) {
   };
 }
 
-test('in-app WEB shares one header/dial/grid and commits through the existing owner density writer', () => {
-  const h = fixture(), tree = h.render(), header = one(tree, 'CatalogueProfileHeader'), grid = one(tree, 'CatalogueProjectGrid');
+test('in-app WEB shares a header and fixed five-column grid without zoom controls or an owner density writer', () => {
+  const h = fixture(); h.profile.projectGridColumns = 13; h.density.columns = 13;
+  const tree = h.render(), header = one(tree, 'CatalogueProfileHeader'), grid = one(tree, 'CatalogueProjectGrid');
   assert.ok(header); assert.ok(grid);
   assert.equal(header.props.profile.name, h.profile.name); assert.equal(header.props.profile.avatar, h.profile.avatar);
   assert.equal(header.props.links.props.profileAudio.editable, true);
-  assert.equal(header.props.zoom.props.zoom, grid.props.zoom);
+  assert.equal(header.props.zoom, undefined); assert.equal(grid.props.zoom, undefined);
+  assert.equal(h.zoomCalls.length, 0);
+  const wall = one(CatalogueProjectGrid(grid.props), 'fixed-wall');
+  assert.equal(wall.props.columns, 5);
+  assert.equal(wall.props.fitColumns(13, 1284), 5, 'A previous saved/viewer zoom does not affect desktop count');
+  assert.equal(wall.props.allowZoom, false); assert.equal(wall.props.allowLayoutControls, false);
   const densityCall = h.densityCalls.at(-1);
-  assert.equal(densityCall[0], h.profile); assert.equal(densityCall[1], true); assert.equal(densityCall[2], 'profile');
-  assert.equal(densityCall[3].defaultWebProfileColumns, 5);
+  assert.equal(densityCall[0], h.profile); assert.equal(densityCall[1], false); assert.equal(densityCall[2], 'profile');
+  assert.equal(densityCall.length, 3);
   assert.equal(one(tree, 'DesktopProfileHeader'), undefined);
   assert.equal(one(tree, 'DensitySeparator'), undefined);
   assert.equal(one(tree, 'PlatformGrid'), undefined);
   assert.equal(h.calls.length, 0, 'Rendering does not write the density or profile');
-  header.props.zoom.props.zoom.choose(8);
-  assert.deepEqual(h.calls, [['save-density', 8]]);
+  assert.equal(grid.props.items[0].content.props.children.props.cataloguePreview, true);
+  assert.equal(grid.props.items[0].content.props.children.props.showEngagementMetrics, false);
   grid.props.items[0].content.props.children.props.onOpen();
   assert.deepEqual(h.calls.at(-1), ['open-project', 'project-a', 'portal']);
 });
@@ -116,16 +125,15 @@ test('the in-app WEB header reads the canonical saved banner for owners and visi
   }
 });
 
-test('reorder retains existing moves and disables catalogue gestures until it finishes', () => {
+test('WEB reorder retains existing moves without restoring removed catalogue zoom gestures', () => {
   const h = fixture(); h.render();
   h.action('reorder').run();
   const tree = h.render(), grid = one(tree, 'CatalogueProjectGrid');
-  assert.equal(grid.props.active, false); assert.equal(h.zoomCalls.at(-1).active, false);
+  assert.equal(grid.props.zoom, undefined); assert.equal(h.zoomCalls.length, 0);
   assert.equal(grid.props.reorderMode.enabled, true);
   assert.equal(grid.props.reorderMode.onMove, h.projectOrder.move);
   assert.equal(grid.props.reorderMode.onMoveByOffset, h.projectOrder.moveByOffset);
-  assert.equal(one(tree, 'CatalogueProfileHeader').props.zoom.props.disabled, true);
-  assert.equal(one(tree, 'CatalogueProfileHeader').props.catalogue, false);
+  assert.equal(one(tree, 'CatalogueProfileHeader').props.zoom, undefined);
 });
 
 test('visitor Back, follow, save and read-only audio remain outside owner actions', () => {
@@ -141,22 +149,22 @@ test('visitor Back, follow, save and read-only audio remain outside owner action
   assert.equal(h.densityCalls.at(-1)[1], false);
 });
 
-test('Timeline and inactive readers stop the shared zoom without removing its reserved slot', () => {
+test('WEB Timeline and inactive readers keep their navigation and ownership without a zoom slot', () => {
   const h = fixture(); const header = one(h.render(), 'CatalogueProfileHeader');
   header.props.navigation.props.onChange('journey');
-  assert.equal(one(h.render(), 'CatalogueProfileHeader').props.catalogue, false);
-  assert.equal(h.zoomCalls.at(-1).active, false);
+  assert.equal(one(h.render(), 'CatalogueProfileHeader').props.navigation.props.view, 'journey');
+  assert.equal(one(h.render(), 'CatalogueProfileHeader').props.zoom, undefined);
   h.state.view = 'portfolio'; h.state.active = false;
-  assert.equal(one(h.render(), 'CatalogueProfileHeader').props.zoom.props.disabled, true);
-  assert.equal(h.zoomCalls.at(-1).active, false);
+  assert.equal(one(h.render(), 'CatalogueProfileHeader').props.active, false);
+  assert.equal(h.zoomCalls.length, 0);
 });
 
-test('MOBILE, legacy shared views and nested WEB readers retain their original composition', () => {
+test('WEB-only redesign preserves MOBILE and legacy/nested reader composition and density paths', () => {
   for (const options of [{ presentation: 'mobile' }, { shared: true }, { mobileContent: React.createElement('reader') }]) {
     const h = fixture(options), tree = h.render();
     assert.equal(one(tree, 'CatalogueProfileHeader'), undefined);
     assert.equal(one(tree, 'CatalogueProjectGrid'), undefined);
     assert.equal(h.densityCalls.at(-1).length, 3);
-    assert.equal(h.zoomCalls.at(-1).active, false);
+    assert.equal(h.zoomCalls.length, 0);
   }
 });

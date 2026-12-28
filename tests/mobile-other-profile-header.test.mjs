@@ -10,7 +10,12 @@ const contextActions = sourceModule('src/presentation/mobile/contextActions.ts',
 const viewer = sourceModule('src/types/viewer.ts');
 const journeyHelpers = sourceModule('src/features/journey/journey.ts');
 const { JourneyToggle } = sourceModule('src/features/journey/JourneyToggle.tsx', { react: React, './journey.css': {} });
-const { CatalogueProfileHeader } = sourceModule('src/components/profile/CatalogueProfileHeader.tsx', { react: React, './ProfileAvatar': { ProfileAvatar: 'ProfileAvatar' }, './catalogue-profile-header.css': {}, '../../utils/imageCrop': sourceModule('src/utils/imageCrop.ts') });
+const { CatalogueProfileHeader } = sourceModule('src/components/profile/CatalogueProfileHeader.tsx', {
+  react: { ...React, useCallback: callback => callback, useLayoutEffect() {}, useRef: current => ({ current }), useState: value => [value, () => {}] },
+  'lucide-react': icons, './ProfileAvatar': { ProfileAvatar: 'ProfileAvatar' },
+  './DesktopProfileHeader': { DesktopProfileHeader: 'DesktopProfileHeader' },
+  './catalogue-profile-header.css': {}, '../../utils/imageCrop': sourceModule('src/utils/imageCrop.ts'),
+});
 function CatalogueProfileLinks(props) { return React.createElement('PlatformGrid', props); }
 const text = node => Array.isArray(node) ? node.map(text).join('') : React.isValidElement(node) ? text(node.props.children) : typeof node === 'string' || typeof node === 'number' ? String(node) : '';
 const plainNodes = node => React.isValidElement(node) ? [node, ...React.Children.toArray(node.props.children).flatMap(plainNodes)] : [];
@@ -68,7 +73,6 @@ function fixture(options = {}) {
     '../features/follows/useFollowRequests': { useFollowRequests: () => ({ count: 0, requests: [] }) },
     '../features/follows/useProfileConnections': { useProfileConnections: () => ({ items: [], counts: options.connectionCounts ?? { followers: 1, following: 1 }, loading: false, error: null, nextOffset: null }) },
     '../features/profile/useProjectGridDensity': { useProjectGridDensity: () => density },
-    '../features/profile/useCatalogueZoom': { useCatalogueZoom: ({ columns }) => ({ columns, value: columns, preview() {}, settle() {}, choose() {}, cancel() {}, subscribe: () => () => {} }) },
     './profile/CatalogueProfileHeader': { CatalogueProfileHeader },
     './profile/CatalogueProfileLinks': { CatalogueProfileLinks },
     '../features/profile/useProfileProjectOrder': { useProfileProjectOrder: () => ({ order: [], isSaving: false }) },
@@ -88,7 +92,7 @@ function fixture(options = {}) {
     mobilePortalsView: React.createElement('portals'), onBack: () => calls.push('back'), onOpenProject() {}, onMessage: () => calls.push('message'), onSignInRequest: () => calls.push('sign-in'), ...options.props };
   const nodes = node => {
     if (!React.isValidElement(node)) return [];
-    const expand = ['ProfileIdentityAndLinks', 'ProfileStats', 'MobileContextButton', 'CatalogueProfileHeader', 'CatalogueProfileLinks'].includes(node.type?.name);
+    const expand = ['ProfileIdentityAndLinks', 'ProfileStats', 'MobileContextButton', 'CatalogueProfileHeader', 'CatalogueProfileSurface', 'CatalogueProfileLinks'].includes(node.type?.name);
     return [node, ...(expand ? nodes(node.type(node.props)) : React.Children.toArray(node.props.children).flatMap(nodes))];
   };
   return { calls, registrations, densityCalls, profile, follow, journey, nodes, moderationOptions, serviceBoundary,

@@ -851,7 +851,7 @@ function visitorProfileHarness({ presentation = 'web', showJourney = false, appe
     if (!React.isValidElement(tree)) return tree;
     if (tree.type === 'CatalogueProfileHeader') {
       headerProps = tree.props;
-      return React.cloneElement(tree, undefined, [tree.props.navigation, tree.props.zoom, tree.props.links].map(renderHeader));
+      return React.cloneElement(tree, undefined, [tree.props.navigation, tree.props.links].map(renderHeader));
     }
     return React.cloneElement(tree, undefined, renderHeader(tree.props.children));
   }
@@ -878,8 +878,6 @@ function visitorProfileHarness({ presentation = 'web', showJourney = false, appe
     if (name === '../features/profile/useProjectGridDensity') return { useProjectGridDensity: () => ({ columns: 3 }) };
     if (name === '../features/profile/profileLinks') return { resolveProfileLinks: (links, socialLinks) => { assert.equal(links, profile.links); assert.equal(socialLinks, profile.socialLinks); return links; } };
     if (name === '../utils/projectPresentation') return { getProjectAspectRatio: () => 1 };
-    if (name.endsWith('/useCatalogueViewDensity')) return { useCatalogueViewDensity: () => ({ columns: 5, setColumns() {} }) };
-    if (name.endsWith('/useCatalogueZoom')) return { useCatalogueZoom: options => ({ columns: options.columns, choose: options.onCommit, active: options.active }) };
     return named(name.split('/').at(-1));
   });
   const render = () => h.render(() => {
@@ -1081,7 +1079,10 @@ test('public profile is expanded and preserves Bio while desktop legacy Portals 
   assert.equal(header.props.profile.name, 'Creator');
   assert.equal(header.props.profile.location, 'London');
   assert.equal(header.props.navigation.type, 'JourneyToggle');
-  assert.equal(header.props.zoom.type, 'CatalogueZoomDial');
+  assert.equal(header.props.zoom, undefined);
+  assert.equal(one(render(), 'CatalogueZoomDial'), undefined);
+  assert.equal(publicWall(render()).props.zoom, undefined);
+  assert.ok(publicWall(render()).props.items.every(item => item.content.props.cataloguePreview === true));
   assert.equal(header.props.links.type, 'CatalogueProfileLinks');
   assert.equal(header.props.actions, undefined);
   assert.equal(one(render(), 'lazy:../features/profile/ProfileBioSheet'), undefined);
@@ -1190,11 +1191,14 @@ test('retained MOBILE catalogue preserves density and layout markup while all ac
   assert.deepEqual(h.layoutRepair.slice(-2).map(([action]) => action), ['repair', 'observe']); h.dispose();
   const web = visitorProfileHarness({ presentation: 'web' });
   assert.equal(density(web.render()), undefined, 'WEB removes the old full-width slider');
-  assert.equal(one(web.render(), 'CatalogueZoomDial').props.disabled, false);
+  assert.equal(one(web.render(), 'CatalogueZoomDial'), undefined, 'WEB no longer offers a zoom ruler');
+  assert.equal(one(web.render(), 'CatalogueProfileHeader').props.active, true);
   web.state.active = false;
   assert.equal(density(web.render()), undefined);
-  assert.equal(one(web.render(), 'CatalogueZoomDial').props.disabled, true);
-  assert.equal(publicWall(web.render()).props.zoom.active, false);
+  assert.equal(one(web.render(), 'CatalogueZoomDial'), undefined);
+  assert.equal(one(web.render(), 'CatalogueProfileHeader').props.active, false);
+  assert.equal(publicWall(web.render()).props.zoom, undefined);
+  assert.ok(publicWall(web.render()).props.items.every(item => item.content.props.active === false));
   assert.equal(web.render().props['data-public-image-catalogue'], undefined); web.dispose();
 });
 
@@ -1310,7 +1314,7 @@ test('shared profiles always open Timeline for guests, owners and other accounts
   }
 });
 
-test('WEB public Catalogue and Timeline use one reusable header with a reserved zoom slot', () => {
+test('WEB public Catalogue and Timeline use one reusable view-only header without a zoom slot', () => {
   const web = visitorProfileHarness({ presentation: 'web', showJourney: true });
   for (const view of ['portfolio', 'journey', 'portfolio']) {
     one(web.render(), 'JourneyToggle').props.onChange(view);
@@ -1321,9 +1325,9 @@ test('WEB public Catalogue and Timeline use one reusable header with a reserved 
     assert.equal(nodes(tree).filter(node=>node.type==='JourneyToggle').length,1);
     assert.equal(header.props.profile,web.bioProfile);
     assert.equal(header.props.navigation.props.onChange,toggle.props.onChange);assert.equal(header.props.navigation.props.view,toggle.props.view);
-    assert.equal(header.props.catalogue,view!=='journey');
-    assert.equal(header.props.zoom.type,'CatalogueZoomDial','Timeline keeps the same zoom slot in its header');
-    assert.equal(header.props.zoom.props.zoom.active,view!=='journey');
+    assert.equal(header.props.zoom,undefined);
+    assert.equal(one(tree,'CatalogueZoomDial'),undefined,'Neither Catalogue nor Timeline restores removed zoom controls');
+    assert.equal(header.props.active,true);
     assert.equal(header.props.actions,undefined);
     assert.equal(header.props.links.props.isSharedView,true);
     assert.equal(header.props.links.props.profileAudio.editable,false);

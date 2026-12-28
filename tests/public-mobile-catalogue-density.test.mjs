@@ -6,6 +6,10 @@ import { sourceModule } from './helpers/source-module.mjs';
 const nodes = tree => React.isValidElement(tree) ? [tree, ...React.Children.toArray(tree.props.children).flatMap(nodes)] : [];
 const densityControls = tree => nodes(tree).filter(node => node.type === 'density-control');
 const wall = tree => nodes(tree).find(node => node.type === 'image-wall' || node.type === 'catalogue-grid');
+const { CatalogueProjectGrid } = sourceModule('src/components/profile/CatalogueProjectGrid.tsx', {
+  react: React, './JustifiedImageWall': { JustifiedImageWall: 'fixed-wall' },
+});
+const fixedWall = tree => CatalogueProjectGrid(wall(tree).props).props.children;
 
 function fixture(initial = {}) {
   const state = { presentation: 'mobile', active: true, view: 'portfolio', search: '', categoryId: null, ...initial };
@@ -39,10 +43,7 @@ function fixture(initial = {}) {
     '../components/profile/ProfileAvatar': { ProfileAvatar: 'profile-avatar' },
     '../components/profile/CatalogueProfileHeader': { CatalogueProfileHeader: 'catalogue-header' },
     '../components/profile/CatalogueProfileLinks': { CatalogueProfileLinks: 'catalogue-links' },
-    '../components/profile/CatalogueZoomDial': { CatalogueZoomDial: 'zoom-dial' },
     '../components/profile/CatalogueProjectGrid': { CatalogueProjectGrid: 'catalogue-grid' },
-    '../features/profile/useCatalogueViewDensity': { useCatalogueViewDensity: () => ({ columns, ...density }) },
-    '../features/profile/useCatalogueZoom': { useCatalogueZoom: options => ({ columns: options.columns, choose: options.onCommit, preview: density.previewColumns, active: options.active }) },
     '../components/profile/MobileProfileHeaderDetails': { MobileProfileHeaderDetails: 'mobile-header-details' },
     '../components/ui/AppearanceSwitch': { AppearanceSwitch: 'appearance-switch' },
     '../components/profile/PlatformGrid': { PlatformGrid: 'profile-links' },
@@ -224,44 +225,47 @@ test('public profile and category cards explicitly opt into bounded video previe
 });
 
 
-test('WEB header and grid share one view-only dial controller across Catalogue, legacy URLs and category views', () => {
+test('WEB Catalogue, legacy URLs and category views keep the fixed responsive grid without zoom or owner writes', () => {
  for (const viewerProfileId of [null, 'creator', 'another']) for (const options of [{}, {search:'view=portals'}, {categoryId:'work',view:'journey'}]) {
   const h=fixture({presentation:'web',viewerProfileId,...options});
-  let tree=h.render(),header=nodes(tree).find(node=>node.type==='catalogue-header'),grid=wall(tree);
+  let tree=h.render(),header=nodes(tree).find(node=>node.type==='catalogue-header');
+  const grid=fixedWall(tree);
   assert.equal(header.props.profile,h.profile);
-  assert.equal(header.props.catalogue,true);
-  assert.equal(header.props.zoom.type,'zoom-dial');
+  assert.equal(header.props.zoom,undefined);
   assert.equal(header.props.links.type,'catalogue-links');
   assert.equal(header.props.links.props.isSharedView,true);
   assert.equal(header.props.links.props.profileAudio.editable,false);
   assert.equal(header.props.actions,undefined);
-  assert.equal(header.props.zoom.props.zoom,grid.props.zoom,'One controller drives both the dial and the grid');
-  assert.equal(grid.props.zoom.active,true);
+  assert.equal(header.props.active,true);
+  assert.equal(grid.props.columns,5);
+  assert.equal(grid.props.fitColumns(3,1200),5);
+  assert.equal(grid.props.fitColumns(13,420),2);
+  assert.equal(grid.props.allowZoom,false);
+  assert.equal(grid.props.onColumnsChange,undefined);
   assert.equal(densityControls(tree).length,0,'The old full-width slider is removed on WEB');
+  assert.equal(nodes(tree).some(node=>node.type==='zoom-dial'||node.props.role==='slider'),false);
   assert.equal(nodes(tree).some(node=>node.type==='desktop-profile-header'),false);
   assert.equal(tree.props['data-catalogue-profile'],'');
   assert.equal(tree.props['data-web-launch-ready'],'catalogue');
-  header.props.zoom.props.zoom.choose(6);
-  tree=h.render();header=nodes(tree).find(node=>node.type==='catalogue-header');grid=wall(tree);
-  assert.equal(grid.props.zoom.columns,6);
-  assert.equal(header.props.zoom.props.zoom,grid.props.zoom);
-  assert.equal(h.profile.projectGridColumns,3,'Public zoom never edits the saved profile');
-  assert.deepEqual(h.changes,[['commit',6]]);
+  assert.equal(h.profile.projectGridColumns,3,'Fixed WEB layout never edits the saved MOBILE preference');
+  assert.deepEqual(h.changes,[]);
   assert.ok(h.calls.every(([,canSave])=>canSave===false));
   h.state.active=false;tree=h.render();header=nodes(tree).find(node=>node.type==='catalogue-header');
   assert.equal(tree.props.hidden,true);assert.equal(h.host.inert,true);
-  assert.equal(header.props.zoom.props.disabled,true);assert.equal(wall(tree).props.zoom.active,false);
+  assert.equal(header.props.active,false);
+  assert.equal(header.props.zoom,undefined);
+  assert.equal(fixedWall(tree).props.columns,5);
  }
 });
 
-test('WEB Timeline keeps its reserved dial slot while disabling zoom and restores local Catalogue density', () => {
+test('WEB Timeline has no zoom slot and returns to the same fixed Catalogue layout', () => {
  const h=fixture({presentation:'web'});
  let header=nodes(h.render()).find(node=>node.type==='catalogue-header');
- header.props.zoom.props.zoom.choose(7);
+ assert.equal(header.props.zoom,undefined);
  h.state.view='journey';let tree=h.render();header=nodes(tree).find(node=>node.type==='catalogue-header');
- assert.equal(header.props.catalogue,false);assert.equal(header.props.zoom.type,'zoom-dial');
- assert.equal(header.props.zoom.props.zoom.active,false);assert.equal(wall(tree),undefined);
+ assert.equal(header.props.zoom,undefined);assert.equal(wall(tree),undefined);
  header.props.navigation.props.onChange('portfolio');tree=h.render();header=nodes(tree).find(node=>node.type==='catalogue-header');
- assert.equal(header.props.catalogue,true);assert.equal(wall(tree).props.zoom.columns,7);assert.equal(wall(tree).props.zoom.active,true);
+ assert.equal(header.props.zoom,undefined);assert.equal(fixedWall(tree).props.columns,5);
  assert.equal(h.profile.projectGridColumns,3);
+ assert.deepEqual(h.changes,[]);
 });

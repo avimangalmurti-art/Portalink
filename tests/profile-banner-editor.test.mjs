@@ -13,12 +13,14 @@ function fixture(overrides = {}, currentUrl = 'https://images.example.test/saved
     './profileBannerEditor.css': {},
     '../../utils/imageCrop': sourceModule('src/utils/imageCrop.ts'),
     '../../components/media/ImageRepositionDialog': { ImageRepositionDialog: 'crop-dialog' },
+    '../../components/profile/CatalogueProfileHeader': { CatalogueBannerPreview: 'banner-preview' },
   });
   const selection = { banner: undefined, position: undefined, sourceUrl: undefined, crop: null, previewUrl: null, error: null, busy: false, preparing: false, dirty: false,
     select: value => { calls.push(['select', value]); return Promise.resolve(true); },
     reposition: (...values) => calls.push(['reposition', ...values]), applyCrop: (...values) => { calls.push(['applyCrop', ...values]); return true; },
     cancelCrop: value => calls.push(['cancelCrop', value]), cancelPending() {}, remove: () => calls.push(['remove']), reset: () => calls.push(['reset']), ...overrides };
-  const tree = ProfileBannerEditor({ selection, currentUrl, currentPosition: { x: .3, y: .7, zoom: 1.5 }, aspectRatio: 7, disabled });
+  const tree = ProfileBannerEditor({ selection, currentUrl, currentPosition: { x: .3, y: .7, zoom: 1.5 }, aspectRatio: 7, disabled,
+    profile: { id:'owner', name:'Draft name', location:'Draft location', avatar:'/draft-avatar.png' } });
   const all = nodes(tree), buttons = all.filter(node => node.type === 'button');
   const button = label => buttons.find(node => text(node) === label);
   return { tree, all, calls, refs, selection, button };
@@ -78,6 +80,9 @@ test('the preview uses the same clipped cover framing and workspace aspect as th
   const img = saved.all.find(node => node.type === 'img');
   assert.equal(img.props.style.objectPosition, '30% 70%'); assert.equal(img.props.style.transform, 'scale(1.5)');
   assert.equal(saved.all.find(node => node.props.className === 'profile-banner-editor-viewport').props.style.aspectRatio, 7);
+  const preview = saved.all.find(node => node.type === 'banner-preview');
+  assert.equal(preview.props.profile.name, 'Draft name'); assert.equal(preview.props.profile.location, 'Draft location');
+  assert.equal(preview.props.profile.avatar, '/draft-avatar.png'); assert.equal(preview.props.overlayOnly, true); assert.equal(preview.props.aspectRatio, 7);
   const draft = fixture({ position: { x: .8, y: .2, zoom: 2 }, dirty: true });
   assert.equal(draft.all.find(node => node.type === 'img').props.style.objectPosition, '80% 20%');
   const reset = fixture({ position: null, dirty: true }); assert.equal(reset.all.find(node => node.type === 'img').props.style.transform, 'scale(1)');
@@ -90,6 +95,7 @@ test('crop Done stages only framing and Cancel discards only the crop transactio
   const dialog = h.all.find(node => node.type === 'crop-dialog');
   assert.equal(dialog.props.source, chosen); assert.equal(dialog.props.saveLabel, 'Done'); assert.equal(dialog.props.aspectRatio, 7);
   assert.equal(dialog.props.initialPosition, initial); assert.equal(dialog.props.onSave, undefined);
+  assert.equal(dialog.props.previewClassName, 'catalogue-banner-position-preview'); assert.equal(dialog.props.previewOverlay.type, 'banner-preview');
   assert.equal(dialog.props.disabled, false); assert.equal(h.button('Crop and reposition banner').props.disabled, true);
   dialog.props.onSavePosition(next); dialog.props.onClose();
   assert.deepEqual(h.calls, [['applyCrop', 12, next], ['cancelCrop', 12]]);

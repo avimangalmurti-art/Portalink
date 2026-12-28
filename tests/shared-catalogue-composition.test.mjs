@@ -5,6 +5,9 @@ import { sourceModule } from './helpers/source-module.mjs';
 
 const nodes=tree=>React.isValidElement(tree)?[tree,...React.Children.toArray(tree.props.children).flatMap(nodes)]:[];
 const one=(tree,type)=>nodes(tree).find(node=>node.type===type);
+const {CatalogueProjectGrid}=sourceModule('src/components/profile/CatalogueProjectGrid.tsx',{
+  react:React,'./JustifiedImageWall':{JustifiedImageWall:'fixed-wall'},
+});
 
 function fixture({presentation='web',viewerProfileId=null}={}) {
   const state={presentation,viewerProfileId,view:'portfolio',active:true};
@@ -13,16 +16,14 @@ function fixture({presentation='web',viewerProfileId=null}={}) {
   let cursor=0;
   const react={...React,useState(initial){const i=cursor++;if(!(i in slots))slots[i]=typeof initial==='function'?initial():initial;return[slots[i],value=>{slots[i]=typeof value==='function'?value(slots[i]):value;}];},useRef(initial){const i=cursor++;return slots[i]??={current:initial};},useMemo:create=>create(),useEffect(){},useLayoutEffect(effect){effects.push(effect);}};
   const density={columns:5,setColumns:value=>calls.push(['density',value]),previewColumns:value=>calls.push(['preview',value])};
-  const zoom={columns:5,active:true,choose:value=>calls.push(['zoom',value])};
   const {VisitorProfileGrid}=sourceModule('src/visitor/VisitorProfileGrid.tsx',{
     react,'react-router-dom':{useSearchParams:()=>[new URLSearchParams(),()=>{}]},
     '../components/ui/StateViews':{LoadingSkeleton:'loading'},'../components/ui/DensitySeparator':{DensitySeparator:'legacy-slider'},
     '../features/employer/EmployerOverview':{EmployerOverview:'employer'},'../features/journey/JourneyToggle':{JourneyToggle:'tabs'},
     '../features/journey/useJourneySelection':{useJourneySelection:()=>({view:state.view,select:value=>{state.view=value;}})},
     '../components/profile/ProfileAvatar':{ProfileAvatar:'avatar'},'../components/profile/CatalogueProfileHeader':{CatalogueProfileHeader:'catalogue-header'},
-    '../components/profile/CatalogueProfileLinks':{CatalogueProfileLinks:'catalogue-links'},'../components/profile/CatalogueZoomDial':{CatalogueZoomDial:'zoom-dial'},
-    '../components/profile/CatalogueProjectGrid':{CatalogueProjectGrid:'catalogue-grid'},'../features/profile/useCatalogueZoom':{useCatalogueZoom:options=>{zoom.active=options.active;zoom.columns=options.columns;calls.push(['zoom-options',options]);return zoom;}},
-    '../features/profile/useCatalogueViewDensity':{useCatalogueViewDensity:received=>{assert.equal(received,profile);return density;}},
+    '../components/profile/CatalogueProfileLinks':{CatalogueProfileLinks:'catalogue-links'},
+    '../components/profile/CatalogueProjectGrid':{CatalogueProjectGrid:'catalogue-grid'},
     '../components/profile/PlatformGrid':{PlatformGrid:'legacy-links'},'../components/profile/JustifiedImageWall':{JustifiedImageWall:'legacy-wall'},
     '../components/profile/ProjectPreviewCard':{ProjectPreviewCard:'card'},'../utils/projectPresentation':{getProjectAspectRatio:()=>1},
     '../features/profile/profileLinks':{resolveProfileLinks:links=>links},'../features/profile/useProjectGridDensity':{useProjectGridDensity:(received,canSave,scope)=>{assert.equal(received,profile);assert.equal(canSave,false);assert.equal(scope,'public-catalogue');return density;}},
@@ -32,20 +33,25 @@ function fixture({presentation='web',viewerProfileId=null}={}) {
     '../features/projects/projectPortals':sourceModule('src/features/projects/projectPortals.ts'),'./MobileCatalogueAppearance':{MobileCatalogueAppearance:'mobile-appearance'},'./mobile/shared-catalogue-header.css':{},
   });
   const appearance={theme:'dark',highContrast:true,reduceTranslucency:false,onThemeChange(){},onHighContrastChange(){},onReduceTranslucencyChange(){}};
-  return{state,profile,calls,zoom,appearance,render(extra={}){cursor=0;effects.length=0;const tree=VisitorProfileGrid({profile,categoryId:null,active:state.active,appearanceControls:appearance,onMessage:()=>calls.push(['message']),onOpen:(...args)=>calls.push(['open',...args]),...extra});tree.ref.current={inert:false};effects.forEach(effect=>effect());return tree;}};
+  return{state,profile,calls,appearance,render(extra={}){cursor=0;effects.length=0;const tree=VisitorProfileGrid({profile,categoryId:null,active:state.active,appearanceControls:appearance,onMessage:()=>calls.push(['message']),onOpen:(...args)=>calls.push(['open',...args]),...extra});tree.ref.current={inert:false};effects.forEach(effect=>effect());return tree;}};
 }
 
-test('shared WEB uses saved profile props for its single reusable header and view-only project grid',()=>{
+test('shared WEB uses one saved-profile header and a view-only fixed five-column grid with no zoom controls',()=>{
   for(const viewerProfileId of [null,'creator','another']){
-    const h=fixture({viewerProfileId}),tree=h.render(),header=one(tree,'catalogue-header'),grid=one(tree,'catalogue-grid');
+    const h=fixture({viewerProfileId});h.profile.projectGridColumns=13;
+    const tree=h.render(),header=one(tree,'catalogue-header'),grid=one(tree,'catalogue-grid');
     assert.equal(header.props.profile,h.profile);assert.equal(header.props.actions,undefined);
     assert.equal(header.props.links.props.profileName,h.profile.name);
     assert.equal(header.props.links.props.profileAudio.editable,false);
     assert.equal(header.props.links.props.isSharedView,true);
-    assert.equal(header.props.zoom.props.zoom,grid.props.zoom);
+    assert.equal(header.props.zoom,undefined);assert.equal(grid.props.zoom,undefined);
+    const wall=one(CatalogueProjectGrid(grid.props),'fixed-wall');
+    assert.equal(wall.props.columns,5);assert.equal(wall.props.fitColumns(13,1284),5);assert.equal(wall.props.allowZoom,false);
     assert.equal(grid.props.items[0].content.props.project,h.profile.projects[0]);
     assert.equal(grid.props.items[0].content.props.creator,h.profile);
     assert.equal(grid.props.items[0].content.props.metadataSecondary,'date');
+    assert.equal(grid.props.items[0].content.props.cataloguePreview,true);
+    assert.equal(grid.props.items[0].content.props.showEngagementMetrics,false);
     assert.equal(one(tree,'legacy-slider'),undefined);assert.equal(one(tree,'legacy-links'),undefined);assert.equal(one(tree,'legacy-wall'),undefined);
     assert.equal(nodes(tree).some(node=>node.props['aria-label']==='Profile options'),false);
     grid.props.items[0].content.props.onOpen();assert.deepEqual(h.calls.at(-1),['open','portal','project']);
@@ -75,10 +81,11 @@ test('the saved profile banner and High Contrast remain view-only even for its o
   assert.equal(one(h.render(),'catalogue-header').props.bannerSrc,undefined);
 });
 
-test('MOBILE retains its old identity, links, slider and wall instead of receiving desktop replacements',()=>{
+test('WEB-only shared redesign preserves MOBILE identity, links, density slider and wall',()=>{
   const h=fixture({presentation:'mobile'}),tree=h.render();
   assert.equal(one(tree,'catalogue-header'),undefined);assert.equal(one(tree,'catalogue-grid'),undefined);
   assert.ok(one(tree,'avatar'));assert.ok(one(tree,'legacy-slider'));assert.ok(one(tree,'legacy-wall'));assert.ok(one(tree,'legacy-links'));
   assert.equal(one(tree,'legacy-links').props.profileAudio.editable,false);
-  assert.equal(tree.props['data-mobile-shared-header'],'');assert.equal(tree.props['data-catalogue-profile'],undefined);assert.equal(h.zoom.active,false);
+  assert.equal(tree.props['data-mobile-shared-header'],'');assert.equal(tree.props['data-catalogue-profile'],undefined);
+  assert.equal(one(tree,'legacy-wall').props.items[0].content.props.cataloguePreview,false);
 });
