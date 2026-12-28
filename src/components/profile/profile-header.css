@@ -25,6 +25,7 @@
 #root .codex-shell .profile-summary-counts .profile-count-control[aria-pressed='true'] { color: var(--accent-text); }
 #root .codex-shell .profile-summary-counts .profile-count-control:disabled { opacity: .45; }
 /* Profile Info uses the same count cards in its existing sheet and desktop panel. */
+:is(#root .codex-shell[data-presentation='mobile'], [data-presentation='mobile'], [data-presentation='web']) .project-description-heading[data-reading-header] .profile-about-counts .profile-summary-counts { margin: 0; }
 :is(#root .codex-shell[data-presentation='mobile'], [data-presentation='mobile'], [data-presentation='web']) .profile-about-counts .profile-summary-counts {
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; gap: 8px;
   margin: 0 0 12px; color: var(--text-primary); font-size: 14px; line-height: 1.3;
@@ -234,6 +235,34 @@
 #root .codex-shell[data-presentation='web'] [data-web-profile-header] .profile-identity-main:has(.profile-identity-view) .profile-summary-counts { grid-row: 4; }
 #root .codex-shell[data-presentation='web'] [data-web-profile-header] .profile-summary-counts .profile-count-control { min-height: 36px; }
 
+/* Back uses the existing desktop gutter instead of taking identity-row space. */
+#root .codex-shell[data-presentation='web'] [data-web-profile-header] > .profile-header-region:has(> [data-web-profile-visitor]) {
+  container: desktop-profile-visitor / inline-size;
+}
+#root .codex-shell[data-presentation='web'] .profile-compact-header[data-web-profile-visitor] > [data-web-profile-back] {
+  position: absolute;
+  inset-inline-start: -24px;
+  top: 12px;
+}
+#root .codex-shell[data-presentation='web'] [data-web-profile-back] .profile-header-options {
+  position: static;
+  width: 32px;
+  min-height: 32px;
+}
+#root .codex-shell[data-presentation='web'] .profile-compact-header[data-web-profile-visitor] > [data-profile-visitor-actions] {
+  flex: 0 1 auto;
+  align-self: flex-start;
+  max-width: 40%;
+}
+#root .codex-shell[data-presentation='web'] .profile-compact-header[data-web-profile-visitor] .profile-identity-copy > :is(h1, p) {
+  padding-inline-end: 0;
+}
+@container desktop-profile-visitor (max-width: 520px) {
+  #root .codex-shell[data-presentation='web'] .profile-compact-header[data-web-profile-visitor] { flex-wrap: wrap; }
+  #root .codex-shell[data-presentation='web'] .profile-compact-header[data-web-profile-visitor] > .profile-identity-and-links { order: 2; flex-basis: 100%; }
+  #root .codex-shell[data-presentation='web'] .profile-compact-header[data-web-profile-visitor] > [data-profile-visitor-actions] { max-width: calc(100% - 52px); }
+}
+
 /* Keep one navigation row in the flow while the expanded profile scrolls away. */
 #root .codex-shell[data-presentation='web'] .desktop-profile-header-marker {
   display: block;
@@ -294,11 +323,18 @@
   flex: none;
   margin-inline-start: auto;
 }
-#root .codex-shell[data-presentation='web'] .desktop-profile-header-actions .profile-header-options {
+#root .codex-shell[data-presentation='web'] .desktop-profile-header-actions .profile-header-options,
+#root .codex-shell[data-presentation='web'] .desktop-profile-header-leading-actions .profile-header-options {
   position: static;
   width: 40px;
   min-height: 40px;
 }
+#root .codex-shell[data-presentation='web'] .desktop-profile-header-leading-actions {
+  position: absolute;
+  inset-inline-start: -24px;
+  top: 12px;
+}
+#root .codex-shell[data-presentation='web'] .desktop-profile-header-leading-actions .profile-header-options { width: 32px; min-height: 32px; }
 
 /* A real flow row keeps the desktop slider clear of the first project card. */
 #root .codex-shell[data-presentation='web'] [data-web-profile-header]:has(> .desktop-profile-header > .density-separator) > .profile-header-region #profile-navigation-tools::after {

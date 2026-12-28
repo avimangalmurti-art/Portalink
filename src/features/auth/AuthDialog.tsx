@@ -12,7 +12,6 @@ import { InterfaceIcon } from '../../components/ui/InterfaceIcon';
 import { PortalinkSplashLoader } from '../../components/ui/PortalinkSplashLoader';
 import { AvatarPicker } from '../../components/profile/AvatarPicker';
 import { ProfileField } from '../../components/profile/ProfileField';
-import { ProfileVisibilityField } from '../../components/profile/ProfileVisibilityField';
 import { ProfileLocationPicker } from '../../components/profile/ProfileLocationPicker';
 import { useAvatarSelection } from '../profile/useProfileOnboarding';
 import { validateProfileName, validateLocation, NAME_MAX_LENGTH, LOCATION_MAX_LENGTH } from '../profile/validation';
@@ -211,7 +210,6 @@ function SignUpForm(props: FormProps & AccountAppearanceProps & { step: MobileSi
   const handle = requestedHandle ?? createProfileHandle(name);
 
   const [location, setLocation] = useState('');
-  const [isPrivate, setIsPrivate] = useState(false);
   const [email, setEmail] = useState(auth.rememberedEmail);
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
@@ -238,7 +236,6 @@ function SignUpForm(props: FormProps & AccountAppearanceProps & { step: MobileSi
       setName(saved.registration.name);
       setRequestedHandle(saved.registration.handle ?? null);
       setLocation(saved.registration.location);
-      setIsPrivate(saved.registration.isPrivate === true);
       setEmail(saved.email);
       setRegistrationReturnPath(path => path ?? saved.registration.returnPath);
       if (saved.registration.hasAvatar && !saved.avatar && !saved.requiresEmailVerification) {
@@ -256,7 +253,7 @@ function SignUpForm(props: FormProps & AccountAppearanceProps & { step: MobileSi
     return () => { current = false; };
   }, [restoreAttempt]);
 
-  useFormActivity(signUp.isLoading || draftLoading || checkingHandle, props, !result && Boolean(name || location || isPrivate || avatar.avatar || password));
+  useFormActivity(signUp.isLoading || draftLoading || checkingHandle, props, !result && Boolean(name || location || avatar.avatar || password));
 
   useEffect(() => {
     if (result?.requiresEmailVerification) onStepChange('verification');
@@ -325,7 +322,7 @@ function SignUpForm(props: FormProps & AccountAppearanceProps & { step: MobileSi
     submittingRef.current = true;
     try {
       await signUp.submit(email, password, { version: 1, id: registrationId.current,
-        name: name.trim(), handle: preparedHandle ?? handle, location: location.trim(), isPrivate, accentColor: props.accentColor, systemGray: props.systemGray, hasAvatar: Boolean(avatar.avatar),
+        name: name.trim(), handle: preparedHandle ?? handle, location: location.trim(), accentColor: props.accentColor, systemGray: props.systemGray, hasAvatar: Boolean(avatar.avatar),
         ...(registrationReturnPath ? { returnPath: registrationReturnPath } : {}) }, avatar.avatar);
     } finally { submittingRef.current = false; }
   }
@@ -338,7 +335,6 @@ function SignUpForm(props: FormProps & AccountAppearanceProps & { step: MobileSi
       <ProfileField id="auth-signup-name" label={props.compactEntry ? "Name" : "Profile name"} required={isMobile} requiredIndicator="asterisk" value={name} autoComplete="name" placeholder="Your name" maxLength={NAME_MAX_LENGTH} error={fieldErrors.name} disabled={signUp.isLoading} onChange={value => { setName(value); setFieldErrors(current => ({ ...current, name: null })); }} />
       <ProfileField id="auth-signup-handle" label="Public handle" value={handle} error={fieldErrors.handle} disabled={signUp.isLoading || checkingHandle} onChange={value => { setRequestedHandle(value); setPreparedHandle(null); }} />
       {!props.compactEntry && (isMobile ? <ProfileLocationPicker focusedScreen id="auth-signup-location" value={location} error={fieldErrors.location} disabled={signUp.isLoading} onChange={value => { setLocation(value); setFieldErrors(current => ({ ...current, location: null })); }} /> : <ProfileField id="auth-signup-location" label="Where are you from?" optional value={location} autoComplete="address-level2" placeholder="City" maxLength={LOCATION_MAX_LENGTH} error={fieldErrors.location} disabled={signUp.isLoading} onChange={value => { setLocation(value); setFieldErrors(current => ({ ...current, location: null })); }} />)}
-      {isMobile && <ProfileVisibilityField id="auth-signup-visibility" collapsible isPrivate={isPrivate} onChange={setIsPrivate} disabled={signUp.isLoading} />}
       </>}
       {(!isMobile || props.step === 'account') && <>
       <AuthField compact={isMobile} ref={firstFieldRef} id="auth-signup-email" label="Email" type="email" value={email} autoComplete="email" placeholder="name@example.com" error={fieldErrors.email} disabled={signUp.isLoading} onChange={(value) => {

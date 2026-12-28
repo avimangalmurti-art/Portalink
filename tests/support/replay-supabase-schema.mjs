@@ -58,14 +58,21 @@ export const providerSchema = `
 
 export const pgliteModulePath = process.env.PGLITE_MODULE_PATH ?? process.env.PGLITE_MODULE;
 
-export async function replaySupabaseSchema() {
-  const files = readdirSync(migrations).filter(name => name.endsWith('.sql')).sort();
+export async function replaySupabaseSchema({ excludeMigrations = [] } = {}) {
+  const migrationFiles = readdirSync(migrations).filter(name => name.endsWith('.sql')).sort();
+  const excluded = new Set(excludeMigrations);
+  for (const file of excluded) {
+    if (!migrationFiles.includes(file)) throw new Error(`Cannot exclude unknown migration: ${file}`);
+  }
   const versions = new Set();
-  for (const file of files) {
+  for (const file of migrationFiles) {
     const version = /^(\d+)_.+\.sql$/.exec(file)?.[1];
     if (!version || versions.has(version)) throw new Error(`Invalid or duplicate migration version: ${file}`);
     versions.add(version);
   }
+  // Historical before/after cases opt out explicitly; ordinary callers always
+  // replay the complete current schema, including the public-account invariant.
+  const files = migrationFiles.filter(file => !excluded.has(file));
   const moduleUrl = pgliteModulePath
     ? pathToFileURL(pgliteModulePath)
     : new URL(import.meta.resolve('@electric-sql/pglite'));

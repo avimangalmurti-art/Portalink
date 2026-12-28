@@ -40,6 +40,12 @@ export type CommentDeletion = {
   error: string | null;
   retry: (() => void) | null;
 };
+export type ConfirmedCommentPost = {
+  projectId: Id;
+  commentId: Id;
+  /** Distinguishes separate successful posts, including within the same project. */
+  sequence: number;
+};
 export type ProjectCommentsLifecycle = {
   phase: 'loading' | 'ready' | 'error';
   threads: CommentThread[];
@@ -57,6 +63,9 @@ export type ProjectCommentsLifecycle = {
   replyingToId: Id | null;
   startReply: (commentId: Id) => void;
   cancelReply: () => void;
+  /** Details can hide or switch its shared composer without discarding a reply. */
+  resumeReply?: (commentId: Id) => void;
+  suspendReply?: () => void;
   replyComposer: CommentComposerState;
   setReplyBody: (body: string) => void;
   submitReply: () => void;
@@ -68,6 +77,8 @@ export type ProjectCommentsLifecycle = {
   deletion: CommentDeletion | null;
   /** False for a guest: writing opens the sign-in gate instead. */
   canWrite: boolean;
+  /** Exposed only once the confirmed row is present in the ready conversation. */
+  lastPosted?: ConfirmedCommentPost | null;
 };
 const EMPTY_COMPOSER: CommentComposerState = {
   body: '',
@@ -105,6 +116,13 @@ export function useProjectComments(projectId: Id | null): ProjectCommentsLifecyc
   const [replyComposer, setReplyComposer] = useState<CommentComposerState>(EMPTY_COMPOSER);
   const [deletionRequestId, setDeletionRequestId] = useState<Id | null>(null);
   const [deletion, setDeletion] = useState<CommentDeletion | null>(null);
+  const [posted, setPosted] = useState<(ConfirmedCommentPost & { accountId: Id | null; generation: number }) | null>(null);
+  const postedSequenceRef = useRef(0);
+  const replyDraftsRef = useRef(new Map<Id, CommentComposerState>());
+  const replyTargetRef = useRef(replyingToId);
+  replyTargetRef.current = replyingToId;
+  const scopeRef = useRef({ projectId, accountId });
+  scopeRef.current = { projectId, accountId };
   const loadTokenRef = useRef(0);
   /**
    * The MUTATION GENERATION: which (project, account) pair the current UI belongs
@@ -130,26 +148,29 @@ export function useProjectComments(projectId: Id | null): ProjectCommentsLifecyc
   });
   const localIdRef = useRef(0);
   const isMountedRef = useRef(true);
-  useEffect(() => () => {
-    isMountedRef.current = false;
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => { isMountedRef.current = false; };
   }, []);
   const load = useCallback(() => {
+    const token = loadTokenRef.current + 1;
+    loadTokenRef.current = token;
+    const isCurrent = () => isMountedRef.current && loadTokenRef.current === token &&
+      scopeRef.current.projectId === projectId && scopeRef.current.accountId === accountId;
     if (!projectId) {
       setData(null);
       setLoadError(null);
       return;
     }
-    const token = loadTokenRef.current + 1;
-    loadTokenRef.current = token;
     setData(null);
     setLoadError(null);
     commentService.listComments(projectId).then((next) => {
-      if (!isMountedRef.current || loadTokenRef.current !== token) {
+      if (!isCurrent() || next.projectId !== projectId) {
         return;
       }
       setData(next);
     }).catch((error) => {
-      if (!isMountedRef.current || loadTokenRef.current !== token) {
+      if (!isCurrent()) {
         return;
       }
       // No thread rather than an empty one: "this could not be read" and "nobody
@@ -157,7 +178,7 @@ export function useProjectComments(projectId: Id | null): ProjectCommentsLifecyc
       setData(null);
       setLoadError(classify(error, 'The conversation could not be loaded.').message);
     });
-  }, [commentService, projectId]);
+  }, [accountId, commentService, projectId]);
 
   /**
    * A change of project OR account starts a new generation.
@@ -177,6 +198,9 @@ export function useProjectComments(projectId: Id | null): ProjectCommentsLifecyc
     setComposer(EMPTY_COMPOSER);
     setReplyingToId(null);
     setReplyComposer(EMPTY_COMPOSER);
+    replyTargetRef.current = null;
+    replyDraftsRef.current.clear();
+    setPosted(null);
     setDeletionRequestId(null);
     setDeletion(null);
     inFlightRef.current = {
@@ -213,12 +237,17 @@ export function useProjectComments(projectId: Id | null): ProjectCommentsLifecyc
       }));
       return;
     }
+    const generation = generationRef.current;
+    const isCurrent = () => isMountedRef.current && generationRef.current === generation &&
+      scopeRef.current.projectId === projectId && scopeRef.current.accountId === accountId;
+    let confirmed = false;
     const attempt = () => {
+      // A retained retry belongs to the original conversation and cannot bypass
+      // the same duplicate-request guard used by a fresh submit.
+      if (confirmed || !isCurrent() || inFlightRef.current[kind] || (kind === 'reply' && replyTargetRef.current !== parentId)) return;
       inFlightRef.current[kind] = true;
       // The generation this attempt belongs to, captured BEFORE the request. Its
       // handlers are no-ops if the viewer has since changed project or account.
-      const generation = generationRef.current;
-      const isCurrent = () => isMountedRef.current && generationRef.current === generation;
       const localId = `pending-${localIdRef.current += 1}`;
       setState((current) => ({
         ...current,
@@ -236,19 +265,31 @@ export function useProjectComments(projectId: Id | null): ProjectCommentsLifecyc
       // A reply states both the project and the parent, so the service can refuse
       // a parent that does not belong to this conversation rather than infer one.
       const request = kind === 'comment' ? commentService.createComment(projectId, body) : commentService.createReply(projectId, parentId as Id, body);
-      request.then(() => {
+      request.then((created) => {
         // A stale success must not clear this project's composer, close its reply
         // field, or trigger a reload of the project it was written against.
         if (!isCurrent()) {
           return;
         }
+        confirmed = true;
         // Confirmed: the pending representation is removed and the canonical list
         // is re-read, so what appears is what the service actually holds.
         setPending((current) => current.filter((item) => item.localId !== localId));
-        setState(EMPTY_COMPOSER);
         if (kind === 'reply') {
-          setReplyingToId(null);
+          replyDraftsRef.current.delete(parentId as Id);
+          if (replyTargetRef.current === parentId) {
+            setReplyComposer(EMPTY_COMPOSER);
+            setReplyingToId(null);
+            replyTargetRef.current = null;
+          }
+        } else {
+          setComposer(EMPTY_COMPOSER);
         }
+        // Older service doubles may acknowledge without returning a Comment.
+        // They still finish normally, but cannot identify a row to reveal.
+        if (created?.id && created.projectId === projectId) setPosted({
+          projectId, commentId: created.id, sequence: ++postedSequenceRef.current, accountId, generation
+        });
         load();
       }).catch((error) => {
         // A stale failure must not show the previous project's error and retry
@@ -262,13 +303,15 @@ export function useProjectComments(projectId: Id | null): ProjectCommentsLifecyc
         } = classify(error, 'That could not be posted.');
         setPending((current) => current.filter((item) => item.localId !== localId));
         // The exact text is preserved, and for a reply so is its target.
-        setState({
+        const failed: CommentComposerState = {
           body,
           isSubmitting: false,
           error: message,
           errorCode: code,
           retry: isRetryableCommentCode(code) ? attempt : null
-        });
+        };
+        if (kind === 'reply') replyDraftsRef.current.set(parentId as Id, failed);
+        if (kind === 'comment' || replyTargetRef.current === parentId) setState(failed);
       }).finally(() => {
         // Released only for the generation that took it: a later generation has
         // its own guard, and clearing another's would be meaningless.
@@ -278,19 +321,21 @@ export function useProjectComments(projectId: Id | null): ProjectCommentsLifecyc
       });
     };
     attempt();
-  }, [commentService, load, projectId]);
+  }, [accountId, commentService, load, projectId]);
   const confirmDelete = useCallback(() => {
     const commentId = deletionRequestId;
     if (!commentId || inFlightRef.current.delete) {
       return;
     }
+    const generation = generationRef.current;
+    const isCurrent = () => isMountedRef.current && generationRef.current === generation &&
+      scopeRef.current.projectId === projectId && scopeRef.current.accountId === accountId;
     const attempt = () => {
+      if (!isCurrent() || inFlightRef.current.delete) return;
       inFlightRef.current.delete = true;
       // Deletion is bound to its generation for the same reason a write is: a
       // deletion sent on project X must not clear or overwrite project Y's delete
       // state when it settles.
-      const generation = generationRef.current;
-      const isCurrent = () => isMountedRef.current && generationRef.current === generation;
       setDeletion({
         commentId,
         isDeleting: true,
@@ -332,8 +377,15 @@ export function useProjectComments(projectId: Id | null): ProjectCommentsLifecyc
       });
     };
     attempt();
-  }, [commentService, deletionRequestId, load]);
+  }, [accountId, commentService, deletionRequestId, load, projectId]);
   const threads = data?.threads ?? [];
+  const lastPosted = useMemo<ConfirmedCommentPost | null>(() => {
+    if (!posted || loadError || !data || posted.projectId !== projectId || posted.accountId !== accountId ||
+      posted.generation !== generationRef.current || data.projectId !== projectId) return null;
+    const hasRow = data.threads.some(thread => thread.comment.id === posted.commentId ||
+      thread.replies.some(reply => reply.id === posted.commentId));
+    return hasRow ? { projectId: posted.projectId, commentId: posted.commentId, sequence: posted.sequence } : null;
+  }, [accountId, data, loadError, posted, projectId]);
   return useMemo(() => ({
     phase: loadError ? 'error' : data === null ? 'loading' : 'ready',
     threads,
@@ -362,10 +414,30 @@ export function useProjectComments(projectId: Id | null): ProjectCommentsLifecyc
       if (gateGuest('reply to this comment')) {
         return;
       }
+      if (replyingToId) replyDraftsRef.current.delete(replyingToId);
+      replyDraftsRef.current.delete(commentId);
+      replyTargetRef.current = commentId;
       setReplyingToId(commentId);
       setReplyComposer(EMPTY_COMPOSER);
     },
     cancelReply: () => {
+      if (replyingToId) replyDraftsRef.current.delete(replyingToId);
+      replyTargetRef.current = null;
+      setReplyingToId(null);
+      setReplyComposer(EMPTY_COMPOSER);
+    },
+    resumeReply: (commentId) => {
+      if (gateGuest('reply to this comment') || inFlightRef.current.reply) return;
+      if (replyingToId === commentId) return;
+      if (replyingToId) replyDraftsRef.current.set(replyingToId, replyComposer);
+      replyTargetRef.current = commentId;
+      setReplyingToId(commentId);
+      setReplyComposer(replyDraftsRef.current.get(commentId) ?? EMPTY_COMPOSER);
+    },
+    suspendReply: () => {
+      if (inFlightRef.current.reply) return;
+      if (replyingToId) replyDraftsRef.current.set(replyingToId, replyComposer);
+      replyTargetRef.current = null;
       setReplyingToId(null);
       setReplyComposer(EMPTY_COMPOSER);
     },
@@ -391,6 +463,7 @@ export function useProjectComments(projectId: Id | null): ProjectCommentsLifecyc
     },
     confirmDelete,
     deletion,
-    canWrite: auth.isAuthenticated
-  }), [auth.isAuthenticated, composer, confirmDelete, data, deletion, deletionRequestId, gateGuest, load, loadError, pending, replyComposer, replyingToId, send, threads]);
+    canWrite: auth.isAuthenticated,
+    lastPosted
+  }), [auth.isAuthenticated, composer, confirmDelete, data, deletion, deletionRequestId, gateGuest, lastPosted, load, loadError, pending, replyComposer, replyingToId, send, threads]);
 }

@@ -33,7 +33,7 @@ export function JustifiedImageWall({ items, columns, label, onColumnsChange, reo
   /** Exact card count for every complete row. */
   columns: number;
   label: string;
-  /** Optional Home-only density bound; never persists its responsive fallback. */
+  /** Responsive density bound; never persists its fallback. */
   fitColumns?: (columns:number,width:number)=>number;
   onColumnsChange?: (columns: number) => void;
   reorderMode?: ReorderMode;
@@ -54,7 +54,8 @@ export function JustifiedImageWall({ items, columns, label, onColumnsChange, reo
   const width = measuredWidth || (isMobile ? retainedWidth.current : 0);
   // Measurement and pinch selection survive loading/entering/exiting reorder.
   const view = useContentZoom<HTMLDivElement>(columns, allowZoom && !reorderMode?.enabled, columns, onColumnsChange, fitColumns ? value => fitColumns(value,width) : undefined);
-  const effectiveColumns = view.columns;
+  // Fixed responsive catalogues may fit fewer than WEB's gesture minimum.
+  const effectiveColumns = !allowZoom && fitColumns ? fitColumns(columns, width) : view.columns;
   const metadataScope = JSON.stringify([isMobile, effectiveColumns, items.map(item => item.key)]);
   const metadata = useProjectCardMetadata(ref, items, metadataScope);
   const condensedRows = useRef({ scope: metadataScope, keys: new Set<string>() });

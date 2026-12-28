@@ -76,12 +76,12 @@ test('registration metadata is normalized and never becomes an ownership or veri
   assert.equal(value.accountId, undefined);
   assert.equal(value.profileId, undefined);
   assert.equal(value.isEmailVerified, undefined);
-  assert.equal(value.isPrivate, false, 'Older registration drafts retain their Public default.');
-  for (const isPrivate of [false, true]) {
+  assert.equal(value.isPrivate, undefined, 'Registration metadata no longer carries an account-privacy choice.');
+  for (const isPrivate of [false, true, 'false', null]) {
     const saved = registration.readRegistrationProfile(JSON.parse(JSON.stringify({ ...draft, isPrivate })));
-    assert.equal(saved.isPrivate, isPrivate);
+    assert.equal(saved.isPrivate, undefined, 'Legacy privacy metadata is ignored without discarding valid setup fields.');
   }
-  for (const change of [{version: 2}, {id: 'bad'}, {name: ''}, {location: 8}, {accentColor: 'url(unsafe)'}, {hasAvatar: 'yes'}, {isPrivate: 'false'}, {isPrivate: null}]) {
+  for (const change of [{version: 2}, {id: 'bad'}, {name: ''}, {location: 8}, {accentColor: 'url(unsafe)'}, {hasAvatar: 'yes'}]) {
     assert.equal(registration.readRegistrationProfile({ ...draft, ...change }), undefined);
   }
 });
@@ -263,7 +263,7 @@ test('fresh signup remount restores pending details and picture without repeatin
     signupField(tree, 'name').props.onChange('Saved Creator');
     signupField(tree, 'location').props.onChange('San Francisco, US');
     first.avatar.select(image, { originalSource: original, crop });
-    if (presentation === 'mobile') formNodes(tree).find(node => node.type === 'ProfileVisibilityField').props.onChange(true);
+    assert.equal(formNodes(tree).some(node => node.type === 'ProfileVisibilityField'), false);
     first.showStep('account'); tree = first.render();
     for (const [key, value] of [['email', 'saved@example.test'], ['password', 'do-not-store-password'], ['confirmation', 'do-not-store-password']]) {
       signupField(tree, key).props.onChange(value);
@@ -315,7 +315,7 @@ test('an unsubmitted saved draft restores all editable fields and reuses its id 
     assert.equal(signupField(tree, 'name').props.value, savedRegistration.name);
     assert.equal(signupField(tree, 'location').props.value, savedRegistration.location);
     assert.equal(formNodes(tree).find(node => node.type === 'AvatarPicker').props.pending.file, image);
-    if (presentation === 'mobile') assert.equal(formNodes(tree).find(node => node.type === 'ProfileVisibilityField').props.isPrivate, true);
+    assert.equal(formNodes(tree).some(node => node.type === 'ProfileVisibilityField'), false, 'Restoring a private legacy draft cannot restore the removed selector');
     h.showStep('account'); tree = h.render();
     signupField(tree, 'password').props.onChange('new-password');
     signupField(tree, 'confirmation').props.onChange('new-password');
@@ -323,7 +323,7 @@ test('an unsubmitted saved draft restores all editable fields and reuses its id 
     if (!submitted.length) { tree = h.render(); await tree.props.onSubmit({ preventDefault() {} }); }
     assert.equal(submitted.length, 1);
     assert.equal(submitted[0].registration.id, id);
-    assert.equal(submitted[0].registration.isPrivate, true);
+    assert.equal(submitted[0].registration.isPrivate, undefined, 'Resubmitted signup metadata omits a private legacy selection');
     assert.equal(submitted[0].registration.accentColor, savedRegistration.accentColor);
     assert.equal(submitted[0].registration.systemGray, savedRegistration.systemGray);
     assert.equal(submitted[0].registration.returnPath, savedRegistration.returnPath);
@@ -541,8 +541,7 @@ test('one registration form validates account and profile fields before the sing
   await tree.props.onSubmit({preventDefault() {}}); assert.equal(submitted.length, 0);
   if (presentation === 'mobile') assert.equal(step, 'profile', 'A missing profile name cannot advance.');
   const visibility = nodes(tree).find(node => node.type === 'ProfileVisibilityField');
-  assert.equal(Boolean(visibility), presentation === 'mobile');
-  visibility?.props.onChange(true);
+  assert.equal(visibility, undefined, 'Both signup layouts create public accounts without a privacy selector');
   for (const [key, value] of [['name', 'Creator'], ['location', 'City']]) {
     nodes(tree).find(node => node.props?.id === `auth-signup-${key}`).props.onChange(value);
   }
@@ -554,7 +553,7 @@ test('one registration form validates account and profile fields before the sing
     assert.equal(step, 'account');
     step = 'profile'; tree = render();
     assert.equal(nodes(tree).find(node => node.props?.id === 'auth-signup-name').props.value, 'Creator');
-    assert.equal(nodes(tree).find(node => node.type === 'ProfileVisibilityField').props.isPrivate, true);
+    assert.equal(nodes(tree).some(node => node.type === 'ProfileVisibilityField'), false);
     step = 'appearance'; tree = render(); await tree.props.onSubmit({preventDefault() {}});
     assert.equal(step, 'profile'); tree = render(); await tree.props.onSubmit({preventDefault() {}});
     assert.equal(step, 'account');
@@ -605,7 +604,7 @@ test('one registration form validates account and profile fields before the sing
   assert.equal(submitted[0][2].name, 'Creator');
   assert.equal(submitted[0][2].location, 'City');
   assert.equal(submitted[0][2].accentColor, '#0A84FF');
-  assert.equal(submitted[0][2].isPrivate, presentation === 'mobile');
+  assert.equal(submitted[0][2].isPrivate, undefined, 'New signup metadata contains no account-privacy choice');
   assert.equal(submitted[0][2].returnPath, '/share/original/c/portal?page=2', 'The captured shared entry wins over a category auto-select or later URL change on both platforms.');
   mock.result = {requiresEmailVerification:true, email:'example@example.test'};
   render(); tree = render();
@@ -645,7 +644,7 @@ test('email confirmation completes the saved profile once; a missing legacy imag
     if (mode !== 'missing') {
       assert.equal(submissions[0].name, draft.name);
       assert.equal(submissions[0].creationKey, id);
-      assert.equal(submissions[0].isPrivate, true, 'Email confirmation retains the mobile selection even on desktop.');
+      assert.equal(submissions[0].isPrivate, false, 'Email confirmation creates Public even when old metadata requested Private.');
       assert.equal(submissions[0].publicAppearance.systemGray, 'gray4');
       if (mode === 'image') { assert.equal(submissions[0].avatar.file, image); assert.equal(submissions[0].avatar.crop.zoom, 2); }
       create.status = 'success'; create.createdProfile = {id: 'created'};
@@ -665,12 +664,12 @@ test('email confirmation completes the saved profile once; a missing legacy imag
       assert.equal(JSON.stringify(tree).includes(draft.name), true);
       const nodes = node => !node || typeof node !== 'object' ? [] : [node, ...React.Children.toArray(node.props?.children).flatMap(nodes)];
       const visibility = nodes(tree).find(node => node.type === 'ProfileVisibilityField');
-      assert.equal(visibility.props.isPrivate, true);
+      assert.equal(visibility, undefined, 'Legacy recovery keeps its fields without offering a private account selector');
       await nodes(tree).find(node => node.type === 'form').props.onSubmit({preventDefault() {}});
       assert.equal(submissions.length, 0, 'A missing promised image cannot silently produce an empty-avatar profile');
       nodes(tree).find(node => node.type === 'button'&&node.props.children==='Add picture later').props.onClick();
       await nodes(render()).find(node => node.type === 'form').props.onSubmit({preventDefault() {}});
-      assert.equal(submissions[0].isPrivate, true, 'Explicitly removing the saved image preserves privacy.');
+      assert.equal(submissions[0].isPrivate, false, 'Removing a saved image still creates Public');
       assert.equal(submissions[0].publicAppearance.systemGray, 'gray4');
       assert.equal(submissions[0].publicAppearance.accentColor, draft.accentColor);
       assert.equal(submissions[0].avatar, undefined);
@@ -756,7 +755,7 @@ test('saved mobile registration shows compact progress only after 500 ms and cle
     await h.settle();
     assert.equal(h.submissions.length, 1);
     const { name, handle, location, isPrivate, creationKey, publicAppearance } = h.submissions[0];
-    assert.deepEqual([name, handle, location, isPrivate, creationKey], [saved.name, saved.handle, saved.location, true, id]);
+    assert.deepEqual([name, handle, location, isPrivate, creationKey], [saved.name, saved.handle, saved.location, false, id]);
     assert.equal(publicAppearance.accentColor, saved.accentColor);
     assert.equal(publicAppearance.systemGray, saved.systemGray);
     advance(499);
@@ -801,13 +800,12 @@ test('late registration metadata hydrates untouched fields once and never overwr
   const savedImage = new File(['saved-image'], 'saved.webp', { type: 'image/webp' });
   const incoming = { ...draft, name: 'Saved name', location: 'Saved city', isPrivate: true,
     accentColor: '#FF375F', systemGray: 'gray4', hasAvatar: true };
-  for (const edited of [null, 'name', 'location', 'isPrivate', 'handle']) {
+  for (const edited of [null, 'name', 'location', 'handle']) {
     const h = profileResumeHarness({ readAvatar: async () => ({ file: savedImage }) });
     let tree = h.render();
     if (edited === 'name' || edited === 'location') {
       formNodes(tree).find(node => node.props?.id === `onboarding-${edited}`).props.onChange(`Edited ${edited}`);
-    } else if (edited === 'isPrivate') {
-      formNodes(tree).find(node => node.type === 'ProfileVisibilityField').props.onChange(false);
+
     } else if (edited === 'handle') {
       formNodes(tree).find(node => node.props?.id === 'onboarding-handle').props.onChange('edited.handle');
     }
@@ -815,7 +813,7 @@ test('late registration metadata hydrates untouched fields once and never overwr
     assert.equal(h.submissions.length, edited ? 0 : 1, 'Late metadata must not authorize submission of an edited form');
     assert.equal(formNodes(tree).find(node => node.props?.id === 'onboarding-name').props.value, edited === 'name' ? 'Edited name' : incoming.name);
     assert.equal(formNodes(tree).find(node => node.props?.id === 'onboarding-location').props.value, edited === 'location' ? 'Edited location' : incoming.location);
-    assert.equal(formNodes(tree).find(node => node.type === 'ProfileVisibilityField').props.isPrivate, edited !== 'isPrivate');
+    assert.equal(formNodes(tree).some(node => node.type === 'ProfileVisibilityField'), false);
     assert.equal(formNodes(tree).find(node=>node.props?.id==='onboarding-handle').props.value,edited==='handle'?'edited.handle':incoming.handle);
     assert.equal(h.avatar.avatar.file,savedImage);
     assert.deepEqual(h.reads,[id],'Legacy picture restoration remains available without an ordinary photo picker.');
@@ -855,7 +853,7 @@ test('a missing legacy picture can be restored on either platform and remains re
     assert.equal(h.submissions[0].creationKey, id);
     assert.equal(h.submissions[0].avatar.file, image);
     assert.equal(h.submissions[0].name, incoming.name);
-    assert.equal(h.submissions[0].isPrivate, true);
+    assert.equal(h.submissions[0].isPrivate, false, 'Legacy metadata cannot create a private profile');
     assert.equal(h.submissions[0].publicAppearance.accentColor, incoming.accentColor);
     assert.equal(h.submissions[0].publicAppearance.systemGray, incoming.systemGray);
     h.create.status = 'success'; h.create.createdProfile = { id: 'created', avatar: '' };

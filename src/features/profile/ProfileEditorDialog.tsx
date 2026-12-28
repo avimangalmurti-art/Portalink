@@ -10,6 +10,7 @@ import { InterfaceIcon } from '../../components/ui/InterfaceIcon';
 import { ErrorState, LoadingState } from '../../components/ui/StateViews';
 import { useProfileEditor } from './useProfileEditor';
 import { ProfileLinksEditor } from './ProfileLinksEditor';
+import { ProfileBannerEditor } from './ProfileBannerEditor';
 import { validateLocation, validateProfileName } from './validation';
 import { usePresentation } from '../../presentation/usePresentation';
 import { useAuth } from '../../contexts/AuthContext';
@@ -58,6 +59,12 @@ export function ProfileEditorPage({
   const active = useMobileScreenActive();
   const accountId = useAuth().user?.id;
   const editor = useProfileEditor(profileId, true, isMobile);
+  const cancelBannerPending = editor.banner.cancelPending;
+  useLayoutEffect(() => {
+    // WEB crop controls leave the tree at this boundary. Retain accepted drafts,
+    // but never leave MOBILE waiting for an unavailable Done/Cancel control.
+    if (isMobile) cancelBannerPending();
+  }, [isMobile, cancelBannerPending]);
   const resetSave = editor.save.reset;
   const [discard, setDiscard] = useState(false);
   const [avatarBusy, setAvatarBusy] = useState(false);
@@ -77,6 +84,24 @@ export function ProfileEditorPage({
   const pending = useRef(false);
   const attempt = useRef<{ epoch: number; returned: boolean } | null>(null);
   const pageRef = useRef<HTMLElement>(null);
+  const bannerCanvasRef = useRef<HTMLDivElement>(null);
+  const [bannerAspectRatio, setBannerAspectRatio] = useState(6);
+  useLayoutEffect(() => {
+    if (isMobile) return;
+    const canvas = bannerCanvasRef.current;
+    if (!canvas) return;
+    // The sizing-only canvas reuses WEB's actual profile-width CSS constraint.
+    const measure = () => {
+      const width = canvas.getBoundingClientRect?.().width;
+      const inset = parseFloat(getComputedStyle(canvas).getPropertyValue('--catalogue-content-inset')) || 32;
+      if (width && Number.isFinite(width)) setBannerAspectRatio(Math.max(1, width - inset * 2) / 164);
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(canvas);
+    return () => observer.disconnect();
+  }, [isMobile]);
   const errorRef = useRef<HTMLDivElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => { const state = session.current; state.mounted = true; return () => { state.mounted = false; state.epoch += 1; }; }, []);
@@ -149,17 +174,18 @@ export function ProfileEditorPage({
     linkErrors
   } = editor;
   const isBusy = editor.phase === 'saving' || mobilePending;
-  const leave = useProfileLeaveGuard({ enabled: (!isMobile || active) && !hasSaved && (editor.isDirty || childDirty || avatarBusy || isBusy), blocked: isBusy || avatarBusy, onRequestDiscard: () => setDiscard(true), onChildBack: (!isMobile || active) && !hasSaved && screen !== 'overview' ? () => { setScreen('overview'); setEditingLinkId(null); setChildDirty(false); setChildValid(false); } : undefined });
+  const bannerBusy = editor.banner.busy;
+  const leave = useProfileLeaveGuard({ enabled: (!isMobile || active) && !hasSaved && (editor.isDirty || childDirty || avatarBusy || isBusy), blocked: isBusy || avatarBusy || bannerBusy, onRequestDiscard: () => setDiscard(true), onChildBack: (!isMobile || active) && !hasSaved && screen !== 'overview' ? () => { setScreen('overview'); setEditingLinkId(null); setChildDirty(false); setChildValid(false); } : undefined });
   const closeChild = () => { setScreen('overview'); setEditingLinkId(null); setChildDirty(false); setChildValid(false); };
   const openPersonal = () => { setChildDirty(false); setChildValid(Boolean(fields && !validateProfileName(fields.name) && !validateLocation(fields.location))); setScreen('personal'); };
   const openLink = (id: string | null) => { setEditingLinkId(id); setChildDirty(false); setChildValid(false); setScreen('link'); };
   const requestClose = () => {
     if (isMobile && (!active || session.current.epoch !== epoch)) return;
-    if (isBusy || avatarBusy || pending.current) return;
+    if (isBusy || avatarBusy || bannerBusy || pending.current) return;
     if (screen !== 'overview') closeChild();
     else leave.requestLeave(onClose);
   };
-  const canSubmit = editor.canSave && !hasSaved && !mobilePending && !avatarBusy && !editor.avatar.error;
+  const canSubmit = editor.canSave && !hasSaved && !mobilePending && !avatarBusy && !bannerBusy && !editor.avatar.error;
   const submit = () => {
     if (!canSubmit || pending.current) return;
     if ((isMobile || session.current.mobile || attempt.current) && session.current.epoch !== epoch) return;
@@ -180,9 +206,11 @@ export function ProfileEditorPage({
   const showSave = !isMobile || editor.isDirty || isBusy;
   const title = screen === 'personal' ? 'Personal details' : screen === 'link' ? (editingLinkId ? 'Edit link' : 'Add link') : 'Edit profile';
   return <section ref={pageRef} data-presentation={isMobile ? 'mobile' : 'web'} data-profile-editor-screen={screen} aria-labelledby="profile-editor-title" className="profile-editor-page flex h-full min-h-0 w-full flex-col">
+    {!isMobile && <div ref={bannerCanvasRef} data-profile-page="" data-banner-canvas-sizing="" aria-hidden="true"
+      style={{ height: 0, flex: 'none', visibility: 'hidden', pointerEvents: 'none' }} />}
     <header className="profile-editor-header">
       <div className="profile-editor-toolbar">
-        <ScreenBack visibleOnMobile action={requestClose}><button type="button" onClick={requestClose} aria-label={screen === 'overview' ? 'Back' : 'Back to Edit profile'} disabled={isBusy || avatarBusy} className="profile-editor-back"
+        <ScreenBack visibleOnMobile action={requestClose}><button type="button" onClick={requestClose} aria-label={screen === 'overview' ? 'Back' : 'Back to Edit profile'} disabled={isBusy || avatarBusy || bannerBusy} className="profile-editor-back"
           data-ui-control={standardBack ? 'icon' : undefined} data-ui-shape={standardBack ? 'icon' : undefined}
           data-control-size={standardBack ? 'md' : undefined} data-control-variant={standardBack ? 'ghost' : undefined}>
           <InterfaceIcon icon={standardBack ? ArrowLeftIcon : ChevronLeftIcon} mirroredInRtl={standardBack} />
@@ -200,23 +228,24 @@ export function ProfileEditorPage({
             <AlertCircleIcon aria-hidden="true" size={20} /><div>{editor.save.error}<button type="button" disabled={!canSubmit} onClick={submit} className="profile-settings-action">Try again</button></div>
           </div>}
           {editor.phase === 'saved' && <div role="status" className="profile-settings-notice"><CheckCircle2Icon aria-hidden="true" size={20} />Profile updated.</div>}
-          {editor.isDirty && !editor.canSave && !isBusy && <p className="profile-settings-error" role="alert">Review your name, location and links before saving.</p>}
+          {editor.isDirty && !editor.canSave && !isBusy && !bannerBusy && <p className="profile-settings-error" role="alert">{editor.banner.error ? 'Review your banner before saving.' : 'Review your name, location and links before saving.'}</p>}
           <div className="profile-settings-group">
-            <button type="button" className="profile-settings-row profile-settings-identity" onClick={openPersonal} disabled={isBusy} aria-label={`Personal details, ${fields.name}`}>
+            <button type="button" className="profile-settings-row profile-settings-identity" onClick={openPersonal} disabled={isBusy || bannerBusy} aria-label={`Personal details, ${fields.name}`}>
               <span className="profile-settings-avatar"><CreatorAvatar name={fields.name} avatar={editor.avatar.avatar?.previewUrl ?? editor.profile?.avatar} shape="squircle" className="h-full w-full" /></span>
               <span className="profile-settings-identity-copy"><strong>{fields.name}</strong>{fields.location && <span>{fields.location}</span>}</span><ChevronRightIcon className="profile-settings-chevron" aria-hidden="true" />
             </button>
           </div>
+          {!isMobile && <ProfileBannerEditor selection={editor.banner} currentUrl={editor.profile?.bannerUrl} currentPosition={editor.profile?.bannerPosition}
+            profile={{ id: profileId ?? '', name: fields.name, location: fields.location, avatar: editor.avatar.avatar?.previewUrl ?? editor.profile?.avatar ?? '' }}
+            aspectRatio={bannerAspectRatio} disabled={isBusy || hasSaved} />}
           <section className="profile-settings-section" aria-labelledby="profile-visibility-heading">
             <h2 id="profile-visibility-heading" className="profile-settings-section-title">Visibility</h2>
             <div className="profile-settings-group">
-              <label className="profile-settings-row profile-settings-visibility"><span className="profile-settings-label">Account visibility</span><span className="profile-settings-value">{fields.isPrivate ? 'Private' : 'Public'}</span><ChevronRightIcon className="profile-settings-chevron" aria-hidden="true" /><select aria-label="Account visibility" value={fields.isPrivate ? 'private' : 'public'} disabled={isBusy} onChange={event => editor.setVisibility(event.target.value === 'private')}><option value="public">Public</option><option value="private">Private</option></select></label>
-              <ProfilePreferenceSwitch label="Show Timeline publicly" checked={fields.showJourney} disabled={isBusy} onChange={editor.setShowJourney} />
-              <ProfilePreferenceSwitch label="Show what I cite" checked={fields.showOutgoingCitations} disabled={isBusy} onChange={checked => editor.setCitationPreference('showOutgoingCitations', checked)} />
-              <ProfilePreferenceSwitch label="Show who cites me" checked={fields.showIncomingCitations} disabled={isBusy} onChange={checked => editor.setCitationPreference('showIncomingCitations', checked)} />
+              <ProfilePreferenceSwitch label="Show what I cite" checked={fields.showOutgoingCitations} disabled={isBusy || bannerBusy} onChange={checked => editor.setCitationPreference('showOutgoingCitations', checked)} />
+              <ProfilePreferenceSwitch label="Show who cites me" checked={fields.showIncomingCitations} disabled={isBusy || bannerBusy} onChange={checked => editor.setCitationPreference('showIncomingCitations', checked)} />
             </div>
           </section>
-          <ProfileLinksEditor links={fields.links} errors={linkErrors} disabled={isBusy} onAdd={() => openLink(null)} onEdit={openLink} onRemove={editor.removeProfileLink} onReorder={editor.reorderProfileLinks} />
+          <ProfileLinksEditor links={fields.links} errors={linkErrors} disabled={isBusy || bannerBusy} onAdd={() => openLink(null)} onEdit={openLink} onRemove={editor.removeProfileLink} onReorder={editor.reorderProfileLinks} />
         </form> : screen === 'personal' ? <ProfilePersonalDetails name={fields.name} location={fields.location} avatar={editor.avatar.avatar} currentUrl={editor.profile?.avatar} disabled={isBusy} onBusyChange={setAvatarBusy} onDirtyChange={setChildDirty} onValidityChange={setChildValid} onDone={details => {
           if (details.avatar && !editor.avatar.select(details.avatar.file, { originalSource: details.avatar.originalSource, crop: details.avatar.crop })) return false;
           editor.setField('name', details.name); editor.setField('location', details.location);

@@ -3,7 +3,7 @@ import { useServices } from '../../contexts/ServicesContext';
 import { useProfileData } from '../../contexts/ProfileDataContext';
 import type { ProfileService } from '../../services/interfaces';
 import type { Profile } from '../../types/domain';
-import { MIN_PROJECT_GRID_COLUMNS, MIN_WEB_PROJECT_GRID_COLUMNS, normalizeProjectGridColumns } from '../../utils/projectGridDensity';
+import { MAX_PROJECT_GRID_COLUMNS, MIN_PROJECT_GRID_COLUMNS, MIN_WEB_PROJECT_GRID_COLUMNS, normalizeProjectGridColumns } from '../../utils/projectGridDensity';
 import { usePresentation, type Presentation } from '../../presentation/usePresentation';
 
 const DEFAULT_MOBILE_PROJECT_GRID_COLUMNS = 4;
@@ -86,6 +86,7 @@ export function useProjectGridDensity(
   profile: Pick<Profile, 'id' | 'projectGridColumns'> | null,
   canSave: boolean,
   scope: 'profile' | 'home' | 'public-catalogue' = 'profile',
+  options?: { defaultWebProfileColumns?: number },
 ) {
   const { profiles } = useServices();
   const { invalidateProfiles } = useProfileData();
@@ -99,7 +100,11 @@ export function useProjectGridDensity(
   const publicCatalogueKey = scope === 'public-catalogue' && profileId
     ? `portalink.public-catalogue-grid-columns:${presentation}:${profileId}` : null;
   const saveProfile = canSave && scope === 'profile' && !isMobile;
-  const canonicalColumns = normalizeProjectGridColumns(profile?.projectGridColumns, minimum);
+  const authoredColumns = profile?.projectGridColumns;
+  const hasAuthoredWebLayout = typeof authoredColumns === 'number' && Number.isInteger(authoredColumns)
+    && authoredColumns >= MIN_WEB_PROJECT_GRID_COLUMNS && authoredColumns <= MAX_PROJECT_GRID_COLUMNS;
+  const profileDefault = !isMobile && scope === 'profile' ? options?.defaultWebProfileColumns : undefined;
+  const canonicalColumns = normalizeProjectGridColumns(profileDefault !== undefined && !hasAuthoredWebLayout ? profileDefault : authoredColumns, minimum);
   const [, render] = useState(0);
   // A new profile/service starts a new visitor view; resizing keeps both slots.
   // eslint-disable-next-line react-hooks/exhaustive-deps

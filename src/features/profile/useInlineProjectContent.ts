@@ -32,15 +32,15 @@ function checkedProject(view: ProjectView, summary: Project, creatorId: string, 
 }
 
 /** Load originals for nearby one-column cards, without expanding the grid's cover read. */
-export function useInlineProjectContent({ project, creatorId, enabled, active, hostRef }: {
-  project: Project; creatorId: string; enabled: boolean; active: boolean; hostRef: RefObject<HTMLElement | null>;
+export function useInlineProjectContent({ project, creatorId, enabled, active, hostRef, previewOnly = false }: {
+  project: Project; creatorId: string; enabled: boolean; active: boolean; hostRef: RefObject<HTMLElement | null>; previewOnly?: boolean;
 }) {
   const { projects } = useServices();
   const { scope, revision } = useProfileData();
   const accountId = useAuth().user?.id ?? null;
   const publicOnly = isPublicSharePath(useLocation().pathname);
   const cache = contentCache(scope, revision, projects);
-  const key = JSON.stringify([accountId, creatorId, project.categoryId, project.id, publicOnly]);
+  const key = JSON.stringify([accountId, creatorId, project.categoryId, project.id, publicOnly, previewOnly]);
   const observation = useMemo(() => ({ cache, key, enabled, active }), [cache, key, enabled, active]);
   const [visibility, setVisibility] = useState<{ observation: object; near: boolean } | null>(null);
   const [, refresh] = useState(0);
@@ -79,7 +79,8 @@ export function useInlineProjectContent({ project, creatorId, enabled, active, h
     if (current.project || current.error) return;
     const selected = current;
     if (!selected.pending) {
-      selected.pending = Promise.resolve().then(() => projects.getProjectView(project.id)).then(view => {
+      selected.pending = Promise.resolve().then(() => previewOnly && projects.getProjectPreviewView
+        ? projects.getProjectPreviewView(project.id) : projects.getProjectView(project.id)).then(view => {
         selected.project = checkedProject(view, project, creatorId, publicOnly);
       }).catch((error: unknown) => {
         selected.error = error instanceof Error ? error.message : 'Project pages could not be loaded.';
