@@ -249,3 +249,6 @@
 #root .codex-shell .catalogue-profile-header .catalogue-profile-controls .profile-header-options:hover { background: rgb(0 0 0 / 72%); }
 #root .codex-shell .catalogue-profile-header .catalogue-profile-leading .profile-header-options:hover { background: var(--surface-hover); }
 #root .codex-shell .catalogue-profile-header .catalogue-profile-controls [data-profile-visitor-actions] { position: static; inset: auto; width: auto; margin: 0; flex-wrap: wrap; }
+@container (max-width: 430px) {
+  .catalogue-profile-header[data-has-actions]:not([data-has-leading-actions]) .catalogue-profile-identity { padding-inline-end: 0; }
+}
