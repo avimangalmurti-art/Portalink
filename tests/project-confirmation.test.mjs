@@ -8,7 +8,7 @@ test('project confirmation never deletes on entry/cancel and closes only after c
  const tree=exports.DeleteProjectDialog({management,projectTitle:'Actual work',onDeleted:()=>calls.push('leave')});assert.equal(tree.type,'confirmation');assert.deepEqual(calls,[]);tree.props.onCancel();assert.deepEqual(calls,['cancel']);assert.equal(await tree.props.onConfirm(),false);assert.deepEqual(calls,['cancel','delete']);success=true;assert.equal(await tree.props.onConfirm(),true);assert.deepEqual(calls,['cancel','delete','delete','leave']);
 });
 test('dirty profile Back preserves editor state until explicit discard', t => {
-  let cursor = 0, closed = 0;
+  let cursor = 0, closed = 0, cancelledBannerPending = 0;
   const slots = [], layouts = [];
   const react = {
     ...React,
@@ -44,7 +44,7 @@ test('dirty profile Back preserves editor state until explicit discard', t => {
   const draft = {
     phase: 'ready', isDirty: true, canSave: false, fields: { name: 'Draft name', links: [] },
     linkErrors: {}, avatar: { error: null }, save: { reset() {} },
-    banner: { banner: undefined, previewUrl: null, error: null, busy: false, dirty: false, select() {}, remove() {}, reset() {} },
+    banner: { banner: undefined, previewUrl: null, error: null, busy: false, dirty: false, select() {}, remove() {}, reset() {}, cancelPending() { cancelledBannerPending++; } },
   };
   const { ProfileEditorPage } = sourceModule('src/features/profile/ProfileEditorDialog.tsx', {
     react, './useProfileLeaveGuard': leaveHook, './useProfileEditor': { useProfileEditor: () => draft },
@@ -72,6 +72,7 @@ test('dirty profile Back preserves editor state until explicit discard', t => {
   const confirmation = () => render().find(node => node.type === 'confirmation');
 
   back();
+  assert.equal(cancelledBannerPending, 1);
   const prompt = confirmation();
   assert.equal(prompt.props.title, 'Discard changes?');
   assert.equal(closed, 0);
