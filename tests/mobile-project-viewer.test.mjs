@@ -74,7 +74,7 @@ function harness({ signedIn = true, auth = {}, mobile = true, readOnlyShare = fa
     slot.deps = deps;
     pending[phase].push(() => { slot.cleanup?.(); slot.cleanup = effect(); });
   };
-  const serviceIds = [], gates = [], audioInterruptions = [];
+  const serviceIds = [], gates = [], audioInterruptions = [], citationIds = [], citationOpens = [];
   let screenActive = true;
   const viewerMemory = new Map(), memoryWrites = [];
   const swipeCalls = [], navigationCalls = [], outsideCalls = [], optionCalls = [], screenActions = [], sharedTargets = [], copies = [], readingScroll = [];
@@ -108,6 +108,9 @@ function harness({ signedIn = true, auth = {}, mobile = true, readOnlyShare = fa
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true },
   }).outputText, { exports, URL, URLSearchParams, ...openingBrowser, window: { innerWidth: 420, innerHeight: 912, addEventListener() {}, removeEventListener() {}, setTimeout: () => 1, clearTimeout() {}, location: {pathname:readOnlyShare?'/share/creator/c/portal/project':'/p/creator/c/portal/project',origin:'https://portalink.test',href:'https://portalink.test/p/creator/c/portal/project'+search+hash,search,hash} }, require(name) {
     if (name.endsWith('/publicOrigin')) return { PUBLIC_ORIGIN: 'https://portalinknetworks.com' };
+    if (name.endsWith('/useCiteProject')) return { useCiteProject: projectId => {
+      citationIds.push(projectId); return { isOpen: false, surface: null, open: trigger => citationOpens.push({ projectId, trigger }) };
+    } };
     if (name.endsWith('/InternalContentShare')) return { useInternalContentShare: () => target => sharedTargets.push(target) };
     if (name.endsWith('/copyPublicLink')) return { copyPublicLink: async value => copies.push(value) };
     if (name.endsWith('/ExportSheet')) return {ExportSheet:'export-sheet'};
@@ -174,7 +177,7 @@ function harness({ signedIn = true, auth = {}, mobile = true, readOnlyShare = fa
   const attachments = empty ? [] : ['first', 'second'].map(id => ({ id, kind: mediaKind, displayName: id, typeLabel: 'Video' }));
   const index = React.createElement('aside', { 'data-project-index-panel': '' }, React.createElement('button', { onClick: () => { panel = null; }, 'aria-label': 'Collapse document list' }));
   let unmounted = false;
-  return { auth, engagement, comments, gates, attachments, optionCalls, screenActions, sharedTargets, copies, serviceIds, viewerMemory, memoryWrites, swipeCalls, swipeHandlers, navigationCalls, outsideCalls, readingScroll, onBack, audioInterruptions, openIndex() { panel = 'index'; }, setScreenActive(active) { screenActive = active; },
+  return { auth, engagement, comments, gates, attachments, optionCalls, screenActions, sharedTargets, copies, serviceIds, citationIds, citationOpens, viewerMemory, memoryWrites, swipeCalls, swipeHandlers, navigationCalls, outsideCalls, readingScroll, onBack, audioInterruptions, openIndex() { panel = 'index'; }, setScreenActive(active) { screenActive = active; },
     transition(callback) { deferring = true; try { callback(); } finally { deferring = false; } },
     flushTransitions() { transitionUpdates.splice(0).forEach(update => update()); },
     unmount() {
@@ -1368,10 +1371,10 @@ test('desktop header shares the whole canonical project without page query or fr
   }
 });
 
-test('Details header Save and Share remain project-scoped in every one-page mode', () => {
+test('Details header Save, Cite and Share remain project-scoped in every one-page mode', () => {
   const { ProjectDetailsActions: HeaderActions } = sourceModule('src/components/media/ProjectDetailsActions.tsx', {
     react: React,
-    'lucide-react': { BookmarkIcon: 'bookmark', SendIcon: 'send' },
+    'lucide-react': { BookmarkIcon: 'bookmark', QuoteIcon: 'quote', SendIcon: 'send' },
     '../ui/InterfaceIcon': { InterfaceIcon: 'interface-icon' },
     './project-details-actions.css': {},
   });
@@ -1400,11 +1403,25 @@ test('Details header Save and Share remain project-scoped in every one-page mode
     const controls = HeaderActions(actions.props);
     button(controls, 'Save project').props.onClick();
     assert.deepEqual(saves, ['save'], `${mode.name}: header Save invokes canonical project Save`);
+    const citeTrigger = {};
+    button(controls, 'Cite project').props.onClick({ currentTarget: citeTrigger });
+    assert.equal(h.citationOpens.length, 1);
+    assert.equal(h.citationOpens[0].projectId, 'project', `${mode.name}: header Cite never uses the selected attachment or page`);
+    assert.equal(h.citationOpens[0].trigger, citeTrigger);
+    assert.ok(h.citationIds.every(id => id === 'project'));
     button(controls, 'Share project').props.onClick();
     assert.equal(h.sharedTargets[0].title, 'Whole project');
     assert.equal(h.sharedTargets[0].url, 'https://portalinknetworks.com/share/creator/c/primary%20portal/project',
       `${mode.name}: header Share excludes selected-page query and fragment`);
     h.unmount();
+  }
+});
+
+test('project Cite remains absent from MOBILE and the existing read-only Public Catalogue boundary', () => {
+  for (const [mobile, readOnlyShare] of [[true, false], [false, true], [true, true]]) {
+    const h = harness({ mobile, readOnlyShare }); const tree = h.render({ isRailOpen: true });
+    assert.ok(h.citationIds.length > 0); assert.ok(h.citationIds.every(id => id === null));
+    assert.equal(nodes(tree).some(node => node.type === ProjectDetailsActions), false);
   }
 });
 

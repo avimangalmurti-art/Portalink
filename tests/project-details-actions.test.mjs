@@ -7,7 +7,7 @@ import { sourceModule } from './helpers/source-module.mjs';
 
 const { ProjectDetailsActions } = sourceModule('src/components/media/ProjectDetailsActions.tsx', {
   react: React,
-  'lucide-react': { BookmarkIcon: 'bookmark', SendIcon: 'send' },
+  'lucide-react': { BookmarkIcon: 'bookmark', QuoteIcon: 'quote', SendIcon: 'send' },
   '../ui/InterfaceIcon': { InterfaceIcon: 'icon' },
   './project-details-actions.css': {},
 });
@@ -36,7 +36,7 @@ function fixture() {
       state.pending = true;
     },
   };
-  return { state, calls, engagement, render: onShare => ProjectDetailsActions({ engagement, onShare }) };
+  return { state, calls, engagement, render: (onShare, onCite, citeOpen) => ProjectDetailsActions({ engagement, onShare, onCite, citeOpen }) };
 }
 
 test('header actions contain Save then working Share using the existing page-bar glyphs', () => {
@@ -73,6 +73,19 @@ test('Share is omitted when its working callback is unavailable', () => {
   const tree = fixture().render();
   assert.equal(buttons(tree).length, 1);
   assert.equal(buttons(tree)[0].props['aria-label'], 'Save project');
+});
+
+test('working project Cite is between Save and Share and keeps the page Quote glyph and native dialog semantics', () => {
+  const h = fixture(), trigger = {}, cites = [];
+  const tree = h.render(() => {}, button => cites.push(button), true);
+  assert.deepEqual(buttons(tree).map(button => button.props['aria-label']), ['Save project', 'Cite project', 'Share project']);
+  const cite = buttons(tree)[1];
+  assert.equal(cite.props.title, 'Cite project'); assert.equal(cite.props['aria-haspopup'], 'dialog');
+  assert.equal(cite.props['aria-expanded'], true); assert.equal(cite.props.type, 'button');
+  assert.equal(icon(cite).props.icon, 'quote'); assert.equal(icon(cite).props.size, 'sm');
+  assert.equal(icon(cite).props.weight, 'regular'); assert.equal(cite.props.onKeyDown, undefined);
+  cite.props.onClick({ currentTarget: trigger }); assert.deepEqual(cites, [trigger]);
+  assert.equal(buttons(h.render(() => {}, () => {}))[1].props['aria-expanded'], false);
 });
 
 test('Save reflects canonical optimism, guards a pending write and restores the rolled-back state', () => {

@@ -3,6 +3,7 @@ import { ExportSheet } from '../../features/references/ExportSheet';
 import { FollowContentInfoPopup } from './FollowContentInfoPopup';
 import { ProjectPopupOwnerActions } from './MobileProjectPopup';
 import { CitationReferences } from '../../features/citations/CitationReferences';
+import { useCiteProject } from '../../features/citations/useCiteProject';
 import { useInternalContentShare } from '../../features/sharing/InternalContentShare';
 import { CreatorAvatar } from '../profile/CreatorAvatar';
 import { ProjectDetailsContent } from './ProjectDetailsContent';
@@ -241,6 +242,7 @@ export function ProjectMediaViewer({
   // reading omits engagement controls and their reads.
   const showEngagement = !readOnlyShare;
   const engagement = useProjectEngagement(showEngagement ? projectId : null);
+  const projectCitation = useCiteProject(showEngagement && !isMobileViewer ? projectId : null);
   // Keyed to the project, so project A's thread, pending reply, or failure can
   // never appear on project B.
   const comments = useProjectComments(showEngagement ? projectId : null);
@@ -817,7 +819,8 @@ export function ProjectMediaViewer({
           className={`ps-panel-toolbar global-control-header relative flex shrink-0 items-center ${isRailOpen ? 'side-panel-control-row side-panel-content-inset' : 'justify-center px-1.5'}`}>
           <h2 data-project-details-title="" className="sr-only">Details</h2>
           {isRailOpen && <div className="min-w-0 flex-1">
-            {showEngagement && <ProjectDetailsActions engagement={engagement} onShare={shareWholeProject} />}
+            {showEngagement && <ProjectDetailsActions engagement={engagement} onShare={shareWholeProject}
+              onCite={projectCitation.open} citeOpen={projectCitation.isOpen} />}
           </div>}
           <button type="button" data-structural-toggle="" data-project-panel-toggle="" onClick={() => onRailOpenChange(!isRailOpen)}
             aria-expanded={isRailOpen} aria-controls={isRailOpen ? railContentId : undefined}
@@ -838,6 +841,7 @@ export function ProjectMediaViewer({
           </div> : undefined} />}
         {isRailOpen && !readOnlyShare && !singlePanel && <ResizablePanelHandle side="left" value={responseRailWidth.width} min={304} max={440} onResize={responseRailWidth.updateWidth} onResizeEnd={responseRailWidth.commitWidth} onReset={responseRailWidth.resetWidth} label="Resize engagement sidebar. Double-click to restore the default width." />}
       </aside>}
+      {projectCitation.surface}
       {isMobileViewer && mobilePopup === 'description' && !mobileNavigation?.isIndexOpen && !isImmersive && <FollowContentInfoPopup key={projectId} projectId={projectId} title={projectTitle} description={projectSummary} fileDetails={audioFileDetails} creatorHeader={creator && <button type="button" className="project-popup-creator" disabled={!creator.id} onClick={() => { if (creator.id) journeyNavigate(buildPath(readOnlyShare ? 'sharedProfile' : 'profile', { profileId: creator.id })); }}><CreatorAvatar name={creator.name} avatar={creator.avatar} shape="squircle" className="h-12 w-12" priority /><span>{creator.name}</span></button>} engagement={engagement} showEngagement={showEngagement} onRequireAccount={showEngagement ? requireSharedAccount : undefined} onComments={showEngagement ? () => { if (requireSharedAccount) requireSharedAccount(); else setMobilePopup('comments'); } : undefined} optionsContent={ownerReader && (descriptionEditor || onDeleteProject || portalProject) ? <ProjectPopupOwnerActions onEditTitle={descriptionEditor ? () => descriptionEditor.open(projectId) : undefined} portalProject={portalProject} onDelete={onDeleteProject} onClose={closeMobilePopup} /> : undefined} onClose={closeMobilePopup} />}
       {isMobileViewer && mobilePopup && mobilePopup !== 'description' && !mobileNavigation?.isIndexOpen && !isImmersive && <MediaCommentsPopover id="mobile-project-popup" label={mobilePopup === 'comments' ? 'Project comments' : 'Engagement update'} anchorRef={popupAnchorRef} triggerRef={mobilePopup === 'comments' ? commentsTriggerRef : feedbackTriggerRef} onClose={closeMobilePopup} mobileMotion={mobilePopup === 'comments'}>{dismiss => <>
         <header data-comments-header="" className="flex items-center justify-between gap-3">
