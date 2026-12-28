@@ -152,7 +152,7 @@ export function ControlCenterPage(props: ControlCenterPageProps) {
       <h1>About Portalink</h1>
     </header>
     <div className="settings-page-sections">
-      <ProfessionalEntry embedded ready={!auth.isInitializing} onSignIn={() => auth.requestAuth('signIn')} onCreate={() => auth.requestAuth('signUp')} />
+      <ProfessionalEntry embedded appearanceScope={sharedReadOnly ? 'public' : 'platform'} ready={!auth.isInitializing} onSignIn={() => auth.requestAuth('signIn')} onCreate={() => auth.requestAuth('signUp')} />
       <Button variant="secondary" onClick={() => window.location.assign('/privacy-policy')}><span className="settings-action-label">Privacy policy</span></Button>
     </div>
   </div>;
@@ -198,8 +198,7 @@ export function ControlCenterPage(props: ControlCenterPageProps) {
         {inviteStatus && <p role="status">{inviteStatus}</p>}
       </SettingsSection>
       {!sharedReadOnly && <SettingsSection active={activeSection} inline={!isMobile} onOpen={openSection} id="privacy" title="Privacy" subtitle="Data, permissions, visibility">
-        <p>Manage your account visibility in Edit profile and who can message you in Message settings.</p>
-        {auth.viewerProfileId && <Button variant="secondary" onClick={nav.profileEditor}><span className="settings-action-label">Account visibility</span></Button>}
+        <p>Accounts and Timelines are public. Manage who can message you in Message settings.</p>
         <Button variant="secondary" onClick={() => openAccountRoute('messages')}><span className="settings-action-label">Open messages</span></Button>
       </SettingsSection>}
       {!sharedReadOnly && <SettingsSection active={activeSection} inline={!isMobile} onOpen={openSection} id="notifications" title="Notifications" subtitle="Messages, requests, updates">
@@ -209,7 +208,7 @@ export function ControlCenterPage(props: ControlCenterPageProps) {
         <p>Portalink is currently available in English.</p>
       </SettingsSection>
       <SettingsSection active={activeSection} inline={!isMobile} onOpen={openSection} id="about" title="About" subtitle="Version, legal and more">
-        {sharedReadOnly && !isMobile ? <ProfessionalEntry embedded ready={!auth.isInitializing} onSignIn={() => auth.requestAuth('signIn')} onCreate={() => auth.requestAuth('signUp')} /> : <><p>Portalink Networks</p><p>Web app</p></>}
+        {sharedReadOnly && !isMobile ? <ProfessionalEntry embedded appearanceScope={sharedReadOnly ? 'public' : 'platform'} ready={!auth.isInitializing} onSignIn={() => auth.requestAuth('signIn')} onCreate={() => auth.requestAuth('signUp')} /> : <><p>Portalink Networks</p><p>Web app</p></>}
         <Button variant="secondary" onClick={() => window.location.assign('/privacy-policy')}><span className="settings-action-label">Privacy policy</span></Button>
         {isMobile && <MobileHomeScreenInstall />}
       </SettingsSection>

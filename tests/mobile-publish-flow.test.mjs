@@ -56,6 +56,20 @@ function harness(overrides = {}, props = {}, presentation = 'mobile') {
   return { flow, render, submit, calls, focus, focusCalls, scrollCalls };
 }
 
+test('legacy create details retain the optional Card summary above Description on both presentations', () => {
+  for (const presentation of ['mobile', 'web']) {
+    const h = harness({}, {}, presentation);
+    h.flow.metadata.cardSummary = 'Short public preview';
+    const all = nodes(h.render('details'));
+    const cardIndex = all.findIndex(node => node.type === 'CardSummaryField');
+    const descriptionIndex = all.findIndex(node => node.type === 'ProfileField' && node.props.id === 'publish-summary');
+    assert.ok(cardIndex > 0 && cardIndex < descriptionIndex);
+    assert.equal(all[cardIndex].props.value, 'Short public preview');
+    all[cardIndex].props.onChange('Changed preview');
+    assert.equal(h.flow.metadata.cardSummary, 'Changed preview');
+  }
+});
+
 test('Files → Details → Review preserves the same draft, files, cover and metadata without publishing', async () => {
   const h = harness(), media = h.flow.media, draft = h.flow.draft;
   let tree = h.render();

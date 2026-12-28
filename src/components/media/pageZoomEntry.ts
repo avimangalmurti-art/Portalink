@@ -92,6 +92,10 @@ export function installPageZoomEntry(surface: HTMLElement, onEnter: (pageNumber:
   const consume = (event: Event) => { if (event.cancelable) event.preventDefault(); event.stopPropagation(); };
   const handleWheel = (event: WheelEvent) => {
     if ((!event.ctrlKey && !event.metaKey) || event.deltaY >= 0 || isControl(event.target)) return;
+    // WEB first enlarges the parent grid to one page per row. MOBILE leaves
+    // this marker unset and keeps its existing gesture ownership.
+    const density = Number(surface.closest<HTMLElement>('[data-desktop-page-density]')?.dataset.desktopPageDensity);
+    if (density > 1) return;
     const page = pageAt({ x: event.clientX, y: event.clientY });
     if (page === null) return;
     consume(event);

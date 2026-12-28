@@ -7,6 +7,7 @@ import ts from 'typescript';
 import { sourceModule } from './helpers/source-module.mjs';
 
 const assetTypes = sourceModule('src/features/publishing/assetTypes.ts');
+const cardSummary = sourceModule('src/domain/projects/cardSummary.ts');
 const projectPresentation = sourceModule('src/features/publishing/projectPresentation.ts', { './assetTypes': assetTypes });
 const persistedMediaAttachments = sourceModule('src/features/media/persistedMediaAttachments.ts', { '../publishing/assetTypes': assetTypes });
 
@@ -60,7 +61,7 @@ function operationHarness(overrides = {}) {
   const context = vm.createContext({
     Error, result: undefined, isOpen: true, profileId: 'profile', categoryId: 'portal', isOwner: true,
     auth: { user: { id: 'account' }, loginSession: {} }, firstProject: false, persistWorkspace: true, resumeId: 'draft',
-    initialTitle: undefined, initialSummary: undefined, presetMadeIn: '', activation: false, draftAttempt: 0,
+    initialTitle: undefined, initialSummary: undefined, initialCardSummary: undefined, presetMadeIn: '', activation: false, draftAttempt: 0,
     workspace: { persist: true }, deferPortalSelection: false, isChangingPortal: false,
     changingPortal: { current: null }, pendingLocalRetirement: { current: null },
     opening, currentOpening: { current: opening }, draftRequestRef: { current: null }, draftCompleted: { current: false },
@@ -237,12 +238,13 @@ function durablePublishingHarness(store, services, initial = {}) {
     '../../hooks/useAsyncAction': { useAsyncAction: run => ({ run, status: 'idle', isLoading: false }) },
     './useMediaPreparation': { useMediaPreparation: () => media }, './useMediaUpload': { useMediaUpload: (_capability, options) => { uploadOptions.push(options); return upload; } },
     './validation': { validateTitle: () => null }, '../../domain/discovery/ranking': { deriveProjectRelevance: () => initial.relevance ?? {} },
+    '../../domain/projects/cardSummary': cardSummary,
     './projectPresentation': projectPresentation,
     '../media/persistedMediaAttachments': persistedMediaAttachments,
   }, { structuredClone, window: { addEventListener() {}, removeEventListener() {} }, document: { visibilityState: 'visible', addEventListener() {}, removeEventListener() {} } });
   const h = { media, upload, uploadOptions, render(nextPresentation = presentation) {
     presentation = nextPresentation; cursor = 0;
-    h.output = usePublishProject('profile', 'portal', true, 'Work', presentation === 'mobile', false, '', { persist: true, resume: initial.resume, awaitProfile: presentation === 'mobile' });
+    h.output = usePublishProject('profile', 'portal', true, 'Work', presentation === 'mobile', false, '', { persist: true, resume: initial.resume, awaitProfile: presentation === 'mobile', initialMetadata: initial.initialMetadata });
     effects.splice(0).forEach(run => run()); return h.output;
   }, async settle() { for (let i = 0; i < 6; i++) { await tick(); h.render(); } return h.output; }, dispose() { slots.forEach(state => state.cleanup?.()); } };
   h.render(); return h;
@@ -281,6 +283,52 @@ test('actual WEB publishing hook checkpoints and reloads exact files, Private de
   output.setField('title', 'Saved again after resizing'); output = reloaded.render(); await output.saveLocalDraft();
   assert.equal((await store.readFirstProjectDraft('account', 'profile', 'draft')).metadata.title, 'Saved again after resizing');
   reloaded.dispose();
+});
+
+test('Card summary survives setup handoff, normalizes authored input and checkpoints without other details', async () => {
+  const store = database(), saved = record();
+  const services = { projects: { createDraft: async () => saved.draft, getDraft: async () => saved.draft, updateDraft: async () => saved.draft }, profiles: {} };
+  const first = durablePublishingHarness(store, services, { initialMetadata: { title: '', summary: '', cardSummary: 'Short setup summary' } });
+  let output = await first.settle();
+  assert.equal(output.metadata.cardSummary, 'Short setup summary');
+  assert.equal(output.isDirty, true);
+  output.setField('cardSummary', `A\r\nnew\u2028line ${'🌍'.repeat(100)}`);
+  output = first.render();
+  assert.equal(cardSummary.cardSummaryLength(output.metadata.cardSummary), 80);
+  assert.doesNotMatch(output.metadata.cardSummary, /[\r\n\u2028\u2029]/u);
+  const expected = output.metadata.cardSummary;
+  await output.saveLocalDraft();
+  const snapshot = await store.readFirstProjectDraft('account', 'profile', 'draft');
+  assert.equal(snapshot.metadata.cardSummary, expected);
+  assert.equal(snapshot.metadata.title, '');
+  assert.equal(snapshot.metadata.summary, '');
+  first.dispose();
+  const reopened = durablePublishingHarness(store, services, { resume: saved.draft });
+  output = await reopened.settle();
+  assert.equal(output.metadata.cardSummary, expected);
+  assert.equal(output.isDirty, true);
+  reopened.dispose();
+});
+
+test('malformed recovered Card summaries block publishing and focus the field without losing the draft', async () => {
+  for (const invalid of ['x'.repeat(81), 'Two\nlines']) {
+    const store = database(), saved = record();
+    saved.metadata.cardSummary = invalid;
+    await store.saveFirstProjectDraft(saved, 'draft');
+    let remoteSaves = 0;
+    const services = { projects: { getDraft: async () => saved.draft, updateDraft: async () => { remoteSaves++; return saved.draft; } }, profiles: {} };
+    const h = durablePublishingHarness(store, services, { resume: saved.draft });
+    let output = await h.settle();
+    assert.equal(output.metadata.cardSummary, invalid);
+    assert.equal(output.canPublish, false);
+    assert.equal(output.blockingReason, cardSummary.validateCardSummary(invalid));
+    await output.goToPreview(); output = h.render();
+    assert.equal(output.invalidField, 'cardSummary');
+    assert.equal(output.fieldErrors.cardSummary, cardSummary.validateCardSummary(invalid));
+    assert.equal(remoteSaves, 0);
+    assert.equal(output.metadata.cardSummary, invalid);
+    h.dispose();
+  }
 });
 
 test('WEB publication retains inferred geography, explicit opt-out and explicit location choices before and after reload', async () => {
@@ -411,6 +459,15 @@ test('matching setup is cleared only after a durable checkpoint; another setup s
     const save = h.save(); assert.equal(h.calls.includes('clear-setup'), false);
     pending.resolve(); await save;
     assert.equal(h.calls.includes('clear-setup'), title === 'A project');
+  }
+});
+
+test('a newer setup Card summary cannot be cleared by an older upload checkpoint', async () => {
+  for (const cardSummary of ['Original card summary', 'Newer card summary']) {
+    const h = operationHarness({ initialTitle: 'A project', initialSummary: 'The work behind it.', initialCardSummary: 'Original card summary',
+      readSetupDraft: () => ({ portal: 'portal', title: 'A project', summary: 'The work behind it.', cardSummary }) });
+    await h.save();
+    assert.equal(h.calls.includes('clear-setup'), cardSummary === 'Original card summary');
   }
 });
 

@@ -68,6 +68,10 @@
 #root .codex-shell.reduce-translucency [data-centered-project] .mobile-project-description-sheet { background: var(--surface-raised) !important; backdrop-filter: none; }
 
 [data-presentation='mobile'] [data-centered-project] .project-description-heading { padding-top: 12px; }
+[data-presentation='mobile'] .project-description-header-content { flex: 1; min-width: 0; }
+:is([data-presentation='mobile'], #root .codex-shell[data-presentation='web'] [data-desktop-side-panel]) .project-description-heading[data-reading-header]:not(:has(.project-description-header-content, .project-description-menu)) {
+  min-height: 0; padding: 0; border: 0;
+}
 [data-presentation='mobile'] [data-centered-project] .project-description-details { border-top: 1px solid var(--hairline); padding-top: 20px; }
 #root .codex-shell[data-presentation='mobile'] :is(.shared-portal-popup, .mobile-profile-portal-overlay > .mobile-portals-page, .mobile-project-index-overlay > [data-project-index-panel]) {
  border: 1px solid var(--hairline-strong) !important;

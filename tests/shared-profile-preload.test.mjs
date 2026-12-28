@@ -16,7 +16,10 @@ function fixture() { return { profile: { id: profileId, name: 'Creator', handle:
 function harness(path = `/share/${profileId}`, fetchResult = async () => Response.json(fixture()), resolution) {
   const calls = [], timers = new Map();
   const window = { location: { pathname: path }, __PORTALINK_HANDLE__: resolution };
-  const context = vm.createContext({ window, AbortController, Promise, Date, exports: {}, require(name) { assert.equal(name, '../../features/journey/journey'); return sourceModule('src/features/journey/journey.ts'); },
+  const context = vm.createContext({ window, AbortController, Promise, Date, exports: {}, require(name) {
+    if (name === '../../features/profile/bannerFraming') return sourceModule('src/features/profile/bannerFraming.ts');
+    assert.equal(name, '../../features/journey/journey'); return sourceModule('src/features/journey/journey.ts');
+  },
     setTimeout(callback, delay) { timers.set(1, { callback, delay }); return 1; }, clearTimeout(id) { timers.delete(id); },
     fetch: async (url, options) => { calls.push({ url, options }); return fetchResult(url, options); },
   });

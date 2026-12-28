@@ -46,6 +46,15 @@ export type PreparedAvatar = {
   crop?: RelativeImageCrop;
 };
 
+/** A decoded banner selection; its file remains local until the profile is saved. */
+export type PreparedBanner = {
+  file: File;
+  fileName: string;
+  sizeBytes: number;
+  widthPixels: number;
+  heightPixels: number;
+};
+
 /** Why a chosen file was rejected before it was ever sent anywhere. */
 export type AvatarRejectionCode = 'unsupported_type' | 'too_large' | 'unreadable';
 
@@ -56,7 +65,7 @@ export type CreateProfileInput = {
   handle?: string;
   headline?: string;
   location?: string;
-  /** Initial visibility; older callers keep the existing public default. */
+  /** Legacy input; profile creation always uses public visibility. */
   isPrivate?: boolean;
   /** Transient; the transport for this is not implemented in the prototype. */
   avatar?: PreparedAvatar;

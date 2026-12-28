@@ -9,10 +9,11 @@ test('finite interface motion is capped at 260ms and interface opacity fades at 
  const sheets=cssFiles('src').map(file=>({file,root:postcss.parse(readFileSync(file,'utf8'))}));
  const keyframes=new Map(),tokens={fast:120,base:180,slow:260};
  for(const {root} of sheets)root.walkAtRules(/keyframes$/,rule=>{let opacity=false;rule.walkDecls('opacity',()=>{opacity=true;});keyframes.set(rule.params,{opacity});});
- const milliseconds=value=>{
+ const milliseconds=(value,file,selector)=>{
   const token=/var\(--m-(fast|base|slow)\)/.exec(value);
   if(token)return tokens[token[1]];
   if(value==='mobile-message-context-appear 130ms ease-out')return 130;
+  if(file==='src/components/home/explore-card-overlay.css'&&selector==='[data-explore-hover] .explore-card-overlay'&&value==='opacity 150ms ease')return 150;
   assert.fail(`Unrecognized motion duration: ${value}`);
  };
  for(const {file,root} of sheets)root.walkRules(rule=>{
@@ -30,7 +31,7 @@ test('finite interface motion is capped at 260ms and interface opacity fades at 
   }
   for(const declaration of declarations.filter(node=>node.prop==='transition'))for(const value of postcss.list.comma(declaration.value)){
    if(value==='none')continue;
-   if(/^opacity\b/.test(value))assert.ok(milliseconds(value)<=180,`${file}: ${value} exceeds fade cap`);
+   if(/^opacity\b/.test(value))assert.ok(milliseconds(value,file,rule.selector)<=180,`${file}: ${value} exceeds fade cap`);
   }
  });
  const motion=sheets.find(({file})=>file.endsWith('/motion/motion.css')).root;
@@ -46,6 +47,7 @@ test('authored durations use shared motion tokens or the established component t
   ['src/presentation/motion/motion.css',['120ms','180ms','260ms','600ms','1400ms','3200ms']],
   ['src/components/auth/professional-entry.css',['160ms']],
   ['src/components/messages/mobile-message-actions.css',['130ms']],
+  ['src/components/home/explore-card-overlay.css',['150ms']],
   ['src/presentation/mobile/reader-scroll-controls.css',['0s','0s']],
   ['src/presentation/mobile/mobile.css',['0s']],
  ]);

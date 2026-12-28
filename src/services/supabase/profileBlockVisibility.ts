@@ -26,8 +26,10 @@ function scopeFor(client: ReturnType<typeof requireSupabase>): VisibilityScope {
   currentScope = scope;
   const { data } = client.auth.onAuthStateChange((event, session) => {
     if (currentScope !== scope) return;
-    const accountId = session?.user.id ?? null;
-    if ((scope.accountId !== undefined && scope.accountId !== accountId) || event === 'SIGNED_IN' || event === 'SIGNED_OUT') {
+    const accountId = session?.user.is_anonymous ? null : session?.user.id ?? null;
+    // Restoring or refocusing a signed-in tab can re-emit SIGNED_IN for the
+    // same account. Its pending visibility reads still belong to this scope.
+    if ((scope.accountId !== undefined && scope.accountId !== accountId) || event === 'SIGNED_OUT') {
       scope.generation++;
       scope.viewerProfileId = undefined;
     }
@@ -63,7 +65,7 @@ export async function readBlockedProfileIds(): Promise<ReadonlySet<string>> {
     assertCurrent();
     if (error) throw error;
     const user = data.session?.user;
-    const accountId = user?.id ?? null;
+    const accountId = user?.is_anonymous ? null : user?.id ?? null;
     if (scope.accountId !== undefined && scope.accountId !== accountId) {
       scope.generation++;
       scope.accountId = accountId;
@@ -72,11 +74,11 @@ export async function readBlockedProfileIds(): Promise<ReadonlySet<string>> {
     }
     scope.accountId = accountId;
     const ids = new Set<string>();
-    if (!user || user.is_anonymous) {
+    if (!accountId) {
       reads.set(ids, { scope, generation: started });
       return ids;
     }
-    const profile = await client.from('profiles').select('id').eq('account_id', user.id).maybeSingle();
+    const profile = await client.from('profiles').select('id').eq('account_id', accountId).maybeSingle();
     assertCurrent();
     if (profile.error) throw profile.error;
     const viewerProfileId = profile.data?.id as string | undefined;

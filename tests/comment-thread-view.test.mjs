@@ -10,6 +10,7 @@ const { CommentThreadView } = sourceModule('src/components/comments/CommentThrea
   '../../types/comments': commentsDomain,
   '../ui/ConfirmationDialog': { ConfirmationDialog: 'ConfirmationDialog' },
   '../ui/ResponsiveImage': { ResponsiveImage: 'ResponsiveImage' },
+  '../profile/CreatorAvatar': { CreatorAvatar: 'CreatorAvatar' },
 });
 
 // Execute the actual local presentation components; only external UI leaves
