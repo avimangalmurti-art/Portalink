@@ -1,3 +1,9 @@
+## 2026-12-28 UTC - Release test fixture correction; runtime remains unchanged
+
+A broader targeted profile-entry check found two older element-tree fixtures did not supply the newly imported useCatalogueZoom hook. The source application/browser checks were sound; creator-saves and mobile-other-profile-header now expand the actual common header/links slot and provide the controlled hook. Their38cases pass with MOBILE privacy/follow/bookmark/menu checks retained. The redundant broader run was stopped and is not claimed passing. Remaining4profile-reference suites passed28/28; priorcombinedfocus282/282 and87legacyprofile/publication cases passed.
+
+This correction changes only those2testfiles plus this note. Runtime remains byte-identical to sourceac7e447118d68137d00a98263735ccc286edb4cb. Its unused archive passed29preservation gates (SHA2563ac7219d0e3bcb14fc431c8d5b8cf11fd996feca1103ede387f886312f073ce0) but was never saved or deployed. A final test-only child in the same PR271 will receive fresh exact-source CI/build/package/audit before publication. Existing publiclive24, environment/backend/worker/data remain untouched. Root retains release ownership; no publication completion is claimed.
+
 ## 2026-12-28 UTC - Both profile catalogues integrated; publication authorized
 
 User explicitly requests applying the reusable header, zoom dial and project grid to the in-app profile as well, then publishing both pages. Continue the same isolated `codex/shared-catalogue-dial-20261227` worktree/base e3d5e6d46235e2394597e6a91f8ae13abd3b4881. Root owns source/Git/build/Sites publication; coordinated agents own assigned files. Fresh github/main809272c4 remains the ancestor. Official Sites helper opened this exact checkout/base; existing Site is owner/public/live24, environment1. No new version is claimed at this milestone.

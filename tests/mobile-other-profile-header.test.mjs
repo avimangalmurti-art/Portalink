@@ -10,6 +10,8 @@ const contextActions = sourceModule('src/presentation/mobile/contextActions.ts',
 const viewer = sourceModule('src/types/viewer.ts');
 const journeyHelpers = sourceModule('src/features/journey/journey.ts');
 const { JourneyToggle } = sourceModule('src/features/journey/JourneyToggle.tsx', { react: React, './journey.css': {} });
+const { CatalogueProfileHeader } = sourceModule('src/components/profile/CatalogueProfileHeader.tsx', { react: React, './ProfileAvatar': { ProfileAvatar: 'ProfileAvatar' }, './catalogue-profile-header.css': {} });
+function CatalogueProfileLinks(props) { return React.createElement('PlatformGrid', props); }
 const text = node => Array.isArray(node) ? node.map(text).join('') : React.isValidElement(node) ? text(node.props.children) : typeof node === 'string' || typeof node === 'number' ? String(node) : '';
 const plainNodes = node => React.isValidElement(node) ? [node, ...React.Children.toArray(node.props.children).flatMap(plainNodes)] : [];
 const hasClass = (node, name) => node.props.className?.split(' ').includes(name);
@@ -66,6 +68,9 @@ function fixture(options = {}) {
     '../features/follows/useFollowRequests': { useFollowRequests: () => ({ count: 0, requests: [] }) },
     '../features/follows/useProfileConnections': { useProfileConnections: () => ({ items: [], counts: options.connectionCounts ?? { followers: 1, following: 1 }, loading: false, error: null, nextOffset: null }) },
     '../features/profile/useProjectGridDensity': { useProjectGridDensity: () => density },
+    '../features/profile/useCatalogueZoom': { useCatalogueZoom: ({ columns }) => ({ columns, value: columns, preview() {}, settle() {}, choose() {}, cancel() {}, subscribe: () => () => {} }) },
+    './profile/CatalogueProfileHeader': { CatalogueProfileHeader },
+    './profile/CatalogueProfileLinks': { CatalogueProfileLinks },
     '../features/profile/useProfileProjectOrder': { useProfileProjectOrder: () => ({ order: [], isSaving: false }) },
     '../features/projects/useProjectManagement': { useProjectManagement: () => management },
     '../features/profile/useReorderOutsideTap': { useReorderOutsideTap() {} },
@@ -83,7 +88,7 @@ function fixture(options = {}) {
     mobilePortalsView: React.createElement('portals'), onBack: () => calls.push('back'), onOpenProject() {}, onMessage: () => calls.push('message'), onSignInRequest: () => calls.push('sign-in'), ...options.props };
   const nodes = node => {
     if (!React.isValidElement(node)) return [];
-    const expand = ['ProfileIdentityAndLinks', 'ProfileStats', 'MobileContextButton'].includes(node.type?.name);
+    const expand = ['ProfileIdentityAndLinks', 'ProfileStats', 'MobileContextButton', 'CatalogueProfileHeader', 'CatalogueProfileLinks'].includes(node.type?.name);
     return [node, ...(expand ? nodes(node.type(node.props)) : React.Children.toArray(node.props.children).flatMap(nodes))];
   };
   return { calls, registrations, densityCalls, profile, follow, journey, nodes, moderationOptions, serviceBoundary,
@@ -441,9 +446,14 @@ test('owner, public catalogue and desktop do not acquire the new visitor toolbar
     assert.equal(all.some(node => hasClass(node, 'mobile-profile-action-bar')), false);
     assert.equal(all.some(node => hasClass(node, 'mobile-profile-relationship-row')), false);
     assert.equal(all.some(node => node.props['data-inline-screen-actions'] !== undefined), false);
-    const identity = all.find(node => node.type?.name === 'ProfileIdentityAndLinks');
+    const identity = all.find(node => node.type?.name === 'ProfileIdentityAndLinks' || node.type === CatalogueProfileHeader);
+    assert.ok(identity);
     assert.equal(identity.props.nameActions, undefined);
-    assert.equal(identity.props.collapseControls, false);
+    if (identity.type === CatalogueProfileHeader) {
+      assert.equal(options.presentation, 'web');
+      assert.equal(identity.props.leadingActions !== undefined, options.viewerRole === 'visitor');
+      assert.equal(all.some(node => node.type?.name === 'ProfileIdentityAndLinks'), false, 'The reusable WEB header replaces the former identity instead of duplicating it.');
+    } else assert.equal(identity.props.collapseControls, false);
     assert.equal(all.some(node => node.props['data-mobile-profile-leading-controls'] !== undefined), false);
     assert.equal(all.some(node => node.props['data-mobile-profile-tabs-viewport'] !== undefined), false);
     assert.equal(all.some(node => node.props['data-mobile-profile-tabs-content'] !== undefined), false);
