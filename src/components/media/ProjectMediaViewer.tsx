@@ -33,6 +33,7 @@ import { MobileVideoFrame, type VideoCreator } from './MobileVideoFrame';
 import { useNavigationOutsideTap } from '../../presentation/mobile/useNavigationOutsideTap';
 import { MobileProjectIndexPortal } from './MobileProjectIndexPortal';
 import { DesktopProjectPageCounter, MobileProjectPageCounter } from './MobileProjectPageCounter';
+import { DesktopProjectPageBar } from './DesktopProjectPageBar';
 import { jumpToProjectPage, projectPageSelector } from './projectPageScroll';
 import { useDocumentReadingScroll } from './useDocumentReadingScroll';
 import { useDesktopPagePacking } from './useDesktopPagePacking';
@@ -168,13 +169,9 @@ export function ProjectMediaViewer({
   // its first (possibly non-video) attachment before the memory effect runs.
   const activeId = selection.scope === viewerMemoryKey ? selection.id : resolveInitialAttachment();
   const setActiveId = useCallback((id: string | null) => setSelection({ scope: viewerMemoryKey, id }), [viewerMemoryKey]);
-  /**
-   * Which of the two readings of the work the rail is showing. They share the one
-   * area rather than stacking, because both are prose about the same piece and a
-   * viewer is doing one or the other. The conversation leads, since it is the part
-   * that changes.
-   */
-  const [railPanel, setRailPanel] = useState<'comments' | 'description'>('comments');
+  // Desktop details remain present while the existing conversation is disclosed
+  // below them. Mobile retains its independent popup controls.
+  const [desktopCommentsOpen, setDesktopCommentsOpen] = useState(true);
   const railContentId = useId();
   const [isProjectShared, setIsProjectShared] = useState(false);
   const [isImmersive, setIsImmersive] = useState(false);
@@ -527,8 +524,9 @@ export function ProjectMediaViewer({
    * The work surface itself is the density instrument for touch or trackpad
    * pinches. Browsers expose a trackpad pinch as a wheel event with `ctrlKey`;
    * an ordinary two-finger vertical swipe has no modifier and must remain native
-   * page scrolling. Pinching inward reveals more, smaller pages; page renderers
-   * claim an outward gesture to enter single-page zoom. The listener is non-passive so only the
+   * page scrolling. Pinching inward reveals more, smaller pages. Desktop trackpad
+   * zoom-in reaches one page per row before a page renderer claims single-page zoom.
+   * The listener is non-passive so only the
    * recognized pinch can be contained inside the 1–9 density range instead of
    * also zooming the browser page.
    */
@@ -724,11 +722,15 @@ export function ProjectMediaViewer({
 
       {showEngagement && isMobileViewer && !isImmersive && (orderedReading || active?.kind === 'document') && pageTarget && <MediaInteractionBar key={`${pageTarget.attachmentId}:${currentPage}`} target={pageTarget} contextOnly isOwner={ownerReader} pageCount={currentPosition?.attachmentTotal ?? contextPosition?.total ?? pageCount ?? undefined} />}
       <div data-project-work-column="" style={{ display: singlePanel === 'response' ? 'none' : undefined }} className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-        {!customPresentation && !isMobileViewer && screenActive && singlePanel !== 'response' && (active?.kind === 'image' || active?.kind === 'document') &&
-          <DesktopProjectPageCounter key={previewScope} surfaceRef={pageSurfaceRef} scope={previewScope} />}
+        {!isMobileViewer && <DesktopProjectPageBar title={projectTitle}
+          counter={!customPresentation && (active?.kind === 'image' || active?.kind === 'document')
+            ? <DesktopProjectPageCounter key={previewScope} surfaceRef={pageSurfaceRef} scope={previewScope} fallbackTotal={pageCount} /> : undefined}
+          density={!customPresentation && onPagesPerRowChange ? { value: normalizedPagesPerRow,
+            onChange: onPagesPerRowChange, onCommit: onPagesPerRowCommit, saving: savingPageLayout } : undefined} />}
         <div ref={densitySurfaceRef} {...backSwipe} data-project-stage="" data-unified-work-surface={customPresentation ? '' : undefined} data-web-ordered-reading={webOrderedReading ? '' : undefined}
           data-mobile-ordered-page-grid={mobileOrderedPageGrid ? '' : undefined} data-web-ordered-page-grid={webOrderedPageGrid ? '' : undefined} data-desktop-page-packing={webOrderedPageGrid ? '' : undefined}
-          data-page-density-surface="" data-project-continuity-surface="" data-project-continuity-id={projectId}
+          data-page-density-surface="" data-desktop-page-density={!isMobileViewer && hasPageLayout && onPagesPerRowChange ? normalizedPagesPerRow : undefined}
+          data-project-continuity-surface="" data-project-continuity-id={projectId}
           style={webOrderedPageGrid || mobileOrderedPageGrid ? { ...projectContinuityStyle(projectId), '--ordered-page-columns': mobileOrderedPageGrid ? mobilePagesPerRow : normalizedPagesPerRow } as React.CSSProperties : projectContinuityStyle(projectId)} className="min-h-0 flex-1">
           {customPresentation && projectPresentation ? <UnifiedProjectContent key={projectId} projectId={projectId} attachments={allAttachments}
             plan={projectPresentation} title={projectTitle} description={projectSummary} active={screenActive && !mobileNavigation?.isIndexOpen}
@@ -837,72 +839,45 @@ export function ProjectMediaViewer({
           </button>
           <button type="button" aria-label={`View ${creator?.name ?? 'creator'} profile`} disabled={!creator?.id} onClick={() => { if (creator?.id) journeyNavigate(buildPath(readOnlyShare ? 'sharedProfile' : 'profile', { profileId: creator.id })); }}><InterfaceIcon icon={UserRoundIcon} size="lg" />{mobileAudioProject && <span className="mobile-audio-action-label">Creator</span>}</button>
         </nav>}
-      </aside> : readOnlyShare ? <aside data-resizable-panel="" data-project-response-rail="" data-rail-expanded={isRailOpen} style={{ ...sharedDesktopRailStyle, width: `${responseRailWidth.width}px` }} aria-label={`Project details for ${projectTitle}`} className={`ps-panel relative flex shrink-0 flex-col overflow-y-auto border-t border-[var(--hairline)] bg-transparent transition-opacity duration-[var(--m-base)] ease-[var(--m-enter)] motion-reduce:transition-none flex-none border-l border-t-0`}>
-          <div data-shared-navigation-header="" className={`ps-panel-toolbar global-control-header relative shrink-0 ${isRailOpen ? 'side-panel-control-row side-panel-content-inset' : 'justify-center px-1.5'}`}>
-            {singlePanel === 'response' && <button type="button" data-ui-control="icon" data-control-size="md" data-control-variant="ghost"
-              className="side-panel-header-control side-panel-header-icon" aria-label="Back" title="Back" onClick={onClose}>
-              <InterfaceIcon icon={ChevronLeftIcon} mirroredInRtl />
-            </button>}
-            <button type="button" data-structural-toggle="" onClick={() => onRailOpenChange(!isRailOpen)} aria-expanded={isRailOpen} aria-label={isRailOpen ? 'Hide project details' : 'Show project details'} className={`${isRailOpen ? 'side-panel-header-control side-panel-header-icon' : 'sidebar-rail-slot shape-compact'} flex shrink-0 items-center justify-center rounded-[8px] text-[var(--text-secondary)] transition-colors duration-[var(--m-fast)] hover:bg-[var(--control-hover-surface)] hover:text-[var(--control-hover-text)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]`}>
-              {isRailOpen ? <InterfaceIcon icon={PanelRightCloseIcon} size="lg" weight="medium" mirroredInRtl /> : <InterfaceIcon icon={PanelRightOpenIcon} size="lg" weight="medium" mirroredInRtl />}
-            </button>
-            {isRailOpen && <span aria-hidden="true" className="side-panel-header-icon flex shrink-0 items-center justify-center text-[var(--text-primary)]">
-              <InterfaceIcon icon={InfoIcon} size="lg" />
-            </span>}
-          </div>
-          {isRailOpen && sharedProjectInformation}
-        </aside> : <aside data-resizable-panel="" data-project-response-rail="" data-rail-expanded={isRailOpen} style={{ width: `${responseRailWidth.width}px` }} aria-label={`Response to ${projectTitle}`} className={`ps-panel relative flex shrink-0 flex-col overflow-y-auto border-t border-[var(--hairline)] bg-transparent transition-opacity duration-[var(--m-base)] ease-[var(--m-enter)] motion-reduce:transition-none flex-none border-l border-t-0`}>
-        {/* The control travels with the rail rather than sitting on the work, so
-           the thing that moves is the thing you press. */}
-        <div className={`ps-panel-toolbar global-control-header shrink-0 ${isRailOpen ? (isOwner ? 'engagement-panel-toolbar px-2' : 'side-panel-control-row overflow-x-auto px-2') : 'justify-center px-1.5'}`}>
-          {singlePanel === 'response' && onTimelineBack && <button type="button" data-ui-control="icon" data-control-size="md" data-control-variant="ghost"
-            className="side-panel-header-control side-panel-header-icon" aria-label="Back to Timeline" title="Back to Timeline" onClick={onTimelineBack}>
-            <InterfaceIcon icon={ChevronLeftIcon} mirroredInRtl />
-          </button>}
-          <button type="button" data-structural-toggle="" onClick={() => onRailOpenChange(!isRailOpen)} aria-expanded={isRailOpen} aria-label={isRailOpen ? 'Hide engagement and comments' : 'Show engagement and comments'} className={`${isRailOpen ? 'side-panel-header-control side-panel-header-icon' : 'sidebar-rail-slot shape-compact'} flex shrink-0 items-center justify-center rounded-[8px] text-[var(--text-secondary)] transition-colors duration-[var(--m-fast)] hover:bg-[var(--control-hover-surface)] hover:text-[var(--control-hover-text)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]`}>
-            {isRailOpen ? <InterfaceIcon icon={PanelRightCloseIcon} size="lg" weight="medium" mirroredInRtl /> : <InterfaceIcon icon={PanelRightOpenIcon} size="lg" weight="medium" mirroredInRtl />}
+      </aside> : <aside data-resizable-panel="" data-project-response-rail="" data-desktop-details-rail="" data-rail-expanded={isRailOpen}
+        style={{ ...(readOnlyShare ? sharedDesktopRailStyle : undefined), width: `${isRailOpen ? responseRailWidth.width : 64}px` }}
+        aria-label={`Project details for ${projectTitle}`} className="ps-panel relative flex shrink-0 flex-none flex-col overflow-y-auto border-l border-[var(--hairline)] bg-transparent transition-opacity duration-[var(--m-base)] ease-[var(--m-enter)] motion-reduce:transition-none">
+        <header data-project-details-header="" data-project-control-header="" data-shared-navigation-header={readOnlyShare ? '' : undefined}
+          className={`ps-panel-toolbar global-control-header relative flex shrink-0 items-center ${isRailOpen ? 'side-panel-control-row side-panel-content-inset' : 'justify-center px-1.5'}`}>
+          {isRailOpen && <h2 data-project-details-title="" className="min-w-0 flex-1 truncate text-[13px] font-semibold text-[var(--text-primary)]">Details</h2>}
+          <button type="button" data-structural-toggle="" data-project-panel-toggle="" onClick={() => onRailOpenChange(!isRailOpen)}
+            aria-expanded={isRailOpen} aria-controls={isRailOpen ? railContentId : undefined}
+            aria-label={isRailOpen ? 'Collapse details' : 'Expand details'} title={isRailOpen ? 'Collapse details' : 'Expand details'}
+            className="side-panel-header-control side-panel-header-icon flex shrink-0 items-center justify-center rounded-[8px] text-[var(--text-secondary)] transition-colors duration-[var(--m-fast)] hover:bg-[var(--control-hover-surface)] hover:text-[var(--control-hover-text)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">
+            <InterfaceIcon icon={isRailOpen ? PanelRightCloseIcon : PanelRightOpenIcon} size="lg" weight="medium" mirroredInRtl />
           </button>
-          {isRailOpen && (isOwner ? <button type="button" onClick={() => setRailPanel((panel) => panel === 'comments' ? 'description' : 'comments')} aria-label={railPanel === 'comments' ? 'Show project description' : 'Show comments'} className="side-panel-header-control side-panel-header-icon flex shrink-0 items-center justify-center rounded-[8px] transition-colors duration-[var(--m-fast)] hover:bg-[var(--control-hover-surface)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">
-              <InterfaceIcon icon={railPanel === 'comments' ? InfoIcon : MessageCircleIcon} size="lg" weight="medium" />
-            </button> : <>
-              <button type="button" data-ui-shape="action" aria-pressed={railPanel === 'description'} aria-controls={railContentId} onClick={() => setRailPanel('description')}
-                className="side-panel-header-control flex flex-auto items-center justify-center gap-1.5 whitespace-nowrap px-2 text-[13px] font-semibold">
-                <InterfaceIcon icon={InfoIcon} size="lg" weight="medium" />
-                <span>Info</span>
+        </header>
+        {isRailOpen && <div id={railContentId} data-project-details-content="">
+          {singlePanel === 'response' && (readOnlyShare || onTimelineBack) && <div data-project-details-back="" className="side-panel-content-inset pt-2">
+            <button type="button" data-ui-control="icon" data-control-size="md" data-control-variant="ghost"
+              className="side-panel-header-control side-panel-header-icon" aria-label={readOnlyShare ? 'Back' : 'Back to Timeline'} title={readOnlyShare ? 'Back' : 'Back to Timeline'} onClick={readOnlyShare ? onClose : onTimelineBack}>
+              <InterfaceIcon icon={ChevronLeftIcon} mirroredInRtl />
+            </button>
+          </div>}
+          {sharedProjectInformation}
+          {showEngagement && <>
+            <div data-project-details-actions="" className="side-panel-content-inset flex flex-wrap items-center justify-between gap-2 py-2">
+              <button type="button" data-ui-shape="action" aria-pressed={desktopCommentsOpen} aria-expanded={desktopCommentsOpen}
+                aria-controls={desktopCommentsOpen ? `${railContentId}-comments` : undefined} onClick={() => setDesktopCommentsOpen(open => !open)}
+                aria-label={desktopCommentsOpen ? 'Hide comments' : 'Show comments'} title={desktopCommentsOpen ? 'Hide comments' : 'Show comments'}
+                className="side-panel-header-control flex items-center justify-center gap-1.5 whitespace-nowrap px-2 text-[13px] font-semibold">
+                <InterfaceIcon icon={MessageCircleIcon} size="lg" weight="medium" /><span>Comments</span>
               </button>
-              <button type="button" data-ui-shape="action" aria-pressed={railPanel === 'comments'} aria-controls={railContentId} onClick={() => setRailPanel('comments')}
-                className="side-panel-header-control flex flex-auto items-center justify-center gap-1.5 whitespace-nowrap px-2 text-[13px] font-semibold">
-                <InterfaceIcon icon={MessageCircleIcon} size="lg" weight="medium" />
-                <span>Comments</span>
-              </button>
-            </>)}
-          {/* Acting on the work belongs where the work is being looked at, so these
-             live here and NOT on the discovery or explore grids — a tile there is a
-             way in to the project, not a place to respond to it. */}
-          {isRailOpen && <div data-project-rail-actions={isOwner ? undefined : ''} className={isOwner ? 'engagement-toolbar-actions min-w-0' : 'max-w-[28%] shrink-0'}>
-              <EngagementBar onRequireAccount={requireSharedAccount} engagement={engagement} projectTitle={projectTitle} size="compact" isShared={isProjectShared} onShare={() => void shareProject()} />
+              <div data-project-rail-actions="" className="min-w-0">
+                <EngagementBar onRequireAccount={requireSharedAccount} engagement={engagement} projectTitle={projectTitle} size="compact" isShared={isProjectShared} onShare={() => void shareProject()} />
+              </div>
+            </div>
+            {desktopCommentsOpen && <div id={`${railContentId}-comments`} className="side-panel-content-inset py-2">
+              <CommentThreadView comments={comments} projectTitle={projectTitle} isOwner={isOwner} />
             </div>}
-        </div>
-
-        {!isRailOpen && <div data-project-rail-actions="" className="flex flex-1 justify-center py-2">
-            <EngagementBar onRequireAccount={requireSharedAccount} engagement={engagement} projectTitle={projectTitle} size="compact" variant="rail" isShared={isProjectShared} onShare={() => void shareProject()} />
-          </div>}
-
-        {/* Closed, the rail carries nothing but its own control: the engagement
-           controls remain available as a vertical icon rail, while the thread
-           and prose are removed rather than squeezed into unreadable fragments. */}
-        {isRailOpen && <div id={isOwner ? undefined : railContentId} className="side-panel-content-inset py-2">
-            {/* The conversation sits beside the work it is about, on the canonical
-             project detail rather than on a page of its own. */}
-            {railPanel === 'comments' ? <CommentThreadView comments={comments} projectTitle={projectTitle} isOwner={isOwner} /> : <section className="flex flex-col gap-2.5">
-                <h3 style={{ fontFamily: contentTypefaceStack }} className="text-left text-[13px] font-semibold text-[var(--text-primary)]">{projectTitle}</h3>
-                {/* Only what the creator wrote, in the face the work is set in. A
-               project with no description says so rather than being padded with
-               fields to fill the space. */}
-                {projectSummary ? <FormattedText style={{ fontFamily: contentTypefaceStack }} className="project-description-text whitespace-pre-wrap break-words text-[13px] leading-relaxed text-[var(--text-primary)]" text={projectSummary} /> : <p className="text-[13px] leading-relaxed text-[var(--text-secondary)]">This project has no description.</p>}
-              </section>}
-          </div>}
-        {isRailOpen && !singlePanel && !mobileNavigation && <ResizablePanelHandle side="left" value={responseRailWidth.width} min={readOnlyShare ? 240 : 304} max={440} onResize={responseRailWidth.updateWidth} onResizeEnd={responseRailWidth.commitWidth} onReset={responseRailWidth.resetWidth} label="Resize engagement sidebar. Double-click to restore the default width." />}
+          </>}
+        </div>}
+        {isRailOpen && !readOnlyShare && !singlePanel && <ResizablePanelHandle side="left" value={responseRailWidth.width} min={304} max={440} onResize={responseRailWidth.updateWidth} onResizeEnd={responseRailWidth.commitWidth} onReset={responseRailWidth.resetWidth} label="Resize engagement sidebar. Double-click to restore the default width." />}
       </aside>}
       {isMobileViewer && mobilePopup === 'description' && !mobileNavigation?.isIndexOpen && !isImmersive && <FollowContentInfoPopup key={projectId} projectId={projectId} title={projectTitle} description={projectSummary} fileDetails={audioFileDetails} creatorHeader={creator && <button type="button" className="project-popup-creator" disabled={!creator.id} onClick={() => { if (creator.id) journeyNavigate(buildPath(readOnlyShare ? 'sharedProfile' : 'profile', { profileId: creator.id })); }}><CreatorAvatar name={creator.name} avatar={creator.avatar} shape="squircle" className="h-12 w-12" priority /><span>{creator.name}</span></button>} engagement={engagement} showEngagement={showEngagement} onRequireAccount={showEngagement ? requireSharedAccount : undefined} onComments={showEngagement ? () => { if (requireSharedAccount) requireSharedAccount(); else setMobilePopup('comments'); } : undefined} optionsContent={ownerReader && (descriptionEditor || onDeleteProject || portalProject) ? <ProjectPopupOwnerActions onEditTitle={descriptionEditor ? () => descriptionEditor.open(projectId) : undefined} portalProject={portalProject} onDelete={onDeleteProject} onClose={closeMobilePopup} /> : undefined} onClose={closeMobilePopup} />}
       {isMobileViewer && mobilePopup && mobilePopup !== 'description' && !mobileNavigation?.isIndexOpen && !isImmersive && <MediaCommentsPopover id="mobile-project-popup" label={mobilePopup === 'comments' ? 'Project comments' : 'Engagement update'} anchorRef={popupAnchorRef} triggerRef={mobilePopup === 'comments' ? commentsTriggerRef : feedbackTriggerRef} onClose={closeMobilePopup} mobileMotion={mobilePopup === 'comments'}>{dismiss => <>

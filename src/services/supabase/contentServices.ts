@@ -59,6 +59,8 @@ import { refreshProjectCoverThumbnail, removePrivateCoverThumbnails, removeProfi
 import { validateHandle } from '../../features/profile/validation';
 import { createProfileHandle } from '../../utils/profileHandle';
 import { normalizePublicAppearance } from '../../utils/publicAppearance';
+import { validateBannerFile } from '../../features/profile/bannerValidation';
+import type { PreparedBanner } from '../../types/profile';
 import { MAX_PROJECT_GRID_COLUMNS, MIN_PROJECT_GRID_COLUMNS, normalizeProjectGridColumns } from '../../utils/projectGridDensity';
 
 export { PROJECT_MEDIA_BUCKET } from './contentReaders';
@@ -101,6 +103,31 @@ async function uploadAvatar(accountId: string, input: CreateProfileInput['avatar
   return bucket.getPublicUrl(path).data.publicUrl;
 }
 
+function assertPreparedBanner(input: PreparedBanner): void {
+  const file = input?.file;
+  if (!file || typeof file.arrayBuffer !== 'function') {
+    throw new ProfileServiceError('invalid_input', 'Choose an image for your banner.');
+  }
+  const rejection = validateBannerFile(file);
+  if (rejection) throw new ProfileServiceError('invalid_input', rejection);
+  if (input.sizeBytes !== file.size || typeof input.fileName !== 'string' || !input.fileName
+    || !Number.isSafeInteger(input.widthPixels) || input.widthPixels <= 0
+    || !Number.isSafeInteger(input.heightPixels) || input.heightPixels <= 0) {
+    throw new ProfileServiceError('invalid_input', 'Choose a readable image for your banner.');
+  }
+}
+
+async function uploadBanner(accountId: string, input: PreparedBanner): Promise<string> {
+  const extension = ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' } as Record<string, string>)[input.file.type];
+  const path = `${accountId}/${crypto.randomUUID()}-banner.${extension}`;
+  const bucket = requireSupabase().storage.from(AVATAR_BUCKET);
+  const { error } = await bucket.upload(path, input.file, { contentType: input.file.type, upsert: false });
+  if (error) throw new ProfileServiceError('network', 'Your banner could not be uploaded. Try saving again.');
+  // Keep immutable revisions, including after an ambiguous save/read response.
+  // Deleting here could remove an image another tab or a committed save references.
+  return bucket.getPublicUrl(path).data.publicUrl;
+}
+
 export const supabaseProfileService: ProfileService = {
   ...supabaseProfileReadService,
   ...supabaseTimelinePairService,
@@ -138,7 +165,8 @@ export const supabaseProfileService: ProfileService = {
           headline: input.headline?.trim() ?? '',
           location: input.location?.trim() ?? '',
           avatar_url: avatarUrl,
-          is_private: input.isPrivate === true,
+          is_private: false,
+          show_journey: true,
           ...(input.publicAppearance ? { public_appearance: normalizePublicAppearance(input.publicAppearance) } : {}),
         })
         .select('id')
@@ -164,7 +192,24 @@ export const supabaseProfileService: ProfileService = {
   async updateProfile(profileId, input) {
     const { data: authData } = await requireSupabase().auth.getSession();
     if (!authData.session?.user) throw new ProfileServiceError('permission_denied', 'Sign in before changing your profile.');
-    if (input.isPrivate === true) await removeProfilePublicCovers(profileId);
+    if (input.isPrivate === true || input.showJourney === false) {
+      throw new ProfileServiceError('invalid_input', 'Accounts and Timelines are public.');
+    }
+    if (input.banner !== undefined) {
+      if (input.banner !== null) assertPreparedBanner(input.banner);
+      // Resolve ownership and rollout readiness before any storage write.
+      const { data: owner, error } = await requireSupabase().from('profiles')
+        .select('id,account_id,banner_url').eq('id', profileId).eq('account_id', authData.session.user.id).single();
+      if (error && ['42703', 'PGRST204'].includes(error.code) && /banner_url/.test(error.message)) {
+        throw new ProfileServiceError('invalid_input', 'Banner uploading is not enabled yet. Your changes have not been saved.');
+      }
+      if (error && error.code !== 'PGRST116') {
+        throwProfileError(error, 'Your banner settings could not be loaded. Try again.');
+      }
+      if (error || !owner || owner.id !== profileId || owner.account_id !== authData.session.user.id) {
+        throw new ProfileServiceError('permission_denied', 'You can only change the banner on your own profile.');
+      }
+    }
     const update: Record<string, unknown> = {};
     if (input.name !== undefined) update.name = input.name.trim();
     if (input.headline !== undefined) update.headline = input.headline.trim();
@@ -207,8 +252,14 @@ export const supabaseProfileService: ProfileService = {
       update.public_appearance = appearance;
     }
     if (input.avatar) update.avatar_url = await uploadAvatar(authData.session.user.id, input.avatar);
+    if (input.banner !== undefined) {
+      update.banner_url = input.banner === null ? null : await uploadBanner(authData.session.user.id, input.banner);
+    }
     if (Object.keys(update).length === 0) return this.getProfile(profileId);
     const { error } = await requireSupabase().from('profiles').update(update).eq('id', profileId).eq('account_id', authData.session.user.id).select('id').single();
+    if (error && ['42703', 'PGRST204'].includes(error.code) && /banner_url/.test(error.message)) {
+      throw new ProfileServiceError('invalid_input', 'Banner uploading is not enabled yet. Your changes have not been saved.');
+    }
     if (error && ['42703','PGRST204'].includes(error.code) && /portfolio_headline|school|availability|contact_email|allow_pdf_download|start_here_project_id/.test(error.message)) throw new Error('These catalogue settings are not enabled yet. Your changes have not been saved.');
     if (error && ['42703', 'PGRST204'].includes(error.code) && /show_journey|then_now/.test(error.message)) throw new Error('Timeline sharing and pairs are not enabled yet. Your changes have not been saved.');
     if (error?.code === '23514' && error.message === 'Choose exactly two projects for Then/Now.'

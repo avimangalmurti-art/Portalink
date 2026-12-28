@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useServices } from '../../contexts/ServicesContext';
 import type { TimelinePair } from '../../services/interfaces';
 import type { Profile } from '../../types/domain';
-import { journeyAllowed, journeyProjects, readThenNow } from './journey';
+import { journeyProjects, readThenNow } from './journey';
 
 export function useTimelinePairs(profile: Profile, owner: boolean) {
   const { profiles } = useServices();
@@ -10,7 +10,7 @@ export function useTimelinePairs(profile: Profile, owner: boolean) {
   const [state, setState] = useState<{ profile: Profile; owner: boolean; pairs: TimelinePair[]; order: string[]; error: string; orderError: string; loading: boolean }>({ profile, owner, pairs: [], order: [], error: '', orderError: '', loading: true });
   useEffect(() => {
     let current = true;
-    if (!journeyAllowed(profile, owner) || !profiles.listTimelinePairs) {
+    if (!profiles.listTimelinePairs) {
       setState({ profile, owner, pairs: [], order: [], error: '', orderError: '', loading: false });
       return;
     }
@@ -41,11 +41,11 @@ export function useTimelinePairs(profile: Profile, owner: boolean) {
   const canUseResult = currentResult || retainedOwnerResult;
   const candidates = [...(legacy ? [{ id: 'legacy', ...legacy }] : []), ...(canUseResult ? state.pairs : [])];
   const seen = new Set<string>();
-  const pairs = journeyAllowed(profile, owner) ? candidates.filter(pair => {
+  const pairs = candidates.filter(pair => {
     const key = pair.then + ':' + pair.now;
     if (seen.has(key) || !available.has(pair.then) || !available.has(pair.now)) return false;
     seen.add(key); return true;
-  }) : [];
+  });
   const positions = new Map((canUseResult ? state.order : []).map((id, index) => [id, index]));
   if (positions.size) pairs.sort((a, b) => (positions.get(a.id) ?? positions.size) - (positions.get(b.id) ?? positions.size));
   const reorder = profiles.reorderTimelinePairs;

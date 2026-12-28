@@ -44,6 +44,7 @@ test('dirty profile Back preserves editor state until explicit discard', t => {
   const draft = {
     phase: 'ready', isDirty: true, canSave: false, fields: { name: 'Draft name', links: [] },
     linkErrors: {}, avatar: { error: null }, save: { reset() {} },
+    banner: { banner: undefined, previewUrl: null, error: null, busy: false, dirty: false, select() {}, remove() {}, reset() {} },
   };
   const { ProfileEditorPage } = sourceModule('src/features/profile/ProfileEditorDialog.tsx', {
     react, './useProfileLeaveGuard': leaveHook, './useProfileEditor': { useProfileEditor: () => draft },
@@ -56,6 +57,7 @@ test('dirty profile Back preserves editor state until explicit discard', t => {
     '../../components/ui/StateViews': { ErrorState: 'error', LoadingState: 'loading' },
     './ProfilePersonalDetails': { ProfilePersonalDetails: 'personal-details' }, './ProfileLinkDetails': { ProfileLinkDetails: 'link-details' },
     './ProfileLinksEditor': { ProfileLinksEditor: 'links-editor' }, './validation': {}, './profileEditorPage.css': {},
+    './ProfileBannerEditor': { ProfileBannerEditor: 'banner-editor' },
     'lucide-react': { ChevronRightIcon: 'chevron-right' },
   }, globals);
   t.after(() => slots.forEach(slot => slot?.cleanup?.()));

@@ -56,6 +56,7 @@ function fixture(options = {}) {
   };
   const globals = { window, document, Error, File, Blob, HTMLElement: Element, requestAnimationFrame(callback) { const id = ++nextTimer; frames.set(id, callback); return id; }, cancelAnimationFrame(id) { frames.delete(id); } };
   const avatar = { avatar: null, error: null, storageNotice: '', clear() { avatar.avatar = null; }, select() {} };
+  const banner = { banner: undefined, previewUrl: null, error: null, busy: false, dirty: false, select() {}, remove() {}, reset() {} };
   const invalidateProfiles = () => { invalidations.push(now); operations.push('invalidate'); };
   const cacheProfile = value => { cached.push(plain(value)); operations.push('cache'); };
   const services = { profiles: {
@@ -71,6 +72,7 @@ function fixture(options = {}) {
     '../../contexts/AuthContext': { useAuth: () => auth }, '../../presentation/usePresentation': { usePresentation: () => presentation },
     '../../hooks/useAsyncAction': asyncAction, '../employer/employer': sourceModule('src/features/employer/employer.ts'), './validation': validation, './profileLinks': profileLinks,
     './useProfileOnboarding': { useAvatarSelection: () => avatar },
+    './useBannerSelection': { useBannerSelection: () => banner },
   }, globals);
   let pendingLeave = null;
   const { ProfileEditorPage } = sourceModule('src/features/profile/ProfileEditorDialog.tsx', {
@@ -80,6 +82,7 @@ function fixture(options = {}) {
     './useProfileLeaveGuard': { useProfileLeaveGuard: settings => ({ requestLeave(action) { if (settings.blocked) return; if (settings.enabled) { pendingLeave = action; settings.onRequestDiscard(); } else action(); }, confirmLeave() { const action = pendingLeave; pendingLeave = null; if (!settings.blocked) action?.(); }, cancelLeave() { pendingLeave = null; } }) },
     '../../components/ui/InterfaceIcon': { InterfaceIcon: 'interface-icon' }, '../../components/ui/StateViews': { ErrorState: 'error-state', LoadingState: 'loading-state' },
     './useProfileEditor': { useProfileEditor(...args) { editor = profileHook.useProfileEditor(...args); return editor; } }, './ProfileLinksEditor': { ProfileLinksEditor: 'links-editor' }, './validation': validation,
+    './ProfileBannerEditor': { ProfileBannerEditor: 'banner-editor' },
     '../../contexts/AuthContext': { useAuth: () => auth }, '../../presentation/usePresentation': { usePresentation: () => presentation }, './profileEditorPage.css': {},
   }, globals);
   const callbacks = {
@@ -132,6 +135,17 @@ function fixture(options = {}) {
     emit(name) { for (const callback of [...(listeners.get(name) ?? [])]) callback(); },
   };
 }
+
+test('banner controls are WEB-only inside the existing owner editor overview', async () => {
+  for (const presentation of ['web', 'mobile']) {
+    const h = fixture({ presentation }); await h.ready();
+    const banner = h.find(node => node.type === 'banner-editor');
+    if (presentation === 'web') {
+      assert.ok(banner); assert.equal(banner.props.selection, h.editor.banner); assert.equal(banner.props.disabled, false);
+    } else assert.equal(banner, undefined);
+    h.unmount();
+  }
+});
 
 test('MOBILE Save appears only for a changed draft and Back stays available when clean', async () => {
   const h = await fixture().ready();
@@ -227,17 +241,17 @@ test('a presentation resize preserves the active child transaction and its valid
 
 test('link Done and Remove merge into the shared draft without service writes until the main Save', async () => {
   const h = await fixture().ready();
-  h.find(node => node.type === 'select' && node.props['aria-label'] === 'Account visibility').props.onChange({ target: { value: 'private' } }); await h.flush();
+  await h.changeName('Confirmed draft name');
   h.find(node => node.type === 'links-editor').props.onAdd(); await h.flush();
   h.find(node => node.type === 'link-details').props.onDone({ label: 'My work', href: 'https://example.com/work', iconName: 'globe' }); await h.flush();
-  assert.equal(h.writes.length, 0); assert.equal(h.editor.fields.isPrivate, true); assert.equal(h.editor.fields.links.length, 1);
+  assert.equal(h.writes.length, 0); assert.equal(h.editor.fields.name, 'Confirmed draft name'); assert.equal(h.editor.fields.links.length, 1);
   const addedId = h.editor.fields.links[0].id;
   h.find(node => node.type === 'links-editor').props.onEdit(addedId); await h.flush();
   h.find(node => node.type === 'link-details').props.onRemove(); await h.flush();
-  assert.equal(h.editor.fields.links.length, 0); assert.equal(h.writes.length, 0); assert.equal(h.editor.fields.isPrivate, true);
+  assert.equal(h.editor.fields.links.length, 0); assert.equal(h.writes.length, 0); assert.equal(h.editor.fields.name, 'Confirmed draft name');
   h.find(node => node.type === 'links-editor').props.onAdd(); await h.flush();
   h.find(node => node.type === 'link-details').props.onDone({ label: 'Confirmed site', href: 'https://example.com/final', iconName: 'globe' }); await h.flush();
-  h.submit(); assert.equal(h.writes.length, 1); assert.deepEqual(h.writes[0].input, { isPrivate: true, links: [{ label: 'Confirmed site', href: 'https://example.com/final', iconName: 'globe' }], socialLinks: {} });
+  h.submit(); assert.equal(h.writes.length, 1); assert.deepEqual(h.writes[0].input, { name: 'Confirmed draft name', links: [{ label: 'Confirmed site', href: 'https://example.com/final', iconName: 'globe' }], socialLinks: {} });
   h.writes[0].resolve(); await h.flush(); assert.equal(h.saved.length, 1); h.unmount();
 });
 
@@ -336,5 +350,23 @@ test('MOBILE return focus cannot take focus from another interaction, modal, ina
     if (reason === 'other-focus') h.document.activeElement = { external: true };
     if (reason === 'modal') h.document.modal = { open: true };
     h.paint(); assert.equal(h.focusCalls.length, count, reason); assert.notEqual(h.document.activeElement, h.opener);
+  }
+});
+
+
+test('WEB and MOBILE Edit profile omit retired privacy controls while keeping citation changes in the existing save flow', async () => {
+  for (const presentation of ['mobile', 'web']) {
+    const h = fixture({ presentation });
+    h.reads.at(-1).resolve({ ...profile('owner'), isPrivate: true, showJourney: false }); await h.flush();
+    assert.equal(h.find(node => node.type === 'select' && node.props['aria-label'] === 'Account visibility'), undefined);
+    assert.equal(h.find(node => node.props.label === 'Show Timeline publicly'), undefined);
+    for (const field of ['isPrivate', 'showJourney']) assert.equal(Object.hasOwn(h.editor.fields, field), false);
+    assert.equal(h.editor.setVisibility, undefined); assert.equal(h.editor.setShowJourney, undefined);
+    const citations = h.find(node => node.props.label === 'Show what I cite');
+    assert.ok(citations); assert.ok(h.find(node => node.props.label === 'Show who cites me'));
+    assert.equal(h.writes.length, 0); assert.equal(h.editor.isDirty, false);
+    citations.props.onChange(false); await h.flush(); h.submit();
+    assert.deepEqual(h.writes[0].input, { showOutgoingCitations: false });
+    h.writes[0].resolve(); await h.flush(); h.unmount();
   }
 });

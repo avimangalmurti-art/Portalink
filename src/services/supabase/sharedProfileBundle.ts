@@ -11,6 +11,7 @@ export type SharedProfileRow = {
   show_journey?: boolean; then_now?: unknown;
   id: string; name: string; handle: string; headline: string; location: string;
   avatar_url: string; nav_heading: string; stats: unknown; social_links: unknown;
+  banner_url?: string | null;
   links: unknown; is_private: false; public_appearance?: unknown; project_grid_columns?: number;
 };
 export type SharedCategoryRow = {
@@ -76,6 +77,7 @@ export function parseSharedProfileBundle(value: unknown, expectedProfileId: stri
   const p = value.profile;
   if (!uuid(p.id) || p.id !== expectedProfileId || p.is_private !== false
     || !strings(p, ['name', 'handle', 'headline', 'location', 'avatar_url', 'nav_heading'])
+    || (p.banner_url !== undefined && p.banner_url !== null && typeof p.banner_url !== 'string')
     || !Array.isArray(p.stats) || !object(p.social_links) || !Array.isArray(p.links)
     || (p.project_grid_columns !== undefined && !integer(p.project_grid_columns))) return invalid();
   const profile: SharedProfileRow = {
@@ -91,6 +93,7 @@ export function parseSharedProfileBundle(value: unknown, expectedProfileId: stri
     show_journey: p.show_journey === true, then_now: null,
     id: p.id, name: p.name as string, handle: p.handle as string, headline: p.headline as string,
     location: p.location as string, avatar_url: p.avatar_url as string, nav_heading: p.nav_heading as string,
+    banner_url: typeof p.banner_url === 'string' && p.banner_url ? p.banner_url : null,
     stats: p.stats, social_links: p.social_links, links: p.links, is_private: false,
     ...(p.public_appearance !== undefined ? { public_appearance: p.public_appearance } : {}),
     ...(p.project_grid_columns !== undefined ? { project_grid_columns: p.project_grid_columns as number } : {}),
@@ -137,7 +140,7 @@ export function parseSharedProfileBundle(value: unknown, expectedProfileId: stri
   const projectIds = new Set(projects.map(row => row.id));
   if (!profile.start_here_project_id || !projectIds.has(profile.start_here_project_id)) profile.start_here_project_id = null;
   const pair = readThenNow(p.then_now);
-  if (profile.show_journey && pair && projectIds.has(pair.then) && projectIds.has(pair.now)) profile.then_now = pair;
+  if (pair && projectIds.has(pair.then) && projectIds.has(pair.now)) profile.then_now = pair;
   const counts = new Map<string, number>();
   const attachments: SharedAttachmentRow[] = value.attachments.map(row => {
     if (!object(row) || !strings(row, ['id', 'kind', 'file_name', 'display_name', 'extension', 'mime_type', 'type_label', 'storage_path', 'status'])

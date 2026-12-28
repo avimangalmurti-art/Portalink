@@ -140,17 +140,14 @@ let timelinePairSequence = 0;
 export const mockProfileService: ProfileService = {
   async listTimelinePairs(profileId) {
     const profile = findProfileById(profileId);
-    const own = currentFollower()?.profileId === profileId;
-    if (!profile || (!own && (!profileForCurrentViewer(profile).showJourney || profile.isPrivate))) return [];
+    if (!profile) return [];
     const visible = new Set(profileForCurrentViewer(profile).projects.filter(project => project.isPubliclyVisible !== false).map(project => project.id));
     return (timelinePairs.get(profileId) ?? []).filter(pair => visible.has(pair.then) && visible.has(pair.now));
   },
   async listTimelinePairOrder(profileId) {
     const profile = findProfileById(profileId);
-    const own = currentFollower()?.profileId === profileId;
     if (!profile) return [];
     const viewed = profileForCurrentViewer(profile);
-    if (!own && (!viewed.showJourney || viewed.isPrivate)) return [];
     const pairIds = new Set((await this.listTimelinePairs?.(profileId))?.map(pair => pair.id));
     const legacy = viewed.thenNow;
     if (legacy && viewed.projects.some(project => project.id === legacy.then && project.isPubliclyVisible !== false)
@@ -238,7 +235,8 @@ export const mockProfileService: ProfileService = {
       handle: `@${handle}`,
       headline: input.headline?.trim() ?? '',
       location: input.location?.trim() ?? '',
-      isPrivate: input.isPrivate === true,
+      isPrivate: false,
+      showJourney: true,
       initials: deriveInitials(input.name),
       // No storage backend exists, so the chosen file is never given a URL.
       avatar: '',
@@ -261,6 +259,9 @@ export const mockProfileService: ProfileService = {
   },
   async updateProfile(profileId, input: UpdateProfileInput) {
     await resolve(undefined, 320);
+    if (input.isPrivate === true || input.showJourney === false) {
+      throw new ProfileServiceError('invalid_input', 'Accounts and Timelines are public.');
+    }
     if (input.projectGridColumns !== undefined && (!Number.isInteger(input.projectGridColumns) || input.projectGridColumns < MIN_PROJECT_GRID_COLUMNS || input.projectGridColumns > MAX_PROJECT_GRID_COLUMNS)) {
       throw new ProfileServiceError('invalid_input', `Projects per row must be between ${MIN_PROJECT_GRID_COLUMNS} and ${MAX_PROJECT_GRID_COLUMNS}.`);
     }
@@ -268,8 +269,12 @@ export const mockProfileService: ProfileService = {
     const {
       handle,
       avatar,
+      banner,
       ...fields
     } = input;
+    if (banner) {
+      throw new ProfileServiceError('network', 'Banner uploading requires the connected account. Your banner has not been uploaded.');
+    }
     const nextHandle = handle === undefined ? null : normalizeHandle(handle);
     if (nextHandle !== null) {
       if (!nextHandle) {
@@ -291,6 +296,7 @@ export const mockProfileService: ProfileService = {
     if (order && input.thenNow === null) timelinePairOrders.set(profileId, order.filter(id => id !== 'legacy'));
     return applyPrototypeProfileUpdate(profileId, {
       ...fields,
+      ...(banner === null ? { bannerUrl: null } : {}),
       handle: nextHandle ? `@${nextHandle}` : current.handle,
       initials: fields.name ? deriveInitials(fields.name) : current.initials
     } as Partial<PrototypeProfile>) as Profile;
