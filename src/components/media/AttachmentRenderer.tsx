@@ -6,6 +6,7 @@ import { ProcessingNotice } from './ProcessingNotice';
 import { ErrorState, LoadingSkeleton } from '../ui/StateViews';
 import type { ProjectAttachment } from '../../types/domain';
 import type { PdfDocument } from './PdfPage';
+import './in-app-page-grid.css';
 
 // A file's renderer is fetched only after that media kind is actually opened.
 // Image projects never initialize document, playback or model-viewer code.
@@ -25,6 +26,8 @@ type AttachmentRendererProps = {
   /** Every image in project order, so a multi-image piece stays one viewer. */
   imagePages?: ProjectAttachment[];
   imageColumns?: number;
+  /** Explicit reader layout opt-in; public and inline renderers keep their defaults. */
+  inAppPageGrid?: boolean;
   projectTitle: string;
   /** Separately uploaded artwork for an audio project. */
   artwork?: { url: string; alt: string };
@@ -57,7 +60,7 @@ type AttachmentRendererProps = {
 
 /** The shared media-kind boundary; categories never choose a file's renderer. */
 export function AttachmentRenderer({
-  projectId, attachment, imagePages, imageColumns, projectTitle, artwork, audioVisual, audioInitialPosition, onAudioPositionChange, processing,
+  projectId, attachment, imagePages, imageColumns, inAppPageGrid = false, projectTitle, artwork, audioVisual, audioInitialPosition, onAudioPositionChange, processing,
   onDocumentPageCountResolved, onPreviewDocument, onFocusModeChange, controlsVisible,
   videoActive, inlinePreview = false, showMediaInteractions = true, isOwner = false, memoryScope = 'workspace', usePdfRanges = false, mobileProjectReader = false,
   readingMode = false, verticalReading = false, manageReadingScroll = true, readerPageRequest = null, onReaderRequestHandled, pageViewToggleRequest = 0, onClose,
@@ -104,7 +107,7 @@ export function AttachmentRenderer({
           } : undefined}
           projectId={projectId} onPageCountResolved={pageCount => onDocumentPageCountResolved?.(attachment.id, pageCount)}
           onPreviewDocument={onPreviewDocument} onFocusModeChange={onFocusModeChange} controlsVisible={controlsVisible}
-          showMediaInteractions={showMediaInteractions} isOwner={isOwner} memoryScope={memoryScope}
+          inAppPageGrid={inAppPageGrid} showMediaInteractions={showMediaInteractions} isOwner={isOwner} memoryScope={memoryScope}
           pageViewToggleRequest={pageViewToggleRequest} openPdfRanges={openPdfRanges} />
       </Suspense></MediaFrame> : <Suspense fallback={<MediaFrame>{documentLoading}</MediaFrame>}>
         <PdfViewer fileName={title} pageCount={attachment.metadata?.pageCount ?? 6} onClose={onClose} />
@@ -113,7 +116,7 @@ export function AttachmentRenderer({
       return <MediaFrame>
         <ImageAttachment verticalReading={verticalReading} manageReadingScroll={manageReadingScroll} projectId={projectId} pages={imagePages && imagePages.length > 0 ? imagePages : [attachment]}
           columns={imageColumns} onFocusModeChange={onFocusModeChange} controlsVisible={controlsVisible}
-          showMediaInteractions={showMediaInteractions} isOwner={isOwner} memoryScope={memoryScope}
+          inAppPageGrid={inAppPageGrid} showMediaInteractions={showMediaInteractions} isOwner={isOwner} memoryScope={memoryScope}
           pageViewToggleRequest={pageViewToggleRequest} />
       </MediaFrame>;
     case 'video':

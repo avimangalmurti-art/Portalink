@@ -14,6 +14,7 @@ import { FocusedPageCounter } from './FocusedPageCounter';
 import { useMobileMediaRecovery } from './useMobileMediaRecovery';
 import { MobileFocusedPageViewer } from './MobileFocusedPageViewer';
 import { useMobileFocusedPageSequence } from './MobileFocusedPageSequence';
+import { installInAppPageEntry, restoreInAppPageFocus } from './inAppPageEntry';
 
 function deepLinkedImageId(pages: ProjectAttachment[]): string | null {
   if (typeof window === 'undefined') return null;
@@ -40,15 +41,17 @@ export function ImagePage({
   showMediaInteractions = true,
   isOwner = false,
   inlinePreview = false,
+  inAppPageGrid = false,
   focusMemoryKey,
   onToggleFocus
 
-}: {projectId: string;attachment: ProjectAttachment;pageNumber: number;pageCount: number;priorityCount: number;isFocused?: boolean;isMobile?: boolean;zoom?: number;showMediaInteractions?: boolean;isOwner?: boolean;inlinePreview?: boolean;focusMemoryKey?: string;onToggleFocus?: (attachmentId: string) => void;}) {
+}: {projectId: string;attachment: ProjectAttachment;pageNumber: number;pageCount: number;priorityCount: number;isFocused?: boolean;isMobile?: boolean;zoom?: number;showMediaInteractions?: boolean;isOwner?: boolean;inlinePreview?: boolean;inAppPageGrid?: boolean;focusMemoryKey?: string;onToggleFocus?: (attachmentId: string) => void;}) {
   const hostRef = useRef<HTMLLIElement>(null);
   const lastTouchRef = useRef<{ time: number; x: number; y: number } | null>(null);
   const lastTouchToggleAtRef = useRef(0);
   const [shouldRender, setShouldRender] = useState(pageNumber <= priorityCount);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [naturalRatio, setNaturalRatio] = useState<{ source: string; ratio: number } | null>(null);
   // Remounting the element is what a retry actually means for an image.
   const [attempt, setAttempt] = useState(0);
   const recoveryIdentity = `${projectId}:${attachment.id}:${attachment.sourceUrl ?? ''}`;
@@ -116,14 +119,17 @@ export function ImagePage({
       </div>;
   }
   const canFocus = !isFocused && Boolean(onToggleFocus);
-  return <li ref={hostRef} data-inline-page-image={inlinePreview || undefined} data-desktop-page-cell={!isMobile && !isFocused ? "" : undefined} data-project-page-number={pageNumber} data-project-page-total={pageCount} data-reach-attachment={attachment.id} data-project-page-ready={status === 'ready'} data-focused-page-scroll={isFocused && !inlinePreview ? '' : undefined} role={canFocus ? 'button' : undefined} tabIndex={canFocus ? 0 : undefined} aria-pressed={canFocus ? false : undefined} aria-label={!onToggleFocus ? undefined : inlinePreview ? attachment.displayName : `${pageCount > 1 ? `Page ${pageNumber} of ${pageCount}. ` : ''}${isFocused ? 'Single-image view. Scroll to return to all images. Pinch or Control plus wheel to zoom' : 'Expand image to fill the viewer'}`} onScroll={!isFocused || !focusMemoryKey ? undefined : (event) => { if (isMobile && status !== 'ready') return; updateViewerMemory(focusMemoryKey, { scrollTop: event.currentTarget.scrollTop, scrollLeft: event.currentTarget.scrollLeft }); }} onDoubleClick={!canFocus ? undefined : (event) => {
+  const overviewRatio = attachment.metadata?.widthPixels && attachment.metadata?.heightPixels
+    ? `${attachment.metadata.widthPixels} / ${attachment.metadata.heightPixels}`
+    : naturalRatio?.source === attachment.sourceUrl ? naturalRatio.ratio : '8.5 / 11';
+  return <li ref={hostRef} data-in-app-page-cell={inAppPageGrid && !isFocused ? '' : undefined} data-inline-page-image={inlinePreview || undefined} data-desktop-page-cell={!isMobile && !isFocused && !inAppPageGrid ? "" : undefined} data-project-page-number={pageNumber} data-project-page-total={pageCount} data-reach-attachment={attachment.id} data-project-page-ready={status === 'ready'} data-focused-page-scroll={isFocused && !inlinePreview ? '' : undefined} role={canFocus ? 'button' : undefined} tabIndex={canFocus ? 0 : undefined} aria-pressed={canFocus ? false : undefined} aria-label={!onToggleFocus ? undefined : inlinePreview ? attachment.displayName : `${pageCount > 1 ? `Page ${pageNumber} of ${pageCount}. ` : ''}${isFocused ? 'Single-image view. Scroll to return to all images. Pinch or Control plus wheel to zoom' : 'Expand image to fill the viewer'}`} onScroll={!isFocused || !focusMemoryKey ? undefined : (event) => { if (isMobile && status !== 'ready') return; updateViewerMemory(focusMemoryKey, { scrollTop: event.currentTarget.scrollTop, scrollLeft: event.currentTarget.scrollLeft }); }} onDoubleClick={!canFocus || inAppPageGrid ? undefined : (event) => {
     event.preventDefault();
     // Some touch browsers synthesize a mouse double-click after the second
     // pointer-up. The touch handler has already toggled by then, so ignore that
     // follow-on event instead of immediately toggling the image back.
     if (performance.now() - lastTouchToggleAtRef.current < 500) return;
     onToggleFocus?.(attachment.id);
-  }} onPointerUp={!canFocus ? undefined : (event) => {
+  }} onPointerUp={!canFocus || inAppPageGrid ? undefined : (event) => {
     if (event.pointerType !== 'touch') return;
     const now = performance.now();
     const previous = lastTouchRef.current;
@@ -141,7 +147,7 @@ export function ImagePage({
       event.preventDefault();
       onToggleFocus?.(attachment.id);
     }
-  }} className={`${isFocused ? 'flex h-full min-h-0 w-full items-start justify-start overflow-auto overscroll-contain' : 'block touch-manipulation'} group/media relative list-none focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--focus-ring)]`} style={!isFocused && attachment.metadata?.widthPixels && attachment.metadata?.heightPixels ? {
+  }} className={`${isFocused ? 'flex h-full min-h-0 w-full items-start justify-start overflow-auto overscroll-contain' : 'block touch-manipulation'} group/media relative list-none focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--focus-ring)]`} style={inAppPageGrid && !isFocused ? { aspectRatio: overviewRatio } : !isFocused && attachment.metadata?.widthPixels && attachment.metadata?.heightPixels ? {
     aspectRatio: `${attachment.metadata.widthPixels} / ${attachment.metadata.heightPixels}`
   } : undefined}>
       {!shouldRender ? <div data-page-loading="" data-reader-media-state="pending" style={loadingStyle} className="h-full min-h-[240px] w-full" aria-hidden="true" /> : null}
@@ -154,9 +160,14 @@ export function ImagePage({
         cancelRecovery();
         retry();
       }} />
-        </div> : <ResponsiveImage data-media-page-surface="" key={attempt} src={attachment.sourceUrl} alt={attachment.displayName} width={attachment.metadata?.widthPixels} height={attachment.metadata?.heightPixels} sizes={isFocused ? '100vw' : '(min-width: 1100px) 70vw, 100vw'} priority={pageNumber <= priorityCount} loading="eager" onLoad={() => setStatus('ready')} onError={() => setStatus('error')} className={`${isFocused ? 'premium-focused-media m-auto max-h-none max-w-none object-contain' : 'h-auto w-full'} block ${status === 'ready' ? 'premium-media-ready' : 'hidden'}`} style={isFocused ? { width: `${zoom * 100}%`, height: `${zoom * 100}%` } : undefined} />}
+        </div> : <ResponsiveImage data-media-page-surface="" key={attempt} src={attachment.sourceUrl} alt={attachment.displayName} width={attachment.metadata?.widthPixels} height={attachment.metadata?.heightPixels} sizes={isFocused ? '100vw' : '(min-width: 1100px) 70vw, 100vw'} priority={pageNumber <= priorityCount} loading="eager" onLoad={event => {
+          if (inAppPageGrid && event.currentTarget.naturalWidth > 0 && event.currentTarget.naturalHeight > 0) {
+            setNaturalRatio({ source: attachment.sourceUrl ?? '', ratio: event.currentTarget.naturalWidth / event.currentTarget.naturalHeight });
+          }
+          setStatus('ready');
+        }} onError={() => setStatus('error')} className={`${isFocused ? 'premium-focused-media m-auto max-h-none max-w-none object-contain' : 'h-auto w-full'} block ${status === 'ready' ? 'premium-media-ready' : 'hidden'}`} style={isFocused ? { width: `${zoom * 100}%`, height: `${zoom * 100}%` } : undefined} />}
       </> : null}
-      {showMediaInteractions && <MediaInteractionBar placement={isFocused ? 'focused' : 'page'} pageCount={pageCount} isOwner={isOwner} target={{
+      {showMediaInteractions && (!inAppPageGrid || isFocused) && <MediaInteractionBar placement={isFocused ? 'focused' : 'page'} pageCount={pageCount} isOwner={isOwner} target={{
         projectId,
         attachmentId: attachment.id,
         pageIndex: pageNumber - 1,
@@ -189,7 +200,8 @@ export function ImageAttachment({
   memoryScope = 'workspace',
   pageViewToggleRequest = 0,
   verticalReading = false,
-  manageReadingScroll = true
+  manageReadingScroll = true,
+  inAppPageGrid = false
 
 
 
@@ -198,7 +210,7 @@ export function ImageAttachment({
 
 
 
-}: {projectId: string; verticalReading?: boolean; manageReadingScroll?: boolean; /** Ordered image pages. A single-image project simply has one. */pages: ProjectAttachment[]; /**
+}: {projectId: string; verticalReading?: boolean; manageReadingScroll?: boolean; inAppPageGrid?: boolean; /** Ordered image pages. A single-image project simply has one. */pages: ProjectAttachment[]; /**
    * How many pages sit side by side. Presentation only — it changes how much
    * width a page is given, never the page's own proportions or its order.
    */columns?: number;onFocusModeChange?: (focused: boolean) => void;controlsVisible?: boolean;showMediaInteractions?: boolean;isOwner?: boolean;memoryScope?: string;pageViewToggleRequest?: number;}) {
@@ -218,6 +230,15 @@ export function ImageAttachment({
   const columnCount = Math.max(1, Math.min(columns, pages.length));
   const focusedPage = pages.find((page) => page.id === focusedPageId) ?? null;
   const focusedPageIndex = focusedPage ? pages.indexOf(focusedPage) : -1;
+  const focusReturnRef = useRef<{ scope: string; page: number | null }>({ scope: memoryKey, page: null });
+  useLayoutEffect(() => {
+    const page = focusedPageIndex >= 0 ? focusedPageIndex + 1 : null;
+    const previous = focusReturnRef.current;
+    focusReturnRef.current = { scope: memoryKey, page };
+    if (inAppPageGrid && page === null && previous.scope === memoryKey && previous.page !== null) {
+      restoreInAppPageFocus(zoomSurfaceRef.current, previous.page);
+    }
+  }, [inAppPageGrid, focusedPageIndex, memoryKey]);
   useEffect(() => {
     if (verticalReading) { setFocusedPageId(null); return; }
     if (linkedImageId) {
@@ -242,6 +263,11 @@ export function ImageAttachment({
     setFocusedPageId(attachmentId);
     updateViewerMemory(memoryKey, { focusedPageId: attachmentId, lastFocusedPageId: attachmentId });
   }, [memoryKey]);
+  useEffect(() => {
+    const surface = zoomSurfaceRef.current;
+    if (!inAppPageGrid || focusedPage || !surface) return;
+    return installInAppPageEntry(surface, number => { if (pages[number - 1]) focusPage(pages[number - 1].id); });
+  }, [inAppPageGrid, focusedPage, pages, focusPage]);
   const exitFocus = useCallback(() => {
     setFocusedPageId((current) => {
       updateViewerMemory(memoryKey, { focusedPageId: null, ...(current ? { lastFocusedPageId: current } : {}) });
@@ -268,6 +294,7 @@ export function ImageAttachment({
     active: focusedPage !== null,
     entryReady: pages.length > 0,
     inlineOverviewZoom: manageReadingScroll,
+    overviewGesturesDisabled: inAppPageGrid,
     onEnter: (pageNumber, nextZoom) => {
       const page = pages[pageNumber - 1];
       if (!page) return;
@@ -297,12 +324,12 @@ export function ImageAttachment({
     target.focus({ preventScroll: true });
   }, [focusedPage, isMobile]);
 
-  useDocumentReadingScroll(manageReadingScroll && isMobile && !focusedPage, gridScrollRef, memoryKey, verticalReading && linkedImageId ? pages.findIndex(page => page.id === linkedImageId) + 1 : null);
+  useDocumentReadingScroll(!inAppPageGrid && manageReadingScroll && isMobile && !focusedPage, gridScrollRef, memoryKey, verticalReading && linkedImageId ? pages.findIndex(page => page.id === linkedImageId) + 1 : null);
   useLayoutEffect(() => {
-    if (isMobile || focusedPage) return;
+    if (inAppPageGrid || isMobile || focusedPage) return;
     const element = gridScrollRef.current;
     if (element) element.scrollTop = readViewerMemory(memoryKey).scrollTop ?? 0;
-  }, [focusedPage, memoryKey, isMobile]);
+  }, [focusedPage, memoryKey, isMobile, inAppPageGrid]);
 
   if (focusedPage && isMobile) {
     return <div ref={zoomSurfaceRef} tabIndex={-1} data-mobile-focused-view="" className="relative h-full min-h-0 w-full overflow-hidden outline-none">
@@ -352,6 +379,17 @@ export function ImageAttachment({
           label: focusedPage.displayName
         }} /> : null}
       </div>;
+  }
+  if (inAppPageGrid) {
+    const orderedPageWrapper = !manageReadingScroll ? '' : undefined;
+    return <div ref={zoomSurfaceRef} data-in-app-page-overview="" data-ordered-page-wrapper={orderedPageWrapper}>
+      <ol ref={gridScrollRef} data-in-app-page-list="" data-ordered-page-wrapper={orderedPageWrapper}
+        aria-label="Project images" style={{ '--in-app-renderer-columns': columnCount } as React.CSSProperties}>
+        {pages.map((attachment, index) => <ImagePage key={attachment.id} inAppPageGrid isMobile={isMobile}
+          projectId={projectId} attachment={attachment} pageNumber={index + 1} pageCount={pages.length}
+          priorityCount={manageReadingScroll ? columnCount : 0} showMediaInteractions={false} isOwner={isOwner} onToggleFocus={focusPage} />)}
+      </ol>
+    </div>;
   }
   /*
    * Pages are dealt across the columns up front, one after another, rather than

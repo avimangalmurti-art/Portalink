@@ -21,6 +21,7 @@ import { markRumPdf, rumViewToken } from '../../features/performance/rum';
 import { useMobileMediaRecovery } from './useMobileMediaRecovery';
 import { MobileFocusedPageViewer } from './MobileFocusedPageViewer';
 import { useMobileFocusedPageSequence } from './MobileFocusedPageSequence';
+import { installInAppPageEntry, restoreInAppPageFocus } from './inAppPageEntry';
 
 /** Retry the failed image in place; the reader, zoom surface and scroll host stay mounted. */
 function RecoverableDocumentImage({ source, onReadStateChange, onLoad, onError, retryable = false, ...props }: Omit<React.ImgHTMLAttributes<HTMLImageElement>, 'src'> & {
@@ -103,6 +104,7 @@ export function DocumentAttachment({
   showMediaInteractions = true,
   isOwner = false,
   memoryScope = 'workspace',
+  inAppPageGrid = false,
   pageViewToggleRequest = 0, readingMode = false, verticalReading = false, manageReadingScroll = true, readerPageRequest = null, onReaderRequestHandled,
 
 
@@ -118,6 +120,7 @@ export function DocumentAttachment({
   showMediaInteractions?: boolean;
   isOwner?: boolean;
   memoryScope?: string;
+  inAppPageGrid?: boolean;
   pageViewToggleRequest?: number;
   readingMode?: boolean;
   verticalReading?: boolean;
@@ -158,11 +161,20 @@ export function DocumentAttachment({
   const [focusedPageIndex, setFocusedPageIndex] = useState<number | null>(() => verticalReading ? null : deepLinkedDocumentPage(attachment.id)
     ?? readViewerMemory(memoryKey).focusedPageNumber
     ?? (readingMode ? 0 : null));
+  const focusReturnRef = useRef<{ scope: string; page: number | null }>({ scope: memoryKey, page: null });
   const [paintedReaderPage, setPaintedReaderPage] = useState<string | null>(null);
   const attachmentRef = useRef<HTMLDivElement>(null);
   const zoomSurfaceRef = useRef<HTMLDivElement>(null);
   const doubleTapRef = useRef<((x: number, y: number) => void) | null>(null);
   const pageGridRef = useRef<HTMLOListElement>(null);
+  useLayoutEffect(() => {
+    const page = focusedPageIndex === null ? null : focusedPageIndex + 1;
+    const previous = focusReturnRef.current;
+    focusReturnRef.current = { scope: memoryKey, page };
+    if (inAppPageGrid && page === null && previous.scope === memoryKey && previous.page !== null) {
+      restoreInAppPageFocus(zoomSurfaceRef.current, previous.page);
+    }
+  }, [inAppPageGrid, focusedPageIndex, memoryKey]);
   const pendingRenderedPages = useRef(new Set<string>());
   const markRenderedPagePending = useCallback((source: string, pending: boolean) => {
     if (pending) pendingRenderedPages.current.add(source);
@@ -197,6 +209,11 @@ export function DocumentAttachment({
     if (readingMode) updateViewerMemory(liveDocumentMemoryKey, { focusedPageNumber: index+1, lastFocusedPageNumber: index+1 });
   }, [memoryKey, readingMode, liveDocumentMemoryKey]);
   useEffect(() => {
+    const surface = zoomSurfaceRef.current;
+    if (!inAppPageGrid || focusedPageIndex !== null || !surface || renderedPages.length === 0) return;
+    return installInAppPageEntry(surface, number => { if (number <= renderedPages.length) focusPage(number - 1); });
+  }, [inAppPageGrid, focusedPageIndex, renderedPages.length, focusPage]);
+  useEffect(() => {
     if (readingMode && readerPageRequest && renderedPages.length) {
       focusPage(Math.min(renderedPages.length,readerPageRequest.page)-1);
       onReaderRequestHandled?.(readerPageRequest.sequence);
@@ -229,6 +246,7 @@ export function DocumentAttachment({
     doubleTapRef,
     active: focusedPageIndex !== null, stayFocused: readingMode,
     inlineOverviewZoom: manageReadingScroll,
+    overviewGesturesDisabled: inAppPageGrid,
     entryReady: renderedPages.length > 0,
     onEnter: (pageNumber, nextZoom) => {
       const index = pageNumber - 1;
@@ -267,9 +285,9 @@ export function DocumentAttachment({
     target.focus({ preventScroll: true });
   }, [focusedPageIndex, isMobile]);
   const linkedPage = deepLinkedDocumentPage(attachment.id, renderedPages.length);
-  useDocumentReadingScroll(manageReadingScroll && isMobile && focusedPageIndex === null && renderedPages.length > 0, zoomSurfaceRef, memoryKey, verticalReading && linkedPage !== null ? linkedPage + 1 : null);
+  useDocumentReadingScroll(!inAppPageGrid && manageReadingScroll && isMobile && focusedPageIndex === null && renderedPages.length > 0, zoomSurfaceRef, memoryKey, verticalReading && linkedPage !== null ? linkedPage + 1 : null);
   const restoreFocusedScroll = useCallback(() => {
-    if (isMobile && focusedPageIndex === null) return;
+    if ((inAppPageGrid || isMobile) && focusedPageIndex === null) return;
     const root = zoomSurfaceRef.current;
     const element = isMobile && focusedPageIndex !== null ? root?.querySelector<HTMLElement>('[data-focused-page-scroll]') : root;
     if (!element) return;
@@ -277,7 +295,7 @@ export function DocumentAttachment({
     const remembered = readViewerMemory(positionMemoryKey);
     element.scrollTop = remembered.scrollTop ?? 0;
     element.scrollLeft = remembered.scrollLeft ?? 0;
-  }, [focusedPageIndex, isMobile, memoryKey]);
+  }, [focusedPageIndex, isMobile, memoryKey, inAppPageGrid]);
   useLayoutEffect(restoreFocusedScroll, [restoreFocusedScroll]);
   useEffect(() => {
     if (renderedPages.length === 0) {
@@ -288,7 +306,7 @@ export function DocumentAttachment({
   }, [focusedPageIndex, onFocusModeChange, renderedPages.length, readingMode]);
   const columnCount = Math.min(isMobile ? normalizeMobilePagesPerRow(columns, 1) : normalizePagesPerRow(columns, 1),
     renderedPages.length || (isMobile ? MOBILE_MAX_PAGES_PER_ROW : MAX_PAGES_PER_ROW));
-  const packDesktopPages = !isMobile && manageReadingScroll && focusedPageIndex === null
+  const packDesktopPages = !inAppPageGrid && !isMobile && manageReadingScroll && focusedPageIndex === null
     && renderedPages.length > 0 && !hasFailed && columnCount > 1;
   useDesktopPagePacking(pageGridRef, packDesktopPages, columnCount);
   if (hasFailed && openPdfRanges) {
@@ -306,14 +324,14 @@ export function DocumentAttachment({
     : renderedPages[focusedPageIndex]
       ? [{ page: renderedPages[focusedPageIndex], index: focusedPageIndex }]
       : [];
-  const renderedPageGrid = <ol ref={pageGridRef} aria-label={`${attachment.displayName} pages`} data-ordered-page-wrapper={orderedPageWrapper}
+  const renderedPageGrid = <ol ref={pageGridRef} data-in-app-page-list={inAppPageGrid && focusedPageIndex === null ? '' : undefined} aria-label={`${attachment.displayName} pages`} data-ordered-page-wrapper={orderedPageWrapper}
           data-desktop-page-packing={packDesktopPages ? '' : undefined} className={`${focusedPageIndex === null ? 'max-w-[2048px] items-start' : 'h-full max-w-full items-center'} mx-auto grid w-full gap-[2px]`} style={{ gridTemplateColumns: `repeat(${focusedPageIndex === null ? columnCount : 1}, minmax(0, 1fr))`, ...(overviewZoom ? { width: `${zoom * 100}%`, maxWidth: 'none' } : {}) }}>
           {displayedPages.map(({ page, index }) => <li key={isMobile && focusedPageIndex !== null ? 'focused' : page.storagePath}
-            data-desktop-page-cell={!isMobile && (packDesktopPages || orderedPageWrapper !== undefined) ? '' : undefined} data-project-page-number={index + 1} data-project-continuity-page={isMobile ? page.withinDocumentIndex : undefined} data-reach-attachment={attachment.id} data-project-page-ready={isMobile && focusedPageIndex !== null ? paintedReaderPage === `${attachment.id}:${page.sourceUrl}:${index+1}` : undefined} data-project-page-total={renderedPages.length} role={focusedPageIndex === index ? undefined : 'button'} tabIndex={focusedPageIndex === index ? undefined : 0} aria-pressed={focusedPageIndex === index ? undefined : false} aria-label={`${attachment.displayName}, page ${page.withinDocumentIndex}. ${focusedPageIndex === index ? readingMode ? 'Reading mode. Swipe left or right to turn the page. Pinch to zoom' : 'Single-page view. Scroll to return to all pages. Pinch or Control plus wheel to zoom' : isMobile ? 'Pinch to zoom in place. Double-tap to open single-page view' : 'Pinch or Control plus wheel to zoom into single-page view. Double-click or double-tap also opens it'}`} onDoubleClick={focusedPageIndex === index ? undefined : (event) => {
+            data-in-app-page-cell={inAppPageGrid && focusedPageIndex === null ? '' : undefined} data-desktop-page-cell={!isMobile && !inAppPageGrid && (packDesktopPages || orderedPageWrapper !== undefined) ? '' : undefined} data-project-page-number={index + 1} data-project-continuity-page={isMobile ? page.withinDocumentIndex : undefined} data-reach-attachment={attachment.id} data-project-page-ready={isMobile && focusedPageIndex !== null ? paintedReaderPage === `${attachment.id}:${page.sourceUrl}:${index+1}` : undefined} data-project-page-total={renderedPages.length} role={focusedPageIndex === index ? undefined : 'button'} tabIndex={focusedPageIndex === index ? undefined : 0} aria-pressed={focusedPageIndex === index ? undefined : false} aria-label={`${attachment.displayName}, page ${page.withinDocumentIndex}. ${focusedPageIndex === index ? readingMode ? 'Reading mode. Swipe left or right to turn the page. Pinch to zoom' : 'Single-page view. Scroll to return to all pages. Pinch or Control plus wheel to zoom' : inAppPageGrid ? 'Open single-page view' : isMobile ? 'Pinch to zoom in place. Double-tap to open single-page view' : 'Pinch or Control plus wheel to zoom into single-page view. Double-click or double-tap also opens it'}`} onDoubleClick={inAppPageGrid || focusedPageIndex === index ? undefined : (event) => {
             event.preventDefault();
             if (performance.now() - lastTouchToggleAtRef.current < 500) return;
             focusPage(index);
-          }} onPointerUp={focusedPageIndex === index ? undefined : (event) => {
+          }} onPointerUp={inAppPageGrid || focusedPageIndex === index ? undefined : (event) => {
             if (event.pointerType !== 'touch') return;
             const now = performance.now();
             const previous = lastTouchRef.current;
@@ -326,6 +344,7 @@ export function DocumentAttachment({
               focusPage(index);
             }
           }} onKeyDown={focusedPageIndex === index ? undefined : (event) => {
+            if (inAppPageGrid && event.target !== event.currentTarget) return;
             if (event.key === 'Enter' || event.key === ' ') {
               event.preventDefault();
               focusPage(index);
@@ -333,7 +352,7 @@ export function DocumentAttachment({
           }} data-focused-page-scroll={focusedPageIndex === index ? '' : undefined} onScroll={isMobile && focusedPageIndex === index ? (event) => {
             if (pendingRenderedPages.current.has(page.sourceUrl)) return;
             updateViewerMemory(`${memoryKey}:page:${index}`, { scrollTop: event.currentTarget.scrollTop, scrollLeft: event.currentTarget.scrollLeft });
-          } : undefined} className={`${focusedPageIndex === index ? 'h-full min-h-0 items-start justify-start overflow-auto overscroll-contain' : 'touch-manipulation justify-center'} group/media relative flex w-full focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--focus-ring)]`}>
+          } : undefined} style={inAppPageGrid && focusedPageIndex === null ? { aspectRatio: page.width > 0 && page.height > 0 ? `${page.width} / ${page.height}` : '8.5 / 11' } : undefined} className={`${focusedPageIndex === index ? 'h-full min-h-0 items-start justify-start overflow-auto overscroll-contain' : 'touch-manipulation justify-center'} group/media relative flex w-full focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--focus-ring)]`}>
             {isMobile && focusedPageIndex === null && columnCount > 1 ? <DocumentGridPreview source={page.sourceUrl} width={page.width} height={page.height} label={`${attachment.displayName}, page ${page.withinDocumentIndex}`} pageNumber={index + 1} presentedPages={presentedRenderedPages} onReady={()=>markRumPdf(viewTokenRef.current)}/> : <RecoverableDocumentImage
               data-media-page-surface=""
               source={page.sourceUrl}
@@ -355,7 +374,7 @@ export function DocumentAttachment({
               className={`${focusedPageIndex === index ? 'premium-focused-media m-auto max-h-none max-w-none' : verticalReading ? 'h-auto w-full' : 'h-auto max-h-full max-w-full'} bg-white object-contain`}
               style={focusedPageIndex === index ? { width: `${zoom * 100}%`, height: readingMode || (verticalReading && !isMobile) ? 'auto' : `${zoom * 100}%`, flexShrink: readingMode || (verticalReading && !isMobile) ? 0 : undefined } : undefined}
             />}
-            {showMediaInteractions && !isMobile && <MediaInteractionBar placement={focusedPageIndex === index ? 'focused' : 'page'} pageCount={renderedPages.length} isOwner={isOwner} target={{
+            {showMediaInteractions && !isMobile && (!inAppPageGrid || focusedPageIndex !== null) && <MediaInteractionBar placement={focusedPageIndex === index ? 'focused' : 'page'} pageCount={renderedPages.length} isOwner={isOwner} target={{
               projectId,
               attachmentId: attachment.id,
               pageIndex: index,
@@ -377,7 +396,7 @@ export function DocumentAttachment({
     </div>;
   }
   return <div ref={attachmentRef} data-document-attachment="" data-document-reading-mode={readingMode || undefined} className="flex h-full w-full flex-col">
-      {renderedPages.length > 0 ? <div key={focusedPageIndex === null ? 'document-grid' : isMobile ? 'document-focused' : `document-page-${focusedPageIndex}`} ref={zoomSurfaceRef} data-ordered-page-wrapper={orderedPageWrapper} tabIndex={focusedPageIndex === null ? undefined : 0} onScroll={(event) => {
+      {renderedPages.length > 0 ? <div key={focusedPageIndex === null ? 'document-grid' : isMobile ? 'document-focused' : `document-page-${focusedPageIndex}`} ref={zoomSurfaceRef} data-in-app-page-overview={inAppPageGrid && focusedPageIndex === null ? '' : undefined} data-ordered-page-wrapper={orderedPageWrapper} tabIndex={focusedPageIndex === null ? undefined : 0} onScroll={inAppPageGrid && focusedPageIndex === null ? undefined : (event) => {
         if (isMobile && focusedPageIndex === null) {
           updateViewerMemory(memoryKey, { scrollLeft: event.currentTarget.scrollLeft });
           return;
@@ -413,7 +432,7 @@ export function DocumentAttachment({
           pageIndex: focusedPageIndex,
           label: attachment.displayName
         }} /> : null}
-      </div> : <PdfImageDocument verticalReading={verticalReading} manageReadingScroll={manageReadingScroll} readingMode={readingMode} readerPageRequest={readerPageRequest} onReaderRequestHandled={onReaderRequestHandled} projectId={projectId} attachmentId={attachment.id} source={attachment.sourceUrl} openPdfRanges={openPdfRanges} label={attachment.displayName} columns={columns} onError={handlePdfFailure} onPageCount={onPageCountResolved} onPreviewDocument={onPreviewDocument} onFocusModeChange={onFocusModeChange} memoryKey={liveDocumentMemoryKey} controlsVisible={controlsVisible} showMediaInteractions={showMediaInteractions} isOwner={isOwner} pageViewToggleRequest={pageViewToggleRequest} />}
+      </div> : <PdfImageDocument inAppPageGrid={inAppPageGrid} verticalReading={verticalReading} manageReadingScroll={manageReadingScroll} readingMode={readingMode} readerPageRequest={readerPageRequest} onReaderRequestHandled={onReaderRequestHandled} projectId={projectId} attachmentId={attachment.id} source={attachment.sourceUrl} openPdfRanges={openPdfRanges} label={attachment.displayName} columns={columns} onError={handlePdfFailure} onPageCount={onPageCountResolved} onPreviewDocument={onPreviewDocument} onFocusModeChange={onFocusModeChange} memoryKey={liveDocumentMemoryKey} controlsVisible={controlsVisible} showMediaInteractions={showMediaInteractions} isOwner={isOwner} pageViewToggleRequest={pageViewToggleRequest} />}
       {/* The original PDF is already usable here, so a queued/processing job
           does not need a persistent footer. A genuine preview failure remains
           visible because it is actionable and may offer a retry. */}

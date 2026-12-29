@@ -40,6 +40,8 @@ import { DesktopProjectPageBar, type DesktopWorkspaceControls } from './DesktopP
 import { jumpToProjectPage, projectPageSelector } from './projectPageScroll';
 import { useDocumentReadingScroll } from './useDocumentReadingScroll';
 import { useDesktopPagePacking } from './useDesktopPagePacking';
+import { useInAppPageGrid } from './useInAppPageGrid';
+import './in-app-project-stage.css';
 
 import type { ProjectManagement } from '../../features/projects/useProjectManagement';
 import type { PdfDocument } from './PdfPage';
@@ -142,7 +144,7 @@ export function ProjectMediaViewer({
    * Three across is the default for a piece that genuinely has pages. Standalone
    * desktop previews open at full width until a density is explicitly chosen.
   */
-  const normalizedPagesPerRow = normalizePagesPerRow(pagesPerRow);
+  const authoredPagesPerRow = normalizePagesPerRow(pagesPerRow);
   const presentationQuery = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search);
   const directPage = presentationQuery?.get('view') === 'page' && Number.isSafeInteger(Number(presentationQuery.get('page')))
     && Number(presentationQuery.get('page')) >= 1 && allAttachments.some(file => file.id === presentationQuery.get('media'));
@@ -357,10 +359,10 @@ export function ProjectMediaViewer({
   const densityMemoryKey = `${viewerMemoryKey}:density:${active?.kind === 'image' ? 'images' : active?.id ?? ''}`;
   const [mobileDensity, setMobileDensity] = useState<{ scope: string; value: number } | null>(null);
   const mobileDensityAnchorRef = useRef<ReturnType<typeof captureMobilePageDensityAnchor>>(null);
-  const mobilePagesPerRow = mobileDensity?.scope === previewScope ? mobileDensity.value : normalizeMobilePagesPerRow(readViewerMemory(densityMemoryKey, MOBILE_MAX_PAGES_PER_ROW).pagesPerRow ?? 1);
+  const legacyMobilePagesPerRow = mobileDensity?.scope === previewScope ? mobileDensity.value : normalizeMobilePagesPerRow(readViewerMemory(densityMemoryKey, MOBILE_MAX_PAGES_PER_ROW).pagesPerRow ?? 1);
   // Urgent measurement renders must retain a preview that is still queued in a transition.
-  const mobileDensityValueRef = useRef({ scope: previewScope, value: mobilePagesPerRow });
-  if (mobileDensityValueRef.current.scope !== previewScope) mobileDensityValueRef.current = { scope: previewScope, value: mobilePagesPerRow };
+  const mobileDensityValueRef = useRef({ scope: previewScope, value: legacyMobilePagesPerRow });
+  if (mobileDensityValueRef.current.scope !== previewScope) mobileDensityValueRef.current = { scope: previewScope, value: legacyMobilePagesPerRow };
   const previewMobileDensity = (value: number) => {
     const next = normalizeMobilePagesPerRow(value);
     if (next === mobileDensityValueRef.current.value) return;
@@ -439,10 +441,10 @@ export function ProjectMediaViewer({
   const documentPageCount = active?.kind === 'document'
     ? Math.max(active.metadata?.renderedPages?.length ?? 0, active.metadata?.pageCount ?? 0)
     : 0;
+  const resolvedDocumentCount = Math.max(documentPageCount, active ? resolvedDocumentPageCounts?.[active.id] ?? 0 : 0);
   const hasPageLayout = !customPresentation && (orderedReading || (active?.kind === 'image'
     ? imagePages.length > 1
-    : active?.kind === 'document' && documentPageCount !== 1));
-  const resolvedDocumentCount = Math.max(documentPageCount, active ? resolvedDocumentPageCounts?.[active.id] ?? 0 : 0);
+    : active?.kind === 'document' && (readOnlyShare ? documentPageCount : resolvedDocumentCount) !== 1));
   const singleDocument = active?.kind === 'document' && (resolvedDocumentCount === 1 || (
     resolvedDocumentCount === 0 && pageCount === 1 && attachments.filter(item => item.kind === 'document').length === 1));
   const previewColumns = normalizePagesPerRow(desktopMediaColumns ?? 1, 1);
@@ -450,12 +452,21 @@ export function ProjectMediaViewer({
     ? `clamp(min(240px, 100%), ${100 / previewColumns}%, 100%)` : undefined;
   const densitySurfaceRef = useRef<HTMLDivElement>(null);
   const pageSurfaceRef = densitySurfaceRef;
+  const inAppPageGrid = !readOnlyShare && !customPresentation && !explicitPageLink
+    && (orderedReading || active?.kind === 'image' || active?.kind === 'document');
+  const inAppGridOverview = inAppPageGrid && !isImmersive;
+  const pageGrid = useInAppPageGrid({ surfaceRef: pageSurfaceRef, projectId,
+    enabled: inAppPageGrid && hasPageLayout, focused: isImmersive,
+    active: screenActive && !mobileNavigation?.isIndexOpen, screenActive });
+  const normalizedPagesPerRow = inAppPageGrid && hasPageLayout ? pageGrid.columns : authoredPagesPerRow;
+  const mobilePagesPerRow = inAppPageGrid && hasPageLayout ? pageGrid.columns : legacyMobilePagesPerRow;
+  const gridInstructionsId = useId();
   const linkedReadingPart = orderedReading ? attachments.find(attachment => attachment.id === deepLinkedAttachmentId) : undefined;
   const linkedReadingPage = linkedReadingPart?.kind === 'image' ? 1
     : Number.isSafeInteger(singlePageNumber) && singlePageNumber >= 1 ? singlePageNumber : 1;
   const webOrderedReading = orderedReading && !isMobileViewer;
-  const webOrderedPageGrid = webOrderedReading && normalizedPagesPerRow > 1 && !isImmersive;
-  const mobileOrderedPageGrid = isMobileViewer && orderedReading && !isImmersive;
+  const webOrderedPageGrid = !inAppPageGrid && webOrderedReading && normalizedPagesPerRow > 1 && !isImmersive;
+  const mobileOrderedPageGrid = !inAppPageGrid && isMobileViewer && orderedReading && !isImmersive;
   useDesktopPagePacking(pageSurfaceRef, webOrderedPageGrid || mobileOrderedPageGrid,
     mobileOrderedPageGrid ? mobilePagesPerRow : normalizedPagesPerRow,
     mobileOrderedPageGrid ? 0 : 2, mobileOrderedPageGrid ? projectPageSelector : undefined);
@@ -463,9 +474,13 @@ export function ProjectMediaViewer({
     restoreMobilePageDensityAnchor(mobileDensityAnchorRef.current);
     mobileDensityAnchorRef.current = null;
   }, [mobilePagesPerRow, previewScope]);
-  useDocumentReadingScroll(orderedReading && !isImmersive, pageSurfaceRef,
+  useDocumentReadingScroll(!inAppPageGrid && orderedReading && !isImmersive, pageSurfaceRef,
     `${viewerMemoryKey}:ordered-pages${webOrderedReading ? ':web' : ''}`,
     linkedReadingPart ? linkedReadingPage : null, linkedReadingPart?.id, webOrderedReading);
+  const linkedGridPage = linkedReadingPart ? linkedReadingPage : deepLinkedAttachmentId === active?.id && singlePageNumber >= 1 && Number.isSafeInteger(singlePageNumber)
+    ? active?.kind === 'image' ? imagePages.findIndex(page => page.id === deepLinkedAttachmentId) + 1 : singlePageNumber : null;
+  const gridReadingScope = orderedReading ? 'ordered' : active?.kind === 'image' ? 'images' : active?.id ?? 'empty';
+  useDocumentReadingScroll(inAppGridOverview, pageSurfaceRef, `${viewerMemoryKey}:grid:${gridReadingScope}`, linkedGridPage, linkedReadingPart?.id, !isMobileViewer);
   const [openedReader, setOpenedReader] = useState<string | null>(null);
   const opening = isMobileViewer && screenActive && !mobileNavigation?.isIndexOpen && Boolean(active) && openedReader !== viewerMemoryKey;
   useLayoutEffect(() => { setOpenedReader(null); }, [viewerMemoryKey]);
@@ -546,7 +561,7 @@ export function ProjectMediaViewer({
    */
   useEffect(() => {
     const surface = densitySurfaceRef.current;
-    if (!surface || !hasPageLayout || !onPagesPerRowChange || isImmersive || isVerticalReading) {
+    if (inAppPageGrid || !surface || !hasPageLayout || !onPagesPerRowChange || isImmersive || isVerticalReading) {
       return undefined;
     }
     const handleDensityWheel = (event: WheelEvent) => {
@@ -632,7 +647,7 @@ export function ProjectMediaViewer({
       surface.removeEventListener('touchend', handleTouchEnd);
       surface.removeEventListener('touchcancel', handleTouchCancel);
     };
-  }, [hasPageLayout, normalizedPagesPerRow, onPagesPerRowChange, isImmersive, isMobileViewer, isVerticalReading]);
+  }, [hasPageLayout, normalizedPagesPerRow, onPagesPerRowChange, isImmersive, isMobileViewer, isVerticalReading, inAppPageGrid]);
   const emptyMedia = <div data-premium-project-viewer="" data-document-reading-view={isDocumentReading || undefined} data-mobile-page-reader={isMobileViewer && (active?.kind === 'document' || active?.kind === 'image') ? '' : undefined} data-project-continuity-surface="" data-project-continuity-id={projectId} style={projectContinuityStyle(projectId)} className="flex h-full min-h-0 w-full items-center justify-center p-6">
         <div className="premium-project-empty flex max-w-sm flex-col items-center text-center">
           <span className="mb-4 flex h-12 w-12 items-center justify-center rounded-[14px] bg-[var(--surface-sunken)] text-[var(--text-secondary)]">
@@ -676,7 +691,7 @@ export function ProjectMediaViewer({
       isRetrying: processing.retrying.includes(attachment.id),
       onRetry: () => void processing.retry(attachment.id),
     },
-    controlsVisible: areControlsVisible, showMediaInteractions: showEngagement, isOwner: ownerReader,
+    inAppPageGrid, controlsVisible: areControlsVisible, showMediaInteractions: showEngagement, isOwner: ownerReader,
     memoryScope: viewerMemoryScope, usePdfRanges: isMobileViewer && readOnlyShare, mobileProjectReader: isMobileViewer,
   });
   const activeMedia = active ? <AttachmentRenderer {...rendererProps(active)} videoActive={screenActive} verticalReading={isVerticalReading}
@@ -685,7 +700,7 @@ export function ProjectMediaViewer({
     pageViewToggleRequest={pageViewToggleRequest} /> : emptyMedia;
   const desktopPreview = !isMobileViewer && active
     ? <div data-desktop-media-preview="" className="mx-auto h-full min-w-0"
-        style={{ width: (!hasPageLayout || singleDocument) && !isSavedSinglePage ? standaloneWidth : undefined }}>{activeMedia}</div>
+        style={{ width: !inAppPageGrid && (!hasPageLayout || singleDocument) && !isSavedSinglePage ? standaloneWidth : undefined }}>{activeMedia}</div>
     : activeMedia;
   const readingPartPreviews = isMobileViewer && orderedReading ? Object.fromEntries(attachments.map(attachment => [attachment.id, {
     sources: attachment.kind === 'image' ? [attachment.sourceUrl] : (attachment.metadata?.renderedPages ?? []).filter(page => Boolean(page.sourceUrl)).map(page => page.sourceUrl),
@@ -698,7 +713,7 @@ export function ProjectMediaViewer({
       previewWidth={!webOrderedPageGrid && Math.max(count, resolvedDocumentPageCounts?.[attachment.id] ?? 0) === 1 ? standaloneWidth : undefined}
       hidden={focusedReadingPart !== null && focusedReadingPart !== attachment.id} focused={focusedReadingPart === attachment.id}
       onFocus={handleReadingPartFocus} onPreview={isMobileViewer ? handleReadingPreview : undefined} renderer={{
-        ...rendererProps(attachment), imageColumns: isImage || webOrderedPageGrid || mobileOrderedPageGrid ? 1 : isMobileViewer ? mobilePagesPerRow : normalizedPagesPerRow,
+        ...rendererProps(attachment), imageColumns: isImage || inAppPageGrid || webOrderedPageGrid || mobileOrderedPageGrid ? 1 : isMobileViewer ? mobilePagesPerRow : normalizedPagesPerRow,
         verticalReading: true, manageReadingScroll: false,
         memoryScope: isImage ? `${viewerMemoryScope}:part:${attachment.id}` : viewerMemoryScope,
       }} />;
@@ -719,7 +734,7 @@ export function ProjectMediaViewer({
     if (isImmersive && !isMobileViewer) setAreControlsVisible(false);
   }} className="flex h-full min-h-0 w-full flex-row">
       {opening && <ProjectOpeningLoader />}
-      {!customPresentation && isMobileViewer && !mobileNavigation?.isIndexOpen && <MobileProjectPageCounter density={isVerticalReading && hasPageLayout ? { value: mobilePagesPerRow, saving: false, onPreview: previewMobileDensity, onChange: changeMobileDensity } : undefined} readingMode={isDocumentReading && !isImmersive} showProgress={isReadingHeader && !isImmersive} onSelectPage={isDocumentReading ? page => { jumpToProjectPage(pageSurfaceRef.current, page); } : undefined} onPositionChange={setContextPosition} showControl={!isImmersive} key={previewScope} surfaceRef={pageSurfaceRef} scope={previewScope} previewSources={pagePreviewSources} pdfDocument={previewPdf?.scope === previewScope ? previewPdf.document : null} readingPartPreviews={readingPartPreviews} />}
+      {!customPresentation && isMobileViewer && !mobileNavigation?.isIndexOpen && <MobileProjectPageCounter density={readOnlyShare && isVerticalReading && hasPageLayout ? { value: mobilePagesPerRow, saving: false, onPreview: previewMobileDensity, onChange: changeMobileDensity } : undefined} readingMode={isDocumentReading && !isImmersive} showProgress={isReadingHeader && !isImmersive} onSelectPage={isDocumentReading ? page => { jumpToProjectPage(pageSurfaceRef.current, page); } : undefined} onPositionChange={setContextPosition} showControl={!isImmersive} key={previewScope} surfaceRef={pageSurfaceRef} scope={previewScope} previewSources={pagePreviewSources} pdfDocument={previewPdf?.scope === previewScope ? previewPdf.document : null} readingPartPreviews={readingPartPreviews} />}
 
       {showEngagement && isMobileViewer && !isImmersive && (orderedReading || active?.kind === 'document') && pageTarget && <MediaInteractionBar key={`${pageTarget.attachmentId}:${currentPage}`} target={pageTarget} contextOnly isOwner={ownerReader} pageCount={currentPosition?.attachmentTotal ?? contextPosition?.total ?? pageCount ?? undefined} />}
       <div data-project-work-column="" style={{ display: singlePanel === 'response' ? 'none' : undefined }} className="relative flex min-h-0 min-w-0 flex-1 flex-col">
@@ -728,13 +743,19 @@ export function ProjectMediaViewer({
           detailsControl={workspaceControls && !isRailOpen ? desktopDetailsToggle : undefined}
           counter={!customPresentation && (active?.kind === 'image' || active?.kind === 'document')
             ? <DesktopProjectPageCounter key={previewScope} surfaceRef={pageSurfaceRef} scope={previewScope} fallbackTotal={pageCount} /> : undefined}
-          density={!customPresentation && onPagesPerRowChange ? { value: normalizedPagesPerRow,
+          density={readOnlyShare && !customPresentation && onPagesPerRowChange ? { value: normalizedPagesPerRow,
             onChange: onPagesPerRowChange, onCommit: onPagesPerRowCommit, saving: savingPageLayout } : undefined} />}
-        <div ref={densitySurfaceRef} {...backSwipe} data-project-stage="" data-unified-work-surface={customPresentation ? '' : undefined} data-web-ordered-reading={webOrderedReading ? '' : undefined}
+        <div ref={densitySurfaceRef} {...backSwipe} data-project-stage="" data-in-app-page-grid={inAppGridOverview ? '' : undefined}
+          data-in-app-combined-grid={inAppGridOverview && orderedReading ? '' : undefined}
+          tabIndex={inAppGridOverview ? 0 : undefined} role={inAppGridOverview ? 'region' : undefined}
+          aria-label={inAppGridOverview ? `${projectTitle} pages` : undefined}
+          aria-describedby={inAppGridOverview ? gridInstructionsId : undefined} data-unified-work-surface={customPresentation ? '' : undefined} data-web-ordered-reading={webOrderedReading ? '' : undefined}
           data-mobile-ordered-page-grid={mobileOrderedPageGrid ? '' : undefined} data-web-ordered-page-grid={webOrderedPageGrid ? '' : undefined} data-desktop-page-packing={webOrderedPageGrid ? '' : undefined}
-          data-page-density-surface="" data-desktop-page-density={!isMobileViewer && hasPageLayout && onPagesPerRowChange ? normalizedPagesPerRow : undefined}
+          data-page-density-surface="" data-desktop-page-density={!inAppPageGrid && !isMobileViewer && hasPageLayout && onPagesPerRowChange ? normalizedPagesPerRow : undefined}
           data-project-continuity-surface="" data-project-continuity-id={projectId}
-          style={webOrderedPageGrid || mobileOrderedPageGrid ? { ...projectContinuityStyle(projectId), '--ordered-page-columns': mobileOrderedPageGrid ? mobilePagesPerRow : normalizedPagesPerRow } as React.CSSProperties : projectContinuityStyle(projectId)} className="min-h-0 flex-1">
+          style={{ ...projectContinuityStyle(projectId), ...(webOrderedPageGrid || mobileOrderedPageGrid ? { '--ordered-page-columns': mobileOrderedPageGrid ? mobilePagesPerRow : normalizedPagesPerRow } : {}), ...(inAppGridOverview ? { '--in-app-page-columns': hasPageLayout ? pageGrid.columns : 1 } : {}) } as React.CSSProperties} className="min-h-0 flex-1">
+          {inAppGridOverview && <span id={gridInstructionsId} className="sr-only">Use plus or minus to change pages per row. Control or Command with the mouse wheel, or pinch, changes the grid. Tab to a page and press Enter to open it.</span>}
+          {inAppGridOverview && hasPageLayout && <span className="sr-only" aria-live="polite" aria-atomic="true">{pageGrid.columns} {pageGrid.columns === 1 ? 'page' : 'pages'} per row</span>}
           {customPresentation && projectPresentation ? <UnifiedProjectContent key={projectId} projectId={projectId} attachments={allAttachments}
             plan={projectPresentation} title={projectTitle} description={projectSummary} active={screenActive && !mobileNavigation?.isIndexOpen}
             isOwner={ownerReader} onClose={onClose} onDocumentPageCountResolved={onDocumentPageCountResolved} />

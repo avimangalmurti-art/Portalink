@@ -52,13 +52,15 @@ test('app boundary contains browser zoom before popup handlers without swallowin
   assert.equal(listeners.size, 0);
 });
 
-function densityHarness({ readOnly = false, mobile = false, controlled = true, attachments: customAttachments } = {}) {
+function densityHarness({ readOnly = false, mobile = false, controlled = true, publicView = true, attachments: customAttachments } = {}) {
   let cursor = 0, effectCursor = 0, pages = 3, projectId = 'project';
-  const motions = [];
-  const slots = [], effects = [], pending = [], listeners = new Map(), timers = new Map(), commits = [];
+  const motions = [], gridCalls = [];
+  const slots = [], effects = [], pending = [], listeners = new Map(), timers = new Map(), commits = [], frames = new Map(), windowEvents = new Map();
   let timerId = 0, time = 1000;
   const surface = {
     dataset: {},
+    querySelectorAll: () => [], querySelector: () => null,
+    getBoundingClientRect: () => ({ top: 0, bottom: 800, left: 0, right: 1280, width: 1280, height: 800 }),
     addEventListener: (type, callback) => listeners.set(type, callback),
     removeEventListener: (type, callback) => { if (listeners.get(type) === callback) listeners.delete(type); },
   };
@@ -84,6 +86,8 @@ function densityHarness({ readOnly = false, mobile = false, controlled = true, a
     if (name === 'react') return react;
     if (name.endsWith('/contextActions')) return actionMap;
     if (name.endsWith('/useProjectReach')) return { useProjectReach() {} };
+    if (name.endsWith('/useInAppPageGrid')) return { useInAppPageGrid: options => { gridCalls.push(options); return { columns: 3, width: 1280, requestedColumns: null }; } };
+    if (name.endsWith('/MobileBackNavigation')) return { useMobileScreenActive: () => true };
     if (name === 'react-router-dom') return { useNavigate: () => () => {} };
     if (name.endsWith('/AuthContext')) return { useAuth: () => ({ isInitializing: false, viewerProfileId: null }) };
     if (name.endsWith('/contentPinchMotion')) return { touchMidpoint: touches => ({ x: touches[1].clientX / 2, y: 0 }), beginContentPinch: () => { const m = { updates: [], settled: [], cancelled: false, update(...args) { this.updates.push(args); }, settle(value) { this.settled.push(value); }, cancel() { this.cancelled = true; } }; motions.push(m); return m; } };
@@ -96,8 +100,10 @@ function densityHarness({ readOnly = false, mobile = false, controlled = true, a
     if (name.endsWith('/MobilePageContext')) return { MobilePageContext: React.createContext(null) };
     if (name.endsWith('/useProjectComments')) return { useProjectComments: () => ({}) };
     return new Proxy({}, { get: () => () => null });
-  }, { URL, URLSearchParams, performance: { now: () => time }, WheelEvent: { DOM_DELTA_LINE: 1, DOM_DELTA_PAGE: 2 },
-    window: { location: { search: '', hash: '', pathname: '/p/creator/c/category/project', origin: 'https://portalink.test' }, setTimeout(fn) { timers.set(++timerId, fn); return timerId; }, clearTimeout(id) { timers.delete(id); } },
+  }, { URL, URLSearchParams, MutationObserver: class { observe() {} disconnect() {} },
+    requestAnimationFrame: callback => { frames.set(++timerId, callback); return timerId; }, cancelAnimationFrame: id => frames.delete(id),
+    performance: { now: () => time }, WheelEvent: { DOM_DELTA_LINE: 1, DOM_DELTA_PAGE: 2 },
+    window: { addEventListener: (name, callback) => windowEvents.set(name, callback), removeEventListener: (name, callback) => { if(windowEvents.get(name) === callback)windowEvents.delete(name); }, location: { search: '', hash: '', pathname: '/p/creator/c/category/project', origin: 'https://portalink.test' }, setTimeout(fn) { timers.set(++timerId, fn); return timerId; }, clearTimeout(id) { timers.delete(id); } },
   });
   const attachments = customAttachments ?? ['one', 'two'].map(id => ({ id, kind: 'image', displayName: id, typeLabel: 'Image' }));
   const setPages = next => { pages = next; };
@@ -115,7 +121,7 @@ function densityHarness({ readOnly = false, mobile = false, controlled = true, a
   function render() {
     cursor = effectCursor = 0;
     attach(ProjectMediaViewer({ projectId, projectTitle: 'Work', attachments, pageCount: null,
-      mobileNavigation: mobile ? { index: null, isIndexOpen: false } : undefined, responseRailWidth: { width: 52 }, singlePanel: null, pagesPerRow: pages, onPagesPerRowChange: controlled ? setPages : undefined,
+      readOnlyShare: publicView, mobileNavigation: mobile ? { index: null, isIndexOpen: false } : undefined, responseRailWidth: { width: 52 }, singlePanel: null, pagesPerRow: pages, onPagesPerRowChange: controlled ? setPages : undefined,
       onPagesPerRowCommit: readOnly ? undefined : commit,
       processing: { resolveState: () => 'ready', resolveMessage: () => '', canRetry: () => false, retrying: [] },
       isRailOpen: false, onRailOpenChange() {}, onClose() {},
@@ -124,7 +130,7 @@ function densityHarness({ readOnly = false, mobile = false, controlled = true, a
   }
   render();
   const touches = distance => [{ clientX: 0, clientY: 0 }, { clientX: distance, clientY: 0 }];
-  return { motions, commits, timers, listeners, render, surface, get pages() { return pages; },
+  return { motions, gridCalls, commits, timers, listeners, render, surface, get pages() { return pages; },
     advance(milliseconds) { time += milliseconds; },
     start(distance) { listeners.get('touchstart')({ touches: touches(distance) }); },
     move(distance) {
@@ -167,7 +173,7 @@ function overviewEntry(parent) {
   };
 }
 
-test('actual WEB page entry hands trackpad input to density for three to two to one before focusing the pointer page', () => {
+test('public reader: actual WEB page entry hands trackpad input to density for three to two to one before focusing the pointer page', () => {
   for (const readOnly of [false, true]) {
     for (const modifier of [{ ctrlKey: true }, { ctrlKey: false, metaKey: true }]) {
       const h = densityHarness({ readOnly }), entry = overviewEntry(h);
@@ -194,7 +200,7 @@ test('actual WEB page entry hands trackpad input to density for three to two to 
   }
 });
 
-test('WEB density keeps native scrolling and reverse pinch while exposing the parent density for mixed page renderers', () => {
+test('public reader: WEB density keeps native scrolling and reverse pinch while exposing the parent density for mixed page renderers', () => {
   for (const [deltaMode, deltaY] of [[0, -40], [1, -2], [2, -1]]) {
     const h = densityHarness({ attachments: [
       { id: 'pdf', kind: 'document', displayName: 'PDF', metadata: { pageCount: 3 } },
@@ -226,7 +232,7 @@ test('MOBILE, uncontrolled and standalone surfaces never expose the WEB density 
   }
 });
 
-test('project page pinch changes only content density across rerenders and commits its final bounded value', () => {
+test('public reader: project page pinch changes only content density across rerenders and commits its final bounded value', () => {
   const h = densityHarness();
   h.start(100);
   assert.equal(h.move(125).prevented, true);
@@ -241,7 +247,7 @@ test('project page pinch changes only content density across rerenders and commi
   h.cleanup(); assert.equal(h.listeners.size, 0);
 });
 
-test('project gestures preserve native scrolling, read-only permissions and cancel on project navigation', () => {
+test('public reader: project gestures preserve native scrolling, read-only permissions and cancel on project navigation', () => {
   const h = densityHarness({ readOnly: true });
   h.listeners.get('wheel')({ deltaY: 100, preventDefault() { assert.fail('Native scroll'); } });
   h.listeners.get('touchstart')({ touches: [{ clientX: 0, clientY: 0 }] });
@@ -278,4 +284,25 @@ test('MOBILE project changes never reattach density gestures or schedule uninten
     h.cleanup();
     assert.equal(h.listeners.size, 0);
   }
+});
+
+test('in-app page grids delegate overview input to their temporary hook and exclude the old authoring gesture handler', () => {
+  for (const mobile of [false, true]) for (const readOnly of [false, true]) {
+    const h = densityHarness({ mobile, readOnly, publicView: false });
+    assert.equal(h.gridCalls.at(-1).enabled, true);
+    assert.equal(h.gridCalls.at(-1).active, true);
+    assert.equal(h.gridCalls.at(-1).projectId, 'project');
+    assert.equal(h.surface.dataset.desktopPageDensity, undefined, 'The old density-to-focus marker is absent');
+    for (const event of ['wheel', 'touchstart', 'touchmove', 'touchend', 'touchcancel']) {
+      assert.equal(h.listeners.has(event), false, 'Only the separately exercised new grid hook owns '+event);
+    }
+    h.render(); h.changeProject(); h.render();
+    assert.equal(h.gridCalls.at(-1).projectId, 'another');
+    assert.deepEqual(h.commits, []); assert.equal(h.timers.size, 0);
+    h.cleanup();
+  }
+  const publicReader = densityHarness({ publicView: true });
+  assert.equal(publicReader.gridCalls.at(-1).enabled, false, 'Public layout still owns its existing gestures');
+  assert.equal(publicReader.listeners.has('wheel'), true);
+  publicReader.cleanup();
 });

@@ -104,11 +104,14 @@ function useProjectPageMeasurement(surfaceRef: React.RefObject<HTMLDivElement>, 
         surface.addEventListener('scroll', onSurfaceScroll, { passive: true, capture: true });
         surface.addEventListener('load', schedule, true);
         mutations?.observe(surface, { childList: true, subtree: true, attributes: true,
-          attributeFilter: ['data-project-page-number', 'data-project-page-total', 'data-project-page-ready', 'data-project-reading-part', 'data-project-reading-count'] });
+          attributeFilter: ['data-project-page-number', 'data-project-page-total', 'data-project-page-ready', 'data-project-reading-part', 'data-project-reading-count',
+            'data-in-app-anchor-attachment', 'data-in-app-anchor-part', 'data-in-app-anchor-page', 'data-in-app-page-grid'] });
         resize?.observe(surface);
       }
       const bounds = surface.getBoundingClientRect();
-      const top = Math.max(0, bounds.top);
+      const inAppHeader = surface.hasAttribute('data-in-app-page-grid')
+        ? surface.closest('[data-project-work-column]')?.querySelector('[data-project-page-bar]') : null;
+      const top = Math.max(0, bounds.top, inAppHeader?.getBoundingClientRect().bottom ?? 0);
       const bottom = Math.min(window.innerHeight, bounds.bottom);
       const left = Math.max(0, bounds.left);
       const right = Math.min(window.innerWidth, bounds.right);
@@ -127,6 +130,7 @@ function useProjectPageMeasurement(surfaceRef: React.RefObject<HTMLDivElement>, 
         }
       }
       let visible: PagePosition | null = null;
+      let anchored: PagePosition | null = null;
       let largestArea = 0;
       // At the end of a vertical document, a short final page can occupy less
       // area than the preceding portrait page. It is still the current page.
@@ -148,6 +152,13 @@ function useProjectPageMeasurement(surfaceRef: React.RefObject<HTMLDivElement>, 
         const rect = page.getBoundingClientRect();
         const area = Math.max(0, Math.min(bottom, rect.bottom) - Math.max(top, rect.top))
           * Math.max(0, Math.min(right, rect.right) - Math.max(left, rect.left));
+        if (area > 0 && surface.hasAttribute('data-in-app-page-grid') && surface.dataset.inAppAnchorPage
+          && page.dataset.projectPageNumber === surface.dataset.inAppAnchorPage
+          && (page.dataset.reachAttachment ?? '') === surface.dataset.inAppAnchorAttachment
+          && (page.closest<HTMLElement>('[data-project-reading-part]')?.dataset.projectReadingPart ?? '') === surface.dataset.inAppAnchorPart) {
+          anchored = { scope, current, total, ready: page.dataset.projectPageReady !== 'false',
+            ...(part && { attachmentId: part.attachmentId, attachmentPage, attachmentTotal }) };
+        }
         // Fractional desktop column widths can differ slightly in the same row.
         const tieTolerance = desktop ? Math.max(0.5, largestArea / 1000) : 0.5;
         // Equivalent coverage follows page order rather than DOM column order.
@@ -158,6 +169,9 @@ function useProjectPageMeasurement(surfaceRef: React.RefObject<HTMLDivElement>, 
             ...(part && { attachmentId: part.attachmentId, attachmentPage, attachmentTotal }) };
         }
       }
+      // A reflow can put the retained page beside an equally visible earlier
+      // page. Keep its identity until the next deliberate reading movement.
+      visible = anchored ?? visible;
       setMeasurement(previous => {
         if (!visible) return null;
         if (!previous) return { position: visible, parts };

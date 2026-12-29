@@ -78,6 +78,7 @@ function harness({ signedIn = true, auth = {}, mobile = true, readOnlyShare = fa
     pending[phase].push(() => { slot.cleanup?.(); slot.cleanup = effect(); });
   };
   const serviceIds = [], gates = [], audioInterruptions = [], citationIds = [], citationOpens = [], modalCalls = [];
+  const inAppGridCalls = [], inAppGridState = { columns: mobile ? 1 : 3, width: mobile ? 420 : 1280, requestedColumns: null };
   let screenActive = true;
   const viewerMemory = new Map(), memoryWrites = [];
   const swipeCalls = [], navigationCalls = [], outsideCalls = [], optionCalls = [], screenActions = [], sharedTargets = [], copies = [], readingScroll = [];
@@ -120,6 +121,7 @@ function harness({ signedIn = true, auth = {}, mobile = true, readOnlyShare = fa
     if (name === 'react') return react;
     if (name.endsWith('/contextActions')) return actionMap;
     if (name.endsWith('/useProjectReach')) return { useProjectReach() {} };
+    if (name.endsWith('/useInAppPageGrid')) return { useInAppPageGrid: options => { inAppGridCalls.push(options); return inAppGridState; } };
     if (name.endsWith('/useModalFocus')) return { useModalFocus: (open, ref, close, preventScroll) => modalCalls.push({ open, ref, close, preventScroll }) };
     if (name === 'react-router-dom') return { useNavigate: () => path => navigationCalls.push(path) };
     if (name.endsWith('/app/routes')) return { buildPath: (kind, {profileId, categoryId, projectId}) => kind === 'sharedProject'
@@ -181,7 +183,7 @@ function harness({ signedIn = true, auth = {}, mobile = true, readOnlyShare = fa
   const attachments = empty ? [] : ['first', 'second'].map(id => ({ id, kind: mediaKind, displayName: id, typeLabel: 'Video' }));
   const index = React.createElement('aside', { 'data-project-index-panel': '' }, React.createElement('button', { onClick: () => { panel = null; }, 'aria-label': 'Collapse document list' }));
   let unmounted = false;
-  return { auth, engagement, comments, gates, attachments, optionCalls, screenActions, sharedTargets, copies, serviceIds, citationIds, citationOpens, modalCalls, viewerMemory, memoryWrites, swipeCalls, swipeHandlers, navigationCalls, outsideCalls, readingScroll, onBack, audioInterruptions, openIndex() { panel = 'index'; }, setScreenActive(active) { screenActive = active; },
+  return { auth, engagement, comments, gates, attachments, inAppGridCalls, inAppGridState, optionCalls, screenActions, sharedTargets, copies, serviceIds, citationIds, citationOpens, modalCalls, viewerMemory, memoryWrites, swipeCalls, swipeHandlers, navigationCalls, outsideCalls, readingScroll, onBack, audioInterruptions, openIndex() { panel = 'index'; }, setScreenActive(active) { screenActive = active; },
     transition(callback) { deferring = true; try { callback(); } finally { deferring = false; } },
     flushTransitions() { transitionUpdates.splice(0).forEach(update => update()); },
     unmount() {
@@ -792,7 +794,7 @@ test('MOBILE opens the cover and PDF in one vertical reader on both project rout
     const [image, document] = readingParts(tree);
     assert.equal(image.renderer.attachment, cover);
     assert.equal(document.renderer.attachment, pdf);
-    assert.equal(h.readingScroll.at(-1)[0], true, 'The stage owns overview scroll before the PDF loads');
+    assert.ok(h.readingScroll.some(args => args[0] && args[1] === stage.ref), 'Exactly the active stage owns overview scroll before the PDF loads');
     assert.equal(withProp(tree, 'data-project-file-strip'), undefined);
     const counter = nodes(tree).find(node => node.type === MobileProjectPageCounter);
     assert.equal(counter.props.surfaceRef, stage.ref, 'One page navigator includes the cover and PDF');
@@ -889,8 +891,8 @@ test('WEB platform and shared readers place images and PDF pages in one grid whi
     const parts = readingParts(tree);
     assert.deepEqual(parts.map(({ renderer }) => renderer.attachment.id), ['first', 'second', 'report-two']);
     assert.deepEqual(parts.map(({ renderer }) => renderer.imageColumns), [1, 1, 1]);
-    assert.equal(withProp(tree, 'data-project-stage').props['data-web-ordered-page-grid'], '');
-    assert.equal(withProp(tree, 'data-project-stage').props.style['--ordered-page-columns'], 4);
+    assert.equal(withProp(tree, 'data-project-stage').props[readOnlyShare ? 'data-web-ordered-page-grid' : 'data-in-app-page-grid'], '');
+    assert.equal(withProp(tree, 'data-project-stage').props.style[readOnlyShare ? '--ordered-page-columns' : '--in-app-page-columns'], readOnlyShare ? 4 : h.inAppGridState.columns);
     assert.ok(parts.every(({ renderer }) => renderer.manageReadingScroll === false));
     assert.ok(withProp(tree, 'data-web-ordered-reading'));
     assert.ok(withProp(tree, 'data-project-response-rail'));
@@ -925,7 +927,7 @@ test('explicit page links and non-document media keep file switching on MOBILE a
       const tree = linked.render({ attachments: mixedCoverPdf(linked.attachments) });
       assert.deepEqual(readingParts(tree).map(part => part.renderer.attachment.id), ['first', 'second']);
       assert.equal(withProp(tree, 'data-project-file-strip'), undefined);
-      assert.deepEqual(linked.readingScroll.at(-1).slice(3), [page, id, !mobile]);
+      assert.deepEqual(linked.readingScroll.filter(args => args[0]).at(-1)?.slice(3), [page, id, !mobile], 'A continuous page link must remain the initial target of an enabled reader');
     }
   }
 });
@@ -1314,9 +1316,9 @@ test('narrow in-app details use the shared modal dismissal policy and preserve t
   assert.equal(h.modalCalls.at(-1).open, false);
 });
 
-test('desktop page bar keeps its measured counter and owner density controls through focused reading', () => {
+test('public page bar keeps its measured counter and optional density callbacks through focused reading', () => {
   const changes = [], commits = [];
-  const h = harness({ mobile: false, lifecycle: true, mediaKind: 'image' });
+  const h = harness({ mobile: false, lifecycle: true, mediaKind: 'image' , readOnlyShare: true });
   const props = { projectTitle: 'A project title', pageCount: 3, pagesPerRow: 3,
     onPagesPerRowChange: value => changes.push(value), onPagesPerRowCommit: value => commits.push(value), savingPageLayout: false };
   let tree = h.commitFocusedPage(false, props);
@@ -1336,7 +1338,7 @@ test('desktop page bar keeps its measured counter and owner density controls thr
   assert.ok(withProp(tree, 'data-project-page-bar'), 'Focused reading keeps the same page bar mounted');
   assert.equal(nodes(tree).filter(node => node.type === DesktopProjectPageCounter).length, 1);
   assert.equal(withProp(h.render({ ...props, savingPageLayout: true }), 'data-pages-per-row-slider').props.disabled, true);
-  const mobile = harness({ mobile: true, mediaKind: 'image' }).render(props);
+  const mobile = harness({ mobile: true, mediaKind: 'image' , readOnlyShare: true }).render(props);
   assert.equal(withProp(mobile, 'data-project-page-bar'), undefined);
   assert.equal(withProp(mobile, 'data-pages-per-row-control'), undefined);
   h.unmount();
@@ -1517,8 +1519,10 @@ test('main and public mobile documents use the same progress contract and preser
     let tree = h.render(), current = counter(tree);
     assert.equal(current.props.readingMode, true); assert.equal(current.props.showProgress, true);
     assert.equal(current.props.segmentedProgress, undefined, 'Presentation cannot select a different progress design');
-    assert.equal(current.props.density.value, 1, 'readers can change their local layout without parent authoring callbacks');
-    assert.equal(current.props.density.onCommit, undefined, 'a reading preference does not save an authored project layout');
+    if (readOnlyShare) {
+      assert.equal(current.props.density.value, 1, 'The public reader retains its existing local density control');
+      assert.equal(current.props.density.onCommit, undefined, 'A public reading preference cannot save an authored layout');
+    } else assert.equal(current.props.density, undefined, 'The in-app gesture grid omits the old density slider');
     assert.equal(typeof current.props.onSelectPage, 'function', 'Direct document selection survives the shared progress design');
     nodes(tree).find(node => node.type === AttachmentRenderer).props.onFocusModeChange(true);
     tree = h.render(); assert.equal(counter(tree).props.readingMode, false, 'focused zoom retains its own controls');
@@ -1527,8 +1531,8 @@ test('main and public mobile documents use the same progress contract and preser
   }
 });
 
-test('mobile density updates local image and PDF layouts through thirteen without authoring callbacks or save blocking', () => {
-  for (const mediaKind of ['document', 'image']) for (const readOnlyShare of [false, true]) {
+test('public reader: mobile density updates local image and PDF layouts through thirteen without authoring callbacks or save blocking', () => {
+  for (const mediaKind of ['document', 'image']) for (const readOnlyShare of [true]) {
     const h = harness({ mediaKind, readOnlyShare }), drafts = [], commits = [];
     const props = { pagesPerRow: 7, isOwner: !readOnlyShare, onPagesPerRowChange: value => drafts.push(value), onPagesPerRowCommit: value => commits.push(value) };
     const media = tree => nodes(tree).find(node => node.type === AttachmentRenderer) ?? { props: readingParts(tree)[0].renderer };
@@ -1566,8 +1570,8 @@ test('mobile density updates local image and PDF layouts through thirteen withou
   }
 });
 
-test('mobile density live previews can return to their origin without persisting intermediate layouts', () => {
-  for (const readOnlyShare of [false, true]) for (const mediaKind of ['image', 'document']) {
+test('public reader: mobile density live previews can return to their origin without persisting intermediate layouts', () => {
+  for (const readOnlyShare of [true]) for (const mediaKind of ['image', 'document']) {
     const h = harness({ mediaKind, readOnlyShare });
     const authored = [];
     const props = { onPagesPerRowChange: value => authored.push(['change', value]), onPagesPerRowCommit: value => authored.push(['commit', value]) };
@@ -1596,8 +1600,8 @@ test('mobile density live previews can return to their origin without persisting
   }
 });
 
-test('an urgent viewer render cannot erase a pending density preview before cancellation restores its origin', () => {
-  for (const readOnlyShare of [false, true]) for (const mediaKind of ['image', 'document']) {
+test('public reader: an urgent viewer render cannot erase a pending density preview before cancellation restores its origin', () => {
+  for (const readOnlyShare of [true]) for (const mediaKind of ['image', 'document']) {
     const h = harness({ mediaKind, readOnlyShare });
     const counter = tree => nodes(tree).find(node => node.type === MobileProjectPageCounter);
     let tree = h.render();
@@ -1615,8 +1619,8 @@ test('an urgent viewer render cannot erase a pending density preview before canc
   }
 });
 
-test('mobile density is scoped to the open project and attachment and member changes stay local', () => {
-  const h = harness({ mediaKind: 'document' }), drafts = [];
+test('public reader: mobile density is scoped to the open project and attachment and member changes stay local', () => {
+  const h = harness({ mediaKind: 'document' , readOnlyShare: true }), drafts = [];
   h.attachments.push({ id: 'audio', kind: 'audio', displayName: 'Audio' });
   const props = { pagesPerRow: 5, onPagesPerRowChange: value => drafts.push(value) };
   const media = tree => nodes(tree).find(node => node.type === AttachmentRenderer);
@@ -1642,13 +1646,13 @@ test('mobile density is scoped to the open project and attachment and member cha
   assert.equal(counter(h.render(props)), undefined, 'the portal popup does not receive the reading pill');
 });
 
-test('public readers retain local density without parent callbacks while WEB and non-page controls stay unchanged', () => {
+test('public readers retain local density without parent callbacks while non-page controls stay unchanged', () => {
   const callbacks = { pagesPerRow: 7, onPagesPerRowChange() { assert.fail('No draft'); }, onPagesPerRowCommit() { assert.fail('No save'); } };
   for (const mediaKind of ['image', 'document']) {
     const shared = harness({ mediaKind, readOnlyShare: true }).render(callbacks);
     assert.equal(nodes(shared).find(node => node.type === MobileProjectPageCounter).props.density.value, 1);
     assert.equal((nodes(shared).find(node => node.type === AttachmentRenderer)?.props ?? readingParts(shared)[0].renderer).imageColumns, 1);
-    const web = harness({ mobile: false, mediaKind }).render(callbacks);
+    const web = harness({ mobile: false, mediaKind , readOnlyShare: true }).render(callbacks);
     assert.equal(nodes(web).some(node => node.type === MobileProjectPageCounter), false);
     const webRenderers = readingParts(web).map(({ renderer }) => renderer);
     if (!webRenderers.length) webRenderers.push(nodes(web).find(node => node.type === AttachmentRenderer).props);
@@ -1660,12 +1664,12 @@ test('public readers retain local density without parent callbacks while WEB and
     }
   }
   for (const mediaKind of ['video', 'audio', 'model3d']) {
-    const tree = harness({ mediaKind }).render(callbacks);
+    const tree = harness({ mediaKind , readOnlyShare: true }).render(callbacks);
     assert.equal(nodes(tree).find(node => node.type === MobileProjectPageCounter).props.density, undefined);
-    const web = harness({ mediaKind, mobile: false }).render(callbacks);
+    const web = harness({ mediaKind, mobile: false , readOnlyShare: true }).render(callbacks);
     assert.equal(nodes(web).some(node => node.type === DesktopProjectPageCounter), false);
   }
-  for (const readOnlyShare of [false, true]) for (const mediaKind of ['document', 'image']) {
+  for (const readOnlyShare of [true]) for (const mediaKind of ['document', 'image']) {
     const h = harness({ mediaKind, readOnlyShare });
     let tree = h.render();
     const density = nodes(tree).find(node => node.type === MobileProjectPageCounter).props.density;
@@ -1675,13 +1679,13 @@ test('public readers retain local density without parent callbacks while WEB and
     tree = h.render();
     assert.equal(nodes(tree).find(node => node.type === MobileProjectPageCounter).props.density.value, 13);
   }
-  const single = harness({ mediaKind: 'image' });
+  const single = harness({ mediaKind: 'image' , readOnlyShare: true });
   single.attachments.splice(1);
   assert.equal(nodes(single.render(callbacks)).find(node => node.type === MobileProjectPageCounter).props.density, undefined);
 });
 
-test('mixed mobile page density belongs to the shared stage while each attachment retains one-page rendering', () => {
-  for (const readOnlyShare of [false, true]) {
+test('public reader: mixed mobile page density belongs to the shared stage while each attachment retains one-page rendering', () => {
+  for (const readOnlyShare of [true]) {
     const h = harness({ mediaKind: 'image', readOnlyShare });
     const attachments = mixedCoverPdf(h.attachments);
     attachments.push({ id: 'appendix', kind: 'image', displayName: 'Appendix', order: 2 });
@@ -1699,8 +1703,8 @@ test('mixed mobile page density belongs to the shared stage while each attachmen
   }
 });
 
-test('WEB keeps its existing one-through-nine density after mobile adds thirteen', () => {
-  for (const mediaKind of ['document', 'image']) for (const readOnlyShare of [false, true]) {
+test('public WEB retains one-through-nine density while public MOBILE supports thirteen', () => {
+  for (const mediaKind of ['document', 'image']) for (const readOnlyShare of [true]) {
     const h = harness({ mobile: false, mediaKind, readOnlyShare });
     for (const [requested, expected] of [[1, 1], [7, 7], [13, 9], [-5, 1]]) {
       const tree = h.render({ pagesPerRow: requested });
@@ -1714,16 +1718,16 @@ test('WEB keeps its existing one-through-nine density after mobile adds thirteen
   }
 });
 
-test('desktop density sizes standalone media without narrowing a multi-page image grid', () => {
+test('public reader: desktop density sizes standalone media without narrowing a multi-page image grid', () => {
   for (const mediaKind of ['image', 'document', 'video', 'audio', 'model3d', 'unknown']) {
-    const h = harness({ mobile: false, mediaKind });
+    const h = harness({ mobile: false, mediaKind , readOnlyShare: true });
     h.attachments.splice(1);
     let tree = h.render({ pageCount: 1, pagesPerRow: 1 });
     assert.equal(withProp(tree, 'data-desktop-media-preview').props.style.width, undefined);
     tree = h.render({ pageCount: 1, pagesPerRow: 2, desktopMediaColumns: 2 });
     assert.match(withProp(tree, 'data-desktop-media-preview').props.style.width, /50%/);
   }
-  const grid = harness({ mobile: false, mediaKind: 'image' }).render({ pagesPerRow: 2, desktopMediaColumns: 2 });
+  const grid = harness({ mobile: false, mediaKind: 'image' , readOnlyShare: true }).render({ pagesPerRow: 2, desktopMediaColumns: 2 });
   assert.equal(withProp(grid, 'data-desktop-media-preview').props.style.width, undefined);
   assert.equal(nodes(grid).find(node => node.type === AttachmentRenderer).props.imageColumns, 2);
 });
@@ -2341,15 +2345,15 @@ test('mobile content bar retains portal, information and creator navigation for 
   }
 });
 
-test('mobile reader restores density independently for each project and document', () => {
-  const h = harness({ mediaKind: 'document' });
-  h.viewerMemory.set('workspace:project:project:density:first', { pagesPerRow: 13 });
-  h.viewerMemory.set('workspace:project:other:density:first', { pagesPerRow: 2 });
+test('public reader: mobile reader restores density independently for each project and document', () => {
+  const h = harness({ mediaKind: 'document' , readOnlyShare: true });
+  h.viewerMemory.set('shared:project:project:density:first', { pagesPerRow: 13 });
+  h.viewerMemory.set('shared:project:other:density:first', { pagesPerRow: 2 });
   const counter = tree => nodes(tree).find(node => node.type === MobileProjectPageCounter);
   const render = overrides => h.render({ onPagesPerRowChange() {}, ...overrides });
   assert.equal(counter(render()).props.density.value, 13, 'the mobile range restores its maximum instead of clamping to the desktop maximum');
   counter(render()).props.density.onChange(12);
-  assert.equal(h.viewerMemory.get('workspace:project:project:density:first').pagesPerRow, 12);
+  assert.equal(h.viewerMemory.get('shared:project:project:density:first').pagesPerRow, 12);
   assert.equal(counter(render({ projectId: 'other' })).props.density.value, 2);
   assert.equal(counter(render()).props.density.value, 12);
 });
@@ -2412,4 +2416,195 @@ test('owner information offers only Edit project and Delete project through the 
  visitor.screenActions.at(-1).onOpen();
  const popup=nodes(visitor.render()).find(node=>node.type===FollowContentInfoPopup);
  assert.equal(popup.props.onOptions,undefined);assert.equal(popup.props.optionsContent,undefined);
+});
+
+test('in-app page readers use temporary grid columns without sliders or authored-layout writes', () => {
+  for (const mobile of [false, true]) for (const mediaKind of ['image', 'document']) {
+    const h = harness({ mobile, mediaKind, lifecycle: true });
+    const authored = [];
+    h.viewerMemory.set('workspace:project:project:density:images', { pagesPerRow: 13 });
+    h.viewerMemory.set('workspace:project:project:density:first', { pagesPerRow: 12 });
+    const props = { pageCount: 80, pagesPerRow: 9, desktopMediaColumns: 9, isOwner: true,
+      onPagesPerRowChange: value => authored.push(['draft', value]),
+      onPagesPerRowCommit: value => authored.push(['save', value]) };
+    let tree = h.commitFocusedPage(false, props);
+    let stage = withProp(tree, 'data-project-stage');
+    assert.equal(stage.props['data-in-app-page-grid'], '');
+    assert.equal(stage.props.role, 'region'); assert.equal(stage.props.tabIndex, 0);
+    assert.ok(stage.props['aria-describedby'], 'Grid gestures have a keyboard-readable instruction');
+    assert.match(nodes(stage).find(node => node.props.className === 'sr-only').props.children, /plus or minus/);
+    assert.equal(withProp(tree, 'data-pages-per-row-slider'), undefined);
+    assert.equal(nodes(tree).find(node => node.type === MobileProjectPageCounter)?.props.density, undefined);
+    assert.equal(h.inAppGridCalls.at(-1).enabled, true);
+    assert.equal(h.inAppGridCalls.at(-1).projectId, 'project');
+    assert.equal(h.inAppGridCalls.at(-1).surfaceRef, stage.ref);
+    assert.equal(stage.props.style['--in-app-page-columns'], h.inAppGridState.columns,
+      'Authored nine-column design cannot replace the temporary reader grid');
+    const renderers = readingParts(tree).map(part => part.renderer);
+    if (!renderers.length) renderers.push(nodes(tree).find(node => node.type === AttachmentRenderer).props);
+    assert.ok(renderers.every(renderer => renderer.inAppPageGrid === true));
+    h.inAppGridState.columns = 2;
+    tree = h.commitFocusedPage(false, props);
+    assert.equal(withProp(tree, 'data-project-stage').props.style['--in-app-page-columns'], 2);
+    assert.deepEqual(authored, [], 'A view reflow must not draft or persist the creator design');
+    assert.deepEqual(h.memoryWrites.filter(([key]) => key.includes(':density:')), [], 'The temporary grid must not write the legacy persisted density');
+    tree = h.commitFocusedPage(true, props);
+    assert.equal(h.inAppGridCalls.at(-1).focused, true);
+    assert.equal(withProp(tree, 'data-project-stage').props['data-in-app-page-grid'], undefined, 'Focused page zoom owns the surface');
+    h.unmount();
+  }
+});
+
+test('the in-app page grid is excluded from public links, focused page links and non-page media', () => {
+  for (const mobile of [false, true]) {
+    const shared = harness({ mobile, mediaKind: 'image', readOnlyShare: true });
+    shared.inAppGridState.columns = 6;
+    const tree = shared.render({ pagesPerRow: 4, onPagesPerRowChange() {} });
+    assert.equal(shared.inAppGridCalls.at(-1).enabled, false);
+    assert.equal(withProp(tree, 'data-project-stage').props['data-in-app-page-grid'], undefined);
+    const renderers = readingParts(tree).map(part => part.renderer);
+    if (!renderers.length) renderers.push(nodes(tree).find(node => node.type === AttachmentRenderer).props);
+    assert.ok(renderers.every(renderer => renderer.inAppPageGrid === false));
+    if (mobile) assert.equal(nodes(tree).find(node => node.type === MobileProjectPageCounter).props.density.value, 1);
+    else assert.equal(withProp(tree, 'data-pages-per-row-slider').props.value, 4, 'The public page bar retains its existing density control');
+    for (const mediaKind of ['audio', 'video', 'model3d']) {
+      const media = harness({ mobile, mediaKind });
+      assert.equal(withProp(media.render(), 'data-project-stage').props['data-in-app-page-grid'], undefined);
+      assert.equal(media.inAppGridCalls.at(-1).enabled, false);
+    }
+    const linked = harness({ mobile, mediaKind: 'image', search: '?media=first&page=2&view=page' });
+    assert.equal(withProp(linked.render(), 'data-project-stage').props['data-in-app-page-grid'], undefined);
+    assert.equal(linked.inAppGridCalls.at(-1).enabled, false, 'Explicit single-page citation links retain their existing renderer');
+  }
+});
+
+test('legacy desktop density callbacks are unreachable from an enabled in-app grid', () => {
+  const source = readFileSync(new URL('../src/components/media/ProjectMediaViewer.tsx', import.meta.url), 'utf8');
+  const file = ts.createSourceFile('ProjectMediaViewer.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  let densityEffect;
+  const visit = node => {
+    if (ts.isCallExpression(node) && node.expression.getText(file) === 'useEffect'
+      && node.arguments[0]?.getText(file).includes('const handleDensityWheel')) densityEffect = node.arguments[0];
+    ts.forEachChild(node, visit);
+  };
+  visit(file); assert.ok(densityEffect);
+  const guard = densityEffect.body.statements.find(node => ts.isIfStatement(node));
+  assert.ok(guard); assert.match(guard.thenStatement.getText(file), /return undefined/);
+  const state = { surface: {}, hasPageLayout: true, onPagesPerRowChange() {}, isImmersive: false, isVerticalReading: false };
+  const guarded = grid => vm.runInNewContext(guard.expression.getText(file), { ...state, inAppPageGrid: grid });
+  assert.equal(guarded(true), true, 'The in-app grid cannot install the old authoring gesture handler');
+  assert.equal(guarded(false), false, 'The public/legacy path remains reachable');
+});
+
+test('in-app PDFs use a resolved single-page total even when attachment metadata is missing', () => {
+  for (const mobile of [false, true]) for (const metadata of [undefined, { pageCount: 1 }]) {
+    const h = harness({ mobile, mediaKind: 'document' });
+    const attachment = { ...h.attachments[0], metadata };
+    const tree = h.render({ attachments: [attachment], pageCount: 1, pagesPerRow: 3, desktopMediaColumns: 3,
+      resolvedDocumentPageCounts: { [attachment.id]: 1 } });
+    assert.equal(h.inAppGridCalls.at(-1).enabled, false, 'One resolved PDF page does not enable multi-page density');
+    assert.equal(withProp(tree, 'data-project-stage').props.style['--in-app-page-columns'], 1);
+    assert.equal(nodes(tree).find(node => node.type === AttachmentRenderer).props.imageColumns, 1);
+    assert.equal(nodes(tree).find(node => node.type === MobileProjectPageCounter)?.props.density, undefined);
+    if (!mobile) assert.equal(withProp(tree, 'data-desktop-media-preview').props.style.width, undefined,
+      'The old authored-density preview clamp cannot shrink the in-app PDF');
+  }
+});
+
+test('a single in-app image fills its overview independently of a previous authored desktop density', () => {
+  const h = harness({ mobile: false, mediaKind: 'image' });
+  const attachment = h.attachments[0];
+  for (const density of [2, 3, 9]) {
+    const tree = h.render({ attachments: [attachment], pageCount: 1, pagesPerRow: density, desktopMediaColumns: density });
+    assert.equal(h.inAppGridCalls.at(-1).enabled, false);
+    assert.equal(withProp(tree, 'data-project-stage').props.style['--in-app-page-columns'], 1);
+    assert.equal(withProp(tree, 'data-desktop-media-preview').props.style.width, undefined);
+    assert.equal(nodes(tree).find(node => node.type === AttachmentRenderer).props.imageColumns, 1);
+    assert.equal(withProp(tree, 'data-pages-per-row-slider'), undefined);
+  }
+});
+
+test('public single-page previews preserve legacy density markers and width clamps after a PDF total resolves', () => {
+  for (const mediaKind of ['image', 'document']) {
+    const h = harness({ mobile: false, mediaKind, readOnlyShare: true });
+    const attachment = h.attachments[0];
+    const props = { attachments: [attachment], pageCount: 1, pagesPerRow: 3, desktopMediaColumns: 2, onPagesPerRowChange() {} };
+    const before = h.render(props);
+    const after = h.render({ ...props, resolvedDocumentPageCounts: { [attachment.id]: 1 } });
+    for (const tree of [before, after]) {
+      assert.equal(h.inAppGridCalls.at(-1).enabled, false);
+      const stage = withProp(tree, 'data-project-stage');
+      assert.equal(stage.props['data-in-app-page-grid'], undefined);
+      assert.equal(stage.props['data-desktop-page-density'], mediaKind === 'document' ? 3 : undefined,
+        'Resolving the total does not alter the public reader density contract');
+      assert.match(withProp(tree, 'data-desktop-media-preview').props.style.width, /50%/);
+      assert.equal(withProp(tree, 'data-pages-per-row-slider').props.value, 3);
+    }
+  }
+});
+
+test('in-app continuous projects and image groups retain one overview scroll-memory scope', () => {
+  for (const mobile of [false, true]) {
+    const projectScopes = [];
+    for (const selected of ['first', 'second']) {
+      const h = harness({ mobile, mediaKind: 'image' });
+      const attachments = mixedCoverPdf(h.attachments);
+      h.viewerMemory.set('workspace:project:project', { activeAttachmentId: selected });
+      let tree = h.render({ attachments });
+      assert.equal(readingParts(tree).length, 2);
+      const call = h.readingScroll.at(-1);
+      assert.equal(call[0], true);
+      projectScopes.push(call[2]);
+      h.inAppGridState.columns = 2;
+      tree = h.render({ attachments });
+      assert.equal(h.readingScroll.at(-1)[2], call[2], 'A density change retains the continuous project position');
+      assert.equal(withProp(tree, 'data-project-file-strip'), undefined);
+    }
+    assert.equal(projectScopes[0], projectScopes[1], 'The selected image or PDF cannot split one ordered project into separate positions');
+    assert.match(projectScopes[0], /:grid:ordered$/);
+    const imageScopes = [];
+    for (const selected of ['first', 'second']) {
+      const h = harness({ mobile, mediaKind: 'image' });
+      h.attachments.push({ id: 'audio', kind: 'audio', displayName: 'Track', typeLabel: 'Audio' });
+      h.viewerMemory.set('workspace:project:project', { activeAttachmentId: selected });
+      const tree = h.render();
+      assert.equal(readingParts(tree).length, 0);
+      const renderer = nodes(tree).find(node => node.type === AttachmentRenderer);
+      assert.equal(renderer.props.attachment.id, selected);
+      assert.equal(renderer.props.imagePages.length, 2);
+      assert.equal(h.readingScroll.at(-1)[0], true);
+      imageScopes.push(h.readingScroll.at(-1)[2]);
+    }
+    assert.equal(imageScopes[0], imageScopes[1], 'Images form one shared group even when a non-page file keeps the file switcher');
+    assert.match(imageScopes[0], /:grid:images$/);
+    assert.notEqual(imageScopes[0], projectScopes[0]);
+  }
+});
+
+test('individually switched PDFs keep distinct overview positions inside a project with non-page files', () => {
+  for (const mobile of [false, true]) {
+    const h = harness({ mobile, mediaKind: 'document' });
+    const attachments = [
+      { id: 'report-a', kind: 'document', displayName: 'Report A', typeLabel: 'PDF', order: 0, metadata: { pageCount: 80 } },
+      { id: 'report-b', kind: 'document', displayName: 'Report B', typeLabel: 'PDF', order: 1, metadata: { pageCount: 120 } },
+      { id: 'audio', kind: 'audio', displayName: 'Track', typeLabel: 'Audio', order: 2 },
+    ];
+    const props = { attachments };
+    const selected = tree => nodes(tree).find(node => node.type === AttachmentRenderer).props.attachment.id;
+    const selectFile = (tree, index) => nodes(withProp(tree, 'data-project-file-strip')).filter(node => node.type === 'button')[index].props.onClick();
+    let tree = h.render(props);
+    assert.equal(selected(tree), 'report-a'); assert.equal(h.readingScroll.at(-1)[0], true);
+    const first = h.readingScroll.at(-1)[2];
+    selectFile(tree, 1); tree = h.render(props);
+    assert.equal(selected(tree), 'report-b'); assert.equal(h.readingScroll.at(-1)[0], true);
+    const second = h.readingScroll.at(-1)[2];
+    assert.notEqual(second, first, 'Returning from one PDF cannot read the other PDF overview position');
+    selectFile(tree, 2); tree = h.render(props);
+    assert.equal(selected(tree), 'audio'); assert.equal(h.readingScroll.at(-1)[0], false, 'The audio renderer does not own a page-grid position');
+    selectFile(tree, 0); tree = h.render(props);
+    assert.equal(selected(tree), 'report-a'); assert.equal(h.readingScroll.at(-1)[2], first);
+    tree = h.render({ ...props, projectId: 'another-project' });
+    assert.equal(selected(tree), 'report-a');
+    assert.notEqual(h.readingScroll.at(-1)[2], first, 'The same attachment label in another project remains isolated');
+  }
 });

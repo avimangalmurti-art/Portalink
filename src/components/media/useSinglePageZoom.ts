@@ -3,6 +3,7 @@ import { readViewerMemory, updateViewerMemory } from './viewerMemory';
 import { usePresentation } from '../../presentation/usePresentation';
 import { beginContentPinch, touchMidpoint, type ContentPinchMotion } from './contentPinchMotion';
 import { installOverviewPageTaps, installPageZoomEntry } from './pageZoomEntry';
+import { inAppPageEntryCoolingDown } from './inAppPageEntry';
 
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 4;
@@ -35,6 +36,7 @@ export function useSinglePageZoom({
   onEnter,
   entryReady = true,
   inlineOverviewZoom = true,
+  overviewGesturesDisabled = false,
   stayFocused = false,
   onExit,
   memoryKey,
@@ -46,6 +48,8 @@ export function useSinglePageZoom({
   entryReady?: boolean;
   /** Flattened ordered parts enter focused zoom instead of sizing a boxless wrapper. */
   inlineOverviewZoom?: boolean;
+  /** The in-app grid owns overview taps and density; focused zoom remains here. */
+  overviewGesturesDisabled?: boolean;
   stayFocused?: boolean;
   onExit: () => void;
   memoryKey?: string;
@@ -53,7 +57,7 @@ export function useSinglePageZoom({
   doubleTapRef?: MutableRefObject<((x: number, y: number) => void) | null>;
 }) {
   const isMobile = usePresentation() === 'mobile';
-  const mobileOverview = isMobile && !active && inlineOverviewZoom;
+  const mobileOverview = !overviewGesturesDisabled && isMobile && !active && inlineOverviewZoom;
   const initialZoom = memoryKey ? readViewerMemory(memoryKey).zoom ?? MIN_ZOOM : MIN_ZOOM;
   const [zoom, setZoomState] = useState(() => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, initialZoom)));
   const zoomRef = useRef(MIN_ZOOM);
@@ -69,12 +73,12 @@ export function useSinglePageZoom({
 
   useEffect(() => {
     const surface = surfaceRef.current;
-    if (active || !entryReady || !surface || !onEnterRef.current) return;
+    if (overviewGesturesDisabled || active || !entryReady || !surface || !onEnterRef.current) return;
     if (mobileOverview) return installOverviewPageTaps(surface, page => onEnterRef.current?.(page));
     const stopTaps = isMobile ? installOverviewPageTaps(surface, page => onEnterRef.current?.(page)) : undefined;
     const stopZoomEntry = installPageZoomEntry(surface, (page, nextZoom) => onEnterRef.current?.(page, nextZoom));
     return () => { stopTaps?.(); stopZoomEntry(); };
-  }, [active, entryReady, isMobile, memoryKey, mobileOverview, surfaceRef]);
+  }, [active, entryReady, isMobile, memoryKey, mobileOverview, surfaceRef, overviewGesturesDisabled]);
 
   const setZoom = useCallback((next: number, clientX?: number, clientY?: number) => {
     const clamped = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, next));
@@ -104,6 +108,7 @@ export function useSinglePageZoom({
   useLayoutEffect(() => {
     if (!doubleTapRef || !isMobile || !active || !entryReady) return;
     const toggleZoom = (x: number, y: number) => {
+      if (overviewGesturesDisabled && inAppPageEntryCoolingDown(surfaceRef.current?.ownerDocument)) return;
       if (pinchStartRef.current) return;
       setZoom(zoomRef.current > MIN_ZOOM + 0.01 ? MIN_ZOOM : 2.5, x, y);
     };
@@ -111,7 +116,7 @@ export function useSinglePageZoom({
     return () => {
       if (doubleTapRef.current === toggleZoom) doubleTapRef.current = null;
     };
-  }, [active, doubleTapRef, entryReady, isMobile, setZoom]);
+  }, [active, doubleTapRef, entryReady, isMobile, setZoom, overviewGesturesDisabled, surfaceRef]);
 
   useLayoutEffect(() => {
     if (settlingMotionRef.current) {

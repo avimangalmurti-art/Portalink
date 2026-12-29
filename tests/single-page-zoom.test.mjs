@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import ts from 'typescript';
 import { readFileSync } from 'node:fs';
 
-function harness(mobile = true, { active: initialActive = true, entryReady: initialEntryReady = true, mounted = true, stayFocused = false, inlineOverviewZoom = true } = {}) {
+function harness(mobile = true, { active: initialActive = true, entryReady: initialEntryReady = true, mounted = true, stayFocused = false, inlineOverviewZoom = true, overviewGesturesDisabled = false, entryCoolingDown = false } = {}) {
   let cursor = 0, zoom, exits = 0, key = 'one';
   let active = initialActive, entryReady = initialEntryReady;
   const slots = [], pending = [], events = new Map(), motions = [], saved = [], entryAttachments = [], entryRequests = [];
@@ -29,6 +29,7 @@ function harness(mobile = true, { active: initialActive = true, entryReady: init
     if (name === 'react') return react;
     if (name.endsWith('/usePresentation')) return { usePresentation: () => mobile ? 'mobile' : 'web' };
     if (name.endsWith('/viewerMemory')) return { readViewerMemory: () => ({}), updateViewerMemory: (key, state) => saved.push([key, state.zoom]) };
+    if (name.endsWith('/inAppPageEntry')) return { inAppPageEntryCoolingDown: () => entryCoolingDown };
     if (name.endsWith('/pageZoomEntry')) {
       function attach(target, onEnter, kind) {
       assert.equal(target, surface);
@@ -42,10 +43,11 @@ function harness(mobile = true, { active: initialActive = true, entryReady: init
       const m = { values: [], settleCount: 0, cancelled: false, update(ratio) { this.values.push(ratio); }, settle() { this.settleCount++; }, cancel() { this.cancelled = true; } }; motions.push(m); return m;
     } };
   } });
-  function render() { cursor = 0; zoom = exports.useSinglePageZoom({ surfaceRef: ref, active, entryReady, stayFocused, inlineOverviewZoom, memoryKey: key, doubleTapRef,
+  function render() { cursor = 0; zoom = exports.useSinglePageZoom({ surfaceRef: ref, active, entryReady, stayFocused, inlineOverviewZoom, overviewGesturesDisabled, memoryKey: key, doubleTapRef,
     onEnter: (page, nextZoom) => entryRequests.push([page, nextZoom]), onExit: () => exits++ }); pending.splice(0).forEach(fn => fn()); }
   render();
   return { render, motions, saved, events, entryAttachments, entryRequests, doubleTapRef, surface, get zoom() { return zoom; }, get exits() { return exits; },
+    setEntryCooldown(value) { entryCoolingDown = value; },
     setEntryState(next) {
       if ('active' in next) active = next.active;
       if ('entryReady' in next) entryReady = next.entryReady;
@@ -72,6 +74,17 @@ test('MOBILE focused double taps zoom at the tapped point, persist magnification
   const overview = harness(true, { active: false }); assert.equal(overview.doubleTapRef.current, null);
   overview.setEntryState({ active: true }); assert.equal(typeof overview.doubleTapRef.current, 'function');
   overview.setEntryState({ active: false }); assert.equal(overview.doubleTapRef.current, null);
+});
+
+test('in-app overview delegates gestures while focused double-tap zoom ignores only its opening gesture', () => {
+  const h = harness(true, { active: false, overviewGesturesDisabled: true, entryCoolingDown: true });
+  assert.equal(h.entryAttachments.length, 0); assert.equal(h.events.size, 0);
+  h.setEntryState({ active: true }); assert.equal(typeof h.doubleTapRef.current, 'function');
+  h.doubleTapRef.current(100, 200); h.render(); assert.equal(h.zoom, 1); assert.deepEqual(h.saved, []);
+  h.setEntryCooldown(false); h.doubleTapRef.current(100, 200); h.render();
+  assert.equal(h.zoom, 2.5); assert.deepEqual(h.saved, [['one', 2.5]]);
+  h.setEntryState({ active: false }); assert.equal(h.events.size, 0); assert.equal(h.entryAttachments.length, 0);
+  h.unmount();
 });
 
 test('focused mobile pinch previews at finger speed and commits a single bounded zoom at release', () => {

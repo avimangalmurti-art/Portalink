@@ -1,0 +1,61 @@
+/* Explicit in-app opt-in: public and catalogue renderers keep their layouts. */
+#root [data-in-app-page-grid] [data-in-app-page-list] {
+  display: grid !important;
+  grid-template-columns: repeat(var(--in-app-page-columns, var(--in-app-renderer-columns, 1)), minmax(0, 1fr)) !important;
+  align-content: start;
+  align-items: start;
+  width: 100%;
+  max-width: none !important;
+  height: auto !important;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  gap: var(--in-app-page-gap, 2px) !important;
+  list-style: none;
+  overflow: visible !important;
+}
+#root [data-in-app-page-grid] [data-in-app-page-overview] {
+  height: auto !important;
+  min-height: 0;
+  overflow: visible !important;
+  padding: 0 !important;
+}
+#root [data-in-app-page-grid] [data-in-app-page-list] > li {
+  display: block;
+  min-width: 0;
+  margin: 0;
+}
+#root [data-in-app-combined-grid] [data-in-app-page-list] {
+  display: contents !important;
+}
+#root [data-in-app-combined-grid] [data-in-app-page-overview] {
+  display: contents !important;
+}
+#root [data-in-app-page-grid] [data-in-app-page-cell] {
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+  background: white;
+  box-shadow: none !important;
+  cursor: pointer;
+}
+#root [data-in-app-page-grid] [data-in-app-page-cell]:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+  box-shadow: none !important;
+}
+#root [data-in-app-page-grid] [data-in-app-page-cell] > [data-media-page-surface] {
+  position: absolute;
+  inset: 0;
+  width: 100% !important;
+  height: 100% !important;
+  max-width: none;
+  object-fit: contain;
+}
+#root [data-in-app-page-grid] [data-in-app-page-cell] > [data-page-loading] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0 !important;
+}

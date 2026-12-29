@@ -15,7 +15,7 @@ const densityControl = tree => nodes(tree).find(node => node.type === MobileProj
 
 const rect = (top, bottom, left = 0, right = 390) => ({ top, bottom, left, right });
 const page = (number, total, bounds) => ({ dataset: { projectPageNumber: `${number}`, projectPageTotal: `${total}` },
-  bounds, getBoundingClientRect() { return this.bounds; } });
+  bounds, getBoundingClientRect() { return this.bounds; }, closest() { return this.readingPart ?? null; } });
 const part = (id, count, pages = []) => ({ dataset: { projectReadingPart: id, projectReadingCount: count }, pages,
   querySelector() { return this.pages[0]; }, querySelectorAll() { return this.pages; } });
 
@@ -28,7 +28,7 @@ function mount(pages = [], { delayedRef = false, readingEnd = false, parts = [],
     clientHeight = 800;
     scrollHeight = 1600;
   }
-  const surface = { pages, parts, bounds: rect(0, 800), querySelectorAll(selector) { return selector.includes('data-project-reading-part') ? this.parts : this.pages; },
+  const surface = { pages, parts, dataset: {}, attributes: new Set(), hasAttribute(name) { return this.attributes.has(name); }, bounds: rect(0, 800), querySelectorAll(selector) { return selector.includes('data-project-reading-part') ? this.parts : this.pages; },
     closest: () => readingEnd ? {} : null, querySelector: () => null, contains: element => element instanceof Scroller,
     getBoundingClientRect() { return this.bounds; }, addEventListener(name, fn, opts) { events.set(name, { fn, opts }); },
     removeEventListener(name) { events.delete(name); } };
@@ -371,5 +371,59 @@ test('image reading progress updates without adding document next/previous contr
     assert.equal(tree.props['data-document-reader-header'], true);
     assert.ok(control(tree, `Page ${current} of 2. Show page previews`));
   }
+  h.cleanup();
+});
+
+test('in-app reflow pins the exact visible page while ordinary and public counters keep geometry order', () => {
+  for (const desktop of [false, true]) {
+    const first = page(1, 3, rect(0, 500, 0, 195));
+    const second = page(2, 3, rect(0, 500, 195, 390));
+    first.dataset.reachAttachment = 'first-artwork'; second.dataset.reachAttachment = 'second-artwork';
+    const h = mount([first, second], { desktop }); h.flush();
+    assert.equal(h.position.current, 1, 'The ordinary equivalent-area tie selects the first page');
+    Object.assign(h.surface.dataset, { inAppAnchorPage: '2', inAppAnchorAttachment: 'second-artwork', inAppAnchorPart: '' });
+    h.mutate(); assert.equal(h.position.current, 1, 'Anchor attributes alone cannot alter the public reader');
+    h.surface.attributes.add('data-in-app-page-grid'); h.mutate();
+    assert.equal(h.position.current, 2, 'The retained visible page wins a neighboring-page tie during reflow');
+    second.bounds = rect(900, 1400, 195, 390); h.resize();
+    assert.equal(h.position.current, 1, 'A pinned page outside the visible surface cannot hold the counter');
+    second.bounds = rect(0, 500, 195, 390); h.resize(); assert.equal(h.position.current, 2);
+    delete h.surface.dataset.inAppAnchorPage; h.scroll();
+    assert.equal(h.position.current, 1, 'Clearing the retained identity restores normal reading measurement');
+    h.cleanup();
+  }
+});
+
+test('in-app counter pin includes attachment and reading-part identity for repeated local PDF page numbers', () => {
+  const a = page(2, 3, rect(0, 600, 0, 195)), b = page(2, 3, rect(0, 590, 195, 390));
+  const first = part('first-document', '3', [a]), second = part('second-document', '3', [b]);
+  a.readingPart = first; b.readingPart = second;
+  a.dataset.reachAttachment = 'first-document'; b.dataset.reachAttachment = 'second-document';
+  const h = mount([], { desktop: true, parts: [first, second] }); h.flush();
+  assert.equal(h.position.current, 2);
+  h.surface.attributes.add('data-in-app-page-grid');
+  Object.assign(h.surface.dataset, { inAppAnchorPage: '2', inAppAnchorAttachment: 'second-document', inAppAnchorPart: 'second-document' });
+  h.mutate();
+  assert.deepEqual(JSON.parse(JSON.stringify(h.position)), { scope: 'project:images', current: 5, total: 6, ready: true,
+    attachmentId: 'second-document', attachmentPage: 2, attachmentTotal: 3 });
+  h.surface.dataset.inAppAnchorPart = 'first-document'; h.mutate();
+  assert.equal(h.position.current, 2, 'A different reading part cannot match merely because its page number repeats');
+  h.surface.dataset.inAppAnchorPart = 'second-document'; h.surface.dataset.inAppAnchorAttachment = 'missing'; h.mutate();
+  assert.equal(h.position.current, 2, 'Attachment identity must match as well');
+  h.cleanup();
+});
+
+test('in-app WEB counter clips page coverage behind its persistent header, including a retained page pin', () => {
+  const hidden = page(1, 2, rect(0, 60, 0, 390)), visible = page(2, 2, rect(64, 164, 0, 100));
+  hidden.dataset.reachAttachment = 'covered'; visible.dataset.reachAttachment = 'visible';
+  const h = mount([hidden, visible], { desktop: true });
+  const header = { getBoundingClientRect: () => ({ bottom: 64 }) };
+  h.surface.closest = selector => selector === '[data-project-work-column]' ? { querySelector: () => header } : null;
+  h.surface.attributes.add('data-in-app-page-grid');
+  Object.assign(h.surface.dataset, { inAppAnchorPage: '1', inAppAnchorAttachment: 'covered', inAppAnchorPart: '' });
+  h.flush();
+  assert.equal(h.position.current, 2, 'A page covered by the header has no visible area and cannot hold a pin');
+  h.surface.attributes.delete('data-in-app-page-grid'); h.mutate();
+  assert.equal(h.position.current, 1, 'Public measurement keeps its existing geometry boundary');
   h.cleanup();
 });

@@ -24,7 +24,6 @@ import { useElementSize } from '../../hooks/useElementSize';
 import { allocateProjectPanels, projectPanelGeometry, type ProjectPanel } from '../../utils/projectPanelLayout';
 import { ProjectMediaViewer } from '../media/ProjectMediaViewer';
 import { DesktopProjectPageBar } from '../media/DesktopProjectPageBar';
-import { ProjectPagesPerRowControl } from '../media/ProjectPagesPerRowControl';
 import type { DesktopProjectPanels } from './useDesktopProjectPanels';
 import { useModalFocus } from '../../hooks/useModalFocus';
 import './project-workspace-layout.css';
@@ -586,10 +585,8 @@ export function ProfileCategoryPage({
             layout={mobileLayout} onLayout={setMobileLayout} sort={mobileSort} onSort={setMobileSort} publicProfileId={canShareCategory ? profile.id : undefined} />}
         </>}
 
-        {desktopWorkspace && !isIndexCollapsed && <div className="workspace-index-controls side-panel-content-inset">
+        {desktopWorkspace && !isIndexCollapsed && returnToSource && <div className="workspace-index-controls side-panel-content-inset">
           {returnToSource && <button type="button" onClick={returnToSource} className="workspace-return-source">{returnToSourceLabel}</button>}
-          {activeProject && <ProjectPagesPerRowControl value={pageLayoutDraft} onChange={setPageLayoutDraft}
-            onCommit={showsOwnerTools ? commitPageLayout : undefined} saving={showsOwnerTools && typography.savingProjectId === activeProject.id} />}
         </div>}
 
         {/* The notice surface is gone with the controls that fed it: every owner
