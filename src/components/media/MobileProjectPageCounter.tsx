@@ -12,10 +12,14 @@ export type PagePosition = { scope: string; current: number; total: number; read
 type ReadingMeasurement = { position: PagePosition; parts: ProjectReadingPart[] };
 
 /** Read the pages actually displayed by the current renderer, including lazy PDF pages. */
-export function MobileProjectPageCounter({ surfaceRef, scope, previewSources = [], pdfDocument = null, readingPartPreviews, onPositionChange, showControl = true, readingMode = false, showProgress = readingMode, onSelectPage, density }: {
+export function MobileProjectPageCounter({ surfaceRef, scope, previewSources = [], pdfDocument = null, readingPartPreviews, onPositionChange, showControl = true, readingMode = false, showProgress = readingMode, onSelectPage, density, inHeader = false, closeRequest, densityInPreviews = false }: {
   density?: { value: number; saving: boolean; onPreview?: (value: number) => void; onChange: (value: number) => void; onCommit?: (value: number) => void };
   onPositionChange?: (position: PagePosition | null) => void;
   showControl?: boolean;
+  inHeader?: boolean;
+  /** A different surrounding panel state dismisses previews without moving the reader. */
+  closeRequest?: string;
+  densityInPreviews?: boolean;
   readingMode?: boolean;
   /** Images and documents share scroll-based reading progress. */
   showProgress?: boolean;
@@ -52,20 +56,23 @@ export function MobileProjectPageCounter({ surfaceRef, scope, previewSources = [
     };
   }, [open]);
 
+  useEffect(() => { setOpenScope(null); }, [closeRequest]);
+
   useEffect(() => { onPositionChange?.(position); }, [position, onPositionChange]);
   useEffect(() => () => onPositionChange?.(null), [onPositionChange]);
   useMobileScreenActions(showControl && position?.scope === scope ? contextActions('project', { signedIn: true }, { handlers: { pageIndex: () => setOpenScope(scope) } }) : null, 12);
   if (!position || position.scope !== scope) return null;
   const showDensity = Boolean(density && showControl && position.total > 1);
-  return <div ref={navigatorRef} data-mobile-page-navigator="" data-page-density-enabled={showDensity || undefined} data-document-reader-header={readingMode || showProgress || undefined} data-project-reading-control={readingMode || showProgress || undefined}>
-    {showDensity && density && <MobileProjectPageDensityControl key={scope} {...density} />}
+  const densityControl = showDensity && density && <MobileProjectPageDensityControl key={scope} {...density} />;
+  return <div ref={navigatorRef} data-mobile-page-navigator="" data-page-counter-inline={inHeader ? '' : undefined} data-page-density-enabled={showDensity || undefined} data-document-reader-header={readingMode || showProgress || undefined} data-project-reading-control={readingMode || showProgress || undefined}>
+    {!densityInPreviews && densityControl}
     <button hidden={!showControl} ref={triggerRef} type="button" data-mobile-project-page-count="" data-ui-shape="capsule" className="mobile-project-page-counter"
     aria-label={`Page ${position.current} of ${position.total}. ${open ? 'Hide' : 'Show'} page previews`}
     aria-expanded={open} aria-controls={open ? panelId : undefined} onClick={() => setOpenScope(open ? null : scope)}>
     <span>{`${position.current} / ${position.total}`}</span>
     </button>
     {showProgress && <progress aria-label="Reading progress" aria-valuetext={`Page ${position.current} of ${position.total}`} value={position.current} max={position.total} />}
-    {open && <MobilePageThumbnails onSelectPage={onSelectPage} id={panelId} current={position.current} total={position.total} surfaceRef={surfaceRef}
+    {open && <MobilePageThumbnails beforeContent={densityInPreviews ? densityControl : undefined} onSelectPage={onSelectPage} id={panelId} current={position.current} total={position.total} surfaceRef={surfaceRef}
       previewSources={previewSources} pdfDocument={pdfDocument} readingParts={measurement?.parts} readingPartPreviews={readingPartPreviews} />}
   </div>;
 }

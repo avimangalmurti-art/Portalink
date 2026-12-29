@@ -46,7 +46,7 @@ import { MobileVideoFrame, type VideoCreator } from './MobileVideoFrame';
 import { useNavigationOutsideTap } from '../../presentation/mobile/useNavigationOutsideTap';
 import { MobileProjectIndexPortal } from './MobileProjectIndexPortal';
 import { DesktopProjectPageCounter, MobileProjectPageCounter } from './MobileProjectPageCounter';
-import { DesktopProjectPageBar, type DesktopWorkspaceControls } from './DesktopProjectPageBar';
+import { DesktopProjectPageBar, ProjectPanelButton, type DesktopWorkspaceControls } from './DesktopProjectPageBar';
 import { jumpToProjectPage, projectPageSelector } from './projectPageScroll';
 import { useDocumentReadingScroll } from './useDocumentReadingScroll';
 import { useDesktopPagePacking } from './useDesktopPagePacking';
@@ -130,6 +130,7 @@ export function ProjectMediaViewer({
   onRailOpenChange,
   isOwner = false,
   readOnlyShare = false,
+  publicViewerLayout = false,
   sharedDesktopRailStyle,
   desktopWorkspaceControls,
   desktopPanelsOverlay = false,
@@ -145,7 +146,7 @@ export function ProjectMediaViewer({
 
 
 
-}: {creator?: VideoCreator;videoSequence?: { scope: string; entries: VideoSequenceEntry[]; onSelectProject: (id: string) => void };responseRailWidth: ReturnType<typeof useResizablePanelWidth>;singlePanel: 'index' | 'response' | null;mobileNavigation?: { indexOpener?: React.RefObject<HTMLButtonElement>; index: React.ReactNode; isIndexOpen: boolean; onOpenIndex: () => void; onCloseIndex: () => void; onBack: () => void; getBackSwipeUnderlay?: () => ProjectBackSwipeUnderlay | null };projectId: string;primaryPortalId?: string;projectTitle: string;projectCover?: ProjectAudioCover; /** The project's own words about the work. Absent when it has none. */projectSummary?: string;descriptionEditor?: ProjectManagement['editor'];onDeleteProject?: () => void;publishedAt?: string;credits?: ProjectCredit[];pageCount: number | null;attachments: ProjectAttachment[];contentTypefaceStack?: string; /** Creator-selected initial pages-per-row layout. */pagesPerRow?: number; /** An explicit desktop density also sizes standalone media previews. */desktopMediaColumns?: number; resolvedDocumentPageCounts?: Readonly<Record<string, number>>; /** Viewer-side density changes made directly over the work surface. */onPagesPerRowChange?: (pagesPerRow: number) => void; /** Persists the final density after a pinch settles. Omitted for public, read-only views. */onPagesPerRowCommit?: (pagesPerRow: number) => void; savingPageLayout?: boolean; /** A new value toggles between the page overview and the last focused page. */pageViewToggleRequest?: number;onPageFocusModeChange?: (focused: boolean) => void; /** Canonical processing state is owned by the workspace so the header and renderer read the same fixed total. */processing: AssetProcessingState; /** Reports the PDF catalog's immutable total to the navigation header. */onDocumentPageCountResolved?: (attachmentId: string, pageCount: number) => void; /** Controlled by the profile workspace so it survives project and portal navigation. */isRailOpen: boolean;onRailOpenChange: (open: boolean) => void; /** True when the signed-in creator is looking at their own project. */isOwner?: boolean; /** Public catalogue reading hides engagement and creator editing. */readOnlyShare?: boolean;sharedDesktopRailStyle?: React.CSSProperties;desktopWorkspaceControls?: DesktopWorkspaceControls;desktopPanelsOverlay?: boolean;onTimelineBack?: () => void;onClose: () => void;}) {
+}: {creator?: VideoCreator;videoSequence?: { scope: string; entries: VideoSequenceEntry[]; onSelectProject: (id: string) => void };responseRailWidth: ReturnType<typeof useResizablePanelWidth>;singlePanel: 'index' | 'response' | null;mobileNavigation?: { indexOpener?: React.RefObject<HTMLButtonElement>; index: React.ReactNode; isIndexOpen: boolean; onOpenIndex: () => void; onCloseIndex: () => void; onBack: () => void; getBackSwipeUnderlay?: () => ProjectBackSwipeUnderlay | null };projectId: string;primaryPortalId?: string;projectTitle: string;projectCover?: ProjectAudioCover; /** The project's own words about the work. Absent when it has none. */projectSummary?: string;descriptionEditor?: ProjectManagement['editor'];onDeleteProject?: () => void;publishedAt?: string;credits?: ProjectCredit[];pageCount: number | null;attachments: ProjectAttachment[];contentTypefaceStack?: string; /** Creator-selected initial pages-per-row layout. */pagesPerRow?: number; /** An explicit desktop density also sizes standalone media previews. */desktopMediaColumns?: number; resolvedDocumentPageCounts?: Readonly<Record<string, number>>; /** Viewer-side density changes made directly over the work surface. */onPagesPerRowChange?: (pagesPerRow: number) => void; /** Persists the final density after a pinch settles. Omitted for public, read-only views. */onPagesPerRowCommit?: (pagesPerRow: number) => void; savingPageLayout?: boolean; /** A new value toggles between the page overview and the last focused page. */pageViewToggleRequest?: number;onPageFocusModeChange?: (focused: boolean) => void; /** Canonical processing state is owned by the workspace so the header and renderer read the same fixed total. */processing: AssetProcessingState; /** Reports the PDF catalog's immutable total to the navigation header. */onDocumentPageCountResolved?: (attachmentId: string, pageCount: number) => void; /** Controlled by the profile workspace so it survives project and portal navigation. */isRailOpen: boolean;onRailOpenChange: (open: boolean) => void; /** True when the signed-in creator is looking at their own project. */isOwner?: boolean; /** Public catalogue reading hides engagement and creator editing. */readOnlyShare?: boolean;publicViewerLayout?: boolean;sharedDesktopRailStyle?: React.CSSProperties;desktopWorkspaceControls?: DesktopWorkspaceControls;desktopPanelsOverlay?: boolean;onTimelineBack?: () => void;onClose: () => void;}) {
   /**
    * How many pages sit side by side. The creator chooses the opening reading for
    * this project and the project record carries it to every visitor. The choice
@@ -190,7 +191,8 @@ export function ProjectMediaViewer({
   const controlsTimerRef = useRef<number | null>(null);
   const viewerRootRef = useRef<HTMLDivElement>(null);
   const isMobileViewer = Boolean(mobileNavigation);
-  const workspaceControls = !isMobileViewer && !readOnlyShare ? desktopWorkspaceControls : undefined;
+  const publicLayout = readOnlyShare && publicViewerLayout;
+  const workspaceControls = publicLayout || !isMobileViewer && !readOnlyShare ? desktopWorkspaceControls : undefined;
   const detailsOverlayRef = useRef<HTMLElement>(null);
   const detailsOverlayOpen = Boolean(workspaceControls && desktopPanelsOverlay && isRailOpen);
   useModalFocus(detailsOverlayOpen, detailsOverlayRef, () => onRailOpenChange(false), true);
@@ -449,7 +451,7 @@ export function ProjectMediaViewer({
     export: creator?.id ? ()=>setExportOpen(true) : undefined,
     share: shareProject, copy: () => copyPublicLink(publicUrl),
   }, labels: { list: 'Open portal', projectInfo: 'Project information', saveProject: engagement.isEngaged('save') ? 'Unsave project' : 'Save project' } });
-  useMobileScreenActions(projectActionModel, 20, () => setMobilePopup('description'));
+  useMobileScreenActions(projectActionModel, 20, () => { if (publicLayout) onRailOpenChange(true); else setMobilePopup('description'); });
   const [previewPdf, setPreviewPdf] = useState<{ scope: string; document: PdfDocument | null } | null>(null);
   const handlePreviewDocument = useCallback((document: PdfDocument | null) => {
     setPreviewPdf({ scope: previewScope, document });
@@ -926,7 +928,7 @@ export function ProjectMediaViewer({
   const orderedPages = orderedReading ? [...attachments].sort((first, second) => first.order - second.order).map(renderReadingPart) : null;
   const creatorProfileLabel = creator?.id === journeyAuth.viewerProfileId ? 'View my profile' : `View ${creator?.name ?? 'creator'}'s profile`;
   const desktopCreator = creator?.id && <button type="button" data-project-creator-avatar="" title={creatorProfileLabel} aria-label={creatorProfileLabel}
-    onClick={() => { if (creator.id) journeyNavigate(buildPath('profile', { profileId: creator.id })); }} className="project-workspace-creator">
+    onClick={() => { if (creator.id) journeyNavigate(buildPath(readOnlyShare ? 'sharedProfile' : 'profile', { profileId: creator.id })); }} className="project-workspace-creator">
     <CreatorAvatar name={creator.name} avatar={creator.avatar} className="h-[30px] w-[30px]" />
   </button>;
   const mobileOwnerOptions = ownerReader && (descriptionEditor || onDeleteProject || portalProject)
@@ -939,25 +941,23 @@ export function ProjectMediaViewer({
           { id: 'export', label: 'Export project', onAction: () => setExportOpen(true) },
         ]} /> : undefined;
   const commentCountPending = comments.phase === 'loading' || pageComments.phase === 'loading';
-  const desktopDetailsToggle = <button ref={detailsToggleRef} type="button" data-workspace-details-toggle="" className="project-workspace-panel-toggle"
-    aria-expanded={isRailOpen} aria-controls={isRailOpen ? railContentId : undefined}
-    aria-label={isRailOpen ? 'Hide details' : 'Show details'} title={isRailOpen ? 'Hide details' : 'Show details'}
-    onClick={() => { restoreDetailsToggleFocus.current = true; onRailOpenChange(!isRailOpen); }}>
-    <InterfaceIcon icon={PanelRightIcon} weight="medium" mirroredInRtl />
-  </button>;
-  return <ProjectSharePathContext.Provider value={sharePath}><MobilePageContext.Provider value={pageTarget}><InAppOpenedPageContext.Provider value={showEngagement ? openedController : null}><div ref={viewerRootRef} data-premium-project-viewer="" data-project-workspace-viewer={workspaceControls ? '' : undefined} data-mobile-page-wall={isVerticalReading || undefined} data-mobile-audio-project={mobileAudioProject || undefined} data-mobile-audio-view={isMobileViewer && active?.kind === 'audio' || undefined} data-project-opening={opening || undefined} aria-busy={opening || undefined} data-document-reading-view={isDocumentReading || undefined} data-mobile-page-reader={isMobileViewer && (active?.kind === 'document' || active?.kind === 'image') ? '' : undefined} data-mobile-combined-rail={mobileNavigation ? '' : undefined} data-read-only-share={readOnlyShare ? 'true' : 'false'} data-immersive={isImmersive ? 'true' : 'false'} data-controls-visible={areControlsVisible ? 'true' : 'false'} onPointerMove={revealControls} onPointerDown={revealControls} onFocusCapture={holdControls} onBlurCapture={revealControls} onPointerLeave={() => {
+  const mobilePageCounter = !customPresentation && isMobileViewer ? <MobileProjectPageCounter density={readOnlyShare && isVerticalReading && hasPageLayout ? { value: mobilePagesPerRow, saving: false, onPreview: previewMobileDensity, onChange: changeMobileDensity } : undefined} readingMode={!publicLayout && isDocumentReading && !isImmersive} showProgress={isReadingHeader && !isImmersive} onSelectPage={isDocumentReading ? page => { jumpToProjectPage(pageSurfaceRef.current, page); } : undefined} onPositionChange={setContextPosition} showControl={!isImmersive} inHeader={publicLayout} densityInPreviews={publicLayout} closeRequest={publicLayout ? `${workspaceControls?.sidebarOpen}:${mobileNavigation?.isIndexOpen}:${isRailOpen}` : undefined} key={previewScope} surfaceRef={pageSurfaceRef} scope={previewScope} previewSources={pagePreviewSources} pdfDocument={previewPdf?.scope === previewScope ? previewPdf.document : null} readingPartPreviews={readingPartPreviews} /> : undefined;
+  const desktopDetailsToggle = <ProjectPanelButton panel="details" buttonRef={detailsToggleRef} open={isRailOpen}
+    controls={isRailOpen ? railContentId : undefined}
+    onClick={() => { restoreDetailsToggleFocus.current = true; onRailOpenChange(!isRailOpen); }} />;
+  return <ProjectSharePathContext.Provider value={sharePath}><MobilePageContext.Provider value={pageTarget}><InAppOpenedPageContext.Provider value={showEngagement ? openedController : null}><div ref={viewerRootRef} data-premium-project-viewer="" data-public-viewer-layout={publicLayout ? '' : undefined} data-project-workspace-viewer={workspaceControls ? '' : undefined} data-mobile-page-wall={isVerticalReading || undefined} data-mobile-audio-project={mobileAudioProject || undefined} data-mobile-audio-view={isMobileViewer && active?.kind === 'audio' || undefined} data-project-opening={opening || undefined} aria-busy={opening || undefined} data-document-reading-view={isDocumentReading || undefined} data-mobile-page-reader={isMobileViewer && (active?.kind === 'document' || active?.kind === 'image') ? '' : undefined} data-mobile-combined-rail={mobileNavigation ? '' : undefined} data-read-only-share={readOnlyShare ? 'true' : 'false'} data-immersive={isImmersive ? 'true' : 'false'} data-controls-visible={areControlsVisible ? 'true' : 'false'} onPointerMove={revealControls} onPointerDown={revealControls} onFocusCapture={holdControls} onBlurCapture={revealControls} onPointerLeave={() => {
     if (isImmersive && !isMobileViewer) setAreControlsVisible(false);
   }} className="flex h-full min-h-0 w-full flex-row">
       {opening && <ProjectOpeningLoader />}
-      {!customPresentation && isMobileViewer && !mobileNavigation?.isIndexOpen && <MobileProjectPageCounter density={readOnlyShare && isVerticalReading && hasPageLayout ? { value: mobilePagesPerRow, saving: false, onPreview: previewMobileDensity, onChange: changeMobileDensity } : undefined} readingMode={isDocumentReading && !isImmersive} showProgress={isReadingHeader && !isImmersive} onSelectPage={isDocumentReading ? page => { jumpToProjectPage(pageSurfaceRef.current, page); } : undefined} onPositionChange={setContextPosition} showControl={!isImmersive} key={previewScope} surfaceRef={pageSurfaceRef} scope={previewScope} previewSources={pagePreviewSources} pdfDocument={previewPdf?.scope === previewScope ? previewPdf.document : null} readingPartPreviews={readingPartPreviews} />}
+      {!publicLayout && !mobileNavigation?.isIndexOpen && mobilePageCounter}
 
       {showEngagement && isMobileViewer && !isImmersive && (orderedReading || active?.kind === 'document') && pageTarget && <MediaInteractionBar key={`${pageTarget.attachmentId}:${currentPage}`} target={pageTarget} contextOnly isOwner={ownerReader} pageCount={currentPosition?.attachmentTotal ?? contextPosition?.total ?? pageCount ?? undefined} />}
       <div data-project-work-column="" style={{ display: singlePanel === 'response' ? 'none' : undefined }} className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-        {!isMobileViewer && <DesktopProjectPageBar title={projectTitle}
-          workspaceControls={workspaceControls} creator={workspaceControls && !isRailOpen ? desktopCreator : undefined}
+        {(!isMobileViewer || publicLayout) && <DesktopProjectPageBar title={projectTitle}
+          workspaceControls={workspaceControls} creator={workspaceControls && !isRailOpen && !publicLayout ? desktopCreator : undefined}
           detailsControl={workspaceControls && !isRailOpen ? desktopDetailsToggle : undefined}
           counter={!customPresentation && (active?.kind === 'image' || active?.kind === 'document')
-            ? <DesktopProjectPageCounter key={previewScope} surfaceRef={pageSurfaceRef} scope={previewScope} fallbackTotal={pageCount} /> : undefined}
+            ? publicLayout && isMobileViewer ? mobilePageCounter : <DesktopProjectPageCounter key={previewScope} surfaceRef={pageSurfaceRef} scope={previewScope} fallbackTotal={pageCount} /> : undefined}
           density={readOnlyShare && !customPresentation && onPagesPerRowChange ? { value: normalizedPagesPerRow,
             onChange: onPagesPerRowChange, onCommit: onPagesPerRowCommit, saving: savingPageLayout } : undefined} />}
         <div ref={densitySurfaceRef} {...backSwipe} data-project-stage="" data-in-app-page-grid={inAppGridOverview ? '' : undefined}
@@ -1044,10 +1044,10 @@ export function ProjectMediaViewer({
       {/* The rail shares the work's canvas rather than sitting on a raised panel:
          it is part of the same page, and a second background only added a seam
          down the middle of one composition. The hairline carries the separation. */}
-      {mobileNavigation?.isIndexOpen ? !isImmersive && <MobileProjectIndexPortal anchorRef={viewerRootRef}>
+      {!publicLayout && mobileNavigation?.isIndexOpen ? !isImmersive && <MobileProjectIndexPortal anchorRef={viewerRootRef}>
         <button type="button" aria-label="Close project list" className="mobile-project-index-dismiss" onClick={mobileNavigation.onCloseIndex} />
         {mobileNavigation.index}
-      </MobileProjectIndexPortal> : isMobileViewer ? !isImmersive && <aside ref={mobileEngagementRef} data-project-response-rail="" data-rail-expanded="false" data-mobile-engagement-open={mobileEngagementOpen ? 'true' : 'false'} aria-label={`Project controls for ${projectTitle}`} className="ps-panel flex flex-col overflow-y-auto" onKeyDown={event => {
+      </MobileProjectIndexPortal> : isMobileViewer && !publicLayout ? !isImmersive && <aside ref={mobileEngagementRef} data-project-response-rail="" data-rail-expanded="false" data-mobile-engagement-open={mobileEngagementOpen ? 'true' : 'false'} aria-label={`Project controls for ${projectTitle}`} className="ps-panel flex flex-col overflow-y-auto" onKeyDown={event => {
         if (event.key === 'Escape' && mobileEngagementOpen && !mobilePopup) { event.preventDefault(); event.stopPropagation(); closeMobileEngagement(); }
       }}>
         <div id="mobile-project-engagement-actions" data-mobile-engagement-content="" hidden={!mobileEngagementOpen}>
@@ -1085,11 +1085,11 @@ export function ProjectMediaViewer({
         <header data-project-details-header="" data-project-control-header="" data-shared-navigation-header={readOnlyShare ? '' : undefined}
           className={`ps-panel-toolbar global-control-header relative flex shrink-0 items-center ${isRailOpen ? 'side-panel-control-row side-panel-content-inset' : 'justify-center px-1.5'}`}>
           <h2 data-project-details-title="" className="sr-only">Details</h2>
-          {workspaceControls && desktopCreator}
-          {isRailOpen && <div className={`min-w-0 flex-1 ${workspaceControls ? 'flex justify-end' : ''}`}>
-            {showEngagement && <ProjectDetailsActions engagement={engagement} onShare={shareWholeProject}
+          {workspaceControls && !publicLayout && desktopCreator}
+          {isRailOpen && <div className={`min-w-0 flex-1 ${workspaceControls ? publicLayout ? 'flex justify-start' : 'flex justify-end' : ''}`}>
+            {(showEngagement || publicLayout) && <ProjectDetailsActions readOnly={publicLayout} engagement={engagement} onShare={shareWholeProject}
               owner={ownerReader} ownershipReady={ownershipReady} onEdit={openOwnerEditor}
-              onCite={projectCitation.open} citeOpen={projectCitation.isOpen} />}
+              onCite={showEngagement ? projectCitation.open : undefined} citeOpen={projectCitation.isOpen} />}
           </div>}
           {workspaceControls ? desktopDetailsToggle : <button type="button" data-structural-toggle="" data-project-panel-toggle="" onClick={() => onRailOpenChange(!isRailOpen)}
             aria-expanded={isRailOpen} aria-controls={isRailOpen ? railContentId : undefined}
@@ -1102,7 +1102,7 @@ export function ProjectMediaViewer({
           projectId={projectId} projectTitle={projectTitle} projectSummary={projectSummary ?? ''} pageCount={pageCount}
           publishedAt={publishedAt} contentTypefaceStack={contentTypefaceStack} credits={credits}
           comments={comments} engagement={showEngagement ? engagement : undefined} showComments={showEngagement}
-          beforeContent={singlePanel === 'response' && (readOnlyShare || onTimelineBack) ? <div data-project-details-back="" className="mb-4">
+          beforeContent={!publicLayout && singlePanel === 'response' && (readOnlyShare || onTimelineBack) ? <div data-project-details-back="" className="mb-4">
             <button type="button" data-ui-control="icon" data-control-size="md" data-control-variant="ghost"
               className="side-panel-header-control side-panel-header-icon" aria-label={readOnlyShare ? 'Back' : 'Back to Timeline'} title={readOnlyShare ? 'Back' : 'Back to Timeline'} onClick={readOnlyShare ? onClose : onTimelineBack}>
               <InterfaceIcon icon={ChevronLeftIcon} mirroredInRtl />
@@ -1117,7 +1117,7 @@ export function ProjectMediaViewer({
         {isRailOpen && !readOnlyShare && !singlePanel && !desktopPanelsOverlay && <ResizablePanelHandle side="left" value={responseRailWidth.width} min={304} max={440} onResize={responseRailWidth.updateWidth} onResizeEnd={responseRailWidth.commitWidth} onReset={responseRailWidth.resetWidth} label="Resize engagement sidebar. Double-click to restore the default width." />}
       </aside>}
       {projectCitation.surface}
-      {isMobileViewer && mobilePopup === 'description' && !mobileNavigation?.isIndexOpen && !isImmersive && <FollowContentInfoPopup
+      {!publicLayout && isMobileViewer && mobilePopup === 'description' && !mobileNavigation?.isIndexOpen && !isImmersive && <FollowContentInfoPopup
         key={projectId} projectId={projectId} title={projectTitle} description={projectSummary} fileDetails={audioFileDetails}
         creatorHeader={creator && <button type="button" className="project-popup-creator" disabled={!creator.id}
           onClick={() => { if (creator.id) journeyNavigate(buildPath(readOnlyShare ? 'sharedProfile' : 'profile', { profileId: creator.id })); }}>

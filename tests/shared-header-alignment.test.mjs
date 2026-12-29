@@ -49,7 +49,7 @@ test('main, project and details headers all opt into the public alignment contra
   }
 });
 
-test('all public header controls share fixed geometry without pressed-state movement', () => {
+test('legacy public header controls retain fixed geometry without pressed-state movement', () => {
   const tokens = declarations(scope);
   assert.equal(tokens['--shared-header-height'], '64px');
   assert.equal(tokens['--shared-header-control'], '44px');
@@ -83,24 +83,27 @@ test('mobile information keeps its icon while desktop Details keeps an accessibl
   assert.match(source, /<InterfaceIcon icon=\{InfoIcon\} size="lg" \/>/);
   assert.equal(source.includes('data-shared-info-glyph'), false);
   assert.match(source, /data-project-details-title="" className="sr-only">Details<\/h2>/);
-  assert.match(source, /<ProjectDetailsActions engagement=\{engagement\} onShare=\{shareWholeProject\}/);
+  assert.match(source, /<ProjectDetailsActions[^>]*engagement=\{engagement\} onShare=\{shareWholeProject\}/);
   assert.match(source, /aria-label=\{isRailOpen \? 'Collapse details' : 'Expand details'\}/);
 });
 
-test('in-app workspace removes the density slider while public page bars preserve their existing control', () => {
+test('private workspace omits density while the public opt-in relocates it into its list and legacy bars retain it', () => {
   const path = '../src/components/profile/ProfileCategoryPage.tsx';
   const source = read(path);
   assert.equal(attributes(path, 'data-shared-page-count').result.length, 0);
   assert.ok(!source.includes('activePageLabel'));
-  assert.doesNotMatch(source, /<ProjectPagesPerRowControl/);
+  assert.match(source, /publicWorkspace && !isMobile && <ProjectPagesPerRowControl value=\{pageLayoutDraft\} onChange=\{setPageLayoutDraft\} variant="header"/);
   assert.doesNotMatch(source, /data-project-owner-profile/);
   assert.match(source, /onPagesPerRowCommit=\{showsOwnerTools \? commitPageLayout : undefined\}/);
   const sharedReader = read('../src/visitor/VisitorProjectPage.tsx');
-  assert.doesNotMatch(sharedReader, /<ProjectPagesPerRowControl|data-project-owner-profile/);
+  assert.match(sharedReader, /publicWorkspace && !isMobile && indexExpanded && <div data-public-page-layout-control/);
+  assert.match(sharedReader, /<ProjectPagesPerRowControl value=\{pagesPerRow\} onChange=\{setPagesPerRow\} variant="header"/);
+  assert.doesNotMatch(sharedReader, /data-project-owner-profile/);
   assert.match(sharedReader, /onPagesPerRowChange=\{setPagesPerRow\}/);
   const bar = read('../src/components/media/DesktopProjectPageBar.tsx');
   assert.match(bar, /data-project-page-bar=""/);
   assert.match(bar, /<ProjectPagesPerRowControl \{\.\.\.density\} variant="header"/);
+  assert.match(bar, /!workspaceControls && density && <ProjectPagesPerRowControl/);
   const slider = read('../src/components/media/ProjectPagesPerRowControl.tsx');
   assert.match(slider, /\$\{value\} \$\{value === 1 \? 'page' : 'pages'\} per row/);
   assert.match(slider, /variant === 'header' \? 'header' : undefined/);

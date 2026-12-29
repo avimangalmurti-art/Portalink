@@ -226,8 +226,8 @@ test('App enables desktop viewer overlays only for a selected in-app project wit
 });
 
 test('actual reading header retains full title, fixed panel controls and right-side order', () => {
-  const { DesktopProjectPageBar } = sourceModule('src/components/media/DesktopProjectPageBar.tsx', {
-    react: React, 'lucide-react': { ListIcon: 'list', PanelLeftIcon: 'panel-left' },
+  const { DesktopProjectPageBar, ProjectPanelButton } = sourceModule('src/components/media/DesktopProjectPageBar.tsx', {
+    react: React, 'lucide-react': { ListIcon: 'list', PanelLeftIcon: 'panel-left', PanelRightIcon: 'panel-right' },
     '../ui/InterfaceIcon': { InterfaceIcon: 'interface-icon' },
     './ProjectPagesPerRowControl': { ProjectPagesPerRowControl: 'density' }, './desktop-project-workspace.css': {},
   });
@@ -240,7 +240,8 @@ test('actual reading header retains full title, fixed panel controls and right-s
     const [controls, heading, right] = React.Children.toArray(header.props.children);
     assert.equal(heading.type, 'h2'); assert.equal(heading.props.title, title); assert.equal(heading.props.children, title);
     assert.equal(heading.props.tabIndex, 0, 'Keyboard users can focus the truncated title');
-    const buttons = React.Children.toArray(controls.props.children);
+    const buttons = React.Children.toArray(controls.props.children)
+      .map(node => node.type === ProjectPanelButton ? ProjectPanelButton(node.props) : node);
     assert.deepEqual(buttons.map(button => button.props['aria-label']), [`${open ? 'Hide' : 'Show'} sidebar`, `${open ? 'Hide' : 'Show'} projects`]);
     for (const button of buttons) { assert.equal(button.props['aria-expanded'], open); assert.equal(button.props.title, button.props['aria-label']); button.props.onClick(); }
     assert.deepEqual(calls, ['sidebar', 'projects']);

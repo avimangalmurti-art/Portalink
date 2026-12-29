@@ -12,11 +12,11 @@ export type DesktopProjectPanels = {
 
 /** Available window space changes panel presentation, never the app's presentation boundary. */
 export function useDesktopProjectPanels(enabled: boolean, scope: string, sidebarCollapsed: boolean,
-  onSidebarCollapsedChange: (collapsed: boolean) => void): DesktopProjectPanels {
+  onSidebarCollapsedChange: (collapsed: boolean) => void, includeMobile = false): DesktopProjectPanels {
   const isWeb = usePresentation() === 'web';
   const [width, setWidth] = useState(() => document.documentElement.clientWidth);
   const [activePanel, setActivePanel] = useState<DesktopProjectPanel | null>(null);
-  const overlay = enabled && isWeb && width <= 1100;
+  const overlay = enabled && (isWeb || includeMobile) && width <= 1100;
   useEffect(() => {
     const observer = new ResizeObserver(entries => {
       const next = entries[0]?.contentRect.width;

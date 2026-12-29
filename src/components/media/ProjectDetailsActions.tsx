@@ -6,7 +6,7 @@ import './project-details-actions.css';
 
 /** The canonical lifecycle owns authentication, optimism, rollback and retry. */
 export function ProjectDetailsActions({ engagement, onShare, onCite, citeOpen = false, owner = false,
-  ownershipReady = true, onEdit }: {
+  ownershipReady = true, onEdit, readOnly = false }: {
   engagement: ProjectEngagementLifecycle;
   onShare?: () => void;
   onCite?: (trigger: HTMLButtonElement) => void;
@@ -14,13 +14,14 @@ export function ProjectDetailsActions({ engagement, onShare, onCite, citeOpen = 
   owner?: boolean;
   ownershipReady?: boolean;
   onEdit?: () => void;
+  readOnly?: boolean;
 }) {
   const saved = engagement.isEngaged('save');
   const busy = engagement.isPending('save') || engagement.isResolving;
   const saveLabel = saved ? 'Remove from saved' : 'Save project';
 
   return <div className="project-details-actions" role="group" aria-label="Project actions">
-    {ownershipReady && (owner ? onEdit && <button type="button" className="project-details-action" data-keep-color=""
+    {!readOnly && ownershipReady && (owner ? onEdit && <button type="button" className="project-details-action" data-keep-color=""
       title="Edit project" aria-label="Edit project" onClick={onEdit}>
       <InterfaceIcon icon={PencilIcon} size="sm" weight="regular" keepColor fill="none" stroke="currentColor" />
     </button> : <button type="button" className="project-details-action" data-keep-color=""

@@ -20,7 +20,7 @@ const audioArtwork = sourceModule('src/features/media/projectAudioArtwork.ts', {
 const { ProjectPagesPerRowControl } = sourceModule('src/components/media/ProjectPagesPerRowControl.tsx', {
   react: React, '../../features/projects/pageLayout': pageLayout,
 });
-const { DesktopProjectPageBar } = sourceModule('src/components/media/DesktopProjectPageBar.tsx', {
+const { DesktopProjectPageBar, ProjectPanelButton } = sourceModule('src/components/media/DesktopProjectPageBar.tsx', {
   react: React, './ProjectPagesPerRowControl': { ProjectPagesPerRowControl },
   'lucide-react': new Proxy({}, { get: (_, key) => key }),
   '../ui/InterfaceIcon': { InterfaceIcon: 'interface-icon' },
@@ -46,11 +46,11 @@ vm.runInNewContext(ts.transpileModule(readFileSync(new URL('../src/components/me
 const ProjectPopupOwnerActions = ownerActionsExports.ProjectPopupOwnerActions;
 function nodes(node) {
   if (!React.isValidElement(node)) return [];
-  if (node.type === DesktopProjectPageBar || node.type === ProjectPagesPerRowControl) return [node, ...nodes(node.type(node.props))];
+  if (node.type === DesktopProjectPageBar || node.type === ProjectPagesPerRowControl || node.type === ProjectPanelButton) return [node, ...nodes(node.type(node.props))];
   const children = typeof node.props.children === 'function' ? node.props.children(node.props.onClose) : node.props.children;
   return [node, ...React.Children.toArray(children).flatMap(nodes)];
 }
-const withProp = (tree, prop) => nodes(tree).find(node => prop in node.props);
+const withProp = (tree, prop) => nodes(tree).find(node => node.props[prop] !== undefined);
 const button = (tree, label) => nodes(tree).find(node => node.type === 'button' && node.props['aria-label'] === label);
 const detailsContent = tree => nodes(tree).find(node => node.type === ProjectDetailsTabs || node.type === ProjectDetailsContent);
 function assertNoAiVerification(tree) {
@@ -197,7 +197,7 @@ function harness({ signedIn = true, auth = {}, mobile = true, readOnlyShare = fa
     if (name.endsWith('/MobileVideoSequence')) return { MobileVideoSequence };
     if (name.endsWith('/MobileVideoFrame')) return { MobileVideoFrame };
     if (name.endsWith('/MobileProjectPageCounter')) return { DesktopProjectPageCounter, MobileProjectPageCounter };
-    if (name.endsWith('/DesktopProjectPageBar')) return { DesktopProjectPageBar };
+    if (name.endsWith('/DesktopProjectPageBar')) return { DesktopProjectPageBar, ProjectPanelButton };
     if (name.endsWith('/ProjectDetailsActions')) return { ProjectDetailsActions };
     if (name.endsWith('/ProjectDetailsContent')) return { ProjectDetailsContent };
     if (name.endsWith('/ProjectDetailsTabs')) return { ProjectDetailsTabs };
@@ -413,7 +413,7 @@ test('MOBILE audio files retain separate paused-resume checkpoints and readable 
   const native = nodes(web).find(node => node.type === AttachmentRenderer);
   assert.equal(native.props.audioInitialPosition, undefined);
   assert.equal(native.props.onAudioPositionChange, undefined);
-  assert.equal(withProp(web, 'data-mobile-audio-project').props['data-mobile-audio-project'], undefined);
+  assert.equal(withProp(web, 'data-mobile-audio-project'), undefined);
   assert.ok(button(web, 'second, Video'), 'WEB keeps its named attachment choices');
 });
 
@@ -897,12 +897,12 @@ test('MOBILE ordered projects reveal after the first visible page and keep later
   media = [openingMedia(undefined), openingMedia('pending', 400)];
   h.inspectOpeningFrame();
   const loaded = h.commitFocusedPage(null);
-  assert.equal(withProp(loaded, 'data-project-opening').props['aria-busy'], undefined);
+  assert.equal(withProp(loaded, 'data-project-opening'), undefined);
   assert.equal(nodes(loaded).some(node => node.type === ProjectOpeningLoader), false);
 
   media = [openingMedia('pending')];
   h.inspectOpeningFrame();
-  assert.equal(withProp(h.commitFocusedPage(true), 'data-project-opening').props['data-project-opening'], undefined,
+  assert.equal(withProp(h.commitFocusedPage(true), 'data-project-opening'), undefined,
     'Lazy pages or a page-focus change do not restore the opening overlay');
 });
 
@@ -915,7 +915,7 @@ test('MOBILE retained reader waits for its new project and reveals the visible r
   const h = harness({ lifecycle: true, mediaKind: 'image', openingStage, search: '?media=first&page=2&view=page' });
   h.commitFocusedPage(true);
   h.inspectOpeningFrame();
-  assert.equal(withProp(h.commitFocusedPage(true), 'data-project-opening').props['data-project-opening'], undefined,
+  assert.equal(withProp(h.commitFocusedPage(true), 'data-project-opening'), undefined,
     'Already painted deep-linked content releases the opening loader');
 
   media = [openingMedia(undefined, -400), openingMedia('pending')];
@@ -926,7 +926,7 @@ test('MOBILE retained reader waits for its new project and reveals the visible r
 
   media = [openingMedia('error'), openingMedia('pending', 400)];
   h.inspectOpeningFrame();
-  assert.equal(withProp(h.commitFocusedPage(true), 'data-project-opening').props['data-project-opening'], undefined,
+  assert.equal(withProp(h.commitFocusedPage(true), 'data-project-opening'), undefined,
     'A visible retry must remain reachable even while later pages are still pending');
 });
 
@@ -1347,7 +1347,7 @@ test('in-app workspace details consume no closed width and move the creator avat
     assert.equal(withProp(bar, 'data-workspace-details-toggle'), undefined);
     assert.equal(button(header, profileLabel).props.title, profileLabel);
     assert.equal(button(header, 'Hide details').props['aria-expanded'], true);
-    assert.equal(nodes(tree).filter(node => 'data-workspace-details-toggle' in node.props).length, 1);
+    assert.equal(nodes(tree).filter(node => node.props['data-workspace-details-toggle'] !== undefined).length, 1);
     const content = detailsContent(rail);
     assert.equal(content.props.comments, h.comments); assert.equal(content.props.engagement, h.engagement);
     assert.equal(content.type, ProjectDetailsTabs);
@@ -1358,8 +1358,29 @@ test('in-app workspace details consume no closed width and move the creator avat
   }
   for (const mobile of [false, true]) {
     const publicTree = harness({ mobile, readOnlyShare: true }).render({ desktopWorkspaceControls: controls });
-    assert.equal(withProp(publicTree, 'data-project-workspace-viewer').props['data-project-workspace-viewer'], undefined);
+    assert.equal(withProp(publicTree, 'data-project-workspace-viewer'), undefined);
     assert.equal(button(publicTree, 'Show details'), undefined, 'Public shared links keep the existing details controls');
+  }
+});
+
+test('public opt-in reuses the actual shared panel buttons and header while retaining public content and media identity', () => {
+  const controls = { sidebarOpen: false, projectsOpen: false, onSidebarToggle() {}, onProjectsToggle() {} };
+  for (const mobile of [false, true]) {
+    const h = harness({ mobile, readOnlyShare: true, mediaKind: 'image' });
+    const props = { publicViewerLayout: true, desktopWorkspaceControls: controls, projectSummary: 'Original public description' };
+    let tree = h.render(props), bar = withProp(tree, 'data-project-page-bar');
+    assert.ok(bar); assert.ok(button(bar, 'Show sidebar')); assert.ok(button(bar, 'Show projects'));
+    assert.ok(button(bar, 'Show details')); assert.equal(withProp(tree, 'data-project-response-rail'), undefined);
+    assert.equal(nodes(tree).filter(node => node.props['data-workspace-details-toggle'] !== undefined).length, 1);
+    assert.equal(withProp(tree, 'data-mobile-page-reader') !== undefined, mobile);
+    assert.equal(withProp(tree, 'data-project-stage').props['data-in-app-page-grid'], undefined);
+    button(bar, 'Show details').props.onClick(); tree = h.render(props);
+    const rail = withProp(tree, 'data-project-response-rail'), header = withProp(rail, 'data-project-details-header');
+    assert.ok(button(header, 'Hide details')); assert.equal(button(header, 'Collapse details'), undefined);
+    assert.equal(nodes(tree).filter(node => node.props['data-workspace-details-toggle'] !== undefined).length, 1);
+    const content = detailsContent(rail); assert.equal(content.type, ProjectDetailsContent);
+    assert.equal(content.props.projectSummary, 'Original public description'); assert.equal(content.props.showComments, false);
+    assert.ok(h.serviceIds.every(id => id === null), 'A public header does not enable private comments or engagement reads.');
   }
 });
 
@@ -1869,6 +1890,8 @@ test('project workspace handles mobile projects, nested Portals and Back', async
     if (name.endsWith('/useElementSize')) return { useElementSize: () => ({ ref: { current: null }, width: workspaceWidth }) };
     if (name.endsWith('/ResizablePanelHandle')) return { ResizablePanelHandle: () => null, useResizablePanelWidth: options => { const width = /response|details/.test(options.id) ? rememberedResponseWidth : 315; return { preferredWidth: width, width }; } };
     if (name.endsWith('/ProjectMediaViewer')) return { ProjectMediaViewer: Viewer };
+    if (name.endsWith('/DesktopProjectPageBar')) return { DesktopProjectPageBar, ProjectPanelButton };
+    if (name.endsWith('/PublicProjectPanels')) return { usePublicProjectPanels: () => null };
     if (name.endsWith('/ProjectPagesPerRowControl')) return { ProjectPagesPerRowControl: PageDensity };
     if (name.endsWith('/CreatorAvatar')) return { CreatorAvatar };
     if (name.endsWith('/PortalLinkCopyButton')) return { PortalLinkCopyButton: PortalCopy };
@@ -2282,7 +2305,7 @@ test('project workspace handles mobile projects, nested Portals and Back', async
     const bar = nodes(loading).find(node => node.type.name === 'DesktopProjectPageBar' || node.props.workspaceControls && node.props.title === 'Alpha');
     assert.ok(bar, 'Loading preserves the project reading header');
     assert.equal(bar.props.title, 'Alpha');
-    const details = bar.props.detailsControl;
+    const details = nodes(bar.props.detailsControl).find(node => node.type === 'button');
     assert.equal(details.type, 'button'); assert.equal(details.props.disabled, true);
     assert.equal(details.props['aria-label'], 'Show details'); assert.equal(details.props.title, 'Show details');
     assert.equal(details.props['aria-expanded'], false);
