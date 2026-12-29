@@ -215,9 +215,10 @@ test('startup Home prioritizes visible artwork progressively and preserves essen
     assert.equal(grid.props.items[0].content.props.priority,false,'Visibility priority waits for the saved scroll position.');
     h.restoreScroll();tree=h.render();grid=nodes(tree).find(node=>node.type===('JustifiedImageWall'));
     assert.equal(grid.props.items[0].content.props.priority,'viewport');
-    assert.equal(h.readiness.settled,presentation==='mobile','MOBILE releases usable content; WEB retains its weekly-note gate.');
-    nodes(tree).find(node=>node.type==='WeeklyReadNote').props.onStartupSettled(true);h.render();
-    assert.equal(h.readiness.settled,true,'A settled note preserves readiness on both presentations.');
+    assert.equal(h.readiness.settled,true,'Both presentations release usable core content independently of weekly Reads.');
+    const note=nodes(tree).find(node=>node.type==='WeeklyReadNote');
+    assert.equal(note.props.startupPending,true);assert.equal(note.props.startupAttempt,3,'Reads retains the current startup retry context.');
+    h.render();assert.equal(h.readiness.settled,true,'The optional note cannot hold usable core content.');
     h.ownerProfile.profile=null;h.ownerProfile.status='error';h.feed.status='loading';h.feed.projects=[];
     tree=h.render();assert.equal(h.readiness.terminalError,true);
     assert.equal(nodes(tree).some(node=>node.type==='ErrorState'),true);
