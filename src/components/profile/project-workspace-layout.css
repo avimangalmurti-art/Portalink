@@ -1,0 +1,86 @@
+/* Only the in-app desktop workspace participates in this panel layout. */
+#root .codex-shell[data-presentation='web'] [data-project-workspace] {
+  --project-viewer-header-height: 64px;
+  --side-panel-header-height: 64px;
+  min-width: 0;
+  min-height: 0;
+}
+#root .codex-shell[data-presentation='web'] [data-project-workspace] [data-project-control-header] {
+  box-sizing: border-box;
+  height: 64px;
+  min-height: 64px;
+  max-height: 64px;
+  flex-basis: 64px;
+}
+#root .codex-shell[data-presentation='web'] [data-project-workspace] [data-project-control-header]::after {
+  inset-inline: 0;
+}
+#root .codex-shell[data-presentation='web'] [data-project-workspace] .workspace-index-header {
+  padding-inline: 16px;
+}
+#root .codex-shell[data-presentation='web'] [data-project-workspace] .workspace-index-controls {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  padding-block: 12px 18px;
+}
+#root .codex-shell[data-presentation='web'] [data-project-workspace] .workspace-index-controls > label {
+  flex: 0 0 32px;
+  height: 32px;
+  max-width: none;
+}
+.workspace-return-source {
+  align-self: flex-start;
+  min-height: 32px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+}
+.workspace-return-source:hover { background: var(--surface-hover); }
+.workspace-return-source:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+#root .codex-shell[data-presentation='web'] [data-project-workspace] [data-panel-overlay] {
+  position: absolute;
+  z-index: 50;
+  inset-block: 0;
+  inset-inline-start: 0;
+  background: var(--navigation-surface, var(--surface-canvas));
+  box-shadow: 8px 0 24px rgb(0 0 0 / 12%);
+}
+#root .codex-shell[data-presentation='web'] [data-project-workspace] [data-workspace-panel-backdrop] {
+  position: absolute;
+  z-index: 45;
+  inset: 0;
+  border: 0;
+  border-radius: 0;
+  background: rgb(0 0 0 / 20%);
+  cursor: default;
+}
+#root .codex-shell[data-presentation='web'] [data-project-workspace] [data-project-details-overlay] {
+  position: absolute;
+  z-index: 50;
+  inset-block: 0;
+  inset-inline-end: 0;
+}
+#root .codex-shell[data-presentation='web'] [data-project-workspace-header] {
+  gap: 14px;
+  padding-inline: 12px;
+}
+#root .codex-shell[data-presentation='web'] [data-project-workspace] .project-workspace-panel-toggle {
+  --navigation-item-surface: transparent;
+  --navigation-item-foreground: var(--navigation-foreground, var(--text-primary)) !important;
+  color: var(--navigation-foreground, var(--text-primary)) !important;
+  background: transparent !important;
+}
+#root .codex-shell[data-presentation='web'] [data-project-workspace] .project-workspace-panel-toggle[aria-expanded='true'] {
+  --navigation-item-surface: var(--surface-selected);
+  background: var(--surface-selected) !important;
+}
+/* Keep the header title available even when the work column is narrow. */
+#root .codex-shell[data-presentation='web'] [data-project-workspace-header] > [data-project-page-title] {
+  display: block;
+  min-width: 3ch;
+  font-size: 14px;
+}

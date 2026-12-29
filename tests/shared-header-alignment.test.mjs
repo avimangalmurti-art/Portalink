@@ -87,12 +87,12 @@ test('mobile information keeps its icon while desktop Details keeps an accessibl
   assert.match(source, /aria-label=\{isRailOpen \? 'Collapse details' : 'Expand details'\}/);
 });
 
-test('page bar owns density and its value while project lists omit the old slider and avatar', () => {
+test('in-app workspace keeps density in its project list while legacy and public page bars preserve density', () => {
   const path = '../src/components/profile/ProfileCategoryPage.tsx';
   const source = read(path);
   assert.equal(attributes(path, 'data-shared-page-count').result.length, 0);
   assert.ok(!source.includes('activePageLabel'));
-  assert.doesNotMatch(source, /<ProjectPagesPerRowControl/);
+  assert.match(source, /desktopWorkspace && !isIndexCollapsed && <div[\s\S]*?<ProjectPagesPerRowControl/);
   assert.doesNotMatch(source, /data-project-owner-profile/);
   assert.match(source, /onPagesPerRowCommit=\{showsOwnerTools \? commitPageLayout : undefined\}/);
   const sharedReader = read('../src/visitor/VisitorProjectPage.tsx');

@@ -20,6 +20,9 @@ const { ProjectPagesPerRowControl } = sourceModule('src/components/media/Project
 });
 const { DesktopProjectPageBar } = sourceModule('src/components/media/DesktopProjectPageBar.tsx', {
   react: React, './ProjectPagesPerRowControl': { ProjectPagesPerRowControl },
+  'lucide-react': new Proxy({}, { get: (_, key) => key }),
+  '../ui/InterfaceIcon': { InterfaceIcon: 'interface-icon' },
+  './desktop-project-workspace.css': {},
 });
 
 const AttachmentRenderer = () => null, EngagementBar = () => null, CommentThreadView = () => null, MediaCommentsPopover = () => null, EngagementFeedback = () => null;
@@ -74,7 +77,7 @@ function harness({ signedIn = true, auth = {}, mobile = true, readOnlyShare = fa
     slot.deps = deps;
     pending[phase].push(() => { slot.cleanup?.(); slot.cleanup = effect(); });
   };
-  const serviceIds = [], gates = [], audioInterruptions = [], citationIds = [], citationOpens = [];
+  const serviceIds = [], gates = [], audioInterruptions = [], citationIds = [], citationOpens = [], modalCalls = [];
   let screenActive = true;
   const viewerMemory = new Map(), memoryWrites = [];
   const swipeCalls = [], navigationCalls = [], outsideCalls = [], optionCalls = [], screenActions = [], sharedTargets = [], copies = [], readingScroll = [];
@@ -117,6 +120,7 @@ function harness({ signedIn = true, auth = {}, mobile = true, readOnlyShare = fa
     if (name === 'react') return react;
     if (name.endsWith('/contextActions')) return actionMap;
     if (name.endsWith('/useProjectReach')) return { useProjectReach() {} };
+    if (name.endsWith('/useModalFocus')) return { useModalFocus: (open, ref, close, preventScroll) => modalCalls.push({ open, ref, close, preventScroll }) };
     if (name === 'react-router-dom') return { useNavigate: () => path => navigationCalls.push(path) };
     if (name.endsWith('/app/routes')) return { buildPath: (kind, {profileId, categoryId, projectId}) => kind === 'sharedProject'
       ? `/share/${encodeURIComponent(profileId)}/c/${encodeURIComponent(categoryId)}/${encodeURIComponent(projectId)}` : `${kind}:${profileId}` };
@@ -177,7 +181,7 @@ function harness({ signedIn = true, auth = {}, mobile = true, readOnlyShare = fa
   const attachments = empty ? [] : ['first', 'second'].map(id => ({ id, kind: mediaKind, displayName: id, typeLabel: 'Video' }));
   const index = React.createElement('aside', { 'data-project-index-panel': '' }, React.createElement('button', { onClick: () => { panel = null; }, 'aria-label': 'Collapse document list' }));
   let unmounted = false;
-  return { auth, engagement, comments, gates, attachments, optionCalls, screenActions, sharedTargets, copies, serviceIds, citationIds, citationOpens, viewerMemory, memoryWrites, swipeCalls, swipeHandlers, navigationCalls, outsideCalls, readingScroll, onBack, audioInterruptions, openIndex() { panel = 'index'; }, setScreenActive(active) { screenActive = active; },
+  return { auth, engagement, comments, gates, attachments, optionCalls, screenActions, sharedTargets, copies, serviceIds, citationIds, citationOpens, modalCalls, viewerMemory, memoryWrites, swipeCalls, swipeHandlers, navigationCalls, outsideCalls, readingScroll, onBack, audioInterruptions, openIndex() { panel = 'index'; }, setScreenActive(active) { screenActive = active; },
     transition(callback) { deferring = true; try { callback(); } finally { deferring = false; } },
     flushTransitions() { transitionUpdates.splice(0).forEach(update => update()); },
     unmount() {
@@ -1262,6 +1266,54 @@ test('WEB keeps mobile controls separate and closes details to an expand-only 64
   assert.equal(nodes(tree).some(node => node.type === MobileProjectPageCounter), false);
 });
 
+test('in-app workspace details consume no closed width and move the creator avatar between header positions', () => {
+  const controls = { sidebarOpen: true, projectsOpen: true, onSidebarToggle() {}, onProjectsToggle() {} };
+  for (const own of [false, true]) {
+    const h = harness({ mobile: false, auth: { viewerProfileId: own ? 'creator' : 'reader' } });
+    const props = { desktopWorkspaceControls: controls, creator: { id: 'creator', name: 'Creator', avatar: '/avatar.png' } };
+    let tree = h.render(props), bar = withProp(tree, 'data-project-page-bar');
+    const profileLabel = own ? 'View my profile' : "View Creator's profile";
+    assert.equal(withProp(tree, 'data-project-response-rail'), undefined);
+    assert.equal(withProp(bar, 'data-project-creator-avatar').props.title, profileLabel);
+    assert.equal(withProp(bar, 'data-project-creator-avatar').props['aria-label'], profileLabel);
+    assert.equal(nodes(tree).filter(node => 'data-project-creator-avatar' in node.props).length, 1);
+    button(bar, profileLabel).props.onClick(); assert.deepEqual(h.navigationCalls, ['profile:creator']);
+    button(bar, 'Show details').props.onClick(); tree = h.render(props);
+    const rail = withProp(tree, 'data-project-response-rail'), header = withProp(rail, 'data-project-details-header');
+    bar = withProp(tree, 'data-project-page-bar');
+    assert.equal(withProp(bar, 'data-project-creator-avatar'), undefined);
+    assert.equal(withProp(bar, 'data-workspace-details-toggle'), undefined);
+    assert.equal(button(header, profileLabel).props.title, profileLabel);
+    assert.equal(button(header, 'Hide details').props['aria-expanded'], true);
+    assert.equal(nodes(tree).filter(node => 'data-workspace-details-toggle' in node.props).length, 1);
+    const content = nodes(rail).find(node => node.type === ProjectDetailsContent);
+    assert.equal(content.props.comments, h.comments); assert.equal(content.props.engagement, h.engagement);
+    assert.equal(content.props.showComments, true);
+    button(header, 'Hide details').props.onClick(); tree = h.render(props);
+    assert.equal(withProp(tree, 'data-project-response-rail'), undefined);
+    assert.ok(button(withProp(tree, 'data-project-page-bar'), 'Show details'));
+  }
+  for (const mobile of [false, true]) {
+    const publicTree = harness({ mobile, readOnlyShare: true }).render({ desktopWorkspaceControls: controls });
+    assert.equal(withProp(publicTree, 'data-project-workspace-viewer').props['data-project-workspace-viewer'], undefined);
+    assert.equal(button(publicTree, 'Show details'), undefined, 'Public shared links keep the existing details controls');
+  }
+});
+
+test('narrow in-app details use the shared modal dismissal policy and preserve the comments instance', () => {
+  const h = harness({ mobile: false });
+  const props = { desktopPanelsOverlay: true,
+    desktopWorkspaceControls: { sidebarOpen: false, projectsOpen: false, onSidebarToggle() {}, onProjectsToggle() {} } };
+  button(h.render(props), 'Show details').props.onClick();
+  const tree = h.render(props), rail = withProp(tree, 'data-project-response-rail');
+  assert.equal(rail.props.role, 'dialog'); assert.equal(rail.props['aria-modal'], true);
+  assert.equal(h.modalCalls.at(-1).open, true); assert.equal(h.modalCalls.at(-1).preventScroll, true);
+  assert.equal(nodes(rail).find(node => node.type === ProjectDetailsContent).props.comments, h.comments);
+  h.modalCalls.at(-1).close();
+  assert.equal(withProp(h.render(props), 'data-project-response-rail'), undefined);
+  assert.equal(h.modalCalls.at(-1).open, false);
+});
+
 test('desktop page bar keeps its measured counter and owner density controls through focused reading', () => {
   const changes = [], commits = [];
   const h = harness({ mobile: false, lifecycle: true, mediaKind: 'image' });
@@ -1699,9 +1751,9 @@ test('project workspace handles mobile projects, nested Portals and Back', async
     const control = nodes(tree).find(node => node.type === MobilePortalProjectToolbar);
     return control && control.type(control.props);
   };
-  let presentation = 'mobile', workspaceWidth = 390, back = 0, portalReturns = 0, ownerProfileReturns = 0, cursor = 0, effectCursor = 0;
+  let presentation = 'mobile', workspaceWidth = 390, back = 0, portalReturns = 0, ownerProfileReturns = 0, cursor = 0, effectCursor = 0, categoryScreenActive = true;
   let currentRoute = { kind: 'project', profileId: 'owner', categoryId: 'portal', projectId: 'work' };
-  const slots = [], effects = [], pendingEffects = [], selections = [], indexVisibility = [];
+  const slots = [], effects = [], pendingEffects = [], selections = [], indexVisibility = [], indexModalCalls = [];
   const Viewer = () => null;
   const Index = () => null;
   const IndexPortal = () => null;
@@ -1727,6 +1779,8 @@ test('project workspace handles mobile projects, nested Portals and Back', async
     if (name.endsWith('/MobileActionSheet')) return { MobileActionSheet: addChoices };
     if (name.endsWith('/ProfileActionsMenu')) return { ProfileActionsMenu: desktopAddMenu };
     if (name.endsWith('/useMenuFocus')) return { useMenuFocus: () => ({ onTriggerKeyDown() {} }) };
+    if (name.endsWith('/useModalFocus')) return { useModalFocus: (open, ref, close, preventScroll) => indexModalCalls.push({ open, ref, close, preventScroll }) };
+    if (name.endsWith('/MobileBackNavigation')) return { ScreenBack: 'screen-back', useMobileScreenActive: () => categoryScreenActive };
     if (name.endsWith('/NewCategoryDialog')) return { NewCategoryDialog: subPortalEditor };
     if (name.endsWith('/PortalChildren')) return { PortalChildren: childList };
     if (name.endsWith('/ExportSheet')) return {ExportSheet:'export-sheet'};
@@ -1833,6 +1887,29 @@ test('project workspace handles mobile projects, nested Portals and Back', async
   assert.equal(button(tree, 'Go back'), undefined, 'The open project list already has Back to portals beside its title');
   const projectList = nodes(tree).find(node => node.type === Viewer).props.mobileNavigation.index;
   const currentList = () => nodes(tree).find(node => node.type === Viewer).props.mobileNavigation.index;
+  await t.test('in-app MOBILE project index registers modal Escape dismissal while public links keep their existing policy', () => {
+    assert.equal(indexModalCalls.at(-1).open, true);
+    assert.equal(indexModalCalls.at(-1).preventScroll, true);
+    assert.equal(currentList().props.role, 'dialog');
+    assert.equal(currentList().props['aria-modal'], true);
+    assert.equal(currentList().props['data-material'], 'content');
+    indexModalCalls.at(-1).close(); tree = render(props);
+    assert.equal(nodes(tree).find(node => node.type === Viewer).props.mobileNavigation.isIndexOpen, false,
+      'The actual modal Escape callback closes local MOBILE index state');
+    assert.equal(indexModalCalls.at(-1).open, false);
+    nodes(tree).find(node => node.type === Viewer).props.mobileNavigation.onOpenIndex(); tree = render(props);
+    assert.equal(indexModalCalls.at(-1).open, true);
+    categoryScreenActive = false; tree = render(props);
+    assert.equal(indexModalCalls.at(-1).open, false, 'A retained inactive screen cannot keep its modal Escape trap');
+    categoryScreenActive = true; tree = render(props);
+    assert.equal(indexModalCalls.at(-1).open, true);
+    const publicTree = render({ ...props, sharedReadOnly: true });
+    const publicIndex = nodes(publicTree).find(node => node.type === Viewer).props.mobileNavigation.index;
+    assert.equal(publicIndex.props.role, undefined); assert.equal(publicIndex.props['aria-modal'], undefined);
+    assert.equal(publicIndex.props['data-material'], undefined);
+    assert.equal(indexModalCalls.at(-1).open, false, 'Public shared links do not opt into the in-app modal policy');
+    tree = render(props);
+  });
   assert.equal(withProp(projectList, 'data-project-owner-profile'), undefined, 'Opening the MOBILE project list does not introduce the desktop shortcut');
   const index = () => nodes(currentList()).find(node => node.type === Index).props;
   const toolbarProps = () => nodes(currentList()).find(node => node.type === MobilePortalProjectToolbar).props;
@@ -2102,6 +2179,51 @@ test('project workspace handles mobile projects, nested Portals and Back', async
     assert.equal(nodes(tree).find(node => node.props.type === 'search').props.value, query);
     assert.deepEqual(Array.from(nodes(tree).find(node => node.type === Index).props.projects, project => project.id), expected);
   }
+
+  await t.test('empty WEB portals retain their existing project-list opener outside the new viewer layout', () => {
+    const writes = [];
+    const desktopPanels = { overlay: true, activePanel: null, sidebarOpen: false, onSidebarToggle() {}, onPanelChange: panel => writes.push(['overlay', panel]) };
+    let collapsed = true;
+    const emptyProps = { ...props, profile: { ...props.profile, projects: [] }, activeProjectId: null,
+      desktopPanels, onIndexCollapsedChange: value => { collapsed = value; writes.push(['index', value]); } };
+    let emptyTree = render({ ...emptyProps, isIndexCollapsed: collapsed });
+    assert.equal(emptyTree.props['data-project-workspace'], undefined);
+    assert.equal(withProp(emptyTree, 'data-project-index-panel').props.style.width, '64px');
+    assert.equal(nodes(emptyTree).some(node => node.type === Viewer), false);
+    button(emptyTree, 'Expand project list').props.onClick();
+    emptyTree = render({ ...emptyProps, isIndexCollapsed: collapsed });
+    assert.equal(withProp(emptyTree, 'data-project-index-panel').props['data-collapsed'], false);
+    assert.equal(withProp(emptyTree, 'data-project-index-panel').props.style.width, '315px');
+    assert.deepEqual(writes, [['index', false]], 'The legacy opener changes the saved index choice, without an overlay');
+    const publicTree = render({ ...props, desktopPanels, sharedReadOnly: true, isIndexCollapsed: true });
+    assert.equal(publicTree.props['data-project-workspace'], undefined);
+    assert.equal(nodes(publicTree).find(node => node.type === Viewer).props.desktopWorkspaceControls, undefined);
+    assert.ok(button(publicTree, 'Expand project list'), 'Public readers preserve their existing index opener');
+  });
+
+  await t.test('pending WEB viewer keeps a visible disabled details control until media is ready', () => {
+    const panels = { overlay: true, activePanel: null, sidebarOpen: false, onSidebarToggle() {}, onPanelChange() { assert.fail('Pending media must not open an unmounted details modal'); } };
+    const pendingProps = { ...props, isIndexCollapsed: true, readerLoading: true, desktopPanels: panels };
+    const pending = render(pendingProps), loading = withProp(pending, 'data-project-reader-loading');
+    const bar = nodes(loading).find(node => node.type.name === 'DesktopProjectPageBar' || node.props.workspaceControls && node.props.title === 'Alpha');
+    assert.ok(bar, 'Loading preserves the project reading header');
+    assert.equal(bar.props.title, 'Alpha');
+    const details = bar.props.detailsControl;
+    assert.equal(details.type, 'button'); assert.equal(details.props.disabled, true);
+    assert.equal(details.props['aria-label'], 'Show details'); assert.equal(details.props.title, 'Show details');
+    assert.equal(details.props['aria-expanded'], false);
+    assert.equal(withProp(pending, 'data-workspace-panel-backdrop'), undefined);
+    assert.equal(indexModalCalls.at(-1).open, false);
+    const ready = render({ ...pendingProps, readerLoading: false });
+    assert.equal(withProp(ready, 'data-project-reader-loading'), undefined);
+    const media = nodes(ready).find(node => node.type === Viewer);
+    assert.ok(media); assert.equal(typeof media.props.desktopWorkspaceControls.onProjectsToggle, 'function');
+    const publicPending = render({ ...pendingProps, sharedReadOnly: true });
+    const publicBar = nodes(withProp(publicPending, 'data-project-reader-loading')).find(node => node.props.title === 'Alpha');
+    assert.equal(publicBar.props.workspaceControls, undefined);
+    assert.equal(publicBar.props.detailsControl, undefined, 'The loading control belongs only to the in-app header');
+    tree = render(webProps);
+  });
 
   await t.test('desktop Add opens an anchored menu with the permitted portal actions', async () => {
     const owner = { ...portalProps, activeProjectId: 'work', isIndexCollapsed: false };
