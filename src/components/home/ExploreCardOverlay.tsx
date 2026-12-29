@@ -25,7 +25,7 @@ export function ExploreCardOverlay({ project, active = true, showCount = true, m
   const previewSource = exploreCardPreviewSource(project);
 
   useLayoutEffect(() => {
-    // Catalogue cards keep their canonical Save control mounted while their
+    // Home and catalogue cards keep their canonical Save control mounted while their
     // hidden description waits for the first mouse or keyboard interaction.
     if (!measureText) { setText(current => current === '' ? current : ''); return; }
     const row = rowRef.current;

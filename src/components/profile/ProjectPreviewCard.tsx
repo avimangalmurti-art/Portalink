@@ -50,7 +50,7 @@ type Props = {
   showCoverLoading?: boolean;
   preferCatalogueThumbnail?: boolean;
   videoCoverAutoplay?: 'active' | 'paused';
-  /** Home can wait for an actual preview before resolving hidden detail data. */
+  /** Home waits for an actual preview before fitting copy or resolving hidden details. */
   deferDesktopDetails?: boolean;
   /** Explore keeps its artwork and actions inside a fixed card. */
   explorePreview?: boolean;
@@ -86,11 +86,12 @@ export function ProjectPreviewCard({ active = true, contextHandlers, onEditDescr
   const [selection, setSelection] = useState({ projectId: project.id, position: getCataloguePagePosition(project.id) });
   useEffect(() => { if (!active) setPopupOpen(false); }, [active]);
   const isMobile = usePresentation() === 'mobile';
+  const deferPreviewText = cataloguePreview || (explorePreview && deferDesktopDetails);
   useEffect(() => {
-    setMeasuredCatalogueProjectId(current => cataloguePreview && !isMobile && active && !disabled && current === project.id ? current : null);
-  }, [cataloguePreview, isMobile, active, disabled, project.id]);
+    setMeasuredCatalogueProjectId(current => deferPreviewText && !isMobile && active && !disabled && current === project.id ? current : null);
+  }, [deferPreviewText, isMobile, active, disabled, project.id]);
   const activateCatalogueText = () => {
-    if (cataloguePreview && !isMobile && active && !disabled) setMeasuredCatalogueProjectId(current => current === project.id ? current : project.id);
+    if (deferPreviewText && !isMobile && active && !disabled) setMeasuredCatalogueProjectId(current => current === project.id ? current : project.id);
   };
   const fixedPreview = explorePreview || cataloguePreview;
   const showOverlay = (cataloguePreview || (explorePreview && !isMobile)) && active && !disabled;
@@ -178,7 +179,7 @@ export function ProjectPreviewCard({ active = true, contextHandlers, onEditDescr
       {!isMobile && inlinePages && content.error && <button type="button" data-ui-shape="capsule" className="inline-project-retry" onClick={event => { event.preventDefault(); event.stopPropagation(); content.retry(); }}>Retry loading pages</button>}
       {!fixedPreview && !inlinePages && <ProjectHoverDetails summary={project.summary} href={targetHref} onOpen={(event) => { if(isMobile) { event.preventDefault(); event.stopPropagation(); setPopupOpen(true); } else preview.open(event, href ? () => undefined : onOpen); }} className="project-preview-description" />}
       {showOverlay && <ExploreCardOverlay project={project} showCount={!cataloguePreview} minimumTextWidth={cataloguePreview ? 48 : undefined}
-        measureText={!cataloguePreview || isMobile || measuredCatalogueProjectId === project.id} />}
+        measureText={!deferPreviewText || isMobile || measuredCatalogueProjectId === project.id} />}
       {!showMobileInfo && detailsButton}
       {isMobile && !showMobileInfo && contentTypeLabel && <span className="mobile-feed-content-type">{contentTypeLabel}</span>}
       {editor}
