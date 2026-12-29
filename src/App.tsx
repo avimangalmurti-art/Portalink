@@ -31,6 +31,7 @@ import { AccountEntryBoundary } from './app/AccountEntryBoundary';
 import { useLocation, useNavigationType } from 'react-router-dom';
 import { EmptyState, LoadingState, LoadingSkeleton, ProjectOpeningLoader } from './components/ui/StateViews';
 import { Sidebar } from './components/Sidebar';
+import { useDesktopProjectPanels } from './components/profile/useDesktopProjectPanels';
 import { SharedProfileSidebar } from './components/profile/SharedProfileSidebar';
 import { interactionIntent } from './features/auth/interactionIntent';
 import { getTypefaceStack } from './data/typefaces';
@@ -64,6 +65,7 @@ import { projectBelongsToPortal } from './features/projects/projectPortals';
 import { PANEL_LAYOUT_RESET_EVENT } from './utils/panelLayoutDefaults';
 import { useCreatorAppearance } from './features/profile/useCreatorAppearance';
 import { canResumeRegistration, readSharedReturnPath } from './features/auth/registration';
+import { sharedSettingsPath } from './features/sharing/sharedSettings';
 import { AppPresentation, AppPresentationProvider } from './presentation/AppPresentation';
 import { usePresentation } from './presentation/usePresentation';
 import { MobileBackProvider } from './presentation/mobile/MobileBackNavigation';
@@ -179,28 +181,28 @@ function AppContent({ homeStartupPending = false, homeStartupAttempt = 0, onHome
   const isSharedRoute = route.kind === 'sharedProfile' || route.kind === 'sharedCategory' || route.kind === 'sharedProject' || route.kind === 'sharedCollaboration';
   const isCollaborationOpen = route.kind === 'collaboration' || route.kind === 'sharedCollaboration';
   const auth = useAuth();
-  const { mode: appearanceMode, chooseMode: setAppearanceMode, chooseAppearance, theme,
-    accentColor, brandingAccentColor, systemGray: navSystemGray, highContrast, reduceTranslucency } = useDeviceAppearance(presentation);
-  const creatorAppearance = useCreatorAppearance(auth.viewerProfileId, !isSharedRoute, { accentColor: brandingAccentColor, systemGray: navSystemGray });
-  // Personal interface choices are separate on WEB and MOBILE. Explicit colour
-  // choices still update the creator's shared public branding, as before, but
-  // branding changes never overwrite either saved personal interface palette.
-  const setAccentColor = (value: string) => { chooseAppearance({ accentColor: value }); creatorAppearance.choose({ accentColor: value }); };
-  const setNavSystemGray = (value: string) => { chooseAppearance({ systemGray: value }); creatorAppearance.choose({ systemGray: value }); };
-  const setHighContrast = (value: boolean) => chooseAppearance({ highContrast: value });
-  const setReduceTranslucency = (value: boolean) => chooseAppearance({ reduceTranslucency: value });
   const screenLocation = useLocation();
   const screenNavigationType = useNavigationType();
   const { pathname, search, state: navigationState } = screenLocation;
   const settingsReturnPath = route.kind === 'controlCenter' && navigationState && typeof navigationState === 'object'
     && 'settingsReturn' in navigationState && typeof navigationState.settingsReturn === 'string'
     ? readSharedReturnPath(navigationState.settingsReturn) : undefined;
+  const isSharedAppearance = isSharedRoute || Boolean(settingsReturnPath && sharedSettingsPath(settingsReturnPath));
+  const { mode: appearanceMode, chooseMode: setAppearanceMode, chooseAppearance, theme,
+    accentColor, brandingAccentColor, systemGray: navSystemGray, highContrast, reduceTranslucency } = useDeviceAppearance(presentation, isSharedAppearance ? 'public' : 'platform');
+  const creatorAppearance = useCreatorAppearance(auth.viewerProfileId, !isSharedAppearance, { accentColor: brandingAccentColor, systemGray: navSystemGray });
+  // Personal interface choices are separate on WEB and MOBILE. Explicit colour
+  // choices still update the creator's shared public branding, as before, but
+  // branding changes never overwrite either saved personal interface palette.
+  const setAccentColor = (value: string) => { chooseAppearance({ accentColor: value }); if (!isSharedAppearance) creatorAppearance.choose({ accentColor: value }); };
+  const setNavSystemGray = (value: string) => { chooseAppearance({ systemGray: value }); if (!isSharedAppearance) creatorAppearance.choose({ systemGray: value }); };
+  const setHighContrast = (value: boolean) => chooseAppearance({ highContrast: value });
+  const setReduceTranslucency = (value: boolean) => chooseAppearance({ reduceTranslucency: value });
   const screenInit = useScreenInit();
   const activeDestination: NavigationDestination = 'Today';
   const [language, setLanguage] = useState<StoredLanguage>(() => readLanguage('auto'));
-  // Every route uses the viewer's active WEB/MOBILE Settings appearance.
-  // Creator branding remains stored on the profile; opening a public link must
-  // not replace the viewer's navigation palette or accessibility preferences.
+  // Catalogue choices have their own WEB/MOBILE records. Returning to the
+  // platform restores its appearance without copying catalogue choices.
   const interfaceTheme = theme;
   const interfaceHighContrast = highContrast;
   const interfaceReduceTranslucency = reduceTranslucency;
@@ -645,7 +647,7 @@ function AppContent({ homeStartupPending = false, homeStartupAttempt = 0, onHome
   const [projectSetupAccountId, setProjectSetupAccountId] = useState<string | null>(null);
   const [mobileRecoveryDraft, setMobileRecoveryDraft] = useState<import('./features/publishing/firstProjectDraft').DeviceDraft | null>(null);
   const [mobileRecoveryError, setMobileRecoveryError] = useState('');
-  const [projectSetupMetadata, setProjectSetupMetadata] = useState<{categoryId?:string;categoryLabel?:string;title:string;summary:string;sourceSetup?:import('./features/publishing/setupDraft').SetupDraft} | undefined>();
+  const [projectSetupMetadata, setProjectSetupMetadata] = useState<{categoryId?:string;categoryLabel?:string;title:string;summary:string;cardSummary?:string;sourceSetup?:import('./features/publishing/setupDraft').SetupDraft} | undefined>();
   const [publishTargetCategoryId, setPublishTargetCategoryId] = useState<string | null>(null);
   const [publishAccountId, setPublishAccountId] = useState<string | null>(null);
   const [globalCreateAccountId, setGlobalCreateAccountId] = useState<string | null>(null);
@@ -1201,7 +1203,7 @@ function AppContent({ homeStartupPending = false, homeStartupAttempt = 0, onHome
       void (async () => {
         let recoverable: import('./features/publishing/firstProjectDraft').DeviceDraft | null = null;
         let recoveryError = '';
-        let initialMetadata: { title: string; summary: string; sourceSetup?: import('./features/publishing/setupDraft').SetupDraft } | undefined;
+        let initialMetadata: { title: string; summary: string; cardSummary?: string; sourceSetup?: import('./features/publishing/setupDraft').SetupDraft } | undefined;
         try {
           const {listDeviceDrafts, latestDeviceDraft} = await import('./features/publishing/firstProjectDraft');
           if (accountId) recoverable = latestDeviceDraft(await listDeviceDrafts(accountId, viewedProfile.id, true), viewedProfile.categories.map(category=>category.id), true);
@@ -1210,7 +1212,7 @@ function AppContent({ homeStartupPending = false, homeStartupAttempt = 0, onHome
         }
         try {
           const setup = accountId ? readSetupDraft(accountId, viewedProfile.id) : null;
-          if (setup && (setup.title || setup.summary)) initialMetadata = { title: setup.title, summary: setup.summary, sourceSetup: setup };
+          if (setup && (setup.title || setup.summary || setup.cardSummary)) initialMetadata = { title: setup.title, summary: setup.summary, cardSummary: setup.cardSummary, sourceSetup: setup };
         } catch {
           recoveryError = `${recoveryError ? `${recoveryError} ` : ''}Saved project details could not be opened. Your work has not been removed.`;
         }
@@ -1530,7 +1532,9 @@ function AppContent({ homeStartupPending = false, homeStartupAttempt = 0, onHome
     && management.arrangement?.categoryOrder.includes(activeCategory.id) && !management.isLoadingArrangement && !management.arrangementError
     && management.pending?.kind !== 'arrangement'
     && !management.arrangement.hiddenCategoryIds.includes(activeCategory.id));
-  const categoryPage = activeCategory && viewedProfile ? <ProfileCategoryPage profile={viewedProfile} category={activeCategory} viewerRole={viewerRole} activeProjectId={activeProjectId} readerLoading={isWebReaderLoading} onBack={returnFromPortal} onBackToPortals={returnToPortalCollection} onOpenOwnerProfile={() => isSharedRoute ? nav.sharedProfile(viewedProfile.id) : nav.profile(viewedProfile.id)} onSelectProject={selectProject} onSelectSubPortal={selectProfileCategory} onCreateProject={isOwnerMode ? requestPublish : undefined} categoryManagement={isOwnerMode && !isSharedRoute ? management : undefined} isIndexCollapsed={isSharedRoute ? isSharedProjectIndexCollapsed : isProjectIndexCollapsed} onIndexCollapsedChange={isSharedRoute ? setIsSharedProjectIndexCollapsed : setIsProjectIndexCollapsed} isEngagementOpen={isSharedRoute ? isSharedProjectDescriptionOpen : isProjectEngagementOpen} onEngagementOpenChange={isSharedRoute ? setIsSharedProjectDescriptionOpen : setIsProjectEngagementOpen} sharedReadOnly={isSharedRoute} canShareCategory={canShareActiveCategory} onReturnToTimeline={isTimelineReader ? returnFromPortal : undefined} onReturnToDiscovery={!isSharedRoute && discoveryReturn ? () => {
+  const desktopProjectPanels = useDesktopProjectPanels(!isSharedRoute && Boolean(activeProjectId && activeCategory),
+    `${viewedProfileId}:${activeCategoryId}`, isSidebarCollapsed, setIsSidebarCollapsed);
+  const categoryPage = activeCategory && viewedProfile ? <ProfileCategoryPage desktopPanels={!isSharedRoute ? desktopProjectPanels : undefined} profile={viewedProfile} category={activeCategory} viewerRole={viewerRole} activeProjectId={activeProjectId} readerLoading={isWebReaderLoading} onBack={returnFromPortal} onBackToPortals={returnToPortalCollection} onOpenOwnerProfile={() => isSharedRoute ? nav.sharedProfile(viewedProfile.id) : nav.profile(viewedProfile.id)} onSelectProject={selectProject} onSelectSubPortal={selectProfileCategory} onCreateProject={isOwnerMode ? requestPublish : undefined} categoryManagement={isOwnerMode && !isSharedRoute ? management : undefined} isIndexCollapsed={isSharedRoute ? isSharedProjectIndexCollapsed : isProjectIndexCollapsed} onIndexCollapsedChange={isSharedRoute ? setIsSharedProjectIndexCollapsed : setIsProjectIndexCollapsed} isEngagementOpen={isSharedRoute ? isSharedProjectDescriptionOpen : isProjectEngagementOpen} onEngagementOpenChange={isSharedRoute ? setIsSharedProjectDescriptionOpen : setIsProjectEngagementOpen} sharedReadOnly={isSharedRoute} canShareCategory={canShareActiveCategory} onReturnToTimeline={isTimelineReader ? returnFromPortal : undefined} onReturnToDiscovery={!isSharedRoute && discoveryReturn ? () => {
         const target = discoveryReturn.path;
         const viewTransition = activeProjectId ? beginProjectContinuity(activeProjectId, 'return') : false;
         setDiscoveryReturn(null);
@@ -1607,7 +1611,7 @@ function AppContent({ homeStartupPending = false, homeStartupAttempt = 0, onHome
           setIconPickerCategoryId(null);
         } else nav.back();
       }}><React.Suspense fallback={openingProjectId && presentation === 'mobile' ? <ProjectOpeningLoader /> : <LoadingSkeleton kind={openingProjectId ? 'reader' : isStudioPageOpen ? 'studio' : isPortalSearchOpen ? 'grid' : 'profile'} projectId={openingProjectId ?? undefined} label="Opening" />}>
-      {routeStateView ? <div data-route-state="" className={routeStateView.type === RouteError ? "min-h-full" : "px-[var(--content-gutter)] py-10"}>{routeStateView}</div> : isProfileEditorRoute && auth.isAuthenticated && auth.viewerProfileId ? <ProfileEditorPage key={auth.viewerProfileId} profileId={auth.viewerProfileId} returnFocusTarget={profileEditorOrigin} onClose={closeProfileEditor} onSaved={closeProfileEditor} /> : isControlCenterOpen ? <ControlCenterPage onOpenProfile={openOwnProfile} appearanceSaving={creatorAppearance.saving} appearanceError={creatorAppearance.saveError ?? creatorAppearance.loadError} onRetryAppearance={() => { if (creatorAppearance.loadError) creatorAppearance.retryLoad(); else void creatorAppearance.flush().catch(() => undefined); }} theme={theme} appearanceMode={appearanceMode} onAppearanceModeChange={chooseAppearanceMode} systemGray={navSystemGray} onSystemGrayChange={setNavSystemGray} accentColor={accentColor} onAccentColorChange={setAccentColor} highContrast={highContrast} onHighContrastChange={setHighContrast} reduceTranslucency={reduceTranslucency} onReduceTranslucencyChange={setReduceTranslucency} onBack={nav.closeSettings} /> : iconPickerCategoryId ? <IconPickerPage categoryLabel={viewedProfile?.categories.find((category) => category.id === iconPickerCategoryId)?.label ?? 'Category'} currentIconName={management.categoryIcons[iconPickerCategoryId] ?? viewedProfile?.categories.find((category) => category.id === iconPickerCategoryId)?.iconName ?? ''} isSaving={management.pending?.kind === 'icon'} savingIconName={attemptedIconName} failureMessage={management.failure?.kind === 'icon' ? management.failure.message : null} onRetry={management.failure?.kind === 'icon' && attemptedIconName ? () => void chooseCategoryIcon(iconPickerCategoryId, attemptedIconName) : undefined} onDismissFailure={management.dismissFailure} onSelect={(iconName) => {
+      {routeStateView ? <div data-route-state="" className={routeStateView.type === RouteError ? "min-h-full" : "px-[var(--content-gutter)] py-10"}>{routeStateView}</div> : isProfileEditorRoute && auth.isAuthenticated && auth.viewerProfileId ? <ProfileEditorPage key={auth.viewerProfileId} profileId={auth.viewerProfileId} returnFocusTarget={profileEditorOrigin} onClose={closeProfileEditor} onSaved={closeProfileEditor} /> : isControlCenterOpen ? <ControlCenterPage sharedReadOnly={isSharedAppearance} onOpenProfile={openOwnProfile} appearanceSaving={!isSharedAppearance && creatorAppearance.saving} appearanceError={isSharedAppearance ? null : creatorAppearance.saveError ?? creatorAppearance.loadError} onRetryAppearance={() => { if (isSharedAppearance) return; if (creatorAppearance.loadError) creatorAppearance.retryLoad(); else void creatorAppearance.flush().catch(() => undefined); }} theme={theme} appearanceMode={appearanceMode} onAppearanceModeChange={chooseAppearanceMode} systemGray={navSystemGray} onSystemGrayChange={setNavSystemGray} accentColor={accentColor} onAccentColorChange={setAccentColor} highContrast={highContrast} onHighContrastChange={setHighContrast} reduceTranslucency={reduceTranslucency} onReduceTranslucencyChange={setReduceTranslucency} onBack={nav.closeSettings} /> : iconPickerCategoryId ? <IconPickerPage categoryLabel={viewedProfile?.categories.find((category) => category.id === iconPickerCategoryId)?.label ?? 'Category'} currentIconName={management.categoryIcons[iconPickerCategoryId] ?? viewedProfile?.categories.find((category) => category.id === iconPickerCategoryId)?.iconName ?? ''} isSaving={management.pending?.kind === 'icon'} savingIconName={attemptedIconName} failureMessage={management.failure?.kind === 'icon' ? management.failure.message : null} onRetry={management.failure?.kind === 'icon' && attemptedIconName ? () => void chooseCategoryIcon(iconPickerCategoryId, attemptedIconName) : undefined} onDismissFailure={management.dismissFailure} onSelect={(iconName) => {
         // The picker remains an ordinary screen. Only this outer snapshot moves.
         void chooseCategoryIcon(iconPickerCategoryId, iconName);
       }} onBack={() => {
@@ -1644,7 +1648,7 @@ function AppContent({ homeStartupPending = false, homeStartupAttempt = 0, onHome
    * that could not follow the appearance setting; `--mac-label-primary` does,
    * inverting with `.theme-dark` on this same element.
    */
-  return <AppPresentation showFloatingActions={!(routeStateView?.type === RouteError) && !(presentation === 'mobile' && isPortalSearchOpen)} data-layout-mode="adaptive" style={rootTokenStyle} className={`app-shell codex-shell ps-platform-ui accent-theme monochrome-ui theme-${interfaceTheme} ${isSharedRoute ? 'shared-portalink-shell' : ''} ${interfaceHighContrast ? 'high-contrast' : ''} ${interfaceReduceTranslucency ? 'reduce-translucency' : ''} app-typeface flex h-screen min-h-0 w-full overflow-hidden bg-[var(--mac-window-bg)] text-[var(--mac-label-primary)] antialiased`}>
+  return <AppPresentation publicProjectViewer={Boolean(isSharedRoute && activeProjectId && activeCategory && viewedProfile)} showFloatingActions={!(routeStateView?.type === RouteError) && !(presentation === 'mobile' && isPortalSearchOpen)} data-layout-mode="adaptive" style={rootTokenStyle} className={`app-shell codex-shell ps-platform-ui accent-theme monochrome-ui theme-${interfaceTheme} ${isSharedRoute ? 'shared-portalink-shell' : ''} ${interfaceHighContrast ? 'high-contrast' : ''} ${interfaceReduceTranslucency ? 'reduce-translucency' : ''} app-typeface flex h-screen min-h-0 w-full overflow-hidden bg-[var(--mac-window-bg)] text-[var(--mac-label-primary)] antialiased`}>
       {isSharedRoute ? <SharedContextActions title={viewedProfile?.name} /> : !auth.isAuthenticated ? null : presentation === 'mobile' && ((route.kind === 'portalink' && !route.locationId) || (route.kind === 'profile' && !isOwnerMode) || (route.kind === 'home' && !isSearchOpen && !isMessagesOpen && !isMobileStudioOpen && !activeProjectId)) ? null : <MobileScreenActions model={contextActions(isSearchOpen ? 'explore' : isMessagesOpen ? 'messages' : isStudioPageOpen ? 'studio' : activeProjectId ? 'project' : route.kind === 'profile' || route.kind === 'category' ? 'profile' : route.kind === 'home' ? 'home' : 'settings', { signedIn: auth.isAuthenticated, owner: isOwnerMode }, { handlers: {
         bookmarks: () => nav.to('/saved'),
         search: () => nav.search(''), explore: openPortalink, newProject: requestMobilePublish,
@@ -1653,7 +1657,7 @@ function AppContent({ homeStartupPending = false, homeStartupAttempt = 0, onHome
         ...(liveShow ? { leaveLive: live.leave } : {}),
       } })} />}
       <MobileBackProvider onBack={isProfileEditorRoute ? closeProfileEditor : isCollaborationOpen && viewedProfileId ? () => nav.closeCollaboration(viewedProfileId, isSharedRoute) : nav.back}>
-      {!isProfileEditorRoute && (isSharedRoute || auth.isAuthenticated) && !(routeStateView?.type === RouteError && !auth.isAuthenticated) && (isSharedRoute ? viewedProfile && canReadViewedProfile ? <SharedProfileSidebar mobileNavigationEnabled={routeStateView?.type !== RouteError} profile={viewedProfile} activeCategoryId={activeCategoryId} theme={interfaceTheme} onThemeChange={chooseTheme} onOpenCategory={(categoryId) => nav.sharedCategory(viewedProfile.id, categoryId)} onSettingsOpen={nav.controlCenter} /> : <aside aria-label="Shared Portalink" className="shared-profile-sidebar sidebar-starfield h-full w-[208px] shrink-0 lg:w-[216px] 2xl:w-[224px]" /> : <Sidebar liveShow={liveShow} onLeaveShow={live.leave} isHomeActive={route.kind === 'home'} isSearchActive={route.kind === 'search'} onSearchOpen={() => nav.search('')} isPortalinkActive={route.kind === 'portalink'} isProfileActive={route.kind === 'profile' && route.profileId === auth.viewerProfileId} accentColor={accentColor} onControlCenterOpen={() => nav.controlCenter()} onUploadProject={requestGlobalPublish} isAuthenticated={auth.isAuthenticated} isAuthActionPending={auth.phase === 'authenticating' || auth.phase === 'signing-out'} accountName={auth.user?.displayName} accountAvatar={viewedProfile?.id === auth.viewerProfileId ? viewedProfile.avatar : null} onSignIn={() => auth.requestAuth('signIn')} onSignOut={auth.signOut} management={management} onChangeCategoryIcon={setIconPickerCategoryId} isCollapsed={isSidebarCollapsed || isSignInExperienceOpen} onCollapsedChange={setIsSidebarCollapsed} onNavigate={navigateTo} onPortalinkOpen={openPortalink} addCategoryRequest={addCategoryRequest} onProfileOpen={openOwnProfile} profileHref={auth.viewerProfileId ? buildPath('profile', { profileId: auth.viewerProfileId }) : undefined} onMessagesOpen={openMessages} theme={theme} onThemeChange={chooseTheme} isMessagesActive={isMessagesOpen} isInsightsActive={isInsightsOpen} isActivityActive={isActivityOpen} isStudioActive={isStudioOpen} isPortalSearchActive={isPortalSearchOpen} isSavedActive={isSavedOpen} viewedProfile={viewedProfile} activeCategoryId={activeCategoryId} onCategorySelect={selectProfileCategory} isOwnerMode={isOwnerMode} />)}
+      {!isProfileEditorRoute && (isSharedRoute || auth.isAuthenticated) && !(routeStateView?.type === RouteError && !auth.isAuthenticated) && (isSharedRoute ? viewedProfile && canReadViewedProfile ? <SharedProfileSidebar projectViewer={Boolean(activeProjectId && activeCategory)} mobileNavigationEnabled={routeStateView?.type !== RouteError} profile={viewedProfile} activeCategoryId={activeCategoryId} theme={interfaceTheme} onThemeChange={chooseTheme} appearanceControls={{ highContrast, reduceTranslucency, onHighContrastChange: setHighContrast, onReduceTranslucencyChange: setReduceTranslucency }} onOpenCategory={(categoryId) => nav.sharedCategory(viewedProfile.id, categoryId)} onSettingsOpen={nav.controlCenter} /> : <aside aria-label="Shared Portalink" className="shared-profile-sidebar sidebar-starfield h-full w-[208px] shrink-0 lg:w-[216px] 2xl:w-[224px]" /> : <Sidebar viewerOverlay={desktopProjectPanels.overlay} viewerPanelOpen={desktopProjectPanels.overlay ? desktopProjectPanels.sidebarOpen : undefined} onViewerPanelDismiss={() => desktopProjectPanels.onPanelChange(null)} projectViewer={Boolean(activeProjectId && activeCategory)} liveShow={liveShow} onLeaveShow={live.leave} hasProfileContext={isProfileRouteReady && !isPrivateProfileAccessResolving && canReadViewedProfile} isHomeActive={route.kind === 'home'} isSearchActive={route.kind === 'search'} onSearchOpen={() => nav.search('')} isPortalinkActive={route.kind === 'portalink'} isProfileActive={route.kind === 'profile' && route.profileId === auth.viewerProfileId} accentColor={accentColor} onControlCenterOpen={() => nav.controlCenter()} onUploadProject={requestGlobalPublish} isAuthenticated={auth.isAuthenticated} isAuthActionPending={auth.phase === 'authenticating' || auth.phase === 'signing-out'} accountName={auth.user?.displayName} accountAvatar={viewedProfile?.id === auth.viewerProfileId ? viewedProfile.avatar : null} onSignIn={() => auth.requestAuth('signIn')} onSignOut={auth.signOut} management={management} onChangeCategoryIcon={setIconPickerCategoryId} isCollapsed={isSidebarCollapsed || isSignInExperienceOpen} onCollapsedChange={setIsSidebarCollapsed} onNavigate={navigateTo} onPortalinkOpen={openPortalink} addCategoryRequest={addCategoryRequest} onProfileOpen={openOwnProfile} profileHref={auth.viewerProfileId ? buildPath('profile', { profileId: auth.viewerProfileId }) : undefined} onMessagesOpen={openMessages} theme={theme} onThemeChange={chooseTheme} isMessagesActive={isMessagesOpen} isInsightsActive={isInsightsOpen} isActivityActive={isActivityOpen} isStudioActive={isStudioOpen} isPortalSearchActive={isPortalSearchOpen} isSavedActive={isSavedOpen} viewedProfile={viewedProfile} activeCategoryId={activeCategoryId} onCategorySelect={selectProfileCategory} isOwnerMode={isOwnerMode} />)}
 
       {/* Every surface renders in the interface face. Creator typography is
            carried by individual projects, not by the page around them, so the

@@ -5,8 +5,8 @@ import { sourceModule } from './helpers/source-module.mjs';
 
 const nodes = tree => React.isValidElement(tree) ? [tree, ...React.Children.toArray(tree.props.children).flatMap(nodes)] : [];
 const words = tree => React.isValidElement(tree) ? React.Children.toArray(tree.props.children).map(words).join('') : tree == null ? '' : String(tree);
-function fixture(ready = true, presentation = 'web', settings = {}) {
-  const calls = [], appearanceCalls = [], presentationCalls = [], hoverCalls = [];
+function fixture(ready = true, presentation = 'web', settings = {}, scopedAppearance) {
+  const calls = [], appearanceCalls = [], presentationCalls = [], scopeCalls = [], hoverCalls = [];
   const appearance = { mode: 'auto', theme: 'light', accentColor: '#0A84FF', systemGray: 'gray6', highContrast: false, reduceTranslucency: false, ...settings,
     chooseMode(mode) { appearanceCalls.push({ mode }); appearance.mode = mode; appearance.theme = mode === 'auto' ? 'light' : mode; },
     chooseAppearance(patch) { appearanceCalls.push(patch); Object.assign(appearance, patch); } };
@@ -15,7 +15,7 @@ function fixture(ready = true, presentation = 'web', settings = {}) {
     'lucide-react': { ArrowRight: 'arrow', BriefcaseBusiness: 'briefcase', ChevronRight: 'chevron', Compass: 'compass', DoorOpen: 'door-open', Info: 'info', LayoutGrid: 'grid', LogIn: 'login', Palette: 'palette', Route: 'route', ShieldCheck: 'shield', SunMoon: 'sun-moon', UserPlus: 'user-plus', UserRound: 'user-round', Users: 'users' },
     '../../presentation/usePresentation': { usePresentation: () => presentation },
     '../profile/ProfileAvatar': { ProfileAvatar: 'profile-avatar' },
-    '../../hooks/useDeviceAppearance': { useDeviceAppearance: mode => { presentationCalls.push(mode); return appearance; } },
+    '../../hooks/useDeviceAppearance': { useDeviceAppearance: (mode, scope) => { presentationCalls.push(mode); scopeCalls.push(scope); return scopedAppearance?.[scope] ?? appearance; } },
     '../../data/navButtonTokens': sourceModule('src/data/navButtonTokens.ts'),
     '../../utils/accentTokens': sourceModule('src/utils/accentTokens.ts'),
     '../../utils/radioGroupKeyboard': { handleRadioGroupKeyDown: () => undefined },
@@ -25,8 +25,44 @@ function fixture(ready = true, presentation = 'web', settings = {}) {
     './useEntryHover': { useEntryHover: (_ref, enabled) => hoverCalls.push(enabled) },
     './professional-entry.css': {},
   });
-  return { calls, appearanceCalls, presentationCalls, hoverCalls, appearance, render: (embedded = false) => ProfessionalEntry({ ready, embedded, onCreate: () => calls.push('create'), onSignIn: () => calls.push('signin') }) };
+  return { calls, appearanceCalls, presentationCalls, scopeCalls, hoverCalls, appearance, render: (embedded = false, appearanceScope) => ProfessionalEntry({ ready, embedded, appearanceScope, onCreate: () => calls.push('create'), onSignIn: () => calls.push('signin') }) };
 }
+
+test('entry appearance forwards its public scope and defaults to platform on both presentations', () => {
+  for (const presentation of ['web', 'mobile']) for (const embedded of [false, true]) for (const scope of [undefined, 'platform', 'public']) {
+    const h = fixture(true, presentation);
+    h.render(embedded, scope);
+    assert.deepEqual(h.presentationCalls, [presentation]);
+    assert.deepEqual(h.scopeCalls, [scope ?? 'platform']);
+    assert.deepEqual(h.appearanceCalls, [], 'Mounting an entry does not change either appearance scope.');
+  }
+});
+
+test('public entry appearance actions use only the public hook controller on WEB and MOBILE', () => {
+  for (const presentation of ['web', 'mobile']) {
+    const writes = [];
+    const controller = (scope, theme) => ({ mode: theme, theme, accentColor: '#007AFF', systemGray: 'gray6', highContrast: false, reduceTranslucency: false,
+      chooseMode(mode) { writes.push([scope, 'mode', mode]); },
+      chooseAppearance(patch) { writes.push([scope, 'appearance', patch]); },
+    });
+    const platform = controller('platform', 'dark'), publicAppearance = controller('public', 'light');
+    const h = fixture(true, presentation, {}, { platform, public: publicAppearance });
+    const tree = h.render(true, 'public');
+    assert.equal(tree.props['data-entry-theme'], 'light', 'The embedded entry reads the selected public controller.');
+    const modes = nodes(tree).find(node => node.props.role === 'radiogroup' && node.props['aria-label'] === 'Appearance');
+    nodes(modes).find(node => node.type === 'button' && words(node) === 'Dark').props.onClick();
+    const controls = nodes(tree).find(node => node.type === 'appearance-controls');
+    controls.props.onAccentColorChange('#A550D8');
+    controls.props.onHighContrastChange(true);
+    controls.props.onReduceTranslucencyChange(true);
+    controls.props.onSystemGrayChange('gray4');
+    assert.deepEqual(writes.map(([scope]) => scope), ['public', 'public', 'public', 'public', 'public']);
+    assert.equal(platform.theme, 'dark');
+    assert.equal(platform.highContrast, false);
+    assert.equal(platform.reduceTranslucency, false);
+    assert.deepEqual(h.calls, [], 'Appearance controls do not request account actions.');
+  }
+});
 
 test('fluid menu hover is grouped on ready WEB only and never changes device appearance', () => {
   for (const presentation of ['web', 'mobile']) for (const ready of [true, false]) {
@@ -210,6 +246,23 @@ test('both presentations group Appearance with account actions and retain the sa
     assert.deepEqual(groups.map(group => nodes(group).filter(n => n.type === 'details').map(n => n.props['data-company-section'])), [
       ['about', 'mission', 'features', 'how-it-works', 'portals', 'creators'], ['team', 'careers', 'privacy'],
     ]);
+  }
+});
+test('company privacy guidance describes public accounts and Timelines while retaining citation choices on both presentations', () => {
+  for (const presentation of ['web', 'mobile']) for (const embedded of [false, true]) {
+    const h = fixture(true, presentation);
+    const privacy = nodes(h.render(embedded)).find(node => node.props['data-company-section'] === 'privacy');
+    assert.ok(privacy);
+    const points = nodes(privacy).filter(node => node.type === 'li').map(words);
+    assert.deepEqual(points, [
+      'Visibility: Accounts are public.',
+      'Timeline: Your Timeline is visible to everyone who can view your profile.',
+      'Citations: Choose whether to show what you cite and who cites you.',
+    ]);
+    assert.doesNotMatch(words(privacy), /Manage account visibility|Choose whether.*Timeline.*public/i);
+    assert.equal(nodes(privacy).some(node => ['input', 'select', 'button'].includes(node.type)), false);
+    assert.deepEqual(h.calls, []);
+    assert.deepEqual(h.appearanceCalls, []);
   }
 });
 test('entry controls follow readiness without enabling account actions before restoration completes', () => {

@@ -13,6 +13,7 @@ import { ProjectFormDialog, ProjectDiscardConfirmation } from '../../components/
 import { useAuthoringFocus } from '../../components/publishing/useAuthoringFocus';
 import { ProjectPreviewFrame } from '../../components/publishing/ProjectPreviewFrame';
 import { ProfileField } from '../../components/profile/ProfileField';
+import { CardSummaryField } from '../../components/publishing/CardSummaryField';
 import { Button } from '../../components/ui/Button';
 import { InterfaceIcon } from '../../components/ui/InterfaceIcon';
 import { ResponsiveImage } from '../../components/ui/ResponsiveImage';
@@ -34,10 +35,10 @@ const projectAccessNote = "Others' AI tools may use single pages or images from 
  * storage afterwards is the service's business.
  */
 export function ProjectEditorDialog({
-  management
+  management, viewerLayer = false
 
 
-}: {management: ProjectManagement;}) {
+}: {management: ProjectManagement;viewerLayer?: boolean;}) {
   const {
     editor
   } = management;
@@ -125,14 +126,15 @@ export function ProjectEditorDialog({
     const projectId = editor.projectId;
     const chooseCover = isMobile && projectId ? () => editor.open(projectId, 'cover-choice') : undefined;
     if (editor.phase !== 'loading' && editor.phase !== 'load-failed' && coverSource?.sourceUrl && ['image', 'document', 'video'].includes(coverSource.kind) && coverEdit) {
-      return <ProjectCoverRepositionDialog key={`${editor.projectId}:${coverSource.id}`} source={coverSource.sourceUrl} kind={coverSource.kind === 'document' ? 'document' : coverSource.kind === 'video' ? 'video' : 'image'} pageNumber={coverSource.metadata?.coverPageNumber} alt={editor.metadata.title} aspectRatio={editor.previewAspectRatio} frame={coverEdit.coverFrame} onClose={() => { void editor.close(); }} onChooseCover={chooseCover} onSave={async ({ frame }) => {
+      return <ProjectCoverRepositionDialog viewerLayer={viewerLayer} key={`${editor.projectId}:${coverSource.id}`} source={coverSource.sourceUrl} kind={coverSource.kind === 'document' ? 'document' : coverSource.kind === 'video' ? 'video' : 'image'} pageNumber={coverSource.metadata?.coverPageNumber} alt={editor.metadata.title} aspectRatio={editor.previewAspectRatio} frame={coverEdit.coverFrame} onClose={() => { void editor.close(); }} onChooseCover={chooseCover} onSave={async ({ frame }) => {
         const outcome = await editor.save({ attachmentId: coverSource.id, frame });
         if (outcome === 'failed') throw new Error('The preview could not be saved. Your adjustments are still here; try Save again.');
+        if (outcome === 'cardSummary') throw new Error('Check the card summary in Edit project before saving this preview.');
         if (outcome) throw new Error(`Add a project ${outcome === 'summary' ? 'description' : 'title'} in Edit project before saving this preview.`);
         await editor.close();
       }} />;
     }
-    return <ProjectFormDialog mobileFlow={isMobile} title={isMobile ? 'Edit cover' : 'Reposition project preview'} titleId="project-preview-editor-title" onClose={() => { void editor.close(); }}>
+    return <ProjectFormDialog viewerLayer={viewerLayer} mobileFlow={isMobile} title={isMobile ? 'Edit cover' : 'Reposition project preview'} titleId="project-preview-editor-title" onClose={() => { void editor.close(); }}>
       <div className="project-form-content scrollbar-slim">{editor.phase === 'loading' ? <LoadingState label="Loading project preview…" /> : editor.phase === 'load-failed' ? <ErrorState title="The preview could not be opened" description={editor.loadError ?? undefined} onRetry={editor.retryLoad} /> : <>
         <ErrorState title="No cover preview is available" description="Choose a cover file in Edit project first." />
         {chooseCover && <Button data-ui-shape="action" onClick={chooseCover}>Choose cover</Button>}
@@ -199,7 +201,7 @@ export function ProjectEditorDialog({
       <option value="citable">Citable</option>
     </select>
   </label>;
-  return <EditorFrame {...mobileHeader} mobileFlow={isMobile} title={!isMobile && editor.mode === 'cover-choice' ? 'Set a cover' : editor.mode === 'story' ? 'Add a description' : 'Edit project'} titleId="project-editor-title" description={isMobile ? undefined : editor.mode === 'story' ? 'Describe your project.' : editor.mode === 'journey' ? 'Update when you made this work.' : 'Update your project’s files and details.'} dialogRef={dialogRef} onClose={requestClose} closeDisabled={isLocked || preparingFiles || upload.isCleaningUp} confirmation={isConfirmingDiscard ? <ProjectDiscardConfirmation title="Discard these changes?" description="Your project will stay as it was before this edit." error={upload.cleanupError} busy={upload.isCleaningUp} onKeep={() => setIsConfirmingDiscard(false)} onDiscard={async () => {
+  return <EditorFrame {...mobileHeader} viewerLayer={viewerLayer} mobileFlow={isMobile} title={!isMobile && editor.mode === 'cover-choice' ? 'Set a cover' : editor.mode === 'story' ? 'Add a description' : 'Edit project'} titleId="project-editor-title" description={isMobile ? undefined : editor.mode === 'story' ? 'Describe your project.' : editor.mode === 'journey' ? 'Update when you made this work.' : 'Update your project’s files and details.'} dialogRef={dialogRef} onClose={requestClose} closeDisabled={isLocked || preparingFiles || upload.isCleaningUp} confirmation={isConfirmingDiscard ? <ProjectDiscardConfirmation title="Discard these changes?" description="Your project will stay as it was before this edit." error={upload.cleanupError} busy={upload.isCleaningUp} onKeep={() => setIsConfirmingDiscard(false)} onDiscard={async () => {
     if (await editor.close()) setIsConfirmingDiscard(false);
   }} /> : null}>
         <form id="project-editor-form" noValidate onSubmit={(event) => { event.preventDefault(); void saveChanges(); }} className="project-form-content scrollbar-slim">
@@ -217,6 +219,7 @@ export function ProjectEditorDialog({
           </nav>}
           {editor.phase === 'loading' ? <LoadingState label="Loading this project…" /> : editor.phase === 'load-failed' ? <ErrorState title="This project could not be opened" description={editor.loadError ?? undefined} onRetry={editor.retryLoad} /> : <>
               {!isMobile && editor.mode === 'cover-choice' ? <PublishedCoverFilmstrip attachments={editor.originalAttachments} selectedId={coverEdit?.id} disabled={isLocked} onSelect={editor.setCover} onAddFiles={() => { if (editor.projectId) editor.open(editor.projectId, 'files'); }} /> : editor.mode === 'story' ? <div className="project-form-details">
+                <CardSummaryField id="project-cardSummary" value={editor.metadata.cardSummary} optionalParentheses={isMobile} error={editor.fieldErrors.cardSummary} disabled={isLocked} onChange={value => editor.setField('cardSummary', value)} />
                 <ProfileField id="project-summary" label="Description" formatting={isMobile} optional multiline value={editor.metadata.summary} placeholder="Describe the work" error={editor.fieldErrors.summary} disabled={isLocked} onChange={value => editor.setField('summary', value)} />
 
               </div> : editor.mode === 'journey' ? <div className="project-form-details">
@@ -251,11 +254,11 @@ export function ProjectEditorDialog({
                   <div className="flex justify-end"><Button variant="secondary" size="sm" disabled={isLocked} onClick={() => setRepositionId(coverSource.id)}>Reposition preview</Button></div>
                   <ProjectPreviewFrame aspectRatio={coverPreviewRatio}><ProjectCover source={coverSource.sourceUrl} alt="Project cover preview" kind={coverSource.kind === 'document' ? 'document' : coverSource.kind === 'video' ? 'video' : undefined} pageNumber={coverSource.metadata?.coverPageNumber} frame={coverEdit?.coverFrame} /></ProjectPreviewFrame>
                 </div>}
-                {repositionSource?.sourceUrl && ['image', 'document', 'video'].includes(repositionSource.kind) && repositionEdit ? <ProjectCoverRepositionDialog key={repositionSource.id} source={repositionSource.sourceUrl} kind={repositionSource.kind === 'document' ? 'document' : repositionSource.kind === 'video' ? 'video' : 'image'} pageNumber={repositionSource.metadata?.coverPageNumber} alt={repositionEdit.displayName} aspectRatio={coverPreviewRatio} frame={repositionEdit.coverFrame} onClose={() => setRepositionId(null)} onChooseCover={isMobile ? showCoverChoices : undefined} onSave={({ frame }) => {
+                {repositionSource?.sourceUrl && ['image', 'document', 'video'].includes(repositionSource.kind) && repositionEdit ? <ProjectCoverRepositionDialog viewerLayer={viewerLayer} key={repositionSource.id} source={repositionSource.sourceUrl} kind={repositionSource.kind === 'document' ? 'document' : repositionSource.kind === 'video' ? 'video' : 'image'} pageNumber={repositionSource.metadata?.coverPageNumber} alt={repositionEdit.displayName} aspectRatio={coverPreviewRatio} frame={repositionEdit.coverFrame} onClose={() => setRepositionId(null)} onChooseCover={isMobile ? showCoverChoices : undefined} onSave={({ frame }) => {
                   editor.setCoverFrame(repositionSource.id, frame);
                   setRepositionId(null);
                 }} /> : null}
-                {repositionAdded?.previewUrl && <ProjectCoverRepositionDialog key={repositionAdded.id} source={repositionAdded.previewUrl}
+                {repositionAdded?.previewUrl && <ProjectCoverRepositionDialog viewerLayer={viewerLayer} key={repositionAdded.id} source={repositionAdded.previewUrl}
                   alt={repositionAdded.displayTitle} aspectRatio={coverPreviewRatio} frame={repositionAdded.metadata?.coverFrame}
                   onClose={() => setRepositionId(null)} onChooseCover={showCoverChoices} onSave={({ frame }) => {
                     added.setCoverFrame(repositionAdded.id, frame);
@@ -407,6 +410,7 @@ export function ProjectEditorDialog({
                   <p>{projectAccessNote}</p>
                 </>}
                 <ProfileField ref={titleRef} id="project-title" label="Title" required requiredIndicator={isMobile ? 'parenthesized' : undefined} value={editor.metadata.title} error={editor.fieldErrors.title} maxLength={TITLE_MAX_LENGTH} placeholder="Project title" disabled={isLocked} onChange={(value) => editor.setField('title', value)} />
+                <CardSummaryField id="project-cardSummary" value={editor.metadata.cardSummary} optionalParentheses={isMobile} error={editor.fieldErrors.cardSummary} disabled={isLocked} onChange={value => editor.setField('cardSummary', value)} />
                 <ProfileField id="project-summary" label="Description" formatting={isMobile} optional optionalParentheses={isMobile} multiline autoGrow={isMobile} value={editor.metadata.summary} placeholder="Describe the work" error={editor.fieldErrors.summary} disabled={isLocked} onChange={(value) => editor.setField('summary', value)} />
                 {isMobile && <div className="project-editor-access-footer">
                   {accessControls}
@@ -473,7 +477,7 @@ function MobileProjectFileTile({ position, name, isPhoto, preview, isCover, acti
 }
 
 /** A mobile screen; the shared desktop editor remains a dialog. */
-function MobileProjectEditorScreen({ title, titleId, onClose, closeDisabled, dialogRef, confirmation, children, saveAction, saveFeedback }: React.ComponentProps<typeof ProjectFormDialog> & {
+function MobileProjectEditorScreen({ title, titleId, onClose, closeDisabled, dialogRef, confirmation, children, saveAction, saveFeedback, viewerLayer = false }: React.ComponentProps<typeof ProjectFormDialog> & {
   saveAction?: React.ReactNode;
   saveFeedback?: React.ReactNode;
 }) {
@@ -482,7 +486,7 @@ function MobileProjectEditorScreen({ title, titleId, onClose, closeDisabled, dia
   const requestClose = () => { if (!closeDisabled) onClose(); };
   useImperativeHandle<HTMLElement | null, HTMLElement | null>(dialogRef, () => viewport.current, [viewport]);
   useModalFocus(true, viewport, requestClose, true);
-  return <ModalPortal><div className="mobile-upload-surface-backdrop" aria-hidden="true" /><section ref={viewport} className="mobile-project-editor-screen" data-mobile-upload-surface="editor" data-material="content" tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId}>
+  return <ModalPortal><div className="mobile-upload-surface-backdrop" data-project-viewer-layer={viewerLayer ? '' : undefined} aria-hidden="true" /><section ref={viewport} className="mobile-project-editor-screen" data-project-viewer-layer={viewerLayer ? '' : undefined} data-mobile-upload-surface="editor" data-material="content" tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId}>
     <ScreenBack visibleOnMobile action={requestClose}><header><button type="button" aria-label="Back" onClick={requestClose} disabled={closeDisabled}><ArrowLeftIcon aria-hidden="true" size={24} /></button><h1 id={titleId}>{title}</h1>{saveAction}</header></ScreenBack>
     {saveFeedback && <div className="project-editor-save-feedback">{saveFeedback}</div>}
     {children}{confirmation}

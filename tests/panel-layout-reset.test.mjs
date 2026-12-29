@@ -69,6 +69,79 @@ test('fresh navigation uses matching compact widths and engagement keeps the min
   assert.deepEqual([open.indexWidth, open.responseWidth, open.workWidth], [280, 304, 536]);
 });
 
+test('desktop64px rails reserve their full width while open panel preferences remain intact', () => {
+  const desktop = (indexOpen, responseOpen) => allocate(1120, indexOpen, responseOpen,
+    defaults.projectIndex, defaults.engagement, 304, null, null, true, false, 64);
+  for (const [indexOpen, responseOpen, expected] of [
+    [false, false, [64, 64, 992]], [true, false, [280, 64, 776]],
+    [false, true, [64, 304, 752]], [true, true, [280, 304, 536]],
+  ]) {
+    const layout = desktop(indexOpen, responseOpen);
+    assert.deepEqual([layout.indexWidth, layout.responseWidth, layout.workWidth], expected);
+    assert.equal(layout.indexOpen, indexOpen); assert.equal(layout.responseOpen, responseOpen);
+  }
+  const compact = allocate(600, true, false, 330, 400, 304, 'index', 'index', true, false, 64);
+  assert.deepEqual([compact.indexWidth, compact.responseWidth, compact.workWidth, compact.singlePanel], [600, 0, 0, 'index'],
+    'Opening a panel in a narrow desktop retains the existing full-panel fallback with the larger rail');
+  const legacy = allocate(600, true, false, 330, 400, 304, 'index', 'index');
+  assert.deepEqual([legacy.responseWidth, legacy.workWidth, legacy.singlePanel], [52, 320, null],
+    'Callers that omit the desktop rail argument keep the prior52px allocation');
+});
+
+test('desktop rail allocation adapts to narrow workspaces without overflowing or replacing preferred sizes', () => {
+  for (const width of [0, 64, 127, 128, 327, 480, 600, 604, 664, 844, 1120]) {
+    for (const indexWanted of [false, true]) for (const responseWanted of [false, true]) {
+      for (const priority of ['index', 'response']) {
+        const layout = allocate(width, indexWanted, responseWanted, 330, 400, 304, priority, null, true, false, 64);
+        assert.equal(layout.indexWidth + layout.responseWidth + layout.workWidth, width);
+        assert.ok([layout.indexWidth, layout.responseWidth, layout.workWidth].every(value => value >= 0));
+        assert.ok(layout.workWidth >= Math.min(320, Math.max(0, width - 128)));
+        if (!layout.indexOpen) assert.equal(layout.indexWidth, Math.min(64, width));
+        if (!layout.responseOpen) assert.equal(layout.responseWidth, Math.min(64, Math.max(0, width - layout.indexWidth)));
+      }
+    }
+  }
+  const h = harness({ [key(index.id)]: '330', [key(response.id)]: '400' });
+  const left = h.mount(index), right = h.mount(response);
+  const preferred = [left().preferredWidth, right().preferredWidth];
+  allocate(480, true, true, ...preferred, 304, 'response', null, true, false, 64);
+  assert.deepEqual([left().preferredWidth, right().preferredWidth], preferred);
+  assert.deepEqual([h.storage.get(key(index.id)), h.storage.get(key(response.id))], ['330', '400']);
+});
+
+test('only the new in-app WEB workspace removes closed rails while legacy and public geometry stay intact', () => {
+  for (const path of ['../src/components/profile/ProfileCategoryPage.tsx', '../src/visitor/VisitorProjectPage.tsx']) {
+    const source = read(path), file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    let allocation;
+    const visit = node => {
+      if (ts.isCallExpression(node) && node.expression.getText(file) === 'allocateProjectPanels') allocation = node;
+      ts.forEachChild(node, visit);
+    };
+    visit(file); assert.ok(allocation, `${path} retains the shared allocator`);
+    const railExpression = allocation.arguments.at(-1).getText(file);
+    const { railFor } = compile(`export function railFor(isMobile, desktopWorkspace = false) { return ${railExpression}; }`);
+    assert.equal(railFor(false), 64, `${path} reserves desktop rails`);
+    assert.equal(railFor(true), 52, `${path} preserves mobile panel geometry`);
+    assert.equal(railFor(false, true), path.includes('ProfileCategoryPage') ? 0 : 64,
+      `${path} keeps public links outside the in-app workspace change`);
+  }
+});
+
+test('in-app closed panels consume zero width and reopening restores the preferred widths', () => {
+  for (const [indexOpen, responseOpen, expected] of [
+    [false, false, [0, 0, 1120]], [true, false, [280, 0, 840]],
+    [false, true, [0, 304, 816]], [true, true, [280, 304, 536]],
+  ]) {
+    const layout = allocate(1120, indexOpen, responseOpen, 280, 304, 304, null, null, true, false, 0);
+    assert.deepEqual([layout.indexWidth, layout.responseWidth, layout.workWidth], expected);
+    assert.equal(layout.indexOpen, indexOpen); assert.equal(layout.responseOpen, responseOpen);
+  }
+  for (const width of [0, 200, 327, 600, 844, 1120]) {
+    const layout = allocate(width, false, false, 330, 400, 304, null, null, true, false, 0);
+    assert.deepEqual([layout.indexWidth, layout.responseWidth, layout.workWidth], [0, 0, width]);
+  }
+});
+
 test('existing custom sizes, including deliberate maximum sizes, survive until the user resets', () => {
   const h = harness({ [key(main.id)]: '360', [key(index.id)]: '315', 'portalink.layout.panel-revision': 'maximum-defaults-v1' });
   assert.equal(h.mount(main)().width, 360);

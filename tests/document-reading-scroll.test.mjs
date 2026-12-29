@@ -9,7 +9,7 @@ test('document reading restores the overview and preserves it through focused-pa
   const listeners = new Map();
   const window = { scrollY: 0, scrollTo({top}) { this.scrollY = top; },
     addEventListener: (name, fn) => listeners.set(name, fn), removeEventListener: name => listeners.delete(name) };
-  const host = { current: { isConnected: true, closest: selector => selector === '.screen-exit' ? null : { querySelector: () => focused } } };
+  const host = { current: { isConnected: true, hasAttribute: () => false, closest: selector => selector === '.screen-exit' ? null : { querySelector: () => focused } } };
   const exports = {};
   vm.runInNewContext(ts.transpileModule(readFileSync(new URL('../src/components/media/useDocumentReadingScroll.ts', import.meta.url),'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS },
@@ -32,7 +32,7 @@ test('a page deep link scrolls in the vertical sequence once, then zoom exit res
   const ref = { current: null }, listeners = new Map();
   const window = { scrollY: 0, scrollTo({ top }) { this.scrollY = top; },
     addEventListener: (name, fn) => listeners.set(name, fn), removeEventListener: name => listeners.delete(name) };
-  const host = { current: { isConnected: true,
+  const host = { current: { isConnected: true, hasAttribute: () => false,
     querySelector: selector => selector === '[data-project-page-number="2"]' ? { number: 2 } : null,
     closest: selector => selector === '.screen-exit' ? null : { querySelector: () => null } } };
   const exports = {};
@@ -61,7 +61,7 @@ test('an ordered attachment link waits for its local page and preserves it while
   const window = { scrollY: 0, scrollTo({ top }) { this.scrollY = top; },
     addEventListener: (name, fn) => listeners.set(name, fn), removeEventListener: name => listeners.delete(name),
     setTimeout: fn => { timeout = fn; return 1; }, clearTimeout: () => { timeout = undefined; } };
-  const host = { current: { isConnected: true, closest: () => null } };
+  const host = { current: { isConnected: true, hasAttribute: () => false, closest: () => null } };
   let available = false;
   const exports = {};
   vm.runInNewContext(ts.transpileModule(readFileSync(new URL('../src/components/media/useDocumentReadingScroll.ts', import.meta.url), 'utf8'), {

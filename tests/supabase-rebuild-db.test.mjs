@@ -63,10 +63,18 @@ test('a fresh database replays the Git migrations and preserves access boundarie
     await assert.rejects(db.query('select * from public.profile_handle_state'), { code: '42501' });
 
     await db.exec('reset role');
-    await db.query("update public.profiles set is_private = true where id = $1", [profile]);
+    await db.query("update public.profiles set is_private = true, show_journey = false where id = $1", [profile]);
+    await db.exec('set role anon');
+    const normalized = await getBundle();
+    assert.equal(normalized.profile.is_private, false, 'A stale visibility write cannot hide a current-schema account');
+    assert.equal(normalized.profile.show_journey, true, 'A stale Timeline write cannot hide the Timeline');
+    assert.equal((await db.query('select title from public.profile_audio_tracks')).rows[0].title, 'Track');
+
+    await db.exec('reset role');
+    await db.query('update public.profiles set pending_deletion_at = now() where id = $1', [profile]);
     await db.exec('set role anon');
     assert.equal(await getBundle(), null);
-    assert.deepEqual((await db.query('select title from public.profile_audio_tracks')).rows, []);
+    assert.deepEqual((await db.query('select title from public.profile_audio_tracks')).rows, [], 'Public-only accounts retain the pending-deletion read fence');
 
     await db.exec('reset role');
     await db.query("select set_config('request.jwt.claims', $1, false)", [JSON.stringify({ role: 'authenticated', sub: account, session_id: session })]);

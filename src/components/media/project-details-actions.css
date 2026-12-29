@@ -1,0 +1,58 @@
+.project-details-actions {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+}
+.project-details-actions > .project-details-action {
+  box-sizing: border-box;
+  display: inline-flex;
+  flex: 0 0 35px;
+  align-items: center;
+  justify-content: center;
+  width: 35px;
+  min-width: 35px;
+  max-width: 35px;
+  height: 35px;
+  min-height: 35px;
+  max-height: 35px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color var(--m-fast) var(--m-enter), color var(--m-fast) var(--m-enter);
+}
+/* The general pressed-toggle palette must not add a selected surface. */
+.project-details-actions .project-details-action[aria-pressed='true'] {
+  background: transparent !important;
+}
+.project-details-actions .project-details-action [data-interface-icon-frame][data-icon-size] {
+  --interface-icon-size: 20px;
+  --interface-icon-stroke: var(--interface-icon-stroke-regular);
+}
+.project-details-actions .project-details-action[aria-pressed='true'] [data-interface-icon-frame] {
+  color: var(--system-pink);
+}
+@media (hover: hover) and (pointer: fine) {
+  .project-details-actions .project-details-action:hover:not([aria-disabled='true']) {
+    background: var(--surface-hover) !important;
+  }
+}
+.project-details-actions .project-details-action:active {
+  transform: none;
+}
+.project-details-actions .project-details-action:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.project-details-actions .project-details-action[aria-disabled='true'] {
+  opacity: 1 !important;
+  cursor: wait;
+}
+@media (prefers-reduced-motion: reduce) {
+  .project-details-actions .project-details-action { transition: none; }
+}

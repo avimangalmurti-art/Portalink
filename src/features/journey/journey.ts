@@ -28,9 +28,6 @@ export function readThenNow(value: unknown): ThenNow | null {
   const nowCover = readTimelineCoverPosition(pair.nowCover);
   return { then: pair.then, now: pair.now, ...(thenCover ? { thenCover } : {}), ...(nowCover ? { nowCover } : {}) };
 }
-export function journeyAllowed(profile: Pick<Profile, 'showJourney'>, owner: boolean): boolean {
-  return owner || profile.showJourney === true;
-}
 export function projectMonth(project: Project): string | null {
   if (project.madeOn && /^\d{4}-\d{2}-\d{2}$/.test(project.madeOn)) return project.madeOn.slice(0,7);
   const madeIn = project.creationDetails?.madeIn;
@@ -58,8 +55,7 @@ export function journeyGroups(projects: Project[], owner: boolean, currentYear =
   if (owner && dated.length) for (let year = Math.min(...dated); year <= currentYear; year++) if (!years.has(year)) years.set(year, []);
   return [...years].sort(([a], [b]) => (b ?? -1) - (a ?? -1)).map(([year, entries]) => ({ year, projects: entries, gap: entries.length === 0 }));
 }
-export function visiblePair(profile: Profile, owner: boolean): [Project, Project] | null {
-  if (!journeyAllowed(profile, owner)) return null;
+export function visiblePair(profile: Profile): [Project, Project] | null {
   const pair = readThenNow(profile.thenNow), projects = journeyProjects(profile.projects, false);
   const then = projects.find(project => project.id === pair?.then), now = projects.find(project => project.id === pair?.now);
   return then && now ? [then, now] : null;

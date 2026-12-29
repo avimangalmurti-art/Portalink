@@ -84,6 +84,7 @@ test('both presentations keep the same provider, DOM host, and child element ide
   const context = React.createContext('web');
   const { AppPresentation, AppPresentationProvider } = compile('../src/presentation/AppPresentation.tsx', { require(name) {
     if(name.endsWith('/MotionNavigation'))return {MotionNavigation:'motion-navigation'};
+    if (name.endsWith('/PublicProjectPanels')) return {PublicProjectPanelsProvider:'PublicProjectPanelsProvider'};
     if (name.endsWith('/InternalContentShare')) return {InternalContentShareProvider:'InternalContentShareProvider'};
     if (name === 'react') return React;
     if (name === 'react-router-dom') return { useLocation: () => ({ pathname: '/share/profile/project' }) };
@@ -114,9 +115,13 @@ test('both presentations keep the same provider, DOM host, and child element ide
     assert.equal(tree.provider.props.children.type,'motion-navigation');assert.equal(tree.provider.props.children.props.children,children);
     const host = tree.host;
     assert.equal(host.type, 'div'); assert.equal(host.key, null);
-    assert.equal(host.props.children.type, 'InternalContentShareProvider');
-    assert.equal(host.props.children.props.children.type, 'MobileContextProvider');
-    assert.equal(host.props.children.props.children.props.children, children);
+    const panelProvider = host.props.children;
+    assert.equal(panelProvider.type, 'PublicProjectPanelsProvider');
+    assert.equal(panelProvider.key, null);
+    assert.equal(panelProvider.props.enabled, false);
+    assert.equal(panelProvider.props.children.type, 'InternalContentShareProvider');
+    assert.equal(panelProvider.props.children.props.children.type, 'MobileContextProvider');
+    assert.equal(panelProvider.props.children.props.children.props.children, children);
     assert.equal(host.props.style, props.style);
     assert.equal(host.props.className, props.className);
     assert.equal(host.props['data-layout-mode'], 'adaptive');

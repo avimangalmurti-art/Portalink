@@ -42,7 +42,7 @@ function setup(options = {}) {
       throw Error(`Unexpected dependency: ${name}`);
     },
   });
-  function mount(profile = { ...records.owner }, canSave = true, scope = 'profile', presentation = 'web') {
+  function mount(profile = { ...records.owner }, canSave = true, scope = 'profile', presentation = 'web', config) {
     const slots = [];
     let cursor = 0, dirty = true, effects = [], result;
     const same = (a, b) => a && b && a.length === b.length && a.every((value, i) => Object.is(value, b[i]));
@@ -71,7 +71,7 @@ function setup(options = {}) {
     };
     function render() {
       active = hooks; activePresentation = presentation; cursor = 0; dirty = false; effects = [];
-      result = exports.useProjectGridDensity(profile, canSave, scope);
+      result = exports.useProjectGridDensity(profile, canSave, scope, config);
       for (const effect of effects) effect();
       return result;
     }
@@ -365,4 +365,35 @@ test('shared catalogue defaults and committed viewer choices are independent on 
   assert.equal(creator.projectGridColumns, 11);
   assert.deepEqual(s.writes, []); assert.deepEqual(fresh.writes, []);
   assert.equal(s.invalidations, 0); assert.equal(fresh.invalidations, 0);
+});
+
+
+test('opt-in catalogue profile default starts at five without a save and explicit three remains authored', async () => {
+  const s = setup({ lightweight: true });
+  const owner = s.mount({ ...s.records.owner }, true, 'profile', 'web', { defaultWebProfileColumns: 5 });
+  const visitor = s.mount({ ...s.records.owner }, false, 'profile', 'web', { defaultWebProfileColumns: 5 });
+  await owner.flush(); await visitor.flush();
+  assert.equal(owner.value.columns, 5); assert.equal(visitor.value.columns, 5);
+  assert.deepEqual(s.writes, []); assert.equal(s.records.owner.projectGridColumns, 2);
+  owner.value.setColumns(3); await owner.flush();
+  assert.deepEqual(s.writes.map(write => write.input.projectGridColumns), [3]);
+  assert.equal(s.records.owner.projectGridColumns, 3);
+  owner.update({ ...s.records.owner }); await owner.flush();
+  assert.equal(owner.value.columns, 3);
+  visitor.update({ ...s.records.owner }); await visitor.flush();
+  assert.equal(visitor.value.columns, 3);
+  owner.dispose(); visitor.dispose();
+});
+
+test('catalogue default option preserves saved layouts and does not change Home, public or phone defaults', async () => {
+  const s = setup({ records: { owner: { id: 'owner', projectGridColumns: 8 } } });
+  const owner = s.mount({ ...s.records.owner }, true, 'profile', 'web', { defaultWebProfileColumns: 5 });
+  assert.equal(owner.value.columns, 8);
+  owner.present('mobile'); await owner.flush(); assert.equal(owner.value.columns, 4);
+  owner.present('web'); await owner.flush(); assert.equal(owner.value.columns, 8);
+  const home = s.mount({ ...s.records.owner }, true, 'home', 'web', { defaultWebProfileColumns: 5 });
+  const shared = s.mount({ ...s.records.owner }, false, 'public-catalogue', 'web', { defaultWebProfileColumns: 5 });
+  assert.equal(home.value.columns, 3); assert.equal(shared.value.columns, 10);
+  assert.deepEqual(s.writes, []);
+  owner.dispose(); home.dispose(); shared.dispose();
 });

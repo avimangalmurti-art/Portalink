@@ -175,7 +175,7 @@ test('full Portal membership saves retain a home and preserve atomic owner/priva
     assert.deepEqual((await f.state()).extra, [f.third]);
   });
 
-  await t.test('hidden primary/private profile access and public-cover cleanup guards still apply', async () => {
+  await t.test('hidden primary, public-account normalization and public-cover cleanup guards still apply', async () => {
     const f = await seed();
     await db.query('update public.portfolio_categories set is_hidden = true where id = $1', [f.second]);
     await f.save([f.second, f.third]);
@@ -185,19 +185,20 @@ test('full Portal membership saves retain a home and preserve atomic owner/priva
     await f.owner();
     await f.save([f.third]);
     await db.query('update public.profiles set is_private = true where id = $1', [f.profile]);
+    assert.equal((await db.query('select is_private from public.profiles where id = $1', [f.profile])).rows[0].is_private, false);
     await as('anon');
-    assert.equal((await db.query('select id from public.projects where id = $1', [f.project])).rows.length, 0);
+    assert.equal((await db.query('select id from public.projects where id = $1', [f.project])).rows.length, 1,
+      'Current public accounts stay readable after stale privacy updates');
     await as('authenticated', f.followerAccount);
     assert.equal((await db.query('select id from public.projects where id = $1', [f.project])).rows.length, 1);
     await f.owner();
-    await db.query('update public.profiles set is_private = false where id = $1', [f.profile]);
     await db.exec('reset role');
     const publicCoverPath = `${f.profile}/${f.project}/${'a'.repeat(64)}/200.webp`;
     await db.query("insert into storage.objects (bucket_id, name) values ('project-covers', $1)", [publicCoverPath]);
     await f.owner();
     const before = await f.state();
     await assert.rejects(f.save([f.second]), { code: '23514', message: 'Remove public cover thumbnails before changing visibility or deleting this content.' });
-    assert.deepEqual(await f.state(), before, 'a private destination cannot bypass public object cleanup');
+    assert.deepEqual(await f.state(), before, 'a hidden destination cannot bypass public object cleanup');
     await db.exec('reset role');
     await db.query("delete from storage.objects where bucket_id = 'project-covers' and name = $1", [publicCoverPath]);
     await f.owner();

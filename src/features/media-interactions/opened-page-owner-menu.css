@@ -1,0 +1,9 @@
+.opened-page-owner-menu-anchor { position: relative; display: inline-flex; flex: none; width: 36px; height: 36px; }
+.opened-page-owner-menu-trigger.media-item-action { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; min-width: 36px; min-height: 36px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: #fff; }
+.opened-page-owner-menu-trigger.media-item-action [data-interface-icon-frame][data-icon-size] { --interface-icon-size: 18px; }
+.opened-page-owner-menu-trigger:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+.opened-page-owner-menu { position: absolute; z-index: 60; inset-inline-end: 0; bottom: calc(100% + 8px); box-sizing: border-box; width: min(220px, calc(100vw - 32px)); max-height: min(320px, calc(var(--dialog-viewport-height, 100dvh) - 96px)); overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--hairline-strong); border-radius: 10px; padding: 4px; background: var(--surface-raised); color: var(--text-primary); box-shadow: 0 8px 28px rgb(0 0 0 / 22%); outline: none; }
+.opened-page-owner-menu > button { display: flex; align-items: center; width: 100%; min-height: 44px; border: 0; border-radius: 7px; padding: 8px 10px; background: transparent; color: inherit; font-size: 13px; line-height: 1.4; text-align: start; }
+.opened-page-owner-menu > button:hover:not(:disabled) { background: var(--surface-hover); }
+.opened-page-owner-menu > button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; background: var(--surface-hover); }
+.opened-page-owner-menu > button:disabled { opacity: .5; }

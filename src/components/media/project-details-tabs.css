@@ -1,0 +1,134 @@
+[data-project-details-tabs] { --project-details-muted: color-mix(in srgb, var(--text-primary) 66%, var(--surface-canvas)); min-width: 0; min-height: 0; }
+.project-details-popup-header { box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding-inline: 12px; border-bottom: 1px solid var(--hairline); }
+.project-details-popup-header .project-details-actions { gap: 0; }
+.project-details-tab-list {
+  display: flex;
+  flex: 0 0 45px;
+  height: 45px;
+  min-height: 45px;
+  border-bottom: 1px solid var(--hairline);
+}
+.project-details-tab-list > .project-details-tab {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 45px;
+  min-height: 45px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: var(--text-secondary);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.3;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.project-details-tab [data-interface-icon-frame] { --interface-icon-size: 16px; }
+.project-details-tab-list > .project-details-tab[aria-selected='true'] { color: var(--text-primary); font-weight: 700; }
+.project-details-tab[aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 0;
+  height: 2px;
+  background: var(--system-pink);
+}
+.project-details-tab:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -4px; }
+.project-details-tab-count { font-size: 12px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.project-details-tab-panel { display: flex; flex: 1 1 0; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; }
+.project-details-tab-panel[hidden] { display: none !important; }
+.project-details-about-metadata { margin: 0; color: var(--project-details-muted); font-size: 13px; line-height: 1.5; }
+[data-project-details-tabs] .project-details-description { margin-top: 12px; font-size: 14px; line-height: 1.5; }
+[data-project-details-tabs] .project-details-description:first-child { margin-top: 0; }
+[data-project-details-tabs] .project-details-description :is(p, a, blockquote, li) { overflow-wrap: anywhere; }
+[data-project-details-tabs] .project-details-empty-description {
+  box-sizing: border-box;
+  margin-top: 12px;
+  padding: 16px;
+  border: 1px dashed var(--hairline-strong);
+  border-radius: 8px;
+  color: var(--text-secondary);
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+[data-project-details-tabs] .project-details-empty-description:first-child { margin-top: 0; }
+[data-project-details-tabs] .project-details-empty-description > p { margin: 0; }
+[data-project-details-tabs] .project-details-add-description {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  margin-top: 8px;
+  padding: 4px 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--system-pink);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+  text-align: start;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+[data-project-details-tabs] .project-details-add-description:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
+.project-details-tab-feedback:empty { display: none; }
+.project-details-tab-feedback:not(:empty) { position: sticky; top: 0; z-index: 2; margin-bottom: 12px; padding: 8px; background: var(--surface-raised); border-radius: 8px; }
+.project-details-about-options { margin-top: 20px; font-size: 13px; color: var(--text-secondary); }
+.project-details-about-options > summary { cursor: pointer; }
+.project-details-about-options > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
+.project-details-count-error { margin: 0 0 16px; color: var(--text-secondary); font-size: 13px; }
+.project-details-count-error > button { color: var(--accent-text); text-decoration: underline; }
+
+/* These two stationary rows precede the scrollers instead of overlapping them. */
+@layer portalink-header-material {
+  /* Keep the page layers below the workspace backdrop while the details
+     overlay participates in the workspace's existing overlay stack. */
+  #root .codex-shell[data-presentation='web'] [data-project-workspace-viewer]:has(> [data-project-details-overlay][data-rail-expanded='true']) {
+    isolation: auto !important;
+  }
+  #root .codex-shell[data-presentation='web'] [data-project-workspace-viewer]:has(> [data-project-details-overlay][data-rail-expanded='true']) > [data-project-work-column] {
+    isolation: isolate !important;
+    z-index: 0;
+  }
+  #root .codex-shell[data-presentation='web'] [data-project-workspace]:has([data-project-details-overlay][data-rail-expanded='true']) [data-workspace-panel-backdrop] {
+    background: rgb(0 0 0 / 20%) !important;
+  }
+  #root .codex-shell[data-presentation] [data-project-tabbed-popup] {
+    padding: 0 !important;
+    gap: 0 !important;
+  }
+  #root .codex-shell[data-presentation] [data-project-tabbed-popup] > .project-details-popup-header {
+    padding-inline: 12px !important;
+    background: transparent !important;
+  }
+  #root .codex-shell[data-presentation] [data-project-details-tabs] .project-details-tab {
+    background: transparent !important;
+  }
+  #root .codex-shell[data-presentation] [data-project-details-tabs][data-fixed-header-underlap],
+  #root .codex-shell[data-presentation] [data-project-tabbed-popup] > .follow-info-details-content[data-fixed-header-underlap] {
+    margin-top: var(--fixed-header-margin, 0px) !important;
+  }
+  #root .codex-shell[data-presentation] [data-project-details-tabs] [data-fixed-header-content] {
+    padding-top: var(--fixed-header-padding, 24px) !important;
+    scroll-padding-top: var(--fixed-header-scroll-padding, 0px) !important;
+  }
+}
+#root .codex-shell [data-project-details-tabs] .project-details-tab {
+  color: var(--project-details-muted) !important;
+  font-weight: 500 !important;
+}
+#root .codex-shell [data-project-details-tabs] .project-details-tab[aria-selected='true'] {
+  color: var(--text-primary) !important;
+  font-weight: 700 !important;
+}
+#root .codex-shell [data-project-details-tabs] .project-details-tab > span { font-weight: inherit !important; }
+#root .codex-shell [data-project-details-tabs] .project-details-tab > .project-details-tab-count { font-weight: 400 !important; }

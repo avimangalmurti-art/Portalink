@@ -1,10 +1,14 @@
 import { useCompactNavigation } from '../../hooks/useCompactNavigation';
-import React, { useEffect, useState } from 'react';
-import { ChevronLeftIcon, ChevronRightIcon, LayoutGridIcon, ListIcon, MoonIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SettingsIcon, SunIcon } from 'lucide-react';
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useModalFocus } from '../../hooks/useModalFocus';
+import { usePublicProjectPanels } from './PublicProjectPanels';
+import { BlendIcon, ContrastIcon, ChevronLeftIcon, ChevronRightIcon, LayoutGridIcon, ListIcon, MoonIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SettingsIcon, SunIcon } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { getCategoryIcon } from './categoryIcons';
 import { CatalogueRowName } from './PreviewCreatorName';
-import { InterfaceIcon } from '../ui/InterfaceIcon';
+import { CreatorAvatar } from './CreatorAvatar';
+import { InterfaceIcon, type InterfaceIconSource } from '../ui/InterfaceIcon';
+import { Button } from '../ui/Button';
 import type { Profile } from '../../types/domain';
 import type { AppearanceTheme } from '../../utils/appearancePreferences';
 import { buildPath } from '../../app/routes';
@@ -14,6 +18,44 @@ import { usePresentation } from '../../presentation/usePresentation';
 import { useMobilePortalScrollFade } from '../../presentation/mobile/useMobilePortalScrollFade';
 import { PublicProfileDrawer } from '../../visitor/mobile/PublicProfileDrawer';
 import { portalChildren, portalRootId } from '../../features/profile/portalHierarchy';
+import './shared-profile-appearance.css';
+
+type SidebarAppearanceControls = {
+  highContrast: boolean;
+  reduceTranslucency: boolean;
+  onHighContrastChange: (value: boolean) => void;
+  onReduceTranslucencyChange: (value: boolean) => void;
+};
+
+/** Icon presentation only; the public appearance controller owns every setting. */
+function FooterIconButton({ label, tooltip = label, icon, control, pressed, onClick }: {
+  label: string;
+  tooltip?: string;
+  icon: InterfaceIconSource;
+  control: 'settings' | 'theme' | 'high-contrast' | 'translucency';
+  pressed?: boolean;
+  onClick: () => void;
+}) {
+  const tooltipId = useId();
+  const [tip, setTip] = useState({ hovered: false, focused: false, dismissed: false });
+  const visible = (tip.hovered || tip.focused) && !tip.dismissed;
+  return <div className="shared-catalogue-footer-slot" data-footer-control={control}
+    onPointerEnter={() => setTip(current => ({ ...current, hovered: true, dismissed: false }))}
+    onPointerLeave={() => setTip(current => ({ ...current, hovered: false }))}>
+    <Button variant="ghost" aria-label={label} aria-pressed={pressed} aria-describedby={visible ? tooltipId : undefined}
+      data-system-color="" data-ui-shape="icon" className="sidebar-primary-control shared-catalogue-footer-button" onClick={onClick}
+      onFocus={() => setTip(current => ({ ...current, focused: true, dismissed: false }))}
+      onBlur={() => setTip(current => ({ ...current, focused: false }))}
+      onKeyDown={event => {
+        if (event.key !== 'Escape' || !visible) return;
+        event.preventDefault(); event.stopPropagation();
+        setTip(current => ({ ...current, dismissed: true }));
+      }}>
+      <InterfaceIcon icon={icon} size="md" weight="medium" />
+    </Button>
+    <span id={tooltipId} role="tooltip" hidden={!visible} className="shared-catalogue-footer-tooltip">{tooltip}</span>
+  </div>;
+}
 
 type SharedProfileSidebarProps = {
   profile: Profile;
@@ -23,6 +65,9 @@ type SharedProfileSidebarProps = {
   activeCategoryId: string | null;
   theme: AppearanceTheme;
   desktopNavigationStyle?: React.CSSProperties;
+  appearanceControls?: SidebarAppearanceControls;
+  /** Align public project navigation with the desktop viewer's header. */
+  projectViewer?: boolean;
   onThemeChange: (theme: AppearanceTheme) => void;
   onOpenCategory: (categoryId: string) => void;
   onSettingsOpen: () => void;
@@ -42,86 +87,112 @@ export function SharedProfileSidebar({
   activeCategoryId,
   theme,
   desktopNavigationStyle,
+  appearanceControls,
+  projectViewer = false,
   onThemeChange,
   onOpenCategory,
   onSettingsOpen
 }: SharedProfileSidebarProps) {
   const isMobile = usePresentation() === 'mobile';
+  const panels = usePublicProjectPanels();
+  const coordinatedProject = Boolean(panels?.enabled);
+  const isProjectViewer = coordinatedProject || projectViewer && !isMobile;
   const rootPortals = portalChildren(profile.categories);
   const activeRootId = portalRootId(profile.categories, activeCategoryId);
   const sharedSidebarWidth = useResizablePanelWidth({
-    // Public viewing keeps its own resize choice, with the same navigation default.
-    id: 'shared-profile-navigation-standard',
-    defaultWidth: panelLayoutDefaults.navigation,
-    minWidth: 180,
-    maxWidth: 360,
-    viewportReserve: 320
+    id: 'shared-profile-navigation-standard', defaultWidth: panelLayoutDefaults.navigation,
+    minWidth: 180, maxWidth: 360, viewportReserve: 320,
   });
-  // This is the public viewer's visit, not the owner's saved workspace layout.
-  // Preserve the choice between shared routes.
-  const [preferredCollapsed, setIsCollapsed] = useState(false);
+  // Coordinated public routes share the same browsing preference; standalone
+  // callers retain their existing local preference and MOBILE catalogue drawer.
+  const [localCollapsed, setLocalCollapsed] = useState(false);
+  const preferredCollapsed = panels?.sidebarCollapsed ?? localCollapsed;
+  const setCollapsed = panels?.onSidebarCollapsedChange ?? setLocalCollapsed;
   const [portalLayout, setPortalLayout] = useState<'list' | 'grid'>('list');
   const portalScrollRef = useMobilePortalScrollFade<HTMLElement>();
+  const sidebarRef = useRef<HTMLElement>(null);
   useEffect(() => {
-    const reset = () => setIsCollapsed(false);
+    const reset = () => setCollapsed(false);
     window.addEventListener(PANEL_LAYOUT_RESET_EVENT, reset);
     return () => window.removeEventListener(PANEL_LAYOUT_RESET_EVENT, reset);
-  }, []);
-  const compactNavigation = useCompactNavigation(preferredCollapsed, setIsCollapsed);
-  const isCollapsed = !isMobile && compactNavigation.collapsed;
-  const sidebarStyle = isMobile ? undefined : isCollapsed ? desktopNavigationStyle : { ...desktopNavigationStyle, width: `${sharedSidebarWidth.width}px` };
-  const toggleLabel = isMobile ? 'Close profile navigation' : isCollapsed ? 'Expand navigation' : 'Collapse navigation';
-  const renderSidebar = (closeDrawer?: () => void) => <aside data-mobile-shared-sidebar={isMobile || undefined} data-resizable-panel="" data-collapsed={isCollapsed ? 'true' : 'false'} style={sidebarStyle} aria-label={`${profile.name} shared profile navigation`} className={`shared-profile-sidebar sidebar-starfield relative flex h-full min-h-0 shrink-0 flex-col bg-transparent ${isCollapsed ? 'w-[48px] sm:w-[52px]' : ''}`}>
-      <div data-shared-navigation-header="" className={`global-control-header shrink-0 ${isCollapsed ? 'justify-center' : 'px-2'}`}>
-        <div data-shared-navigation-row="" className={`flex h-full w-full min-w-0 flex-1 items-center ${isCollapsed ? 'justify-center' : 'side-panel-control-row'}`}>
-          {!isCollapsed ? <Link onClick={closeDrawer} to={buildPath('sharedProfile', { profileId: profile.id })} data-shared-profile-home="" aria-label={`Return to ${profile.name}'s profile landing page`} aria-current={activeCategoryId ? undefined : 'page'} className="group flex h-10 min-w-0 flex-1 items-center rounded-[10px] bg-transparent text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">
-            <span className={`cdx-dense-label min-w-0 flex-1 truncate text-[14px] font-semibold transition-colors duration-[var(--m-fast)] group-hover:text-[var(--accent-text)] group-focus-visible:text-[var(--accent-text)] group-active:text-[var(--accent-text)] ${activeCategoryId ? 'text-[var(--text-primary)]' : 'text-[var(--accent-text)]'}`}>{profile.name}</span>
-          </Link> : null}
-          {!isMobile && <button type="button" onClick={() => { if (closeDrawer) closeDrawer(); else compactNavigation.toggle(); }} aria-label={toggleLabel} title={toggleLabel} aria-expanded={!isCollapsed} aria-controls="shared-profile-portals" data-sidebar-toggle="" data-structural-toggle="" className="side-panel-header-control side-panel-header-icon shape-compact flex shrink-0 items-center justify-center text-[var(--text-secondary)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">
-            <InterfaceIcon icon={isCollapsed ? PanelLeftOpenIcon : PanelLeftCloseIcon} size="sm" weight="medium" />
-          </button>}
+  }, [setCollapsed]);
+  const compactNavigation = useCompactNavigation(preferredCollapsed, setCollapsed);
+  const isCollapsed = coordinatedProject ? !panels?.sidebarOpen : !isMobile && compactNavigation.collapsed;
+  const overlayOpen = coordinatedProject && Boolean(panels?.overlay && panels.sidebarOpen);
+  const dismissOverlay = useCallback(() => {
+    if (panels?.overlay && panels.sidebarOpen) panels.onSidebarToggle();
+  }, [panels]);
+  useModalFocus(overlayOpen, sidebarRef, dismissOverlay, true);
+  const expandedWidth = overlayOpen ? sharedSidebarWidth.preferredWidth ?? sharedSidebarWidth.width : sharedSidebarWidth.width;
+  const sidebarStyle = { ...desktopNavigationStyle, width: isCollapsed ? '52px' : `${expandedWidth}px`,
+    '--public-sidebar-width': `${expandedWidth}px` } as React.CSSProperties;
+  const portalsHeading = `${profile.name}'s Portals`;
+  const toggleLabel = isCollapsed ? 'Show sidebar' : 'Hide sidebar';
+  const renderToggle = () => <button type="button" onClick={compactNavigation.toggle} aria-label={toggleLabel} title={toggleLabel}
+    aria-expanded={!isCollapsed} aria-controls="shared-profile-portals" data-sidebar-toggle="" data-structural-toggle=""
+    className="public-sidebar-toggle shape-compact flex shrink-0 items-center justify-center text-[var(--text-secondary)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">
+      <InterfaceIcon icon={isCollapsed ? PanelLeftOpenIcon : PanelLeftCloseIcon} size="md" weight="medium" />
+    </button>;
+  const closeNavigation = () => {
+    if (overlayOpen) dismissOverlay();
+    else compactNavigation.closeCompact();
+  };
+  const renderSidebar = () => <aside ref={sidebarRef} data-mobile-shared-sidebar={isMobile || undefined}
+    data-public-project-sidebar={coordinatedProject ? '' : undefined} data-panel-overlay={overlayOpen ? '' : undefined}
+    data-project-viewer-sidebar={isProjectViewer ? '' : undefined} data-resizable-panel="" data-collapsed={String(isCollapsed)}
+    style={sidebarStyle} role={overlayOpen ? 'dialog' : undefined} aria-modal={overlayOpen || undefined}
+    tabIndex={overlayOpen ? -1 : undefined} aria-label={`${profile.name} shared profile navigation`}
+    className="shared-profile-sidebar sidebar-starfield relative flex h-full min-h-0 shrink-0 flex-col bg-transparent">
+      <div data-shared-navigation-header="" data-project-viewer-sidebar-header={isProjectViewer ? '' : undefined}
+        className="global-control-header public-sidebar-header shrink-0">
+        <div data-shared-navigation-row="" className="public-sidebar-header-row flex h-full w-full min-w-0 items-center">
+          {(!isCollapsed || coordinatedProject) && <Link onClick={closeNavigation} to={buildPath('sharedProfile', { profileId: profile.id })}
+            data-shared-profile-home="" data-project-viewer-profile={isProjectViewer ? '' : undefined}
+            aria-label={`View ${profile.name}'s profile`} title={portalsHeading} aria-current={activeCategoryId ? undefined : 'page'}
+            className="public-sidebar-profile flex min-w-0 items-center bg-transparent text-left text-[var(--text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">
+            <CreatorAvatar name={profile.name} avatar={profile.avatar} className="h-[34px] w-[34px]" />
+            {!isCollapsed && <span data-shared-portals-heading="" className="cdx-dense-label min-w-0 flex-1 truncate text-[14px] font-semibold">{portalsHeading}</span>}
+          </Link>}
+          {!coordinatedProject && renderToggle()}
         </div>
       </div>
-
-      <nav id="shared-profile-portals" aria-label={`${profile.name} portals`} className={`min-h-0 flex-1 overflow-y-auto py-2 ${isCollapsed ? 'px-0' : 'px-2'}`}>
-        <h2 className={isCollapsed ? 'sr-only' : 'relative my-2 flex h-7 w-full shrink-0 items-center'}>
-          <span data-shared-portals-heading="" className="portals-heading flex h-full min-w-0 flex-1 items-center truncate bg-transparent pl-2 pr-2 text-left text-inherit text-[var(--text-tertiary)]">
-            Portals
-          </span>
-        </h2>
-        <ul className={`sidebar-pill-group m-0 flex list-none flex-col p-0 ${isCollapsed ? 'items-center' : ''}`}>
-          {rootPortals.map((category) => {
-          const Icon = getCategoryIcon(category.iconName);
-          const isActive = category.id === activeCategoryId;
-          const isActiveBranch = category.id === activeRootId;
-          return <li key={category.id} className={`side-panel-row group/row relative mb-[var(--side-panel-row-gap)] list-none ${isCollapsed ? 'w-10 shrink-0' : 'w-full'}`}>
-                <button type="button" data-category-row="" onClick={() => { closeDrawer?.(); compactNavigation.closeCompact(); onOpenCategory(category.id); }} aria-label={category.label} title={category.label} aria-current={isActive ? 'page' : undefined} className={`ps-list-btn sidebar-pill-row flex h-full w-full items-center gap-2.5 px-3 text-left text-[14px] transition-colors duration-[var(--m-base)]  ease-[var(--m-enter)] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--focus-ring)] ${isCollapsed ? 'justify-center' : ''} ${isActiveBranch ? 'bg-[var(--surface-selected)] font-semibold text-[var(--accent-text)]' : 'font-medium text-[var(--text-primary)] hover:bg-[var(--surface-sunken)]'}`}>
-                  <span aria-hidden="true" data-icon-tile="" className="flex h-4 w-6 shrink-0 items-center justify-center">
-                    <InterfaceIcon icon={Icon} weight="medium" />
-                  </span>
-                  {!isCollapsed ? <>
-                    <CatalogueRowName name={category.label} className="cdx-dense-label min-w-0 flex-1 truncate py-0.5" />
-                    <span className="flex w-6 shrink-0 items-center justify-center" aria-hidden="true" />
-                  </> : null}
-                </button>
-              </li>;
-        })}
+      <nav id="shared-profile-portals" ref={portalScrollRef} aria-label={`${profile.name} portals`}
+        className="public-sidebar-scroll sidebar-scroll-fade scrollbar-hidden is-at-top is-at-bottom min-h-0 flex-1 overflow-y-auto">
+        <ul className="public-sidebar-portals sidebar-pill-group m-0 flex list-none flex-col p-0">
+          {rootPortals.map(category => {
+            const isActive = category.id === activeCategoryId, isActiveBranch = category.id === activeRootId;
+            return <li key={category.id} className="side-panel-row group/row relative list-none">
+              <button type="button" data-category-row="" onClick={() => { closeNavigation(); onOpenCategory(category.id); }}
+                aria-label={category.label} title={category.label} aria-current={isActive ? 'page' : undefined}
+                className={`ps-list-btn sidebar-pill-row flex w-full items-center text-left text-[14px] transition-colors duration-[var(--m-base)] ease-[var(--m-enter)] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--focus-ring)] ${isActiveBranch ? 'bg-[var(--surface-selected)] font-semibold text-[var(--accent-text)]' : 'font-medium text-[var(--text-primary)] hover:bg-[var(--surface-sunken)]'}`}>
+                <span aria-hidden="true" data-icon-tile="" className="flex shrink-0 items-center justify-center">
+                  <InterfaceIcon icon={getCategoryIcon(category.iconName)} size="md" weight="medium" />
+                </span>
+                {!isCollapsed && <CatalogueRowName name={category.label} className="cdx-dense-label min-w-0 flex-1 truncate" />}
+              </button>
+            </li>;
+          })}
         </ul>
       </nav>
-
-      <div data-shared-account-footer="" className={`relative z-40 shrink-0 border-t border-[var(--hairline)] py-2 ${isCollapsed ? 'px-0' : 'px-2'}`}>
-        <div className={`relative items-center ${isCollapsed ? 'flex flex-col gap-1.5' : 'grid grid-cols-2 gap-[var(--side-panel-row-gap)]'}`}>
-          <button type="button" onClick={() => { closeDrawer?.(); onSettingsOpen(); }} aria-label="Open settings" className={`nav-button ${isCollapsed ? 'sidebar-rail-slot' : 'sidebar-primary-control'} shape-compact flex shrink-0 items-center justify-center bg-transparent text-[var(--text-secondary)] transition-colors duration-[var(--m-fast)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]`}>
-            <InterfaceIcon icon={SettingsIcon} size="sm" weight="medium" />
-            {isMobile && <span>Settings</span>}
-          </button>
-          <button type="button" onClick={() => onThemeChange(theme === 'dark' ? 'light' : 'dark')} aria-label={theme === 'dark' ? 'Switch shared Portalink to light mode' : 'Switch shared Portalink to dark mode'} title={theme === 'dark' ? 'Light mode' : 'Dark mode'} data-system-color="" className={`shared-profile-theme-toggle nav-button ${isCollapsed ? 'sidebar-rail-slot' : 'sidebar-primary-control'} shape-compact flex shrink-0 items-center justify-center bg-transparent text-[var(--text-secondary)] transition-colors duration-[var(--m-fast)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]`}>
-            {theme === 'dark' ? <InterfaceIcon icon={SunIcon} size="sm" weight="medium" /> : <InterfaceIcon icon={MoonIcon} size="sm" weight="medium" />}
-            {isMobile && <span>Appearance</span>}
-          </button>
+      <div data-shared-account-footer="" className="public-sidebar-footer relative z-40 shrink-0 border-t border-[var(--hairline)]">
+        <div data-shared-footer-controls="" className={`relative items-center ${isCollapsed ? 'flex flex-col' : 'grid grid-cols-4'}`}>
+          <FooterIconButton control="settings" label="Open settings" tooltip="Settings" icon={SettingsIcon} onClick={() => { closeNavigation(); onSettingsOpen(); }} />
+          <FooterIconButton control="theme" label={theme === 'dark' ? 'Switch shared Portalink to light mode' : 'Switch shared Portalink to dark mode'}
+            tooltip={theme === 'dark' ? 'Light mode' : 'Dark mode'} icon={theme === 'dark' ? SunIcon : MoonIcon} onClick={() => onThemeChange(theme === 'dark' ? 'light' : 'dark')} />
+          {!isCollapsed && appearanceControls && <>
+            <FooterIconButton control="high-contrast" label="High Contrast" icon={ContrastIcon} pressed={appearanceControls.highContrast}
+              onClick={() => appearanceControls.onHighContrastChange(!appearanceControls.highContrast)} />
+            <FooterIconButton control="translucency" label="Translucency" icon={BlendIcon} pressed={!appearanceControls.reduceTranslucency}
+              onClick={() => appearanceControls.onReduceTranslucencyChange(!appearanceControls.reduceTranslucency)} />
+          </>}
         </div>
       </div>
     </aside>;
+  if (coordinatedProject) return <>
+    {overlayOpen && <div data-public-sidebar-slot="" aria-hidden="true" />}
+    {overlayOpen && <button type="button" data-public-sidebar-backdrop="" aria-label="Close sidebar" tabIndex={-1} onClick={dismissOverlay} />}
+    {renderSidebar()}
+  </>;
   return isMobile ? <PublicProfileDrawer name={profile.name} enabled={mobileNavigationEnabled} openRequest={mobileNavigationRequest} hideFloatingOpener={useMobileHeaderOpener}>{close => <section className="mobile-portals-page shared-mobile-portals" data-portals-layout={portalLayout} aria-label={`${profile.name} portals`}>
     <header className="global-control-header shrink-0 gap-2 px-4">
       <button type="button" aria-label="Go back" className="mobile-portal-action mobile-profile-popup-back" onClick={close}><InterfaceIcon icon={ChevronLeftIcon} size="lg" mirroredInRtl /></button>

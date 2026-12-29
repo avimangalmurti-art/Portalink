@@ -1,0 +1,80 @@
+/* Shared public chrome uses the app's existing panel/header components. */
+#root .codex-shell[data-public-project-workspace] { position: relative; --project-viewer-header-height: 64px; --side-panel-header-height: 64px; }
+#root .codex-shell[data-public-project-workspace] :is([data-shared-project-reader], [data-project-presentation]) { min-width: 0; min-height: 0; padding: 0; }
+#root .codex-shell[data-public-project-workspace] [data-project-control-header] { box-sizing: border-box; height: 64px; min-height: 64px; max-height: 64px; flex: 0 0 64px; }
+#root .codex-shell[data-public-project-workspace] [data-project-control-header]::after { inset-inline: 0; }
+#root .codex-shell[data-public-project-workspace] [data-project-workspace-header] { display: flex; gap: 14px; padding-inline: 12px; }
+#root .codex-shell[data-public-project-workspace] [data-project-page-title] { display: block; min-width: 3ch; font-size: 14px; font-weight: 600; }
+#root .codex-shell[data-public-project-workspace] [data-public-project-index] { min-width: 0; min-height: 0; border-inline-end: 1px solid var(--hairline); background: var(--navigation-surface, var(--surface-canvas)); }
+#root .codex-shell[data-public-project-workspace] .workspace-index-header { padding-inline: 16px; }
+#root .codex-shell[data-public-project-workspace] :is(.project-index-search, .workspace-index-controls) { padding-block: 12px; }
+#root .codex-shell[data-public-project-workspace] [data-public-page-layout-control] { padding-block-end: 12px; }
+#root .codex-shell[data-public-project-workspace] [data-pages-per-row-control='header'] { width: 100%; gap: 8px; }
+#root .codex-shell[data-public-project-workspace] [data-pages-per-row-slider] { min-width: 24px; }
+#root .codex-shell[data-public-project-workspace] :is([data-public-project-index], [data-project-details-content]) [data-font-preview],
+#root .codex-shell[data-public-project-workspace] [data-project-details-content] .project-details-description { font-family: var(--app-font), var(--script-fallback), sans-serif !important; }
+#root .codex-shell[data-public-project-workspace] [data-workspace-panel-backdrop],
+#root .codex-shell[data-public-project-workspace] [data-public-sidebar-backdrop] { position: fixed; z-index: 65; inset: 0; border: 0; border-radius: 0; background: rgb(0 0 0 / 20%); cursor: default; }
+#root .codex-shell[data-public-project-workspace] [data-public-project-index][data-panel-overlay] { position: absolute; z-index: 70; inset-block: 0; inset-inline-start: 0; max-width: 100%; box-shadow: 8px 0 24px rgb(0 0 0 / 12%); }
+#root .codex-shell[data-public-project-workspace] [data-public-project-sidebar][data-panel-overlay] { position: fixed; z-index: 70; inset-block: 0; inset-inline-start: 0; max-width: 100%; background: var(--navigation-surface, var(--surface-canvas)); box-shadow: 8px 0 24px rgb(0 0 0 / 12%); }
+#root .codex-shell[data-public-project-workspace] [data-public-sidebar-slot] { flex: 0 0 52px; width: 52px; }
+#root .codex-shell[data-public-project-workspace] [data-public-viewer-layout] [data-project-details-overlay] { position: absolute; z-index: 70; inset-block: 0; inset-inline-end: 0; background: var(--navigation-surface, var(--surface-canvas)); }
+#root .codex-shell[data-public-project-workspace] [data-public-viewer-layout] [data-desktop-details-rail] { display: flex !important; height: 100%; max-height: 100%; min-height: 0; flex: none; }
+#root .codex-shell[data-public-project-workspace][data-presentation='mobile'] > .shared-profile-sidebar { display: flex !important; height: 100dvh; margin: 0 !important; }
+#root .codex-shell[data-public-project-workspace][data-presentation='mobile'] [data-public-viewer-layout] { display: flex; flex-direction: row; padding: 0; }
+#root .codex-shell[data-public-project-workspace][data-presentation='mobile'] [data-public-project-index] { display: flex; margin: 0; border-radius: 0; padding: 0; }
+@media (prefers-reduced-motion: reduce) { #root .codex-shell[data-public-project-workspace] :is([data-public-project-index], [data-desktop-details-rail]) { transition: none; } }
+
+#root .codex-shell[data-public-project-workspace] .project-workspace-panel-toggle {
+  --navigation-item-foreground: var(--navigation-foreground, var(--text-primary)) !important;
+  color: var(--navigation-foreground, var(--text-primary)) !important;
+  background: transparent !important;
+}
+#root .codex-shell[data-public-project-workspace] .project-workspace-panel-toggle[aria-expanded='true'] { background: var(--surface-selected) !important; }
+
+#root .codex-shell[data-public-project-workspace][data-presentation='mobile'] [data-page-counter-inline] {
+  position: static !important; inset: auto !important; display: inline-flex; width: auto !important; min-width: 0 !important; max-width: none !important; height: auto !important; min-height: 0 !important; max-height: none !important; flex: none;
+  padding: 0 !important; background: transparent !important; border: 0 !important; transform: none !important; box-shadow: none !important;
+}
+#root .codex-shell[data-public-project-workspace][data-presentation='mobile'] [data-page-counter-inline] > .mobile-project-page-counter {
+  position: static !important; inset: auto !important; width: auto !important; max-width: none !important; min-width: 36px;
+  height: 36px !important; padding: 0 4px !important; font-size: 14px; background: transparent !important; color: var(--text-primary) !important;
+  border: 0 !important; box-shadow: none !important; backdrop-filter: none !important;
+}
+#root .codex-shell[data-public-project-workspace][data-presentation='mobile'] [data-page-counter-inline] > progress {
+  position: fixed; top: 63px; left: 52px; right: 0; width: calc(100% - 52px); height: 2px;
+}
+#root .codex-shell[data-public-project-workspace][data-presentation='mobile'] [data-page-counter-inline] .mobile-page-thumbnails {
+  position: fixed !important; top: 80px !important; left: 64px !important; right: 12px !important; bottom: auto !important;
+  width: auto !important; max-width: calc(100vw - 76px) !important; max-height: calc(100dvh - 96px) !important;
+}
+#root .codex-shell[data-public-project-workspace][data-presentation='mobile'] [data-page-counter-inline] .mobile-page-thumbnails > [data-mobile-reader-density] {
+  position: sticky !important; inset: auto !important; top: 0 !important; width: 100% !important; max-width: none; transform: none !important;
+  display: grid; grid-template-columns: 28px minmax(0, 1fr) 28px; align-items: center; gap: 10px;
+  grid-column: 1 / -1; box-sizing: border-box; height: 56px; margin: 0 0 8px; padding: 0 14px 12px;
+  z-index: 1; border: 1px solid var(--hairline-strong); background: var(--navigation-surface, var(--surface-canvas));
+}
+
+/* The public phone frame reserves the common header, replacing floating-toolbar clearance. */
+#root .codex-shell[data-public-project-workspace][data-presentation='mobile'] {
+  height: 100dvh !important; min-height: 0 !important; max-height: 100dvh !important; overflow: hidden !important;
+}
+#root .codex-shell[data-public-project-workspace][data-presentation='mobile'] :is(.codex-workspace, #app-viewport, .app-screen-layer, main, [data-screen-scroll='nested']) {
+  height: 100% !important; min-height: 0 !important; max-height: 100% !important; overflow: hidden !important;
+}
+#root .codex-shell[data-public-project-workspace][data-presentation='mobile'] :is([data-shared-project-reader], [data-project-presentation], [data-public-viewer-layout]) {
+  height: 100% !important; min-height: 0 !important; max-height: 100% !important; overflow: hidden !important;
+}
+#root .codex-shell[data-public-project-workspace][data-presentation='mobile'] [data-public-viewer-layout] > [data-project-work-column] {
+  padding: 0 !important; margin: 0 !important; min-height: 0 !important; height: 100%; max-height: 100%;
+}
+#root .codex-shell[data-public-project-workspace][data-presentation='mobile'] [data-public-viewer-layout] [data-project-stage] {
+  position: relative !important; inset: auto !important; flex: 1 1 0%; min-height: 0 !important; overflow: auto !important;
+}
+#root .codex-shell[data-public-project-workspace][data-presentation='mobile'] [data-page-counter-inline] > .mobile-project-page-counter {
+  min-height: 36px !important; max-height: 36px !important; min-width: 36px !important; border-radius: 8px !important;
+}
+#root .codex-shell[data-public-project-workspace][data-presentation='mobile'] [data-page-counter-inline] > progress {
+  position: fixed !important; top: 63px !important; left: 52px !important; right: 0 !important; width: calc(100% - 52px) !important;
+  height: 2px !important; margin: 0 !important; padding: 0 !important; transform: none !important;
+}
