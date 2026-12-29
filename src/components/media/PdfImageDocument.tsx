@@ -378,7 +378,7 @@ export function PdfImagePage({
         onToggleFocus(pageNumber);
       }
     }}
-    className={`${isFocused ? 'flex h-full w-full items-start justify-start overflow-auto overscroll-contain' : 'w-full touch-manipulation overflow-hidden'} group/media relative bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--focus-ring)]`}
+    className={`${isFocused ? 'flex h-full w-full items-start justify-start overflow-auto overscroll-contain' : 'w-full touch-manipulation overflow-hidden'} group/media relative ${openedPage && isFocused ? '' : 'bg-white'} focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--focus-ring)]`}
     style={isFocused ? undefined : { aspectRatio }}
   >
     {(status === 'waiting' || status === 'loading') && (!observeOverviewPage || enabled) && !(retainPaint && paintedPageNumber !== null) ? <span data-initial-page-loading={pageNumber === 1 ? '' : undefined} aria-hidden="true" className="premium-media-placeholder absolute inset-0 flex items-center justify-center text-[var(--text-tertiary)]">
@@ -710,6 +710,7 @@ export function PdfImageDocument({ projectId, attachmentId, source, openPdfRange
     </ol>;
   if (openedPageTitle !== undefined && document && focusedPageNumber !== null) {
     return <InAppOpenedPageFrame projectTitle={openedPageTitle} current={focusedSequence.current} total={focusedSequence.total} previews={focusedSequence.previewPages}
+      commentsPanel={openedPage.commentsPanel} onCloseComments={openedPage.closeComments} commentsPanelWidth={openedPage.commentsWidth}
       onClose={openedPage.close} onPrevious={focusedSequence.current > 1 ? () => focusedSequence.onSelect(focusedSequence.current - 1) : undefined}
       onNext={focusedSequence.current < focusedSequence.total ? () => focusedSequence.onSelect(focusedSequence.current + 1) : undefined}
       surfaceRef={scrollRootRef} surfaceProps={{ ...swipeHandlers, style: swipeStyle }}

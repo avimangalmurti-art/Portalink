@@ -388,7 +388,7 @@ export function DocumentAttachment({
                 markRumPdf(viewTokenRef.current);
                 if (isMobile && focusedPageIndex === index) restoreFocusedScroll();
               }}
-              className={`${focusedPageIndex === index ? 'premium-focused-media m-auto max-h-none max-w-none' : verticalReading ? 'h-auto w-full' : 'h-auto max-h-full max-w-full'} bg-white object-contain`}
+              className={`${focusedPageIndex === index ? 'premium-focused-media m-auto max-h-none max-w-none' : verticalReading ? 'h-auto w-full' : 'h-auto max-h-full max-w-full'} ${openedPageTitle !== undefined && focusedPageIndex === index ? '' : 'bg-white'} object-contain`}
               style={focusedPageIndex === index ? { width: `${zoom * 100}%`, height: openedPageTitle !== undefined ? `${zoom * 100}%` : readingMode || (verticalReading && !isMobile) ? 'auto' : `${zoom * 100}%`, flexShrink: openedPageTitle !== undefined ? 0 : readingMode || (verticalReading && !isMobile) ? 0 : undefined } : undefined}
             />}
             {showMediaInteractions && !isMobile && openedPageTitle === undefined && (!inAppPageGrid || focusedPageIndex !== null) && <MediaInteractionBar placement={focusedPageIndex === index ? 'focused' : 'page'} pageCount={renderedPages.length} isOwner={isOwner} target={{
@@ -401,6 +401,7 @@ export function DocumentAttachment({
         </ol>;
   if (openedPageTitle !== undefined && focusedPageIndex !== null && renderedPages[focusedPageIndex]) {
     return <InAppOpenedPageFrame projectTitle={openedPageTitle} current={focusedSequence.current} total={focusedSequence.total} previews={focusedSequence.previewPages}
+      commentsPanel={openedPage.commentsPanel} onCloseComments={openedPage.closeComments} commentsPanelWidth={openedPage.commentsWidth}
       onClose={openedPage.close} onPrevious={focusedSequence.current > 1 ? () => focusedSequence.onSelect(focusedSequence.current - 1) : undefined}
       onNext={focusedSequence.current < focusedSequence.total ? () => focusedSequence.onSelect(focusedSequence.current + 1) : undefined}
       surfaceRef={zoomSurfaceRef} surfaceProps={{ ...swipeHandlers, style: swipeStyle }}

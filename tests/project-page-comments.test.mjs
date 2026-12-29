@@ -97,6 +97,61 @@ test('confirmed page changes reload only the matching project and discard an old
   } finally { h.hook.dispose(); }
 });
 
+test('a confirmed new page comment remains in the project discussion beyond its first100 rows and deduplicates on pagination', async () => {
+  const h = setup(), first = Array.from({ length: 100 }, (_, index) => item(`first-${index}`));
+  const added = { ...item('confirmed-new'), createdAt: '2026-12-30T12:00:00.000Z' };
+  try {
+    await h.hook.flush(); h.requests[0].resolve(page(first, { totalCount: 101, nextCursor: 'more' })); await h.hook.flush();
+    h.changes.notifyProjectPageCommentsChanged('project-a', { comment: added }); await h.hook.flush();
+    assert.equal(h.hook.value.items.some(row => row.id === added.id), true, 'The confirmed row appears before the reload completes');
+    h.requests[1].resolve(page(first, { totalCount: 102, nextCursor: 'more' })); await h.hook.flush();
+    assert.equal(h.hook.value.items.length, 101); assert.equal(h.hook.value.totalCount, 102);
+    assert.equal(h.hook.value.items.filter(row => row.id === added.id).length, 1);
+    h.hook.value.loadMore(); await h.hook.flush();
+    h.requests[2].resolve(page([item('last-old'), added], { totalCount: 102 })); await h.hook.flush();
+    assert.equal(h.hook.value.items.length, 102); assert.equal(h.hook.value.items.filter(row => row.id === added.id).length, 1);
+    assert.equal(h.hook.value.hasMore, false);
+  } finally { h.hook.dispose(); }
+});
+
+test('a confirmed deletion immediately leaves the project discussion and stale page responses cannot resurrect it', async () => {
+  const h = setup(), first = Array.from({ length: 100 }, (_, index) => item(`row-${index}`));
+  const removed = first[5];
+  try {
+    await h.hook.flush(); h.requests[0].resolve(page(first, { totalCount: 101, nextCursor: 'more' })); await h.hook.flush();
+    h.hook.value.loadMore(); await h.hook.flush();
+    h.changes.notifyProjectPageCommentsChanged('project-a', { deletedId: removed.id }); await h.hook.flush();
+    assert.equal(h.hook.value.items.some(row => row.id === removed.id), false);
+    h.requests[2].resolve(page(first.filter(row => row.id !== removed.id), { totalCount: 100, nextCursor: 'more' })); await h.hook.flush();
+    h.requests[1].resolve(page([removed, item('tail')], { totalCount: 101 })); await h.hook.flush();
+    assert.equal(h.hook.value.items.some(row => row.id === removed.id), false); assert.equal(h.hook.value.totalCount, 100);
+    h.hook.value.loadMore(); await h.hook.flush();
+    h.requests[3].resolve(page([removed, item('tail')], { totalCount: 100 })); await h.hook.flush();
+    assert.equal(h.hook.value.items.some(row => row.id === removed.id), false); assert.equal(h.hook.value.items.length, 100);
+  } finally { h.hook.dispose(); }
+});
+
+for (const boundary of ['project', 'account', 'login', 'null']) test(`confirmed project-discussion payloads cannot cross the ${boundary} scope`, async () => {
+  const h = setup(), first = Array.from({ length: 100 }, (_, index) => item(`row-${index}`));
+  try {
+    await h.hook.flush(); h.requests[0].resolve(page(first, { totalCount: 101, nextCursor: 'more' })); await h.hook.flush();
+    const added = item('old-scope-confirmed');
+    h.changes.notifyProjectPageCommentsChanged('project-a', { comment: added }); await h.hook.flush();
+    assert.ok(h.hook.value.items.some(row => row.id === added.id));
+    if (boundary === 'project') h.hook.options(['project-b']);
+    if (boundary === 'account') { h.auth.user = { id: 'bob' }; h.hook.rerender(); }
+    if (boundary === 'login') { h.auth.loginSession = {}; h.hook.rerender(); }
+    if (boundary === 'null') h.hook.options([null]);
+    await h.hook.flush(); assert.equal(h.hook.value.items.some(row => row.id === added.id), false);
+    h.requests[1].resolve(page([added])); await h.hook.flush();
+    assert.equal(h.hook.value.items.some(row => row.id === added.id), false, 'The old refresh cannot restore its confirmed cache');
+    if (boundary !== 'null') {
+      h.requests[2].resolve(page([], { projectId: boundary === 'project' ? 'project-b' : 'project-a' })); await h.hook.flush();
+      assert.equal(h.hook.value.items.length, 0); assert.equal(h.hook.value.totalCount, 0);
+    }
+  } finally { h.hook.dispose(); }
+});
+
 for (const malformed of [page([], { projectId: 'other' }), page([item('wrong', 'other')]), page([{ ...item(), pageIndex: -1 }]), page([item()], { totalCount: -1 }), page([item()], { nextCursor: '' })]) {
   test('list rejects a malformed or wrongly scoped response without exposing its rows', async () => {
     const h = setup();
@@ -108,8 +163,8 @@ for (const malformed of [page([], { projectId: 'other' }), page([item('wrong', '
 }
 
 test('deletion makes no read, requires an author-scoped item and sends only its canonical page target', async () => {
-  const h = setup('delete'); let changed = 0;
-  const unsubscribe = h.changes.subscribeProjectPageCommentChanges('project-a', () => changed++);
+  const h = setup('delete'); let changed = 0, change;
+  const unsubscribe = h.changes.subscribeProjectPageCommentChanges('project-a', value => { changed++; change = value; });
   try {
     await h.hook.flush(); assert.equal(h.requests.length, 0);
     assert.equal(await h.hook.value.deleteComment({ ...item(), canDelete: false }), false);
@@ -123,6 +178,7 @@ test('deletion makes no read, requires an author-scoped item and sends only its 
     assert.deepEqual(JSON.parse(h.requests[0].init.body), { projectId: 'project-a', attachmentId: 'document', pageIndex: 79 });
     assert.equal(changed, 0); h.requests[0].resolve({ comments: [] }); assert.equal(await deleting, true); await h.hook.flush();
     assert.equal(changed, 1); assert.equal(h.hook.value.deletingId, null); assert.equal(h.hook.value.error, null);
+    assert.deepEqual(JSON.parse(JSON.stringify(change)), { deletedId: 'opaque/id' });
   } finally { unsubscribe(); h.hook.dispose(); }
 });
 

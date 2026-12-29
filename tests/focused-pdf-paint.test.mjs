@@ -144,6 +144,20 @@ test('private opened PDF zoom repaints a sharper bounded canvas while retaining 
   h.tasks.at(-1).finish(); await h.flush(); assert.equal(h.canvas.painted, 1); h.unmount();
 });
 
+test('only a private opened focused PDF leaves its fitted stage transparent while the paper canvas stays white', async () => {
+  for (const openedPage of [false, true]) for (const focused of [false, true]) {
+    const h = harness(true, focused, false, new Set(), { openedPage, pageHeight: 300 });
+    try {
+      await h.flush();
+      const wrapperTokens = h.tree.props.className.split(/\s+/);
+      assert.equal(wrapperTokens.includes('bg-white'), !(openedPage && focused),
+        'A short private page must reveal the frame material around the paper; public and overview wrappers keep their existing white surface');
+      assert.equal(canvasElement(h.tree).props.className.split(/\s+/).includes('bg-white'), true,
+        'The actual PDF paper retains white behind transparent page content');
+    } finally { h.unmount(); }
+  }
+});
+
 test('in-app WEB overview keeps presented pixels during resize until the replacement is complete', async () => {
   const h = harness(false, false, false, new Set(), { inAppPageGrid: true, observeOverviewPage: (_host, near) => { near(true); } });
   await h.flush(); assert.notEqual(h.tasks[0].target, h.canvas);

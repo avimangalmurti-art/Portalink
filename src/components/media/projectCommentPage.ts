@@ -1,6 +1,6 @@
 import type { ProjectAttachment } from '../../types/domain';
 
-export type CommentPageReference = { attachmentId: string; pageIndex: number };
+export type CommentPageReference = { attachmentId: string; pageIndex: number; commentId?: string };
 export type ResolvedCommentPage = { number: number | null; requestPage: number; source: string | null };
 
 /** Saved attachment identity follows image reorder; an old ordinal never chooses another file. */

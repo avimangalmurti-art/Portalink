@@ -34,6 +34,7 @@ const ProjectOpeningLoader = () => null;
 const ProjectDetailsActions = () => null;
 const ProjectDetailsContent = () => null;
 const ProjectDetailsTabs = () => null;
+const OpenedPageCommentsPanel = () => null;
 const FollowContentInfoPopup = () => null;
 const MobileVideoSequence = () => null;
 const MobileVideoFrame = () => null;
@@ -65,6 +66,12 @@ function harness({ signedIn = true, auth = {}, mobile = true, readOnlyShare = fa
     loadMore() {}, reload: () => pageCommentReloads.push('reload'), ...pageComments };
   const detailsTabCalls = [], citationOptions = [];
   const pageHistoryCalls = [], pageHistoryActions = [];
+  const openedPageCommentCalls = [], openedPageCommentStates = new Map();
+  const openedPageComments = { target: null, phase: 'ready', items: [], totalCount: 0, loadError: null,
+    reload() {}, hasMore: false, loadMore() {}, isLoadingMore: false,
+    composer: { body: '', isSubmitting: false, error: null, errorCode: null, retry: null }, setBody() {}, async submit() { return true; },
+    lastPosted: null, canWrite: signedIn, postingTarget: null, deletionRequestId: null, deletionTarget: null,
+    requestDelete() {}, cancelDelete() {}, async confirmDelete() { return true; }, deletion: null };
   const pageHistory = { open(target) { pageHistoryActions.push({ action: 'open', target }); pageHistoryCalls.at(-1)?.onRequestOpen(target); },
     replace(target) { pageHistoryActions.push({ action: 'replace', target }); pageHistoryCalls.at(-1)?.onRequestOpen(target); },
     close() { pageHistoryActions.push({ action: 'close' }); pageHistoryCalls.at(-1)?.onRequestClose(); } };
@@ -134,7 +141,7 @@ function harness({ signedIn = true, auth = {}, mobile = true, readOnlyShare = fa
       origin: 'https://portalink.test', href: 'https://portalink.test/p/creator/c/portal/project' + search + hash, search, hash } };
   vm.runInNewContext(ts.transpileModule(sourceTransform(readFileSync(new URL('../src/components/media/ProjectMediaViewer.tsx', import.meta.url), 'utf8')), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true },
-  }).outputText, { exports, URL, URLSearchParams,
+  }).outputText, { exports, URL, URLSearchParams, document: { querySelector: () => null },
     requestAnimationFrame(callback) { frames.set(++nextFrame, callback); return nextFrame; }, cancelAnimationFrame: id => frames.delete(id),
     ...openingBrowser, window: browserWindow, require(name) {
     if (name.endsWith('/publicOrigin')) return { PUBLIC_ORIGIN: 'https://portalinknetworks.com' };
@@ -155,6 +162,7 @@ function harness({ signedIn = true, auth = {}, mobile = true, readOnlyShare = fa
     if (name.endsWith('/app/routes')) return { buildPath: (kind, {profileId, categoryId, projectId}) => kind === 'sharedProject'
       ? `/share/${encodeURIComponent(profileId)}/c/${encodeURIComponent(categoryId)}/${encodeURIComponent(projectId)}` : `${kind}:${profileId}` };
     if (name.endsWith('/AuthContext')) return { useAuth: () => ({ isAuthenticated: signedIn, requestAuthenticatedDestination: (intent,view) => gates.push({intent,view}), isInitializing: false, viewerProfileId: null, ...auth }) };
+    if (name.endsWith('/ProfileDataContext')) return { useProfileQuery: id => ({ profile: id ? { name: 'Canonical viewer', avatar: '/viewer.png' } : undefined }) };
     if (name.endsWith('/ProjectSharePathContext')) return { ProjectSharePathContext: { Provider: 'project-share-path' } };
     if (name.endsWith('/MobilePageContext')) return { MobilePageContext: { Provider: 'mobile-page-context' } };
     if (name.endsWith('/InAppOpenedPageContext')) return { InAppOpenedPageContext: { Provider: 'in-app-opened-page-context' } };
@@ -193,6 +201,12 @@ function harness({ signedIn = true, auth = {}, mobile = true, readOnlyShare = fa
     if (name.endsWith('/ProjectDetailsActions')) return { ProjectDetailsActions };
     if (name.endsWith('/ProjectDetailsContent')) return { ProjectDetailsContent };
     if (name.endsWith('/ProjectDetailsTabs')) return { ProjectDetailsTabs };
+    if (name.endsWith('/OpenedPageCommentsPanel')) return { OpenedPageCommentsPanel };
+    if (name.endsWith('/useOpenedPageComments')) return { useOpenedPageComments: (id, target, enabled) => {
+      openedPageCommentCalls.push({ projectId: id, target, enabled });
+      const state = openedPageCommentStates.get(target ? `${target.attachmentId}:${target.pageIndex}` : '') ?? openedPageComments;
+      state.target = id ? target : null; return state;
+    } };
     if (name.endsWith('/useProjectDetailsTabs')) return { useProjectDetailsTabs: (projectId, active) => { detailsTabCalls.push({projectId,active}); return actualDetailsTabs(projectId, active); } };
     if (name.endsWith('/useProjectPageComments')) return { useProjectPageComments: id => { pageCommentCalls.push(id); return id === null ? { ...pageComments, items: [], totalCount: null, phase: 'ready' } : pageCommentStates.get(id) ?? pageComments; } };
     if (name.endsWith('/projectCommentPage')) return projectCommentPage;
@@ -224,7 +238,7 @@ function harness({ signedIn = true, auth = {}, mobile = true, readOnlyShare = fa
   const attachments = empty ? [] : ['first', 'second'].map(id => ({ id, kind: mediaKind, displayName: id, typeLabel: 'Video' }));
   const index = React.createElement('aside', { 'data-project-index-panel': '' }, React.createElement('button', { onClick: () => { panel = null; }, 'aria-label': 'Collapse document list' }));
   let unmounted = false;
-  return { auth, engagement, comments, pageComments, pageCommentCalls, pageCommentStates, pageCommentReloads, detailsTabCalls, citationOptions, pageHistoryCalls, pageHistoryActions, gates, attachments, inAppGridCalls, inAppGridState, overviewReturnEvents, optionCalls, screenActions, sharedTargets, copies, serviceIds, citationIds, citationOpens, modalCalls, viewerMemory, memoryWrites, swipeCalls, swipeHandlers, navigationCalls, outsideCalls, readingScroll, onBack, audioInterruptions, openIndex() { panel = 'index'; }, setScreenActive(active) { screenActive = active; },
+  return { auth, engagement, comments, pageComments, pageCommentCalls, pageCommentStates, pageCommentReloads, detailsTabCalls, citationOptions, pageHistoryCalls, pageHistoryActions, openedPageComments, openedPageCommentCalls, openedPageCommentStates, gates, attachments, inAppGridCalls, inAppGridState, overviewReturnEvents, optionCalls, screenActions, sharedTargets, copies, serviceIds, citationIds, citationOpens, modalCalls, viewerMemory, memoryWrites, swipeCalls, swipeHandlers, navigationCalls, outsideCalls, readingScroll, onBack, audioInterruptions, openIndex() { panel = 'index'; }, setScreenActive(active) { screenActive = active; },
     setBrowserRoute(nextSearch, state = null, nextHash = '') {
       const url = new URL(browserWindow.location.href); url.search = nextSearch; url.hash = nextHash;
       Object.assign(browserWindow.location, { search: url.search, hash: url.hash, href: url.href }); browserWindow.history.state = state;
@@ -2792,8 +2806,8 @@ test('the private controller uses canonical attachment indices while keeping com
   const props = { attachments };
   let tree = h.render(props), controller = nodes(tree).find(node => node.type === 'in-app-opened-page-context').props.value;
   const image = controller.target('last-image', 1), document = controller.target('second', 3);
-  assert.deepEqual(JSON.parse(JSON.stringify(image)), { projectId: 'project', attachmentId: 'last-image', pageIndex: 1, label: 'Page 7' });
-  assert.deepEqual(JSON.parse(JSON.stringify(document)), { projectId: 'project', attachmentId: 'second', pageIndex: 2, label: 'Page 4' });
+  assert.deepEqual(JSON.parse(JSON.stringify(image)), { projectId: 'project', attachmentId: 'last-image', pageIndex: 1, label: 'Page 7', pageKind: 'image' });
+  assert.deepEqual(JSON.parse(JSON.stringify(document)), { projectId: 'project', attachmentId: 'second', pageIndex: 2, label: 'Page 4', pageKind: 'document' });
   controller.report({}, { attachmentId: 'last-image', page: 1, onExit() {} }); h.render(props);
   assert.deepEqual(JSON.parse(JSON.stringify(h.pageHistoryCalls.at(-1).target)), { attachmentId: 'last-image', page: 2 });
   h.pageHistoryCalls.at(-1).onRequestOpen({ attachmentId: 'second', page: 3 }); tree = h.render(props);
@@ -2802,6 +2816,117 @@ test('the private controller uses canonical attachment indices while keeping com
   controller = nodes(tree).find(node => node.type === 'in-app-opened-page-context').props.value;
   assert.equal(controller.close, nodes(h.render(props)).find(node => node.type === 'in-app-opened-page-context').props.value.close,
     'Renderer transitions retain the project-level close owner');
+});
+
+
+const openedControllerOf = tree => nodes(tree).find(node => node.type === 'in-app-opened-page-context')?.props.value;
+
+test('the private page-comment controller binds exact-page lifecycle, combined page label and canonical viewer on WEB and phone', () => {
+  for (const mobile of [false, true]) {
+    const h = harness({ mobile, mediaKind: 'image', auth: { viewerProfileId: 'viewer-profile', user: { id: 'account', displayName: 'Account fallback' } } });
+    const attachments = mixedCoverPdf(h.attachments).map((attachment, order) => ({ ...attachment, order,
+      metadata: attachment.kind === 'document' ? { pageCount: 5 } : undefined }));
+    const page = { ...h.openedPageComments, totalCount: 137, composer: { body: 'Unsent page draft', isSubmitting: false },
+      items: [{ id: 'exact-page-comment', body: 'Exact local page' }] };
+    h.openedPageCommentStates.set('second:2', page);
+    const props = { attachments, responseRailWidth: { width: 410 } };
+    let tree = h.render(props), owner = openedControllerOf(tree);
+    assert.equal(h.openedPageCommentCalls.at(-1).enabled, false, 'Overview does not request a page thread');
+    owner.report({}, { attachmentId: 'second', page: 3, onExit() {} });
+    tree = h.render(props); owner = openedControllerOf(tree);
+    const target = owner.target('second', 3);
+    assert.deepEqual(JSON.parse(JSON.stringify(h.openedPageCommentCalls.at(-1))), {
+      projectId: 'project', target: { projectId: 'project', attachmentId: 'second', pageIndex: 2, label: 'Page 4', pageKind: 'document' }, enabled: true,
+    });
+    assert.equal(owner.comments.width, 410); assert.equal(owner.comments.open, false);
+    assert.equal(owner.comments.count(target), 137);
+    assert.equal(owner.comments.count(owner.target('first', 1)), null, 'A neighbouring target never receives the current count');
+    const mismatched = owner.comments.render(owner.target('first', 1));
+    assert.equal(mismatched.props.lifecycle, null, 'An outgoing frame never displays another page’s comments');
+    owner.comments.show(); tree = h.render(props); owner = openedControllerOf(tree);
+    const panel = owner.comments.render(target);
+    assert.equal(panel.type, OpenedPageCommentsPanel); assert.equal(panel.props.lifecycle, page);
+    assert.equal(panel.props.pageNumber, 4, 'Display numbering remains project-wide while writes stay document-local');
+    assert.deepEqual(JSON.parse(JSON.stringify(panel.props.viewer)), { name: 'Canonical viewer', avatar: '/viewer.png' });
+    assert.equal(owner.comments.open, true);
+    panel.props.onClose(); tree = h.render(props); owner = openedControllerOf(tree);
+    assert.equal(owner.comments.open, false); assert.equal(owner.generation, 0);
+    assert.equal(h.pageHistoryCalls.at(-1).target.attachmentId, 'second', 'Closing comments keeps the page open');
+    assert.equal(page.composer.body, 'Unsent page draft');
+    owner.comments.toggle(); tree = h.render(props); owner = openedControllerOf(tree);
+    assert.equal(owner.comments.open, true);
+    owner.close(); tree = h.render(props); owner = openedControllerOf(tree);
+    assert.equal(owner.comments.open, false); assert.equal(owner.generation, 1);
+    assert.equal(h.pageHistoryCalls.at(-1).target, null, 'Closing the page also closes its comments');
+    assert.equal(h.openedPageCommentCalls.at(-1).enabled, false);
+  }
+});
+
+test('a guest comment deep link opens the exact page panel and retains its route and row intent through sign-in', () => {
+  for (const mobile of [false, true]) {
+    const h = harness({ mobile, lifecycle: true, signedIn: false, mediaKind: 'image',
+      search: '?media=second&page=2&view=page&comments=1&comment=opaque%2Frow&via=notification',
+      historyInitialTarget: { attachmentId: 'second', page: 2 } });
+    let tree = h.commitFocusedPage(null), owner = openedControllerOf(tree);
+    owner.report({}, { attachmentId: 'second', page: 2, onExit() {} });
+    tree = h.commitFocusedPage(null); owner = openedControllerOf(tree);
+    const panel = owner.comments.render(owner.target('second', 2));
+    assert.equal(owner.comments.open, true); assert.equal(panel.props.highlightCommentId, 'opaque/row');
+    assert.equal(panel.props.lifecycle.canWrite, false); assert.equal(panel.props.pageNumber, 2);
+    assert.equal(owner.comments.render(owner.target('first', 1)).props.highlightCommentId, undefined);
+    panel.props.onSignIn();
+    const intent = h.gates.at(-1).intent;
+    assert.equal(intent.kind, 'route'); assert.equal(intent.label, 'comment on page 2');
+    const destination = new URL(intent.path, 'https://portalink.test');
+    assert.equal(destination.pathname, '/p/creator/c/portal/project');
+    assert.equal(destination.searchParams.get('media'), 'second'); assert.equal(destination.searchParams.get('page'), '2');
+    assert.equal(destination.searchParams.get('comments'), '1'); assert.equal(destination.searchParams.get('comment'), 'opaque/row');
+    assert.equal(destination.searchParams.get('via'), 'notification');
+    assert.equal(h.openedPageCommentCalls.at(-1).enabled, true, 'Readable guest comments use the existing private page transport');
+  }
+});
+
+test('project-thread page tags open and highlight only their stored page comment while page navigation keeps the shared panel state', () => {
+  const h = harness({ mobile: false, mediaKind: 'image' });
+  const props = { isRailOpen: true };
+  detailsContent(h.render(props)).props.onOpenPage({ attachmentId: 'second', pageIndex: 17, commentId: 'stored-history-row' });
+  let tree = h.render(props), owner = openedControllerOf(tree);
+  owner.report({}, { attachmentId: 'second', page: 2, onExit() {} });
+  tree = h.render(props); owner = openedControllerOf(tree);
+  assert.equal(owner.comments.open, true);
+  assert.equal(owner.comments.render(owner.target('second', 2)).props.highlightCommentId, 'stored-history-row');
+  assert.equal(h.pageHistoryActions.at(-1).target.page, 2, 'Historical image ordinals resolve to current image identity');
+  owner.report({}, { attachmentId: 'first', page: 1, onExit() {} });
+  tree = h.render(props); owner = openedControllerOf(tree);
+  assert.equal(owner.comments.open, true, 'Previous/next page registration retains the open panel');
+  assert.equal(owner.comments.render(owner.target('first', 1)).props.highlightCommentId, undefined);
+  assert.equal(h.openedPageCommentCalls.at(-1).target.attachmentId, 'first');
+});
+
+test('private page-comment scope is disabled for public sharing and cleared across project or screen changes', () => {
+  for (const mobile of [false, true]) {
+    const visitor = harness({ mobile, readOnlyShare: true, mediaKind: 'image', search: '?media=second&page=2&comments=1&comment=row&view=page' });
+    const publicTree = visitor.render();
+    assert.equal(openedControllerOf(publicTree), null);
+    assert.equal(visitor.openedPageCommentCalls.at(-1).projectId, null); assert.equal(visitor.openedPageCommentCalls.at(-1).enabled, false);
+    assert.equal(nodes(publicTree).some(node => node.type === OpenedPageCommentsPanel), false);
+    const h = harness({ mobile, lifecycle: true, mediaKind: 'image' }), exits = [];
+    let tree = h.commitFocusedPage(null), owner = openedControllerOf(tree);
+    owner.report({}, { attachmentId: 'second', page: 2, onExit: () => exits.push('scope exit') });
+    tree = h.commitFocusedPage(null); openedControllerOf(tree).comments.show();
+    tree = h.commitFocusedPage(null); assert.equal(openedControllerOf(tree).comments.open, true);
+    h.setScreenActive(false); tree = h.commitFocusedPage(null);
+    assert.equal(openedControllerOf(tree).comments.open, false); assert.equal(h.openedPageCommentCalls.at(-1).projectId, null);
+    assert.equal(h.openedPageCommentCalls.at(-1).enabled, false); assert.deepEqual(exits, ['scope exit']);
+    h.setScreenActive(true); tree = h.commitFocusedPage(null);
+    assert.equal(openedControllerOf(tree).comments.open, false); assert.equal(h.openedPageCommentCalls.at(-1).enabled, false);
+    openedControllerOf(tree).report({}, { attachmentId: 'first', page: 1, onExit() {} });
+    tree = h.commitFocusedPage(null); openedControllerOf(tree).comments.show();
+    tree = h.commitFocusedPage(null, { projectId: 'other-project' });
+    assert.equal(openedControllerOf(tree).comments.open, false); assert.equal(h.openedPageCommentCalls.at(-1).target, null);
+    assert.equal(h.openedPageCommentCalls.at(-1).enabled, false); assert.equal(h.pageHistoryCalls.at(-1).target, null);
+    assert.deepEqual(h.pageHistoryActions, [], 'Scope disposal never creates or navigates browser history');
+  }
 });
 
 test('pending private page navigation rejects outgoing reports and native-close clears its request with a fresh close generation', () => {

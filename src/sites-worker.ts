@@ -339,20 +339,37 @@ async function handleMediaInteractions(request: Request, db: D1Database): Promis
   if (url.pathname === '/api/media-interactions/project-comments') {
     if (request.method !== 'GET') return json({ error: 'Method not allowed.' }, 405)
     const projectId = boundedText(url.searchParams.get('projectId'), 'project')
+    const attachmentId = url.searchParams.get('attachmentId')
+    const rawPageIndex = url.searchParams.get('pageIndex')
+    let pageFilter: Target | null = null
+    if (attachmentId !== null || rawPageIndex !== null) {
+      try {
+        if (attachmentId === null || rawPageIndex === null || !/^\d+$/.test(rawPageIndex)) throw new Error()
+        pageFilter = parseTarget({ projectId, attachmentId, pageIndex: Number(rawPageIndex) })
+      } catch { return json({ error: 'Invalid comment page.' }, 400) }
+    }
     const rawCursor = url.searchParams.get('cursor')
     let cursor: { time: string; id: string } | null = null
     if (rawCursor !== null) {
       try {
         if (!rawCursor || rawCursor.length > 2_048) throw new Error()
         const parsed = JSON.parse(decodeURIComponent(atob(rawCursor)))
-        if (!parsed || parsed.projectId !== projectId) throw new Error()
+        if (!parsed || parsed.projectId !== projectId || (parsed.attachmentId ?? null) !== (pageFilter?.attachmentId ?? null)
+          || (parsed.pageIndex ?? null) !== (pageFilter?.pageIndex ?? null)) throw new Error()
         cursor = { time: boundedText(parsed.time, 'comment time', 40), id: boundedText(parsed.id, 'comment') }
       } catch { return json({ error: 'Invalid project comments cursor.' }, 400) }
     }
     const user = await authenticatedUser(request, false)
     const [project] = await requireReadableProjects(request, [projectId], user)
     if (!project) return json({ error: 'This project is not available.' }, 404)
-    const ranges = readablePageCommentRanges(project)
+    const readableRanges = readablePageCommentRanges(project)
+    const ranges = pageFilter ? readableRanges.flatMap((range): ReadablePageRange[] => {
+      if (range[0] !== pageFilter.attachmentId || pageFilter.pageIndex < range[1] || pageFilter.pageIndex > range[2]) return []
+      // Images retain their saved attachment identity across historical ordinals.
+      return project.attachments.find(item => item.id === range[0])?.kind === 'image' ? [range]
+        : [[range[0], pageFilter.pageIndex, pageFilter.pageIndex]]
+    }) : readableRanges
+    if (pageFilter && ranges.length === 0) return json({ error: 'This page is not available.' }, 404)
     if (ranges.length === 0) return json({ projectId, items: [], totalCount: 0, nextCursor: null })
     try {
       const query = db.prepare(`${readablePageCommentsCte}
@@ -376,7 +393,7 @@ async function handleMediaInteractions(request: Request, db: D1Database): Promis
           canDelete: user?.id === row.account_id }
       })
       return json({ projectId, items, totalCount, nextCursor: rows.length > 100 && last
-        ? btoa(encodeURIComponent(JSON.stringify({ projectId, time: last.created_at, id: last.id }))) : null })
+        ? btoa(encodeURIComponent(JSON.stringify({ projectId, ...(pageFilter ? { attachmentId: pageFilter.attachmentId, pageIndex: pageFilter.pageIndex } : {}), time: last.created_at, id: last.id }))) : null })
     } catch {
       return json({ error: 'The project page comments could not be loaded. Please try again.' }, 503)
     }
@@ -486,7 +503,14 @@ async function handleMediaInteractions(request: Request, db: D1Database): Promis
         await write.run()
       }
     } else await write.run()
-    return json(await interactionRecord(db, target, user), 201)
+    const stored = await db.prepare('SELECT created_at FROM media_comments WHERE id = ? AND account_id = ?')
+      .bind(commentId, user.id).first<{ created_at: string }>()
+    const date = stored?.created_at
+    const storedDate = date ? new Date(date.includes('T') ? date : date.replace(' ', 'T') + 'Z') : null
+    const createdAt = storedDate && Number.isFinite(storedDate.getTime()) ? storedDate.toISOString() : new Date().toISOString()
+    return json({ ...await interactionRecord(db, target, user), postedComment: { id: commentId, projectId: target.projectId,
+      attachmentId: target.attachmentId, pageIndex: target.pageIndex, body: comment, authorName: author.name,
+      authorAvatarUrl: author.avatarUrl, createdAt, canDelete: true } }, 201)
   }
 
   const deleteMatch = url.pathname.match(/^\/api\/media-interactions\/comments\/([^/]+)$/)

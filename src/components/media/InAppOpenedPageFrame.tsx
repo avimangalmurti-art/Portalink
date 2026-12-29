@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useRef } from 'react';
+import React, { useEffect, useId, useLayoutEffect, useRef } from 'react';
 import { ChevronLeftIcon, ChevronRightIcon, XIcon } from 'lucide-react';
 import { useDialogViewport } from '../../hooks/useDialogViewport';
 import { useModalFocus } from '../../hooks/useModalFocus';
@@ -19,6 +19,9 @@ type Props = {
   onNext?: () => void;
   children: React.ReactNode;
   actions?: React.ReactNode;
+  commentsPanel?: React.ReactNode;
+  onCloseComments?: () => void;
+  commentsPanelWidth?: number;
   previews?: readonly MobileFocusedPagePreview[];
   /** Native zoom listeners must attach inside the portal, around the actual page. */
   surfaceRef?: React.Ref<HTMLDivElement>;
@@ -43,15 +46,31 @@ function containsArtwork(surface: HTMLElement, x: number, y: number) {
 
 /** Private project reader chrome; the existing renderer still owns page identity and zoom. */
 export function InAppOpenedPageFrame({ projectTitle, current, total, onClose, onPrevious, onNext,
-  children, actions, previews, surfaceRef, surfaceProps = {} }: Props) {
+  children, actions, commentsPanel, onCloseComments, commentsPanelWidth = 304, previews, surfaceRef, surfaceProps = {} }: Props) {
   const presentation = usePresentation();
   const screenActive = useMobileScreenActive();
   const viewport = useDialogViewport();
   const dialog = useRef<HTMLElement>(null);
   const content = useRef<HTMLDivElement | null>(null);
   const pointer = useRef<{ x: number; y: number; id: number } | null>(null);
+  const panelWasOpen = useRef(false);
+  const panelOpener = useRef<HTMLElement | null>(null);
   const titleId = useId();
-  useModalFocus(screenActive, dialog, onClose, true);
+  const commentsOpen = commentsPanel !== undefined && commentsPanel !== null && commentsPanel !== false;
+  const closeTop = commentsOpen && onCloseComments ? onCloseComments : onClose;
+  useModalFocus(screenActive, dialog, closeTop, true);
+  useLayoutEffect(() => {
+    if (!screenActive) { panelWasOpen.current = false; panelOpener.current = null; return; }
+    if (commentsOpen && !panelWasOpen.current) {
+      const active = document.activeElement;
+      panelOpener.current = active instanceof HTMLElement && dialog.current?.contains(active) ? active : null;
+    } else if (!commentsOpen && panelWasOpen.current) {
+      const opener = panelOpener.current;
+      if (opener?.isConnected && dialog.current?.contains(opener)) opener.focus({ preventScroll: true });
+      panelOpener.current = null;
+    }
+    panelWasOpen.current = commentsOpen;
+  }, [commentsOpen, screenActive]);
   useEffect(() => {
     for (const index of [current - 2, current]) {
       const preview = previews?.[index];
@@ -104,7 +123,10 @@ export function InAppOpenedPageFrame({ projectTitle, current, total, onClose, on
   if (!screenActive) return null;
   return <ModalPortal><div ref={viewport} data-presentation={presentation} data-in-app-opened-page-layer="" className="in-app-opened-page-layer">
     <section ref={dialog} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}
-      data-in-app-opened-page="" className="in-app-opened-page" onKeyDown={pageKeys}>
+      data-in-app-opened-page="" data-in-app-opened-comments={commentsOpen || undefined}
+      className="in-app-opened-page" onKeyDown={pageKeys}
+      style={{ '--opened-page-comments-width': `${Number.isFinite(commentsPanelWidth) ? Math.max(0, commentsPanelWidth) : 304}px` } as React.CSSProperties}>
+      <div data-in-app-opened-page-main="" className="in-app-opened-page-main">
       <header data-in-app-opened-page-header="" className="in-app-opened-page-header">
         <h2 id={titleId} title={projectTitle} className="in-app-opened-page-title">{projectTitle}</h2>
         <span className="in-app-opened-page-counter" aria-label={`Page ${current} of ${total}`}>{current} / {total}</span>
@@ -131,6 +153,8 @@ export function InAppOpenedPageFrame({ projectTitle, current, total, onClose, on
       </div>
       {actions && <footer data-in-app-opened-page-actions="" className="in-app-opened-page-footer">{actions}</footer>}
       <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">Page {current} of {total}</span>
+      </div>
+      {commentsOpen && <div data-in-app-opened-page-comments="" className="in-app-opened-page-comments">{commentsPanel}</div>}
     </section>
   </div></ModalPortal>;
 }

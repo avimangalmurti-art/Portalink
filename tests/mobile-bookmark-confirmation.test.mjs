@@ -56,6 +56,7 @@ function fixture({ presentation = 'mobile', reduce = false } = {}) {
   }, globals);
   const engagementRef = { current: null };
   const { MediaInteractionBar } = sourceModule('src/features/media-interactions/MediaInteractionBar.tsx', {
+    '../../components/media/InAppOpenedPageContext': { InAppOpenedPageContext: {} },
     react, '../../components/ui/ConfirmationDialog': { ConfirmationDialog }, '../references/ownCitation': {}, '../citations/useCiteTarget': { useCiteTarget: () => ({ surface: null, citedIn: null, open() {} }) }, '../citations/CiteSheet': {}, '../citations/CitedIn': {}, '../engagement/capabilities': { likesCapability: false },
     '../sharing/InternalContentShare': { useInternalContentShare: () => () => assert.fail('Saving must not share content.') }, 'lucide-react': new Proxy({}, { get: (_target, key) => key }), '../../components/ui/InterfaceIcon': { InterfaceIcon: 'icon' }, '../../components/publishing/ProjectFormDialog': { ProjectFormDialog: 'project-form' }, '../../components/ui/Button': { Button: 'button' },
     '../../contexts/AuthContext': { useAuth: () => auth }, '../auth/registration': { readSharedReturnPath: () => undefined }, './ProjectSharePathContext': { ProjectSharePathContext: {} }, './MobilePageContext': { MobilePageContext: {} }, '../../presentation/mobile/MobileContextActions': { useMobileScreenActions() {} }, '../../presentation/mobile/contextActions': { contextActions: () => ({ primary: [], groups: [] }) }, '../media/publicMediaUrl': { publicMediaUrl: source => source },

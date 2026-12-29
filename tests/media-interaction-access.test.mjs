@@ -98,6 +98,7 @@ function setup() {
   const batch = (targets, account = null) => request(`${base}/batch`, { account, method: 'POST', body: { targets } });
   const countComments = (projectId = 'public', account = null) => request(`${base}/project-comment-count?${new URLSearchParams({ projectId })}`, { account });
   const listComments = (projectId = 'public', account = null, cursor) => request(`${base}/project-comments?${new URLSearchParams({ projectId, ...(cursor ? { cursor } : {}) })}`, { account });
+  const listPageComments = (value = target(), account = null, cursor) => request(`${base}/project-comments?${new URLSearchParams({ ...value, ...(cursor ? { cursor } : {}) })}`, { account });
   const engage = (value = target(), account = 'alice', engaged = true) => request(`${base}/engagement`, { account, method: 'POST', body: { ...value, kind: 'save', engaged } });
   const comment = (value = target(), account = 'alice') => request(`${base}/comments`, { account, method: 'POST', body: { ...value, body: 'A real comment' } });
   const removeComment = (id, value = target(), account = 'alice') => request(`${base}/comments/${id}`, { account, method: 'DELETE', body: value });
@@ -105,7 +106,7 @@ function setup() {
     .run(account, value.projectId, value.attachmentId, value.pageIndex, 'save');
   const seedComment = (id, account, value = target()) => sqlite.prepare('INSERT INTO media_comments(id,account_id,project_id,attachment_id,page_index,author_name,body) VALUES (?,?,?,?,?,?,?)')
     .run(id, account, value.projectId, value.attachmentId, value.pageIndex, account, `Private body ${id}`);
-  return { sqlite, projects, calls, executions, request, readTarget, batch, countComments, listComments, engage, comment, removeComment, seedSave, seedComment,
+  return { sqlite, projects, calls, executions, request, readTarget, batch, countComments, listComments, listPageComments, engage, comment, removeComment, seedSave, seedComment,
     failAccess(value) { accessFailure = value; }, failAuth(value) { authFailure = value; }, failSession(value) { sessionFailure = value; },
     failCount(value) { countFailure = value; },
     clear() { calls.length = 0; executions.length = 0; }, close() { sqlite.close(); } };
@@ -132,6 +133,103 @@ test('project comment pages list every row beyond 200 with stable cursors and ca
     assert.ok(s.executions.every(entry => entry.kind === 'read')); assert.equal(s.executions.length, 6);
     const own = await (await s.listComments('public', 'alice')).json();
     assert.equal(own.items[0].canDelete, true); assert.equal(own.items[1].canDelete, false);
+  } finally { s.close(); }
+});
+
+test('filtered document comments page all 237 rows with exact totals and exclude adjacent pages and attachments', async () => {
+  const s = setup();
+  try {
+    s.projects.get('public').attachments = [document('pdf', 300), document('other-pdf', 300, 1)];
+    const selected = target('public', 'pdf', 236);
+    for (let index = 0; index < 237; index++) s.seedComment(`filtered-${String(index).padStart(3, '0')}`, index % 2 ? 'bob' : 'alice', selected);
+    s.seedComment('adjacent', 'alice', target('public', 'pdf', 235));
+    s.seedComment('different-file', 'alice', target('public', 'other-pdf', 236));
+    const items = []; let cursor;
+    for (const length of [100, 100, 37]) {
+      const actual = await s.listPageComments(selected, null, cursor);
+      assert.equal(actual.status, 200); assert.equal(actual.headers.get('cache-control'), 'no-store');
+      const page = await actual.json(); assert.equal(page.totalCount, 237); assert.equal(page.items.length, length);
+      assert.equal(page.projectId, 'public'); items.push(...page.items); cursor = page.nextCursor;
+    }
+    assert.equal(cursor, null);
+    assert.deepEqual(items.map(item => item.id), Array.from({ length: 237 }, (_, index) => `filtered-${String(index).padStart(3, '0')}`));
+    assert.ok(items.every(item => item.attachmentId === 'pdf' && item.pageIndex === 236 && item.canDelete === false));
+    assert.ok(items.every(item => !Object.hasOwn(item, 'accountId') && !Object.hasOwn(item, 'account_id')));
+    assert.ok(s.executions.every(entry => entry.kind === 'read'));
+    assert.equal(s.executions.length, 6);
+    const own = await (await s.listPageComments(selected, 'alice')).json();
+    assert.equal(own.items[0].canDelete, true); assert.equal(own.items[1].canDelete, false);
+  } finally { s.close(); }
+});
+
+test('filtered image comments retain historical ordinals for that exact image and delete with the stored target', async () => {
+  const s = setup();
+  try {
+    s.projects.get('public').attachments = [image('first', 0), image('second', 1), document('pdf', 3, 2)];
+    s.seedComment('current', 'alice', target('public', 'first', 0));
+    s.seedComment('historical', 'alice', target('public', 'first', 17));
+    s.seedComment('last-supported', 'alice', target('public', 'first', 10_000));
+    s.seedComment('outside-supported', 'alice', target('public', 'first', 10_001));
+    s.seedComment('other-image', 'alice', target('public', 'second', 0));
+    s.seedComment('other-document', 'alice', target('public', 'pdf', 0));
+    const page = await (await s.listPageComments(target('public', 'first', 0), 'alice')).json();
+    assert.equal(page.totalCount, 3); assert.deepEqual(page.items.map(item => item.id), ['current', 'historical', 'last-supported']);
+    assert.deepEqual(page.items.map(item => item.pageIndex), [0, 17, 10_000]);
+    assert.equal((await s.removeComment('historical', target('public', 'first', 17), 'alice')).status, 200);
+    const after = await (await s.listPageComments(target('public', 'first', 0), 'alice')).json();
+    assert.equal(after.totalCount, 2); assert.equal(after.items.some(item => item.id === 'historical'), false);
+    assert.equal(s.sqlite.prepare("SELECT count(*) AS n FROM media_comments WHERE id='other-image'").get().n, 1);
+  } finally { s.close(); }
+});
+
+test('filtered comment cursors cannot cross page, attachment, project or aggregate scope and always recheck private access', async () => {
+  const s = setup();
+  try {
+    s.projects.get('public').attachments = [document(), document('other-pdf', 3, 1)];
+    for (let index = 0; index < 101; index++) {
+      s.seedComment(`public-${String(index).padStart(3, '0')}`, 'alice');
+      s.seedComment(`private-${String(index).padStart(3, '0')}`, 'alice', target('private', 'private-pdf'));
+    }
+    const first = await (await s.listPageComments()).json(); assert.ok(first.nextCursor);
+    for (const next of [target('public', 'pdf', 1), target('public', 'other-pdf'), target('private', 'private-pdf')]) {
+      s.clear(); const response = await s.listPageComments(next, 'alice', first.nextCursor);
+      assert.equal(response.status, 400); assert.deepEqual(await response.json(), { error: 'Invalid project comments cursor.' });
+      assert.equal(s.executions.length, 0); assert.equal(s.calls.length, 0);
+    }
+    s.clear(); assert.equal((await s.listComments('public', null, first.nextCursor)).status, 400); assert.equal(s.executions.length, 0);
+    const aggregate = await (await s.listComments()).json();
+    s.clear(); assert.equal((await s.listPageComments(target(), null, aggregate.nextCursor)).status, 400); assert.equal(s.executions.length, 0);
+    const last = await (await s.listPageComments(target(), null, first.nextCursor)).json();
+    assert.equal(last.totalCount, 101); assert.equal(last.items.length, 1); assert.equal(last.nextCursor, null);
+    const privateFirst = await (await s.listPageComments(target('private', 'private-pdf'), 'carol')).json(); assert.ok(privateFirst.nextCursor);
+    s.projects.get('private').followers.delete('carol'); s.clear();
+    assert.equal((await s.listPageComments(target('private', 'private-pdf'), 'carol', privateFirst.nextCursor)).status, 404);
+    assert.equal(s.executions.length, 0);
+    for (const projectId of ['private', 'hidden', 'hidden-portal', 'missing']) {
+      s.clear(); assert.equal((await s.listPageComments(target(projectId, projectId === 'private' ? 'private-pdf' : 'pdf'), 'bob')).status, 404);
+      assert.equal(s.executions.length, 0);
+    }
+  } finally { s.close(); }
+});
+
+test('filtered comment reads reject malformed targets, unreadable pages and unavailable totals without writes or stale data', async () => {
+  const s = setup();
+  try {
+    for (const filter of ['attachmentId=pdf', 'pageIndex=0', 'attachmentId=&pageIndex=0', ...['', '-1', '1.5', 'NaN', '10001', '1e1'].map(index => `attachmentId=pdf&pageIndex=${index}`)]) {
+      s.clear(); const response = await s.request(`${base}/project-comments?projectId=public&${filter}`);
+      assert.equal(response.status, 400); assert.deepEqual(await response.json(), { error: 'Invalid comment page.' });
+      assert.equal(s.executions.length, 0); assert.equal(s.calls.length, 0);
+    }
+    for (const value of [target('public', 'removed'), target('public', 'pdf', 3)]) {
+      s.clear(); const response = await s.listPageComments(value);
+      assert.equal(response.status, 404); assert.deepEqual(await response.json(), { error: 'This page is not available.' });
+      assert.equal(s.executions.length, 0);
+    }
+    s.seedComment('visible', 'alice'); s.failCount(true); s.clear();
+    const unavailable = await s.listPageComments(); assert.equal(unavailable.status, 503);
+    assert.deepEqual(await unavailable.json(), { error: 'The project page comments could not be loaded. Please try again.' });
+    assert.ok(s.executions.every(entry => entry.kind === 'read'));
+    s.failCount(false); s.clear(); assert.equal((await s.listPageComments(target(), 'expired')).status, 401); assert.equal(s.executions.length, 0);
   } finally { s.close(); }
 });
 

@@ -7,6 +7,20 @@ const project = '/p/creator/c/portal/project';
 const page = (attachmentId = 'document', number = 1) => ({ attachmentId, page: number });
 const settle = () => new Promise(setImmediate);
 
+test('private page-comment links adopt a page and strip only their transient intent on close', () => {
+  for (const suffix of ['comments=1', 'comment=comment-one', 'commentId=comment-one']) {
+    const value = `https://portalink.test${project}?via=friend&media=document&page=3&${suffix}`;
+    assert.deepEqual(JSON.parse(JSON.stringify(api.readOpenedProjectPageTarget(value))), page('document', 3));
+    assert.equal(api.projectHrefWithoutOpenedPage(value), `${project}?via=friend`);
+  }
+  assert.equal(api.readOpenedProjectPageTarget(`https://portalink.test${project}?comments=1`), null,
+    'A whole-project notification never guesses a page');
+  const moved = new URL(api.openedProjectPageHref(`https://portalink.test${project}?media=document&page=3&view=page&comments=1&comment=old`, page('document', 4)), 'https://portalink.test');
+  assert.equal(moved.searchParams.get('comments'), '1');
+  assert.equal(moved.searchParams.has('comment'), false);
+  assert.equal(moved.searchParams.get('page'), '4');
+});
+
 function fixture(initial = `${project}?via=friend&filter=all#comments`) {
   const usr = { fromTimeline: true, source: { scroll: 950 } };
   const entries = [{ href: 'https://external.test/start', state: null }, { href: new URL(initial, 'https://portalink.test').href, state: { usr, idx: 1, key: 'project-entry', custom: 'preserved' } }];
@@ -63,6 +77,32 @@ test('opening once and changing page/file keeps one Router-owned entry and prese
     assert.equal(h.calls.filter(call => call[0] === 'push').length, 1); assert.equal(h.calls.filter(call => call[0] === 'replace').length, 2);
     assert.equal(h.entries[1].href, base); assert.equal(h.entries[1].state, state);
     assert.equal(api.readOpenedProjectPageTarget(h.browser.location.href).page, 79);
+  } finally { h.dispose(); }
+});
+
+test('a directly entered comment link retains its intent above a clean project predecessor', async () => {
+  const h = fixture(`${project}?media=document&page=3&comments=1&comment=target-row&via=notice`);
+  try {
+    h.update({});
+    const opened = new URL(h.browser.location.href);
+    assert.equal(opened.searchParams.get('comments'), '1');
+    assert.equal(opened.searchParams.get('comment'), 'target-row');
+    assert.equal(opened.searchParams.get('view'), 'page');
+    assert.deepEqual(JSON.parse(JSON.stringify(h.requests.at(-1))), ['open', page('document', 3)]);
+    h.update({ target: page('document', 3) }); h.controller.close(); await settle();
+    assert.equal(new URL(h.browser.location.href).search, '?via=notice');
+  } finally { h.dispose(); }
+});
+
+test('correcting an image historical ordinal preserves its comment through refresh, while page navigation clears it', () => {
+  const h = fixture(`${project}?media=image&page=1&comments=1&comment=target-row`);
+  try {
+    h.update({}); h.controller.replace(page('image', 3), true, true);
+    assert.equal(new URL(h.browser.location.href).searchParams.get('comment'), 'target-row');
+    h.reload();
+    assert.equal(new URL(h.browser.location.href).searchParams.get('comment'), 'target-row');
+    h.controller.replace(page('next-image', 4));
+    assert.equal(new URL(h.browser.location.href).searchParams.has('comment'), false);
   } finally { h.dispose(); }
 });
 

@@ -363,6 +363,7 @@ export function ImageAttachment({
 
   if (focusedPage && openedPageTitle !== undefined) {
     return <InAppOpenedPageFrame projectTitle={openedPageTitle} current={focusedSequence.current} total={focusedSequence.total} previews={focusedSequence.previewPages}
+      commentsPanel={openedPage.commentsPanel} onCloseComments={openedPage.closeComments} commentsPanelWidth={openedPage.commentsWidth}
       onClose={openedPage.close} onPrevious={focusedSequence.current > 1 ? () => focusedSequence.onSelect(focusedSequence.current - 1) : undefined}
       onNext={focusedSequence.current < focusedSequence.total ? () => focusedSequence.onSelect(focusedSequence.current + 1) : undefined}
       surfaceRef={zoomSurfaceRef} surfaceProps={{ ...swipeHandlers, style: swipeStyle }}

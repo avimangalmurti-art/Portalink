@@ -12,14 +12,41 @@ const record = (changes = {}) => ({
   ...changes,
 });
 
-function setup({ enabled = true, window } = {}) {
-  const reads = [], writes = [], changes = [];
+test('the real page-change bus refreshes only active project/account scopes and releases subscriptions on leave', async () => {
+  const s = setup({ withBus: true });
+  try {
+    await s.hook.flush(); s.reads[0].resolve(record()); await s.hook.flush();
+    s.bus.notifyProjectPageCommentsChanged('unrelated'); assert.equal(s.reads.length, 1);
+    s.bus.notifyProjectPageCommentsChanged('project', { deletedId: 'comment' }); await s.hook.flush();
+    assert.equal(s.reads.length, 2); assert.equal(s.reads[1].account, 'alice');
+    const nextTarget = { ...target, projectId: 'next-project', attachmentId: 'next-file' };
+    s.hook.options([nextTarget, true]); await s.hook.flush(); assert.equal(s.reads.length, 3);
+    s.reads[1].resolve(record({ engaged: { like: false, save: true } })); await s.hook.flush();
+    assert.equal(s.hook.value.record.engaged.save, false, 'The previous project response cannot return through its old subscription');
+    s.reads[2].resolve(record({ comments: [] })); await s.hook.flush();
+    s.bus.notifyProjectPageCommentsChanged('project'); assert.equal(s.reads.length, 3);
+    s.auth.user = { id: 'bob' }; s.hook.rerender(); await s.hook.flush(); assert.equal(s.reads[3].account, 'bob');
+    s.bus.notifyProjectPageCommentsChanged('next-project'); await s.hook.flush(); assert.equal(s.reads[4].account, 'bob');
+    s.reads[3].resolve(record({ engaged: { like: false, save: true } })); await s.hook.flush();
+    s.reads[4].resolve(record({ comments: [] })); await s.hook.flush(); assert.equal(s.hook.value.record.engaged.save, false);
+    s.hook.options([nextTarget, false]); await s.hook.flush();
+    s.bus.notifyProjectPageCommentsChanged('next-project'); assert.equal(s.reads.length, 5);
+    s.hook.dispose(); s.bus.notifyProjectPageCommentsChanged('next-project'); assert.equal(s.reads.length, 5);
+  } finally { s.hook.dispose(); }
+});
+
+function setup({ enabled = true, window, withBus = false } = {}) {
+  const reads = [], writes = [], changes = [], notices = [];
+  const bus = loadModule('src/features/media-interactions/projectPageCommentChanges.ts');
   const auth = { isAuthenticated: true, user: { id: 'alice' } };
   const hook = hookHarness(new URL('../src/features/media-interactions/useMediaInteractions.ts', import.meta.url),
     'useMediaInteractions', {}, auth, [target, enabled], undefined, {
       '../reads/pageHeadings': loadModule('src/features/reads/pageHeadings.ts'),
       '../auth/registration': { readSharedReturnPath: () => undefined },
-      './projectPageCommentChanges': { notifyProjectPageCommentsChanged: projectId => changes.push(projectId) },
+      './projectPageCommentChanges': {
+        subscribeProjectPageCommentChanges: withBus ? bus.subscribeProjectPageCommentChanges : () => () => {},
+        notifyProjectPageCommentsChanged: (projectId, change) => { changes.push(projectId); notices.push({ projectId, change }); if (withBus) bus.notifyProjectPageCommentsChanged(projectId, change); },
+      },
       './mediaInteractionBatch': { readMediaInteraction(value, account) {
         const response = deferred(); reads.push({ value, account, ...response }); return response.promise;
       } },
@@ -27,8 +54,26 @@ function setup({ enabled = true, window } = {}) {
         const response = deferred(); writes.push({ path, init, required, account, ...response }); return response.promise;
       } },
     }, window ? { window } : {});
-  return { hook, reads, writes, auth, changes };
+  return { hook, reads, writes, auth, changes, notices, bus };
 }
+
+test('canonical page mutations publish the confirmed row and stored deletion identity to the aggregate list bus', async () => {
+  const s = setup();
+  try {
+    await s.hook.flush(); s.reads[0].resolve(record()); await s.hook.flush();
+    const postedComment = { ...comment, id: 'server-confirmed-row', projectId: target.projectId, attachmentId: target.attachmentId, pageIndex: target.pageIndex };
+    const posted = s.hook.value.postComment('A new comment'); await s.hook.flush();
+    assert.deepEqual(s.notices, [], 'No optimistic row is broadcast before server confirmation');
+    s.writes[0].resolve(record({ comments: [postedComment], postedComment }));
+    assert.equal(await posted, true); await s.hook.flush();
+    assert.equal(s.notices[0].projectId, target.projectId);
+    assert.equal(s.notices[0].change.comment, postedComment, 'The response identity is forwarded even if absent from an aggregate first page');
+    const deleted = s.hook.value.deleteComment(postedComment.id); await s.hook.flush();
+    assert.equal(s.notices.length, 1, 'An in-flight delete never publishes a premature tombstone');
+    s.writes[1].resolve(record({ comments: [] })); assert.equal(await deleted, true); await s.hook.flush();
+    assert.deepEqual(JSON.parse(JSON.stringify(s.notices[1])), { projectId: target.projectId, change: { deletedId: 'server-confirmed-row' } });
+  } finally { s.hook.dispose(); }
+});
 
 for (const kind of ['post', 'delete']) for (const outcome of ['success', 'failure', 'stale']) {
   test(`${kind} comments notify the project count only after a current confirmed ${outcome}`, async () => {

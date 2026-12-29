@@ -24,7 +24,7 @@ export function ProjectCommentsConversation({ projectId, projectTitle, comments,
     const page = resolvePage(comment);
     const label = page ? page.number === null ? 'On this page' : `On page ${page.number}` : 'Page unavailable';
     const tag = page ? <button type="button" className="project-comment-page-tag" aria-label={page.number === null ? 'Open commented page' : `Open page ${page.number}`}
-      onClick={() => onOpenPage(comment)}>
+      onClick={() => onOpenPage({ ...comment, commentId: comment.id })}>
       <PageThumbnail number={page.number ?? page.requestPage} documentPage={comment.pageIndex + 1} source={page.source}
         pdfDocument={documentFor(comment.attachmentId)} maxPreviewWidth={20} maxPreviewHeight={25} />
       <span>{label}</span>

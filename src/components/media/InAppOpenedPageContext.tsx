@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useRef } from 'react';
+import type { ReactNode } from 'react';
 import type { MediaInteractionTarget } from '../../features/media-interactions/useMediaInteractions';
 
 export type OpenedPageHandle = { attachmentId: string; page: number; onExit: () => void };
@@ -8,6 +9,8 @@ export type OpenedPageController = {
   release: (owner: object) => void;
   close: () => void;
   target: (attachmentId: string, page: number) => MediaInteractionTarget;
+  comments?: { open: boolean; width: number; show: () => void; toggle: () => void; close: () => void;
+    render: (target: MediaInteractionTarget) => ReactNode; count: (target: MediaInteractionTarget) => number | null };
 };
 export const InAppOpenedPageContext = createContext<OpenedPageController | null>(null);
 
@@ -30,8 +33,12 @@ export function useInAppOpenedPage(title: string | undefined, attachmentId: stri
     controller.report(token, { attachmentId, page, onExit: () => exit.current() });
     return () => controller.release(token);
   }, [controller, title, attachmentId, page, closing]);
+  const target = controller?.target(attachmentId, page);
   return {
     close: controller?.close ?? onExit,
-    target: controller?.target(attachmentId, page),
+    target,
+    commentsPanel: title !== undefined && controller?.comments?.open && target ? controller.comments.render(target) : undefined,
+    closeComments: controller?.comments?.close,
+    commentsWidth: controller?.comments?.width,
   };
 }

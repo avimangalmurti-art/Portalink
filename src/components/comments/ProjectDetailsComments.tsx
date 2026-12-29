@@ -123,10 +123,13 @@ export function ProjectDetailsThread({ comments, projectTitle, isOwner = false, 
 }
 
 /** One pinned box edits either the project draft or the selected reply draft. */
-export function ProjectDetailsComposer({ comments, projectTitle, viewer, onSignIn, unified = false, replyTargetName }: {
-  comments: ProjectCommentsLifecycle; projectTitle: string;
+export type ProjectDetailsComposerLifecycle = Pick<ProjectCommentsLifecycle, 'canWrite' | 'lastPosted' | 'composer' | 'setBody' | 'submit'>
+  & Partial<Pick<ProjectCommentsLifecycle, 'replyingToId' | 'replyComposer' | 'threads' | 'setReplyBody' | 'submitReply' | 'suspendReply' | 'cancelReply'>>;
+
+export function ProjectDetailsComposer({ comments, projectTitle, viewer, onSignIn, unified = false, replyTargetName, placeholder = 'Comment on the project', submitDisabled = false }: {
+  comments: ProjectDetailsComposerLifecycle; projectTitle: string;
   viewer?: { name: string; avatar?: string }; onSignIn: () => void;
-  unified?: boolean; replyTargetName?: string;
+  unified?: boolean; replyTargetName?: string; placeholder?: string; submitDisabled?: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
@@ -134,16 +137,16 @@ export function ProjectDetailsComposer({ comments, projectTitle, viewer, onSignI
   const fieldId = useId();
   const postedKey = comments.lastPosted ? `${comments.lastPosted.projectId}:${comments.lastPosted.sequence}` : undefined;
   const lastPosted = useRef(postedKey);
-  const replying = comments.replyingToId !== null;
-  const state = replying ? comments.replyComposer : comments.composer;
-  const target = replying ? comments.threads.flatMap(thread => [thread.comment, ...thread.replies])
+  const replying = comments.replyingToId != null;
+  const state = replying ? comments.replyComposer ?? comments.composer : comments.composer;
+  const target = replying ? (comments.threads ?? []).flatMap(thread => [thread.comment, ...thread.replies])
     .find(comment => comment.id === comments.replyingToId) : undefined;
   const targetName = replyTargetName ?? target?.author.name ?? 'comment';
   const open = expanded || replying;
-  const setBody = replying ? comments.setReplyBody : comments.setBody;
+  const setBody = replying ? comments.setReplyBody ?? comments.setBody : comments.setBody;
 
   useEffect(() => {
-    if (comments.replyingToId !== null) {
+    if (comments.replyingToId != null) {
       setExpanded(true);
       field.current?.focus({ preventScroll: true });
     }
@@ -211,7 +214,7 @@ export function ProjectDetailsComposer({ comments, projectTitle, viewer, onSignI
     if (state.isSubmitting) return;
     if (replying) {
       if (comments.suspendReply) comments.suspendReply();
-      else comments.cancelReply();
+      else comments.cancelReply?.();
     }
     setExpanded(false);
     // Return keyboard focus to the compact field without immediately reopening it.
@@ -225,8 +228,8 @@ export function ProjectDetailsComposer({ comments, projectTitle, viewer, onSignI
   return <form className="project-details-composer" data-project-comments-unified={unified || undefined} data-project-comment-expanded={open || undefined}
     aria-label={`Comment on ${projectTitle}`} onSubmit={event => {
       event.preventDefault();
-      if (state.isSubmitting || !state.body.trim()) return;
-      if (replying) comments.submitReply();
+      if (submitDisabled || state.isSubmitting || !state.body.trim()) return;
+      if (replying) comments.submitReply?.();
       else comments.submit();
     }}>
     {unified ? <CommentAvatar name={viewer?.name ?? 'You'} avatar={viewer?.avatar} className="project-details-composer-avatar" />
@@ -236,9 +239,9 @@ export function ProjectDetailsComposer({ comments, projectTitle, viewer, onSignI
         <span>Replying to {targetName}</span>
         <button type="button" aria-label="Cancel reply" disabled={state.isSubmitting} onClick={cancel}><InterfaceIcon icon={XIcon} size="xs" /></button>
       </div>}
-      <label className="sr-only" htmlFor={fieldId}>{replying ? `Reply to ${targetName}` : 'Comment on the project'}</label>
+      <label className="sr-only" htmlFor={fieldId}>{replying ? `Reply to ${targetName}` : placeholder}</label>
       <textarea ref={field} id={fieldId} className="project-details-comment-field" rows={1}
-        value={state.body} placeholder="Comment on the project" maxLength={COMMENT_MAX_LENGTH}
+        value={state.body} placeholder={placeholder} maxLength={COMMENT_MAX_LENGTH}
         disabled={state.isSubmitting} aria-invalid={state.error ? true : undefined}
         aria-describedby={[replying ? `${fieldId}-reply` : '', state.error && open ? `${fieldId}-error` : ''].filter(Boolean).join(' ') || undefined}
         onFocus={() => { if (skipFocusOpen.current) skipFocusOpen.current = false; else setExpanded(true); }}
@@ -248,7 +251,7 @@ export function ProjectDetailsComposer({ comments, projectTitle, viewer, onSignI
         onChange={event => { setExpanded(true); setBody(event.target.value); }} />
       {open && <div className="project-details-comment-compose-actions">
         <button type="button" className="project-details-comment-cancel" disabled={state.isSubmitting} onClick={cancel}>Cancel</button>
-        <button type="submit" data-keep-color="" className="project-details-comment-post" disabled={state.isSubmitting || !state.body.trim()}>{state.isSubmitting ? 'Posting…' : 'Post'}</button>
+        <button type="submit" data-keep-color="" className="project-details-comment-post" disabled={submitDisabled || state.isSubmitting || !state.body.trim()}>{state.isSubmitting ? 'Posting…' : 'Post'}</button>
       </div>}
       {state.error && open && <p role="alert" id={`${fieldId}-error`} className="project-details-comment-error">
         <InterfaceIcon icon={AlertCircleIcon} size="xs" />{unified && state.errorCode !== 'validation'

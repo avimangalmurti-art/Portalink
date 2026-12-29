@@ -5,7 +5,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import { mediaInteractionRequest as apiRequest } from './mediaInteractionRequest';
 import { readMediaInteraction } from './mediaInteractionBatch';
-import { notifyProjectPageCommentsChanged } from './projectPageCommentChanges';
+import { notifyProjectPageCommentsChanged, subscribeProjectPageCommentChanges } from './projectPageCommentChanges';
+import type { ProjectPageComment } from './useProjectPageComments';
 import { readSharedReturnPath } from '../auth/registration';
 import { PUBLIC_ORIGIN } from '../citations/publicOrigin';
 
@@ -135,6 +136,10 @@ export function useMediaInteractions(target: MediaInteractionTarget, enabled = t
     if (enabled) void load();
     return () => { loadTokenRef.current += 1; };
   }, [auth.user?.id, key, load, enabled]);
+  useEffect(() => {
+    if (!enabled) return;
+    return subscribeProjectPageCommentChanges(target.projectId, () => { void load(); });
+  }, [enabled, target.projectId, load]);
 
   const gateGuest = useCallback((action: PendingMediaAction['action']) => {
     const url = mediaDeepLink(target);
@@ -233,14 +238,14 @@ export function useMediaInteractions(target: MediaInteractionTarget, enabled = t
     loadTokenRef.current += 1;
     setFailure(null);
     try {
-      const next = await apiRequest<MediaInteractionRecord>('/api/media-interactions/comments', {
+      const next = await apiRequest<MediaInteractionRecord & { postedComment?: ProjectPageComment }>('/api/media-interactions/comments', {
         method: 'POST',
         body: JSON.stringify({ ...target, body: trimmed, pageHeading:readPageHeading(target.attachmentId,target.pageIndex) })
       }, true, auth.user?.id ?? null);
       if (activeScopeRef.current !== actionScope) return false;
       setRecord(next);
       setHasLoaded(true);
-      notifyProjectPageCommentsChanged(target.projectId);
+      notifyProjectPageCommentsChanged(target.projectId, { comment: next.postedComment });
       return true;
     } catch (error) {
       if (activeScopeRef.current !== actionScope) return false;
@@ -264,7 +269,7 @@ export function useMediaInteractions(target: MediaInteractionTarget, enabled = t
       if (activeScopeRef.current !== actionScope) return false;
       setRecord(next);
       setHasLoaded(true);
-      notifyProjectPageCommentsChanged(target.projectId);
+      notifyProjectPageCommentsChanged(target.projectId, { deletedId: commentId });
       return true;
     } catch (error) {
       if (activeScopeRef.current !== actionScope) return false;

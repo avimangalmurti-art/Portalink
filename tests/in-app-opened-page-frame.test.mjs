@@ -9,29 +9,32 @@ const text = node => React.isValidElement(node) ? React.Children.toArray(node.pr
 const marked = (tree, attr) => nodes(tree).find(node => Object.hasOwn(node.props, attr));
 
 function fixture(patch = {}, presentation = 'web', initiallyActive = true) {
-  const effects = [], slots = [], focus = [], calls = [], surfaces = [];
+  const effects = [], layouts = [], slots = [], focus = [], calls = [], surfaces = [];
   let cursor = 0, screenActive = initiallyActive, tree, section, content, handlers;
+  const document = { activeElement: null };
   class Element {
-    constructor(tagName = 'DIV', parent = null, blocked = false) { this.tagName = tagName; this.parentElement = parent; this.blocked = blocked; this.inert = false; this.attributes = new Map(); }
+    constructor(tagName = 'DIV', parent = null, blocked = false) { this.tagName = tagName; this.parentElement = parent; this.blocked = blocked; this.inert = false; this.isConnected = true; this.attributes = new Map(); }
     closest(selector) { return this.blocked && selector.split(',').some(part => part.trim().toUpperCase() === this.tagName) ? this : null; }
     contains(node) { for (let value = node; value; value = value.parentElement) if (value === this) return true; return false; }
     getAttribute(key) { return this.attributes.get(key) ?? null; }
     setAttribute(key, value) { this.attributes.set(key, value); }
     removeAttribute(key) { this.attributes.delete(key); }
     querySelectorAll() { return surfaces; }
+    focus(options) { this.focusOptions = options; document.activeElement = this; }
   }
   const background = new Element(), retained = new Element(), overlay = new Element(), host = new Element(), dialog = new Element('SECTION', overlay);
   retained.inert = true; retained.setAttribute('aria-hidden', 'false');
   const stage = new Element('DIV', dialog), body = new Element('DIV', dialog); stage.parentElement = body;
   host.children = [background, retained, overlay]; overlay.parentElement = host;
   const ref = { current: null }, viewport = { current: overlay }, callback = () => calls.push('surface-double-click');
-  const react = { ...React, useRef: initial => slots[cursor++] ??= { current: initial }, useId: () => 'opened-title',
-    useEffect(run, deps) { const index = cursor++, previous = slots[index];
+  const effect = (queue, run, deps) => { const index = cursor++, previous = slots[index];
       if (!previous || deps.some((value, i) => !Object.is(value, previous.deps[i]))) {
         const slot = { deps }; slots[index] = slot;
-        effects.push(() => { previous?.cleanup?.(); slot.cleanup = run(); });
+        queue.push(() => { previous?.cleanup?.(); slot.cleanup = run(); });
       }
-    },
+  };
+  const react = { ...React, useRef: initial => slots[cursor++] ??= { current: initial }, useId: () => 'opened-title',
+    useEffect: (run, deps) => effect(effects, run, deps), useLayoutEffect: (run, deps) => effect(layouts, run, deps),
   };
   const { InAppOpenedPageFrame } = sourceModule('src/components/media/InAppOpenedPageFrame.tsx', {
     react, 'lucide-react': { ChevronLeftIcon: 'previous', ChevronRightIcon: 'next', XIcon: 'close' },
@@ -41,7 +44,7 @@ function fixture(patch = {}, presentation = 'web', initiallyActive = true) {
     '../../presentation/mobile/MobileBackNavigation': { useMobileScreenActive: () => screenActive },
     '../ui/InterfaceIcon': { InterfaceIcon: 'icon' }, '../ui/ModalPortal': { ModalPortal: 'ModalPortal' },
     './in-app-opened-page-frame.css': {}, '../../features/media-interactions/opened-page-actions.css': {},
-  }, { HTMLElement: Element, Element, getComputedStyle: node => ({ objectFit: node.fit ?? 'fill' }) });
+  }, { document, HTMLElement: Element, Element, getComputedStyle: node => ({ objectFit: node.fit ?? 'fill' }) });
   const props = { projectTitle: 'Complete project title', current: 2, total: 3, onClose: () => calls.push('close'),
     onPrevious: () => calls.push('previous'), onNext: () => calls.push('next'), children: React.createElement('canvas'),
     actions: React.createElement('page-actions'), surfaceRef: ref, surfaceProps: { onDoubleClick: callback, tabIndex: 0 }, ...patch };
@@ -53,13 +56,14 @@ function fixture(patch = {}, presentation = 'web', initiallyActive = true) {
     section = marked(tree, 'data-in-app-opened-page'); content = marked(tree, 'data-in-app-opened-page-stage');
     if (section) section.ref.current = dialog;
     content?.ref(stage); handlers = marked(tree, 'data-in-app-opened-page-body')?.props;
-    effects.splice(0).forEach(run => run()); return tree;
+    layouts.splice(0).forEach(run => run()); effects.splice(0).forEach(run => run()); return tree;
   };
   render();
   const point = (target = stage, detail = {}) => ({ target, currentTarget: body, clientX: 20, clientY: 50, detail: 1,
     isPrimary: true, button: 0, pointerId: 1, defaultPrevented: false, ...detail });
-  return { get tree() { return tree; }, props, calls, focus, ref, viewport, stage, body, dialog, host, background, retained, overlay, Element, surfaces,
+  return { get tree() { return tree; }, props, calls, focus, ref, viewport, stage, body, dialog, document, host, background, retained, overlay, Element, surfaces,
     setActive(active) { screenActive = active; return render(); },
+    setProps(patch) { Object.assign(props, patch); return render(); },
     click(target = stage, detail = {}, down = true) { const event = point(target, detail); if (down) handlers.onPointerDown(event); handlers.onClick(event); },
     down(target = stage, detail = {}) { handlers.onPointerDown(point(target, detail)); },
     cancel() { handlers.onPointerCancel(); },
@@ -137,6 +141,34 @@ test('an inactive retained screen renders no opened-page portal or focus trap an
   assert.deepEqual(h.calls, [], 'Retaining or deactivating a screen cannot synthesize a history close');
   h.setActive(true); assert.ok(marked(h.tree, 'data-in-app-opened-page')); assert.equal(h.background.inert, true);
   h.cleanup(); assert.equal(h.background.inert, false);
+});
+
+test('comments occupy their own column and Escape closes the panel before the page, restoring its trigger focus', () => {
+  const h = fixture(), opener = new h.Element('BUTTON', h.dialog, true); opener.focus();
+  const closeComments = () => { h.calls.push('comments-close'); h.setProps({ commentsPanel: undefined }); };
+  h.setProps({ commentsPanel: React.createElement('comments-panel'), commentsPanelWidth: 360, onCloseComments: closeComments });
+  const frame = marked(h.tree, 'data-in-app-opened-page');
+  assert.equal(frame.props['data-in-app-opened-comments'], true); assert.equal(frame.props.style['--opened-page-comments-width'], '360px');
+  const main = marked(h.tree, 'data-in-app-opened-page-main'), comments = marked(h.tree, 'data-in-app-opened-page-comments');
+  assert.ok(main); assert.ok(comments); assert.equal(nodes(main).some(node => node.type === 'comments-panel'), false);
+  assert.equal(nodes(comments).some(node => node.type === 'comments-panel'), true);
+  assert.equal(nodes(h.tree).filter(node => node.props.role === 'dialog').length, 1, 'The comments column does not create another trap');
+  assert.equal(h.focus.at(-1)[2], closeComments); new h.Element('BUTTON', h.dialog, true).focus();
+  h.focus.at(-1)[2](); assert.deepEqual(h.calls, ['comments-close']);
+  assert.equal(marked(h.tree, 'data-in-app-opened-page-comments'), undefined); assert.equal(h.document.activeElement, opener);
+  assert.equal(opener.focusOptions.preventScroll, true); h.focus.at(-1)[2](); assert.deepEqual(h.calls, ['comments-close', 'close']); h.cleanup();
+});
+
+test('mobile comments allocate a lower row while both header/actions stay with the shrinking page above', () => {
+  const h = fixture({ commentsPanel: React.createElement('comments-panel') }, 'mobile');
+  const main = marked(h.tree, 'data-in-app-opened-page-main');
+  assert.ok(marked(main, 'data-in-app-opened-page-header')); assert.ok(marked(main, 'data-in-app-opened-page-actions'));
+  assert.equal(marked(main, 'data-in-app-opened-page-comments'), undefined);
+  const css = readFileSync(new URL('../src/components/media/in-app-opened-page-frame.css', import.meta.url), 'utf8');
+  assert.match(css, /data-presentation='mobile'[^}]*data-in-app-opened-comments[^}]*grid-template-rows:\s*minmax\(180px, 1fr\) minmax\(0, 2fr\)/);
+  assert.match(css, /in-app-opened-page-comments\s*\{[^}]*box-sizing:\s*border-box[^}]*height:\s*100%/);
+  assert.doesNotMatch(css, /in-app-opened-page-comments\s*\{[^}]*(?:position:\s*(?:absolute|fixed)|z-index)/);
+  h.cleanup();
 });
 
 test('frame geometry reserves independent header/footer and navigation gutters at63/42px without motion or public selectors', () => {

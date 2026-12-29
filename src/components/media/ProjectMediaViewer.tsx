@@ -10,6 +10,9 @@ import { ProjectDetailsContent } from './ProjectDetailsContent';
 import { ProjectDetailsTabs } from './ProjectDetailsTabs';
 import { useProjectDetailsTabs } from './useProjectDetailsTabs';
 import { useProjectPageComments } from '../../features/media-interactions/useProjectPageComments';
+import { useOpenedPageComments } from '../../features/media-interactions/useOpenedPageComments';
+import { OpenedPageCommentsPanel } from './OpenedPageCommentsPanel';
+import { useProfileQuery } from '../../contexts/ProfileDataContext';
 import { resolveCommentPage, type CommentPageReference } from './projectCommentPage';
 import { InAppOpenedPageContext, type OpenedPageHandle, type OpenedPageController } from './InAppOpenedPageContext';
 import { useOpenedProjectPageHistory } from './useOpenedProjectPageHistory';
@@ -677,6 +680,7 @@ export function ProjectMediaViewer({
   const pendingOpenedTarget = useRef<OpenedProjectPageTarget | null>(null);
   const [openedGeneration, setOpenedGeneration] = useState(0);
   const [openedTarget, setOpenedTarget] = useState<{ projectId: string; target: OpenedProjectPageTarget } | null>(null);
+  const [openedComments, setOpenedComments] = useState<{ projectId: string; open: boolean; commentId?: string; attachmentId?: string; page?: number }>(() => ({ projectId, open: false }));
   const openedScope = useRef({ projectId, screenActive });
   useLayoutEffect(() => {
     const previous = openedScope.current;
@@ -686,6 +690,7 @@ export function ProjectMediaViewer({
     openedHandle.current?.handle.onExit();
     openedHandle.current = null;
     setOpenedTarget(null);
+    setOpenedComments({ projectId, open: false });
     setOpenedGeneration(value => value + 1);
   }, [projectId, screenActive]);
   const openedRuntime = useRef({ projectId, attachments, orderedReading, resolvedDocumentPageCounts });
@@ -718,12 +723,23 @@ export function ProjectMediaViewer({
     if (current?.projectId === projectId) { current.handle.onExit(); restoreOpenedGrid(current.handle); }
     openedHandle.current = null;
     setOpenedTarget(null);
+    setOpenedComments({ projectId, open: false });
   }, [projectId, restoreOpenedGrid]);
-  const requestOpenedPage = useCallback((target: OpenedProjectPageTarget) => {
+  const pageHistoryRef = useRef<ReturnType<typeof useOpenedProjectPageHistory> | null>(null);
+  const requestOpenedPage = useCallback((target: OpenedProjectPageTarget, preserveComments = false) => {
       const page = resolveCommentPage({ attachmentId: target.attachmentId, pageIndex: target.page - 1 },
         attachments, resolvedDocumentPageCounts, orderedReading);
       if (!page) return;
-      pendingOpenedTarget.current = target;
+      const query = new URLSearchParams(window.location.search);
+      const file = attachments.find(item => item.id === target.attachmentId);
+      const canonicalPage = file?.kind === 'image' ? attachments.filter(item => item.kind === 'image').findIndex(item => item.id === file.id) + 1 : target.page;
+      pendingOpenedTarget.current = { ...target, page: canonicalPage };
+      if (canonicalPage !== target.page) pageHistoryRef.current?.replace(pendingOpenedTarget.current, true);
+      if (!preserveComments) {
+        const commentId = query.get('comment') ?? query.get('commentId') ?? undefined;
+        setOpenedComments({ projectId, open: query.get('comments') === '1' || Boolean(commentId), commentId,
+          attachmentId: target.attachmentId, page: canonicalPage });
+      }
       if (orderedReading) handleSequenceFocusAttachment(target.attachmentId); else setActiveId(target.attachmentId);
       setCommentPageRequest({ projectId, attachmentId: target.attachmentId, page: page.requestPage,
         sequence: ++commentPageSequence.current });
@@ -731,12 +747,13 @@ export function ProjectMediaViewer({
   const pageHistory = useOpenedProjectPageHistory({ enabled: showEngagement && !customPresentation, projectId, active: screenActive,
     target: openedTarget?.projectId === projectId ? openedTarget.target : null,
     onRequestClose: closeOpenedPage, onRequestOpen: requestOpenedPage });
+  pageHistoryRef.current = pageHistory;
   const openedPresentation = useRef(isMobileViewer);
   useLayoutEffect(() => {
     if (openedPresentation.current === isMobileViewer) return;
     openedPresentation.current = isMobileViewer;
     const target = pendingOpenedTarget.current ?? (openedTarget?.projectId === projectId ? openedTarget.target : null);
-    if (screenActive && target) requestOpenedPage(target);
+    if (screenActive && target) requestOpenedPage(target, true);
   }, [isMobileViewer, screenActive, openedTarget, projectId, requestOpenedPage]);
   const reportOpenedPage = useCallback((_owner: object, handle: OpenedPageHandle) => {
     const runtime = openedRuntime.current;
@@ -755,11 +772,44 @@ export function ProjectMediaViewer({
     const file = runtime.attachments.find(item => item.id === attachmentId);
     const pageIndex = file?.kind === 'image' ? runtime.attachments.filter(item => item.kind === 'image').findIndex(item => item.id === attachmentId) : page - 1;
     const resolved = resolveCommentPage({ attachmentId, pageIndex }, runtime.attachments, runtime.resolvedDocumentPageCounts, runtime.orderedReading);
-    return { projectId: runtime.projectId, attachmentId, pageIndex, label: `Page ${resolved?.number ?? page}` };
+    return { projectId: runtime.projectId, attachmentId, pageIndex, label: `Page ${resolved?.number ?? page}`,
+      pageKind: file?.kind === 'image' || file?.kind === 'document' ? file.kind : undefined };
   }, []);
+  const openedCommentTarget = openedTarget?.projectId === projectId
+    ? openedInteractionTarget(openedTarget.target.attachmentId, openedTarget.target.page) : null;
+  const pageConversation = useOpenedPageComments(showEngagement && screenActive ? projectId : null, openedCommentTarget,
+    showEngagement && screenActive && !customPresentation && openedCommentTarget !== null);
+  const commentViewer = useProfileQuery(showEngagement && screenActive && openedCommentTarget && journeyAuth.isAuthenticated
+    ? journeyAuth.viewerProfileId : null, 'overview').profile;
+  const closePageComments = useCallback(() => {
+    setOpenedComments(previous => ({ ...previous, open: false }));
+    requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-in-app-opened-page] [data-opened-page-action="comment"]')?.focus({ preventScroll: true }));
+  }, []);
+  const showPageComments = useCallback(() => setOpenedComments(previous => previous.projectId === projectId && previous.open
+    ? previous : { ...previous, projectId, open: true }), [projectId]);
+  const togglePageComments = useCallback(() => setOpenedComments(previous => ({ ...previous, projectId,
+    open: previous.projectId !== projectId || !previous.open })), [projectId]);
+  const openedCommentsController = useMemo(() => ({ open: openedComments.projectId === projectId && openedComments.open,
+    width: responseRailWidth.width, close: closePageComments, show: showPageComments, toggle: togglePageComments,
+    count: (target: { attachmentId: string; pageIndex: number }) => pageConversation.target?.attachmentId === target.attachmentId
+      && pageConversation.target.pageIndex === target.pageIndex ? pageConversation.totalCount : null,
+    render: (target: { attachmentId: string; pageIndex: number; label: string }) => {
+      const matches = pageConversation.target?.attachmentId === target.attachmentId && pageConversation.target.pageIndex === target.pageIndex;
+      const pageNumber = Number(target.label.replace(/^Page /, '')) || target.pageIndex + 1;
+      return <OpenedPageCommentsPanel key={`${target.attachmentId}:${target.pageIndex}`} pageNumber={pageNumber}
+        lifecycle={matches ? pageConversation : null} viewer={{ name: commentViewer?.name ?? journeyAuth.user?.displayName ?? 'You', avatar: commentViewer?.avatar ?? undefined }}
+        highlightCommentId={openedComments.attachmentId === target.attachmentId && openedComments.page === target.pageIndex + 1 ? openedComments.commentId : undefined}
+        onClose={closePageComments} onSignIn={() => {
+          const query = new URLSearchParams(window.location.search); query.set('comments', '1');
+          journeyAuth.requestAuthenticatedDestination({ kind: 'route', path: `${window.location.pathname}?${query}`, label: `comment on page ${pageNumber}` });
+        }} />;
+    },
+  }), [openedComments, projectId, responseRailWidth.width, closePageComments, showPageComments, togglePageComments,
+    pageConversation, commentViewer, journeyAuth]);
   const openedController = useMemo<OpenedPageController>(() => ({ generation: openedGeneration, report: reportOpenedPage,
     // File transitions unmount the outgoing frame before the incoming one registers.
-    release: () => { /* The project keeps its entry during file transitions. */ }, close: pageHistory.close, target: openedInteractionTarget }), [openedGeneration, reportOpenedPage, pageHistory.close, openedInteractionTarget]);
+    release: () => { /* The project keeps its entry during file transitions. */ }, close: pageHistory.close, target: openedInteractionTarget,
+    comments: openedCommentsController }), [openedGeneration, reportOpenedPage, pageHistory.close, openedInteractionTarget, openedCommentsController]);
   const emptyMedia = <div data-premium-project-viewer="" data-document-reading-view={isDocumentReading || undefined} data-mobile-page-reader={isMobileViewer && (active?.kind === 'document' || active?.kind === 'image') ? '' : undefined} data-project-continuity-surface="" data-project-continuity-id={projectId} style={projectContinuityStyle(projectId)} className="flex h-full min-h-0 w-full items-center justify-center p-6">
         <div className="premium-project-empty flex max-w-sm flex-col items-center text-center">
           <span className="mb-4 flex h-12 w-12 items-center justify-center rounded-[14px] bg-[var(--surface-sunken)] text-[var(--text-secondary)]">
@@ -797,6 +847,7 @@ export function ProjectMediaViewer({
     if (!page || readOnlyShare) return;
     const target = openedInteractionTarget(reference.attachmentId, page.requestPage);
     pageHistory.open({ attachmentId: reference.attachmentId, page: target.pageIndex + 1 });
+    setOpenedComments({ projectId, open: true, commentId: reference.commentId, attachmentId: reference.attachmentId, page: target.pageIndex + 1 });
     if (isMobileViewer) setMobilePopup(null);
     if (detailsOverlayOpen) onRailOpenChange(false);
   };

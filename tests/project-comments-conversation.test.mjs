@@ -83,7 +83,8 @@ test('page tags open the canonical attachment/page and reuse its preview documen
   assert.equal(button(pageRow, 'Reply'), undefined);
   const tag = nodes(pageRow).find(node => node.props['aria-label'] === 'Open page 7');
   assert.equal(text(tag), 'On page 7'); tag.props.onClick();
-  assert.equal(h.calls.find(call => call[0] === 'open')[1], original);
+  assert.deepEqual(JSON.parse(JSON.stringify(h.calls.find(call => call[0] === 'open')[1])), { ...original, commentId: original.id });
+  assert.equal(original.commentId, undefined, 'Opening a tag never changes its saved comment');
   const thumbnail = find(tag, 'PageThumbnail');
   assert.equal(thumbnail.props.number, 7); assert.equal(thumbnail.props.documentPage, 3);
   assert.equal(thumbnail.props.pdfDocument, h.pdf); assert.equal(thumbnail.props.source, '/page-3.jpg');

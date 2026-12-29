@@ -35,19 +35,23 @@ function privateProject(url: URL, projectId: string): boolean {
 }
 export function readOpenedProjectPageTarget(value: string): OpenedProjectPageTarget | null {
   const url = new URL(value);
-  if (url.searchParams.get('view') !== 'page') return null;
+  if (url.searchParams.get('view') !== 'page' && url.searchParams.get('comments') !== '1'
+    && !url.searchParams.has('comment') && !url.searchParams.has('commentId')) return null;
   const target = { attachmentId: url.searchParams.get('media') ?? '', page: Number(url.searchParams.get('page')) };
   return validTarget(target) ? target : null;
 }
-export function openedProjectPageHref(value: string, target: OpenedProjectPageTarget): string {
+export function openedProjectPageHref(value: string, target: OpenedProjectPageTarget, preserveComment = false): string {
   const url = new URL(value);
+  const before = readOpenedProjectPageTarget(value);
+  if (!preserveComment && before && !sameTarget(before, target)) { url.searchParams.delete('comment'); url.searchParams.delete('commentId'); }
   url.searchParams.set('media', target.attachmentId); url.searchParams.set('page', String(target.page)); url.searchParams.set('view', 'page');
   return href(url);
 }
 export function projectHrefWithoutOpenedPage(value: string): string {
   const url = new URL(value);
-  if (url.searchParams.get('view') === 'page') {
+  if (readOpenedProjectPageTarget(value)) {
     url.searchParams.delete('media'); url.searchParams.delete('page'); url.searchParams.delete('view');
+    url.searchParams.delete('comments'); url.searchParams.delete('comment'); url.searchParams.delete('commentId');
   }
   return href(url);
 }
@@ -107,7 +111,7 @@ export class OpenedProjectPageHistoryController {
     } else if (this.entry?.phase === 'open' && !this.entry.awaitingOpen) this.close();
     else if (this.entry?.phase === 'closing' && !this.ownsCurrent(this.entry)) this.entry.phase = 'closed';
   }
-  open(target: OpenedProjectPageTarget, request = true): void {
+  open(target: OpenedProjectPageTarget, request = true, sourceHref?: string): void {
     if (!this.enabled() || !validTarget(target) || this.writing) return;
     if (this.entry?.phase === 'closing') { this.queuedOpen = target; return; }
     if (this.entry?.phase === 'open' && this.ownsCurrent(this.entry)) {
@@ -123,18 +127,18 @@ export class OpenedProjectPageHistoryController {
     this.entry = entry; this.suppressReopen = false;
     this.writing = true;
     try {
-      options.navigator?.push(openedProjectPageHref(this.browser.location.href, target), options.state);
+      options.navigator?.push(openedProjectPageHref(sourceHref ?? this.browser.location.href, target), options.state);
       this.mark(entry);
     } finally { this.writing = false; }
     if (request) this.options?.onRequestOpen(target);
   }
-  replace(target: OpenedProjectPageTarget, request = true): void {
+  replace(target: OpenedProjectPageTarget, request = true, preserveComment = false): void {
     if (!this.enabled() || !validTarget(target) || this.writing) return;
     const entry = this.entry;
     if (!entry || entry.phase !== 'open' || !this.ownsCurrent(entry)) { this.open(target, request); return; }
-    if (sameTarget(entry.target, target) && openedProjectPageHref(this.browser.location.href, target) === href(new URL(this.browser.location.href))) return;
+    if (sameTarget(entry.target, target) && openedProjectPageHref(this.browser.location.href, target, preserveComment) === href(new URL(this.browser.location.href))) return;
     entry.target = target; entry.awaitingOpen = request;
-    const next = openedProjectPageHref(this.browser.location.href, target);
+    const next = openedProjectPageHref(this.browser.location.href, target, preserveComment);
     if (next !== href(new URL(this.browser.location.href))) {
       this.writing = true;
       const outer = this.browser.history.state;
@@ -182,10 +186,11 @@ export class OpenedProjectPageHistoryController {
     if (marker && reusable) this.entry = { marker, target, phase: 'open', awaitingOpen: true };
     else {
       // Seed a safe project stop beneath a pasted page; Back must stay in-app.
-      const base = projectHrefWithoutOpenedPage(this.browser.location.href);
+      const sourceHref = this.browser.location.href;
+      const base = projectHrefWithoutOpenedPage(sourceHref);
       this.writing = true;
       try { options.navigator?.replace(base, options.state); } finally { this.writing = false; }
-      this.open(target, false);
+      this.open(target, false, sourceHref);
       if (this.entry) this.entry.awaitingOpen = true;
     }
     this.options?.onRequestOpen(target);

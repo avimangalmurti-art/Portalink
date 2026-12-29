@@ -5,7 +5,7 @@ import { OpenedProjectPageHistoryController, type OpenedProjectPageHistoryOption
 
 /** A single private-project owner spans all image and PDF renderer changes. */
 export function useOpenedProjectPageHistory(options: OpenedProjectPageHistoryOptions): {
-  open: (target: OpenedProjectPageTarget) => void; replace: (target: OpenedProjectPageTarget) => void; close: () => void;
+  open: (target: OpenedProjectPageTarget) => void; replace: (target: OpenedProjectPageTarget, preserveComment?: boolean) => void; close: () => void;
 } {
   const immediate = useContext(ImmediateNavigationContext);
   const routing = useContext(UNSAFE_NavigationContext);
@@ -23,5 +23,5 @@ export function useOpenedProjectPageHistory(options: OpenedProjectPageHistoryOpt
       onRequestOpen: target => latest.current.onRequestOpen(target), onRequestClose: () => latest.current.onRequestClose() });
   });
   return useMemo(() => ({ open: (target: OpenedProjectPageTarget) => controller.current?.open(target),
-    replace: (target: OpenedProjectPageTarget) => controller.current?.replace(target), close: () => controller.current?.close() }), []);
+    replace: (target: OpenedProjectPageTarget, preserveComment = false) => controller.current?.replace(target, true, preserveComment), close: () => controller.current?.close() }), []);
 }

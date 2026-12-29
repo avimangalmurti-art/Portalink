@@ -446,6 +446,7 @@ test('scrolling tracks the anchor and unmount removes viewport and document list
 
 function interactionBarHarness(mode, guest = false, pageWidth = 390) {
   const states = [];
+  const pageContext = {};
   let cursor = 0, retries = 0, dismissals = 0; const gates = [];
   const activity = {
     record: { engaged: { like: false, save: false, repost: false }, counts: { like: 0, save: 0, repost: 0 }, comments: [] },
@@ -460,12 +461,13 @@ function interactionBarHarness(mode, guest = false, pageWidth = 390) {
       if (!(index in states)) states[index] = initial;
       return [states[index], next => { states[index] = typeof next === 'function' ? next(states[index]) : next; }];
     },
-    useContext: () => guest ? {shared:true,projectId:'project',attachmentId:'attachment',pageIndex:0} : null, useRef: initial => ({ current: initial }), useId: () => 'comments-id',
+    useContext: context => context === pageContext ? null : guest ? {shared:true,projectId:'project',attachmentId:'attachment',pageIndex:0} : null, useRef: initial => ({ current: initial }), useId: () => 'comments-id',
     useEffect() {}, useLayoutEffect() {}, useMemo: fn => fn(), useCallback: fn => fn,
   };
   const popover = () => null;
   const icon = () => null;
   const { MediaInteractionBar } = load('../src/features/media-interactions/MediaInteractionBar.tsx', {
+    '../../components/media/InAppOpenedPageContext': {InAppOpenedPageContext:pageContext},
     '../../components/ui/ConfirmationDialog': {ConfirmationDialog:'confirmation'},
     '../references/ownCitation':{ownPageCitation:()=>{throw new Error('Unexpected owner copy in visitor fixture');}},
     '../citations/useCiteTarget': {useCiteTarget:()=>({surface:null,citedIn:null,open(){}})},

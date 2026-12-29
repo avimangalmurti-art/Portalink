@@ -36,7 +36,7 @@ export function useProjectPageCommentDeletion(projectId: string | null): {
       }, true, scope.accountId);
       if (!current()) return false;
       setState({ scope, deletingId: null, error: null });
-      notifyProjectPageCommentsChanged(scope.projectId);
+      notifyProjectPageCommentsChanged(scope.projectId, { deletedId: item.id });
       return true;
     } catch (error) {
       if (!current()) return false;

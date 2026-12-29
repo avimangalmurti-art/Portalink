@@ -11,6 +11,10 @@ const action = (tree, name) => nodes(tree).find(node => node.props['data-opened-
 
 function fixture({ mobile = false, openedPage = true, comments = 2, label = 'Uploaded name' } = {}) {
   const slots = [], effects = [], calls = []; let cursor = 0, dirty = false, tree;
+  const pageContext = {}, pageComments = { open: false, count: () => comments,
+    show() { this.open = true; calls.push(['showPageComments']); dirty = true; },
+    toggle() { this.open = !this.open; calls.push(['togglePageComments']); dirty = true; },
+    close() { this.open = false; calls.push(['closePageComments']); dirty = true; } };
   const same = (a, b) => a && b && a.length === b.length && a.every((value, i) => Object.is(value, b[i]));
   const effect = (run, deps) => { const index = cursor++, previous = slots[index]; if (!same(previous?.deps, deps)) {
     const slot = { deps }; slots[index] = slot; effects.push(() => { previous?.cleanup?.(); slot.cleanup = run(); });
@@ -19,7 +23,7 @@ function fixture({ mobile = false, openedPage = true, comments = 2, label = 'Upl
     useState(initial) { const index = cursor++; if (!(index in slots)) slots[index] = { value: typeof initial === 'function' ? initial() : initial };
       return [slots[index].value, update => { const value = typeof update === 'function' ? update(slots[index].value) : update;
         if (!Object.is(value, slots[index].value)) { slots[index].value = value; dirty = true; } }]; },
-    useRef(initial) { return slots[cursor++] ??= { current: initial }; }, useContext: () => null, useId: () => 'page-comments',
+    useRef(initial) { return slots[cursor++] ??= { current: initial }; }, useContext: context => context === pageContext ? { comments: pageComments } : null, useId: () => 'page-comments',
     useMemo(make, deps) { const index = cursor++; if (!same(slots[index]?.deps, deps)) slots[index] = { deps, value: make() }; return slots[index].value; },
     useCallback(callback, deps) { const index = cursor++; if (!same(slots[index]?.deps, deps)) slots[index] = { deps, value: callback }; return slots[index].value; },
     useEffect: effect, useLayoutEffect: effect,
@@ -37,6 +41,7 @@ function fixture({ mobile = false, openedPage = true, comments = 2, label = 'Upl
     '../../components/ui/ConfirmationDialog': { ConfirmationDialog: 'confirmation' }, '../auth/registration': { readSharedReturnPath: () => undefined },
     '../../contexts/AuthContext': { useAuth: () => ({ isAuthenticated: true, user: { id: 'account' }, viewerProfileId: 'viewer' }) },
     './MobilePageContext': { MobilePageContext: {} }, './ProjectSharePathContext': { ProjectSharePathContext: {} },
+    '../../components/media/InAppOpenedPageContext': { InAppOpenedPageContext: pageContext },
     '../../presentation/mobile/MobileContextActions': { useMobileScreenActions() {} }, '../../presentation/mobile/contextActions': { contextActions: () => null },
     'lucide-react': new Proxy({}, { get: (_, key) => key }), '../../components/ui/InterfaceIcon': { InterfaceIcon: 'icon' },
     './useMediaInteractions': { useMediaInteractions: (...args) => { calls.push(['activityTarget', ...args]); return activity; } },
@@ -50,7 +55,7 @@ function fixture({ mobile = false, openedPage = true, comments = 2, label = 'Upl
     cursor = 0; dirty = false; tree = MediaInteractionBar({ target, placement: 'focused', openedPage });
     while (effects.length) effects.shift()(); if (!dirty) return tree;
   } assert.fail('Page actions failed to settle'); };
-  return { render, calls, activity, target };
+  return { render, calls, activity, target, pageComments };
 }
 
 for (const mobile of [false, true]) test(`${mobile ? 'MOBILE' : 'WEB'} page pill exposes four real actions and positive Comments count without visible tooltip titles`, async () => {
@@ -115,15 +120,29 @@ for (const mobile of [false, true]) test(`${mobile ? 'MOBILE' : 'WEB'} Save keep
   assert.equal(find(action(tree, 'save'), 'icon').props.fill, 'none');
 });
 
-test('the Comments action reuses the existing child popup/composer and keeps its failed draft', async () => {
-  const h = fixture(); let tree = h.render(); action(tree, 'comment').props.onClick(); tree = h.render();
-  let popup = find(tree, 'popover'); assert.equal(popup.props.modal, true); assert.equal(popup.props.mobileMotion, true);
+test('the legacy Comments action retains its existing child popup/composer and failed draft', async () => {
+  const h = fixture({ openedPage: false }); let tree = h.render();
+  nodes(tree).find(node => node.props['aria-label']?.startsWith('Show comments')).props.onClick(); tree = h.render();
+  let popup = find(tree, 'popover'); assert.equal(popup.props.modal, undefined); assert.equal(popup.props.mobileMotion, true);
   let content = popup.props.children(() => {}); find(content, 'textarea').props.onChange({ target: { value: 'Keep this exact page draft' } });
   tree = h.render(); popup = find(tree, 'popover'); content = popup.props.children(() => {});
   await find(content, 'form').props.onSubmit({ preventDefault() {} }); tree = h.render();
   content = find(tree, 'popover').props.children(() => {}); assert.equal(find(content, 'textarea').props.value, 'Keep this exact page draft');
   assert.ok(h.calls.some(call => call[0] === 'post' && call[1] === 'Keep this exact page draft'));
   find(tree, 'popover').props.onClose(); assert.equal(find(h.render(), 'popover'), undefined);
+});
+
+test('private Comments delegates visibility and exact count to the project panel without mounting a second composer', () => {
+  const h = fixture(); let tree = h.render(); action(tree, 'comment').props.onClick(); tree = h.render();
+  assert.equal(action(tree, 'comment').props['aria-pressed'], true);
+  assert.equal(action(tree, 'comment').props['aria-controls'], 'opened-page-comments-panel');
+  assert.equal(find(tree, 'popover'), undefined); assert.equal(find(tree, 'textarea'), undefined);
+  h.pageComments.count = () => 17; tree = h.render(); assert.equal(text(action(tree, 'comment')), '17');
+  h.pageComments.count = () => null; assert.equal(text(action(h.render(), 'comment')), '', 'Unknown panel totals cannot fall back to old page activity');
+  action(tree, 'comment').props.onKeyDown({ key: 'Escape', preventDefault() {}, stopPropagation() {} });
+  assert.equal(action(h.render(), 'comment').props['aria-pressed'], false);
+  assert.ok(h.calls.some(call => call[0] === 'togglePageComments')); assert.ok(h.calls.some(call => call[0] === 'closePageComments'));
+  assert.equal(h.calls.some(call => call[0] === 'post'), false);
 });
 
 test('a canonical page-action failure remains announced after an optimistic rollback in private chrome', () => {
@@ -141,11 +160,12 @@ test('private pill CSS fixes36px round actions and18px white glyphs, with pink s
   assert.match(css, /--interface-icon-size:\s*18px/); assert.match(css, /data-opened-page-saved[^}]*var\(--system-pink\)/);
   assert.match(css, /media-item-action-count\s*\{[^}]*position:\s*static[^}]*margin-inline-start:\s*3px/, 'Positive count stays beside its icon');
   assert.match(css, /border-radius:\s*50%\s*!important/); assert.match(css, /color:\s*#fff\s*!important/);
+  assert.match(css, /data-opened-page-action='comment'\]\[aria-pressed='true'\]\s*\{\s*background:\s*rgb\(255 255 255 \/ 12%\)\s*!important/, 'The open Comments control keeps the same lighter fill as hover');
   assert.doesNotMatch(css, /(?:^|\})\s*\.(?:media-item-engagement|media-item-action)(?:\s|\{|\[)/m);
 });
 
-test('private WEB and MOBILE page comments join the existing modal stack above the full-window frame; public WEB remains anchored', () => {
-  for (const presentation of ['web', 'mobile']) for (const modal of [false, true]) {
+test('legacy WEB comments stay anchored and MOBILE keeps its existing dialog and fullscreen-aware portal host', () => {
+  for (const presentation of ['web', 'mobile']) {
     const focus = [], host = {};
     const react = { ...React, useRef: initial => ({ current: initial }), useState: initial => [typeof initial === 'function' ? initial() : initial, () => {}],
       useEffect() {}, useLayoutEffect() {}, useCallback: callback => callback };
@@ -156,12 +176,12 @@ test('private WEB and MOBILE page comments join the existing modal stack above t
       '../../presentation/motion/useSheetMotion': { useSheetMotion: () => ({ closing: false, finish() {}, close() {} }) },
       '../../presentation/motion/motion': { reducedMotion: () => false }, './media-comments-motion.css': {}, './mobile-comments-sheet.css': {},
     }, { document: { fullscreenElement: null, querySelector: () => host, body: host } });
-    const selected = MediaCommentsPopover({ id: 'comments', label: 'Page comments', anchorRef: { current: null }, triggerRef: { current: null }, onClose() {}, modal, children: 'Canonical comments' });
+    const selected = MediaCommentsPopover({ id: 'comments', label: 'Page comments', anchorRef: { current: null }, triggerRef: { current: null }, onClose() {}, children: 'Canonical comments' });
     const portal = selected.type(selected.props), section = nodes(portal.node).find(node => node.type === 'section');
     if (presentation === 'web') {
-      assert.equal(section.props.role, modal ? 'dialog' : undefined); assert.equal(section.props['aria-modal'], modal || undefined);
-      assert.equal(section.props.style.zIndex, modal ? 145 : undefined); assert.equal(focus[0][0], modal);
-    } else { assert.equal(portal.node.props.style?.zIndex, modal ? 145 : undefined); assert.equal(focus[0][0], true); }
+      assert.equal(section.props.role, undefined); assert.equal(section.props['aria-modal'], undefined);
+      assert.equal(section.props.style.zIndex, undefined); assert.ok(focus.every(call => call[0] === false));
+    } else { assert.equal(portal.node.props.style?.zIndex, undefined); assert.equal(focus[0][0], true); }
     assert.equal(portal.target, host); assert.equal(text(section), 'Canonical comments');
   }
 });

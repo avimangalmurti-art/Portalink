@@ -133,7 +133,7 @@ function rendererFixture() {
     './DocumentAttachment': 'DocumentAttachment', '../profile/PdfViewer': 'PdfViewer',
     './VideoAttachment': 'VideoAttachment', './ModelAttachment': 'ModelAttachment' };
   const imports = {
-    react: { ...React, lazy: load => Object.assign(() => null, { load }) },
+    react: { ...React, lazy: load => Object.assign(() => null, { load }) }, './in-app-page-grid.css': {},
     './MediaFrame': { MediaFrame: eager.MediaFrame }, './ImageAttachment': { ImageAttachment: eager.ImageAttachment },
     './GenericFileCard': { GenericFileCard: eager.GenericFileCard }, './ProcessingNotice': { ProcessingNotice: eager.ProcessingNotice },
     '../ui/StateViews': { ErrorState: eager.ErrorState, LoadingSkeleton: eager.LoadingSkeleton },
@@ -223,6 +223,7 @@ test('the actual reader derives the visual from its own attachment set without c
   const visual = file('visual', 'video', { isCover: true }), retries = [];
   for (const isMobileViewer of [false, true]) for (const readOnlyShare of [false, true]) {
     const render = evaluate(expression, { projectId: 'project', projectTitle: 'Work', artwork: undefined, attachments: [audio, visual], getAudioVisual,
+      inAppPageGrid: !readOnlyShare, commentPageRequest: null, handleCommentPageRequest() {},
       onClose() {}, onDocumentPageCountResolved() {}, processing: { resolveState: () => 'ready', resolveMessage: () => null, canRetry: () => true, retrying: [], retry: id => retries.push(id) },
       areControlsVisible: true, showEngagement: !readOnlyShare, ownerReader: false, viewerMemoryScope: readOnlyShare ? 'shared' : 'workspace',
       viewerMemoryKey: `${readOnlyShare ? 'shared' : 'workspace'}:project:project`, readViewerMemory: () => ({}), updateViewerMemory() {}, isMobileViewer, readOnlyShare });

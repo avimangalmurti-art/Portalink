@@ -69,8 +69,9 @@ test('the Details empty message is identical for the owner and other viewers', (
   }
 });
 
-function composerFixture(patch = {}, { observeResize = false, unified = false, replyTargetName } = {}) {
+function composerFixture(patch = {}, { observeResize = false, unified = false, replyTargetName, submitDisabled: initiallySubmitDisabled = false } = {}) {
   const h = lifecycle(patch), slots = []; let cursor = 0, dirty = false, tree, effects = [], fieldNode;
+  let submitDisabled = initiallySubmitDisabled;
   let scrollHeight = 40, focuses = 0, visible = true, width = 260, delivering = false, writes = 0, frame = 0;
   const frames = new Map(), observers = [];
   const style = new Proxy({}, { set(target, property, value) {
@@ -106,6 +107,7 @@ function composerFixture(patch = {}, { observeResize = false, unified = false, r
   };
   const { ProjectDetailsComposer } = sourceModule('src/components/comments/ProjectDetailsComments.tsx', imports(react), globals);
   return { ...h, input, frames, observers, get focuses() { return focuses; }, get writes() { return writes; }, resetWrites() { writes = 0; },
+    setSubmitDisabled(value) { submitDisabled = value; },
     setScrollHeight(value) { scrollHeight = value; }, setVisible(value) { visible = value; },
     deliverWidth(value, observer = observers.at(-1)) {
       width = value; delivering = true;
@@ -117,7 +119,7 @@ function composerFixture(patch = {}, { observeResize = false, unified = false, r
       for (let count = 0; count < 8; count++) {
         cursor = 0; dirty = false; effects = [];
         tree = ProjectDetailsComposer({ comments: h.comments, projectTitle: 'Project', viewer: { name: 'Viewer', avatar: 'viewer.png' },
-          unified, replyTargetName, onSignIn: () => h.calls.push(['signIn']) });
+          unified, replyTargetName, submitDisabled, onSignIn: () => h.calls.push(['signIn']) });
         fieldNode = find(tree, 'textarea'); if (fieldNode) fieldNode.ref.current = input;
         effects.forEach(callback => callback()); if (!dirty) return tree;
       }
@@ -178,6 +180,20 @@ test('Post refuses whitespace and pending repeats and uses the canonical submit 
   h.comments.composer.isSubmitting = true; tree = h.render();
   assert.equal(find(tree, 'textarea').props.disabled, true); assert.equal(button(tree, 'Posting…').props.disabled, true);
   assert.equal(button(tree, 'Cancel').props.disabled, true); tree.props.onSubmit({ preventDefault() {} });
+  assert.equal(h.calls.filter(call => call[0] === 'submit').length, 1);
+});
+
+test('while another page posts, this draft stays editable and cancellable while Post/form submission wait', () => {
+  const h = composerFixture({ composer: { body: 'Page B draft', isSubmitting: false, error: null } }, { unified: true, submitDisabled: true });
+  let tree = h.render(); find(tree, 'textarea').props.onFocus(); tree = h.render();
+  assert.equal(find(tree, 'textarea').props.disabled, false); assert.equal(button(tree, 'Cancel').props.disabled, false);
+  assert.equal(button(tree, 'Post').props.disabled, true); tree.props.onSubmit({ preventDefault() {} });
+  assert.equal(h.calls.some(call => call[0] === 'submit'), false);
+  find(tree, 'textarea').props.onChange({ target: { value: 'Page B can still be edited' } }); tree = h.render();
+  assert.equal(find(tree, 'textarea').props.value, 'Page B can still be edited'); assert.equal(find(tree, 'textarea').props.disabled, false);
+  button(tree, 'Cancel').props.onClick(); tree = h.render(); assert.equal(find(tree, 'textarea').props.value, 'Page B can still be edited');
+  h.setSubmitDisabled(false); find(tree, 'textarea').props.onClick(); tree = h.render();
+  assert.equal(button(tree, 'Post').props.disabled, false); tree.props.onSubmit({ preventDefault() {} });
   assert.equal(h.calls.filter(call => call[0] === 'submit').length, 1);
 });
 

@@ -1,7 +1,9 @@
-type Listener = () => void;
+import type { ProjectPageComment } from './useProjectPageComments';
+export type ProjectPageCommentChange = { comment?: ProjectPageComment; deletedId?: string };
+type Listener = (change?: ProjectPageCommentChange) => void;
 const listeners = new Map<string, Set<Listener>>();
 
-/** Invalidates only a visible count; it never caches identity, counts or bodies. */
+/** Broadcasts confirmed changes to project/page views; the bus itself caches no rows or counts. */
 export function subscribeProjectPageCommentChanges(projectId: string, listener: Listener): () => void {
   const project = listeners.get(projectId) ?? new Set<Listener>();
   listeners.set(projectId, project);
@@ -13,8 +15,8 @@ export function subscribeProjectPageCommentChanges(projectId: string, listener: 
 }
 
 /** Called only after an existing page-comment write has been confirmed. */
-export function notifyProjectPageCommentsChanged(projectId: string): void {
+export function notifyProjectPageCommentsChanged(projectId: string, change?: ProjectPageCommentChange): void {
   for (const listener of listeners.get(projectId) ?? []) {
-    try { listener(); } catch { /* A badge refresh cannot change a confirmed comment. */ }
+    try { listener(change); } catch { /* A badge refresh cannot change a confirmed comment. */ }
   }
 }

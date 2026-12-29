@@ -1,5 +1,7 @@
 .in-app-opened-page-layer { --opened-page-background: #dcdce0; position: fixed; z-index: 140; inset-inline: 0; top: var(--dialog-viewport-top, 0px); height: var(--dialog-viewport-height, 100dvh); min-height: 0; overflow: hidden; background: var(--opened-page-background); color: var(--text-primary); }
-.in-app-opened-page { display: flex; flex-direction: column; width: 100%; height: 100%; min-width: 0; min-height: 0; outline: none; }
+.in-app-opened-page { display: flex; width: 100%; height: 100%; min-width: 0; min-height: 0; outline: none; }
+.in-app-opened-page-main { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; min-height: 0; }
+.in-app-opened-page-comments { display: flex; flex: 0 0 var(--opened-page-comments-width, 304px); box-sizing: border-box; width: var(--opened-page-comments-width, 304px); max-width: max(0px, calc(100% - 180px)); min-width: 0; min-height: 0; height: 100%; overflow: hidden; border-inline-start: 1px solid var(--hairline); background: var(--surface-canvas); }
 .in-app-opened-page-header { box-sizing: border-box; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 12px; flex: 0 0 calc(63px + env(safe-area-inset-top)); height: calc(63px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) max(12px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left)); border-bottom: 1px solid var(--hairline); background: var(--opened-page-background); }
 .in-app-opened-page-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 0; font-size: 14px; font-weight: 600; line-height: 1.4; }
 .in-app-opened-page-counter { white-space: nowrap; color: var(--text-primary); font-size: 14px; font-weight: 400; line-height: 1.4; font-variant-numeric: tabular-nums; }
@@ -16,6 +18,8 @@
 .in-app-opened-page-footer { display: flex; flex: none; align-items: center; justify-content: center; min-height: 64px; box-sizing: border-box; padding: 8px max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
 .in-app-opened-page :is(.in-app-opened-page-close, .in-app-opened-page-arrow):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 @media (max-width: 479px) { .in-app-opened-page-body[data-has-page-arrows] { grid-template-columns: max(50px, calc(42px + env(safe-area-inset-left))) minmax(0, 1fr) max(50px, calc(42px + env(safe-area-inset-right))); } .in-app-opened-page-stage { padding-block: 12px; } }
+[data-presentation='mobile'] .in-app-opened-page[data-in-app-opened-comments] { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(180px, 1fr) minmax(0, 2fr); }
+[data-presentation='mobile'] .in-app-opened-page-comments { width: 100%; max-width: none; height: 100%; border-inline-start: 0; border-top: 1px solid var(--hairline); }
 @layer portalink-header-material {
   #root .codex-shell[data-presentation] [data-in-app-opened-page] [data-fixed-header-underlap] { margin-top: var(--fixed-header-margin, 0px) !important; }
   #root .codex-shell[data-presentation] [data-in-app-opened-page] [data-fixed-header-content] { padding-top: var(--fixed-header-padding, 0px) !important; scroll-padding-top: var(--fixed-header-scroll-padding, 0px) !important; }

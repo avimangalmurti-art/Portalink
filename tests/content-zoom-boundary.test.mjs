@@ -90,6 +90,7 @@ function densityHarness({ readOnly = false, mobile = false, controlled = true, p
     if (name.endsWith('/MobileBackNavigation')) return { useMobileScreenActive: () => true };
     if (name === 'react-router-dom') return { useNavigate: () => () => {} };
     if (name.endsWith('/AuthContext')) return { useAuth: () => ({ isInitializing: false, viewerProfileId: null }) };
+    if (name.endsWith('/ProfileDataContext')) return { useProfileQuery: () => ({ profile: undefined }) };
     if (name.endsWith('/contentPinchMotion')) return { touchMidpoint: touches => ({ x: touches[1].clientX / 2, y: 0 }), beginContentPinch: () => { const m = { updates: [], settled: [], cancelled: false, update(...args) { this.updates.push(args); }, settle(value) { this.settled.push(value); }, cancel() { this.cancelled = true; } }; motions.push(m); return m; } };
     if (name.endsWith('/pinchGesture')) return pinch;
     if (name.endsWith('/pageLayout')) return layout;
@@ -100,6 +101,7 @@ function densityHarness({ readOnly = false, mobile = false, controlled = true, p
     if (name.endsWith('/MobilePageContext')) return { MobilePageContext: React.createContext(null) };
     if (name.endsWith('/useProjectComments')) return { useProjectComments: () => ({}) };
     if (name.endsWith('/useProjectPageComments')) return { useProjectPageComments: () => ({ phase: 'ready', items: [], totalCount: 0, error: null, hasMore: false, isLoadingMore: false, loadMore() {}, reload() {} }) };
+    if (name.endsWith('/useOpenedPageComments')) return { useOpenedPageComments: () => ({ target: null, totalCount: null }) };
     if (name.endsWith('/useProjectDetailsTabs')) return { useProjectDetailsTabs: () => ({ tab: 'about', positions: { current: { about: 0, comments: 0 } }, select() {} }) };
     if (name.endsWith('/InAppOpenedPageContext')) return { InAppOpenedPageContext: React.createContext(null) };
     if (name.endsWith('/useOpenedProjectPageHistory')) return { useOpenedProjectPageHistory: () => ({ open() {}, replace() {}, close() {} }) };

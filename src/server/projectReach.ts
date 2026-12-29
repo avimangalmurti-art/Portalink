@@ -300,7 +300,19 @@ function groupPageActions(actions: Action[]): Action[][] {
     return groups;
 }
 export function coalescePageActions(actions: Action[]): Notification[] {
-    return groupPageActions(actions).map(group => { const first = group[0], last = group[group.length - 1]; return { id: `d1:page:${first.id}`, body: pageActionCopy(first.actor_name, first.kind, first.page_index, first.project_title, first.heading ?? undefined, new Set(group.map(a => a.actor_profile_id)).size), timestamp: last.at, isUnread: true, kind: 'system', targetPath: first.target_path, actorProfileId: group.length === 1 ? first.actor_profile_id : null }; });
+    return groupPageActions(actions).map(group => { const first = group[0], last = group[group.length - 1]; return { id: `d1:page:${first.id}`, body: pageActionCopy(first.actor_name, first.kind, first.page_index, first.project_title, first.heading ?? undefined, new Set(group.map(a => a.actor_profile_id)).size), timestamp: last.at, isUnread: true, kind: 'system', targetPath: pageActionTargetPath(first), actorProfileId: group.length === 1 ? first.actor_profile_id : null }; });
+}
+
+/** Existing notification rows keep their stored path; presentation adds a page-comment destination. */
+function pageActionTargetPath(action: Action): string {
+    if (action.kind !== 'comment' || !action.target_path.startsWith('/')) return action.target_path;
+    const path = new URL(action.target_path, 'https://portalink.invalid');
+    if (path.origin !== 'https://portalink.invalid' || !/^\/(?:p\/[^/]+\/c\/[^/]+\/|item\/)[^/]+\/?$/.test(path.pathname)) return action.target_path;
+    path.searchParams.set('media', action.attachment_id);
+    path.searchParams.set('page', String(action.page_index + 1));
+    path.searchParams.set('view', 'page'); path.searchParams.set('comments', '1');
+    if (action.comment_id) path.searchParams.set('comment', action.comment_id);
+    return `${path.pathname}${path.search}${path.hash}`;
 }
 type NotificationRevision = { id: string; revision: string };
 type WeeklyNote = { project_id: string; week_key: string; at: string; opened: number; finished: number };

@@ -43,6 +43,7 @@ test('single-column rendered documents retain vertical reading and the existing 
     compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.React, esModuleInterop: true },
   }).outputText, { exports, performance: { now: () => now }, require(name) {
     if (name === 'react') return react;
+    if (name === './InAppOpenedPageContext') return { useInAppOpenedPage: () => ({ close() {}, target: null, commentsPanel: null }) };
     if (name === './useSinglePageZoom') return { useSinglePageZoom: () => 1 };
     if (name === './MobileFocusedPageSequence') return { useMobileFocusedPageSequence: options => options };
     if (name === './useDocumentReadingScroll') return { useDocumentReadingScroll() {} };
@@ -104,7 +105,7 @@ test('single-column rendered documents retain vertical reading and the existing 
 test('only the focused MOBILE live PDF page drops overview width-fitting; intentional reading mode and WEB remain unchanged', () => {
   const expression = jsxExpression('../src/components/media/PdfImageDocument.tsx', 'PdfImagePage', 'readingMode');
   const evaluate = (details = {}) => vm.runInNewContext(expression, {
-    readingMode: false, verticalReading: true, isMobile: true, focusedPageNumber: 1, pageNumber: 1, ...details,
+    openedPageTitle: undefined, readingMode: false, verticalReading: true, isMobile: true, focusedPageNumber: 1, pageNumber: 1, ...details,
   });
   assert.equal(evaluate(), false);
   assert.equal(evaluate({ focusedPageNumber: null }), true, 'Overview retains width-based vertical reading');
@@ -129,16 +130,18 @@ test('live PDF overview fits width even when the page is taller than the viewpor
   }
 });
 
-test('saved-page links choose the actual single-page viewer on mobile while normal reading stays vertical',()=>{
+test('public saved-page links retain legacy focus while private links initialize the grid for the shared page controller',()=>{
  const file=ts.createSourceFile('viewer.tsx',read('../src/components/media/ProjectMediaViewer.tsx'),ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
  const names=['mediaQuery','deepLinkedAttachmentId','singlePageNumber','explicitPageLink','isSavedSinglePage','isDocumentReading','isVerticalReading'];const initializers=new Map();
  function visit(node){if(ts.isVariableDeclaration(node)&&names.includes(node.name.getText(file)))initializers.set(node.name.getText(file),node.initializer.getText(file));ts.forEachChild(node,visit);}visit(file);
  assert.equal(initializers.size,names.length);
  const code=names.map(name=>`const ${name}=${initializers.get(name)};`).join('\n')+'result={isSavedSinglePage,isDocumentReading,isVerticalReading};';
- const evaluate=(search,kind='document',isMobileViewer=true)=>{const attachment={id:'document',kind};const scope={window:{location:{search}},URLSearchParams,attachments:[attachment],active:attachment,selected:attachment,isMobileViewer,customPresentation:false};vm.runInNewContext(code,scope);return scope.result;};
+ const evaluate=(search,kind='document',isMobileViewer=true,readOnlyShare=true)=>{const attachment={id:'document',kind};const scope={window:{location:{search}},URLSearchParams,attachments:[attachment],active:attachment,selected:attachment,isMobileViewer,readOnlyShare,customPresentation:false};vm.runInNewContext(code,scope);return scope.result;};
  assert.equal(evaluate('?media=document&page=23&view=page').isSavedSinglePage,true);
  assert.equal(evaluate('?media=document&page=23&view=page').isVerticalReading,false);
  assert.equal(evaluate('?media=document&page=2&view=page','image').isVerticalReading,false);
  for(const search of ['', '?media=document&page=23','?media=other&page=23&view=page','?media=document&page=0&view=page','?media=document&page=bad&view=page'])assert.equal(evaluate(search).isVerticalReading,true);
  assert.equal(evaluate('?media=document&page=23&view=page','document',false).isVerticalReading,false);
+ const privateLink=evaluate('?media=document&page=23&view=page','document',true,false);
+ assert.equal(privateLink.isSavedSinglePage,false);assert.equal(privateLink.isVerticalReading,true);
 });

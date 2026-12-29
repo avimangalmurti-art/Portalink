@@ -343,7 +343,7 @@ test('actual bootstrap leaves explicit incoming links, welcome/Auth actions, gue
   }
 });
 
-function initialDocumentMode(destination, remembered, { customPresentation = false } = {}) {
+function initialDocumentMode(destination, remembered, { customPresentation = false, readOnlyShare = false } = {}) {
   const source = ts.createSourceFile('ProjectMediaViewer.tsx', readFileSync(new URL('../src/components/media/ProjectMediaViewer.tsx', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const component = source.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'ProjectMediaViewer');
   const names = ['mediaQuery', 'deepLinkedAttachmentId', 'singlePageNumber', 'explicitPageLink', 'isSavedSinglePage', 'isVerticalReading'];
@@ -352,7 +352,7 @@ function initialDocumentMode(destination, remembered, { customPresentation = fal
   const attachment = { id: 'pdf', kind: 'document' };
   // The existing resume scenarios are legacy page readers. Composed projects
   // explicitly opt out of their vertical-reading initialization.
-  const context = { active: attachment, selected: attachment, attachments: [attachment], isMobileViewer: true, customPresentation, window: { location: { search: new URL(destination, 'https://portalinknetworks.com').search } }, URLSearchParams };
+  const context = { active: attachment, selected: attachment, attachments: [attachment], isMobileViewer: true, customPresentation, readOnlyShare, window: { location: { search: new URL(destination, 'https://portalinknetworks.com').search } }, URLSearchParams };
   const vertical = vm.runInNewContext(code + '\nisVerticalReading;', context);
   const documentSource = ts.createSourceFile('DocumentAttachment.tsx', readFileSync(new URL('../src/components/media/DocumentAttachment.tsx', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const deepLink = documentSource.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'deepLinkedDocumentPage').getText(documentSource);
@@ -375,7 +375,8 @@ test('plain-project cold resume preserves actual focused reader initialization a
   const state = { focusedPageNumber: 6, lastFocusedPageNumber: 6 };
   core.saveMobileResumeReader(account, project, { view: { mode: 'focused', attachmentId: 'pdf', page: 7 }, entries: [{ key: 'workspace:project:project', state: { activeAttachmentId: 'pdf' } }, { key: 'workspace:document:project:pdf:rendered', state }] });
   const saved = core.readMobileResume(account), destination = core.mobileResumeDestination(saved);
-  assert.deepEqual(initialDocumentMode(destination, state), { vertical: false, focused: 6 });
+  assert.deepEqual(initialDocumentMode(destination, state), { vertical: true, focused: null }, 'The private controller opens the requested page after the initial grid commit');
+  assert.deepEqual(initialDocumentMode(destination, state, { readOnlyShare: true }), { vertical: false, focused: 6 }, 'Public legacy initialization remains unchanged');
 });
 
 test('current focused DOM mode checkpoints a one-based page and restores its exact renderer initialization', () => {
@@ -384,7 +385,8 @@ test('current focused DOM mode checkpoints a one-based page and restores its exa
   f.viewer.updateViewerMemory('workspace:document:project:pdf:rendered', { focusedPageNumber: 6, zoom: 2 });
   f.d.window.emit('pagehide'); const saved = f.core.readMobileResume(account);
   assert.deepEqual(plain(saved.reader.view), { mode: 'focused', attachmentId: 'pdf', page: 7 });
-  assert.deepEqual(initialDocumentMode(f.core.mobileResumeDestination(saved), { focusedPageNumber: 6 }), { vertical: false, focused: 6 });
+  assert.deepEqual(initialDocumentMode(f.core.mobileResumeDestination(saved), { focusedPageNumber: 6 }), { vertical: true, focused: null });
+  assert.deepEqual(initialDocumentMode(f.core.mobileResumeDestination(saved), { focusedPageNumber: 6 }, { readOnlyShare: true }), { vertical: false, focused: 6 });
   f.r.dispose();
 });
 

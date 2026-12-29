@@ -6,6 +6,7 @@ import { useContext } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import { MobilePageContext } from './MobilePageContext';
 import { ProjectSharePathContext } from './ProjectSharePathContext';
+import { InAppOpenedPageContext } from '../../components/media/InAppOpenedPageContext';
 import { useMobileScreenActions } from '../../presentation/mobile/MobileContextActions';
 import { contextActions } from '../../presentation/mobile/contextActions';
 import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -62,13 +63,18 @@ export function MediaInteractionBar({
   const { ref: engagementRef, pageWidth, hostWidth, isVisible } = useMediaPageSize();
   const sharePath = useContext(ProjectSharePathContext);
   const activity = useMediaInteractions(presentedTarget, openedPage || contextOnly || isVisible, sharePath, openedPage);
-  const [commentsOpen, setCommentsOpen] = useState(false);
+  const pageController = useContext(InAppOpenedPageContext);
+  const pageComments = openedPage ? pageController?.comments : undefined;
+  const [legacyCommentsOpen, setCommentsOpen] = useState(false);
+  const commentsOpen = openedPage ? pageComments?.open ?? false : legacyCommentsOpen;
   const [commentBody, setCommentBody] = useState('');
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const commentsTriggerRef = useRef<HTMLButtonElement>(null);
   const commentsId = useId();
-  const closeComments = useCallback(() => setCommentsOpen(false), []);
-  const counts = [...ACTIONS.map(({ kind }) => displayCount(activity.record.counts[kind])), displayCount(activity.record.comments.length)];
+  const resumedComment = useRef(0);
+  const closeComments = useCallback(() => { if (pageComments) pageComments.close(); else setCommentsOpen(false); }, [pageComments]);
+  const commentCount = openedPage ? pageComments?.count(presentedTarget) ?? 0 : activity.record.comments.length;
+  const counts = [...ACTIONS.map(({ kind }) => displayCount(activity.record.counts[kind])), displayCount(commentCount)];
   const pageInset = placement === 'focused' ? 8 : 4;
   const layout = isMobileFocused ? mobileFocusedMediaToolbarLayout(hostWidth)
     : mediaToolbarLayout(pageWidth, hostWidth, pageInset, counts);
@@ -82,13 +88,16 @@ export function MediaInteractionBar({
   useEffect(() => {
     setCommentsOpen(false);
     setCommentBody('');
+    resumedComment.current = 0;
   }, [target.projectId, target.attachmentId, target.pageIndex]);
 
   useEffect(() => {
-    if (activity.commentResumeToken === 0) return;
+    if (activity.commentResumeToken === 0 || resumedComment.current === activity.commentResumeToken) return;
+    resumedComment.current = activity.commentResumeToken;
+    if (openedPage) { pageComments?.show(); return; }
     setCommentsOpen(true);
     requestAnimationFrame(() => composerRef.current?.focus());
-  }, [activity.commentResumeToken]);
+  }, [activity.commentResumeToken, openedPage, pageComments]);
 
   useLayoutEffect(() => {
     const composer = composerRef.current;
@@ -100,8 +109,8 @@ export function MediaInteractionBar({
   const auth = useAuth(), currentPage = useContext(MobilePageContext);
   useEffect(() => {
     const query = new URLSearchParams(window.location.search);
-    if (auth.isAuthenticated && isOwner && query.get('comments') === '1' && query.get('media') === target.attachmentId && Number(query.get('page')) === target.pageIndex + 1) setCommentsOpen(true);
-  }, [auth.isAuthenticated, isOwner, target.projectId, target.attachmentId, target.pageIndex]);
+    if (!openedPage && auth.isAuthenticated && isOwner && query.get('comments') === '1' && query.get('media') === target.attachmentId && Number(query.get('page')) === target.pageIndex + 1) setCommentsOpen(true);
+  }, [auth.isAuthenticated, isOwner, target.projectId, target.attachmentId, target.pageIndex, openedPage]);
   const sharedPath = isMobile && !auth.isAuthenticated ? readSharedReturnPath(window.location.pathname + window.location.search) : undefined;
   const sharedGuest = isMobile && !auth.isAuthenticated && Boolean(currentPage?.shared || sharedPath);
   const requireAccount = () => {
@@ -122,7 +131,7 @@ export function MediaInteractionBar({
     cite: () => citation.open(),
     share: () => activity.share(),
     savePage: sharedGuest || (!activity.isResolvingEngagement && activity.pendingKind !== 'save') ? () => savePage() : undefined,
-    comment: () => { if (!requireAccount()) setCommentsOpen(true); },
+    comment: () => { if (pageComments) pageComments.show(); else if (!requireAccount()) setCommentsOpen(true); },
   }, labels: { savePage: activity.record.engaged.save ? 'Unsave this page' : 'Save this page' } }) : null, 15);
   const [saveChoice,setSaveChoice]=useState<false|true|{scope:string;revision:number}>(false),[saveRetry,setSaveRetry]=useState(false);
   const [saveSuccess,setSaveSuccess]=useState<{scope:string;revision:number}|null>(null);
@@ -209,11 +218,12 @@ export function MediaInteractionBar({
         ref={commentsTriggerRef}
         type="button"
         aria-expanded={commentsOpen}
-        aria-controls={commentsOpen ? commentsId : undefined}
-        aria-label={`${commentsOpen ? 'Hide' : 'Show'} comments for ${presentedTarget.label}${counts[ACTIONS.length] ? ` (${activity.record.comments.length})` : ''}`}
+        aria-controls={commentsOpen ? openedPage ? 'opened-page-comments-panel' : commentsId : undefined}
+        aria-label={`${commentsOpen ? 'Hide' : 'Show'} comments for ${presentedTarget.label}${counts[ACTIONS.length] ? ` (${commentCount})` : ''}`}
         title={openedPage ? undefined : `Comments: ${activity.record.comments.length}`}
         data-opened-page-action={openedPage ? 'comment' : undefined}
-        onClick={() => { if (!requireAccount()) setCommentsOpen((open) => !open); }}
+        aria-pressed={openedPage ? commentsOpen : undefined}
+        onClick={() => { if (pageComments) pageComments.toggle(); else if (!requireAccount()) setCommentsOpen((open) => !open); }}
         onKeyDown={(event) => {
           if (event.key === 'Escape' && commentsOpen) {
             event.preventDefault();
@@ -252,7 +262,7 @@ export function MediaInteractionBar({
     {openedPage && activity.failure && !activity.isResolvingEngagement && !commentsOpen && !showingSave && !deleteCommentId
       ? <p role="alert" data-opened-page-action-error="">{activity.failure}</p> : null}
 
-    {commentsOpen ? <MediaCommentsPopover id={commentsId} label={`Comments for ${presentedTarget.label}`} anchorRef={engagementRef} triggerRef={commentsTriggerRef} onClose={closeComments} modal={openedPage} mobileMotion>{dismiss => <>
+    {!openedPage && commentsOpen ? <MediaCommentsPopover id={commentsId} label={`Comments for ${presentedTarget.label}`} anchorRef={engagementRef} triggerRef={commentsTriggerRef} onClose={closeComments} mobileMotion>{dismiss => <>
       <header data-comments-header="" className="flex items-center justify-between border-b border-white/10 px-3.5 py-2.5">
         <div className="min-w-0">
           <h3 className="truncate text-[12px] font-semibold text-white">Comments</h3>
