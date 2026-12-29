@@ -31,7 +31,7 @@
   background: transparent !important;
 }
 .project-details-actions .project-details-action [data-interface-icon-frame][data-icon-size] {
-  --interface-icon-size: 16px;
+  --interface-icon-size: 20px;
   --interface-icon-stroke: var(--interface-icon-stroke-regular);
 }
 .project-details-actions .project-details-action[aria-pressed='true'] [data-interface-icon-frame] {
@@ -39,7 +39,7 @@
 }
 @media (hover: hover) and (pointer: fine) {
   .project-details-actions .project-details-action:hover:not([aria-disabled='true']) {
-    background: var(--control-hover-surface) !important;
+    background: var(--surface-hover) !important;
   }
 }
 .project-details-actions .project-details-action:active {

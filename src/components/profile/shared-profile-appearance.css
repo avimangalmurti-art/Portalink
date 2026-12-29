@@ -1,5 +1,5 @@
 /* The desktop catalogue footer keeps its existing control height and insets. */
-#root .codex-shell[data-presentation='web'] .shared-catalogue-footer-slot {
+#root .codex-shell .shared-catalogue-footer-slot {
   position: relative;
   display: flex;
   flex: none;
@@ -10,7 +10,7 @@
   justify-content: center;
 }
 
-#root .codex-shell[data-presentation='web'] [data-shared-account-footer] .shared-catalogue-footer-button {
+#root .codex-shell [data-shared-account-footer] .shared-catalogue-footer-button {
   --ui-action-radius: var(--shape-compact);
   --ui-icon-radius: var(--shape-compact);
   --ui-control-rest-surface: transparent;
@@ -29,16 +29,16 @@
   box-shadow: none !important;
 }
 
-#root .codex-shell[data-presentation='web'] [data-shared-account-footer] .shared-catalogue-footer-button[aria-pressed='true'] {
+#root .codex-shell [data-shared-account-footer] .shared-catalogue-footer-button[aria-pressed='true'] {
   background: var(--navigation-selected-surface) !important;
   color: var(--system-pink) !important;
 }
 
-#root .codex-shell[data-presentation='web'] [data-footer-control='high-contrast'] [data-interface-icon] path {
+#root .codex-shell [data-footer-control='high-contrast'] [data-interface-icon] path {
   fill: currentColor;
 }
 
-#root .codex-shell[data-presentation='web'] .shared-catalogue-footer-tooltip {
+#root .codex-shell .shared-catalogue-footer-tooltip {
   position: absolute;
   z-index: 60;
   bottom: calc(100% + 6px);
@@ -58,7 +58,7 @@
 }
 
 /* A transparent bridge keeps a hovered label reachable across its small gap. */
-#root .codex-shell[data-presentation='web'] .shared-catalogue-footer-tooltip::after {
+#root .codex-shell .shared-catalogue-footer-tooltip::after {
   content: '';
   position: absolute;
   top: 100%;
@@ -67,29 +67,115 @@
   height: 6px;
 }
 
-#root .codex-shell[data-presentation='web'] [data-footer-control='settings'] .shared-catalogue-footer-tooltip {
+#root .codex-shell [data-footer-control='settings'] .shared-catalogue-footer-tooltip {
   left: 0;
   transform: none;
 }
-#root .codex-shell[data-presentation='web'] [data-footer-control='translucency'] .shared-catalogue-footer-tooltip {
+#root .codex-shell [data-footer-control='translucency'] .shared-catalogue-footer-tooltip {
   right: 0;
   left: auto;
   transform: none;
 }
-#root .codex-shell[data-presentation='web'] .shared-profile-sidebar[data-collapsed='true'] .shared-catalogue-footer-tooltip {
+#root .codex-shell .shared-profile-sidebar[data-collapsed='true'] .shared-catalogue-footer-tooltip {
   top: 50%;
   right: auto;
   bottom: auto;
   left: calc(100% + 8px);
   transform: translateY(-50%);
 }
-#root .codex-shell[data-presentation='web'] .shared-profile-sidebar[data-collapsed='true'] .shared-catalogue-footer-tooltip::after {
+#root .codex-shell .shared-profile-sidebar[data-collapsed='true'] .shared-catalogue-footer-tooltip::after {
   top: 0;
   right: 100%;
   left: auto;
   width: 8px;
   height: 100%;
 }
-#root .codex-shell[data-presentation='web'] .shared-profile-sidebar:has(.shared-catalogue-footer-tooltip:not([hidden])) {
+#root .codex-shell .shared-profile-sidebar:has(.shared-catalogue-footer-tooltip:not([hidden])) {
   z-index: 60;
+}
+
+
+/* The public sidebar keeps the same Portal icon column in every route/state. */
+#root .codex-shell.shared-portalink-shell .shared-profile-sidebar[data-resizable-panel] {
+  padding-top: 0;
+  --sidebar-primary-control: 36px;
+  --cdx-dense-row-min: 36px;
+  --cdx-dense-inline-padding: 8px;
+  --cdx-dense-gap: 10px;
+}
+#root .codex-shell.shared-portalink-shell .shared-profile-sidebar[data-resizable-panel] .public-sidebar-header {
+  padding-inline: 9px;
+  border-bottom: 1px solid var(--hairline);
+}
+#root .codex-shell.shared-portalink-shell .shared-profile-sidebar[data-resizable-panel] .public-sidebar-header-row { gap: 6px; }
+#root .codex-shell.shared-portalink-shell .shared-profile-sidebar[data-resizable-panel] .public-sidebar-profile {
+  flex: 1 1 0%; height: 36px; gap: 20px; padding: 0 !important; border-radius: var(--shape-compact);
+}
+#root .codex-shell.shared-portalink-shell .shared-profile-sidebar[data-resizable-panel] .public-sidebar-profile > :first-child {
+  flex: none; width: 34px; height: 34px;
+}
+#root .codex-shell.shared-portalink-shell .shared-profile-sidebar[data-resizable-panel] .public-sidebar-toggle {
+  width: 36px !important; min-width: 36px !important; max-width: 36px !important;
+  height: 36px !important; min-height: 36px !important; max-height: 36px !important;
+  padding: 0 !important;
+}
+#root .codex-shell.shared-portalink-shell .shared-profile-sidebar[data-resizable-panel][data-collapsed='true'] .public-sidebar-header { padding-inline: 8px; }
+#root .codex-shell.shared-portalink-shell .shared-profile-sidebar[data-resizable-panel][data-collapsed='true'][data-public-project-sidebar] .public-sidebar-header { padding-inline: 9px; }
+#root .codex-shell.shared-portalink-shell .shared-profile-sidebar[data-resizable-panel][data-collapsed='true'] .public-sidebar-header-row { justify-content: center; }
+#root .codex-shell.shared-portalink-shell .shared-profile-sidebar[data-resizable-panel] .public-sidebar-scroll { box-sizing: border-box; padding: 12px 8px !important; }
+#root .codex-shell.shared-portalink-shell .shared-profile-sidebar[data-resizable-panel] .public-sidebar-portals { box-sizing: border-box; width: 100% !important; min-width: 0; margin: 0 !important; padding: 0 !important; gap: 4px; }
+#root .codex-shell.shared-portalink-shell .shared-profile-sidebar[data-resizable-panel] .public-sidebar-portals > li {
+  box-sizing: border-box; flex: none; width: 100% !important; height: 36px !important; min-height: 36px !important; margin: 0 !important; padding: 0;
+}
+#root .codex-shell.shared-portalink-shell .shared-profile-sidebar[data-resizable-panel][data-collapsed] [data-category-row] {
+  box-sizing: border-box; width: 100% !important; min-width: 0 !important; max-width: none !important;
+  height: 36px !important; min-height: 36px !important; max-height: 36px !important; margin: 0 !important; padding-inline: 8px !important;
+  gap: 10px !important; border-radius: var(--shape-compact);
+}
+#root .codex-shell.shared-portalink-shell .shared-profile-sidebar[data-resizable-panel] [data-category-row] [data-icon-tile] {
+  width: 20px !important; min-width: 20px; height: 20px;
+}
+#root .codex-shell.shared-portalink-shell .shared-profile-sidebar[data-resizable-panel] [data-category-row] [data-interface-icon],
+#root .codex-shell.shared-portalink-shell .shared-profile-sidebar[data-resizable-panel] .public-sidebar-toggle [data-interface-icon],
+#root .codex-shell.shared-portalink-shell .shared-profile-sidebar[data-resizable-panel] .public-sidebar-toggle [data-interface-icon] svg,
+#root .codex-shell.shared-portalink-shell .shared-profile-sidebar[data-resizable-panel] .shared-catalogue-footer-button [data-interface-icon] {
+  width: 20px !important; height: 20px !important;
+}
+#root .codex-shell.shared-portalink-shell .shared-profile-sidebar[data-resizable-panel][data-collapsed='true'] [data-category-row] {
+  width: 100% !important; padding-inline: 8px !important; gap: 0 !important;
+}
+#root .codex-shell.shared-portalink-shell .shared-profile-sidebar[data-resizable-panel] .public-sidebar-footer { padding: 8px; }
+#root .codex-shell.shared-portalink-shell .shared-profile-sidebar[data-resizable-panel] [data-shared-footer-controls] { gap: 4px; }
+#root .codex-shell.shared-portalink-shell .shared-profile-sidebar[data-resizable-panel] .shared-catalogue-footer-slot { height: 36px; }
+#root .codex-shell.shared-portalink-shell .shared-profile-sidebar[data-resizable-panel] .shared-catalogue-footer-button {
+  width: 36px; min-width: 36px; max-width: 36px; height: 36px; min-height: 36px;
+}
+#root .codex-shell.shared-portalink-shell .shared-profile-sidebar[data-resizable-panel][data-collapsed='true'] [data-shared-footer-controls] { align-items: center; }
+#root .codex-shell.shared-portalink-shell .shared-profile-sidebar[data-resizable-panel] .shared-catalogue-footer-button [data-interface-icon] svg {
+  width: 20px !important; height: 20px !important;
+}
+
+/* Override the legacy64px project rail/minimum and its padded creator link. */
+#root .codex-shell.shared-portalink-shell .shared-profile-sidebar[data-resizable-panel][data-collapsed='true'] {
+  width: 52px !important; min-width: 52px !important; max-width: 52px !important;
+  flex: 0 0 52px !important;
+}
+#root .codex-shell.shared-portalink-shell .shared-profile-sidebar[data-resizable-panel][data-collapsed='true'] .public-sidebar-profile {
+  width: 34px !important; min-width: 34px !important; max-width: 34px !important;
+  flex: 0 0 34px !important; padding: 0 !important; gap: 0;
+}
+#root .codex-shell.shared-portalink-shell .shared-profile-sidebar[data-resizable-panel][data-public-project-sidebar][data-collapsed='true'] .public-sidebar-header {
+  padding-inline: 9px !important;
+}
+
+/* Portal navigation scrolls and fades without the shell's global thin scrollbar. */
+#root .codex-shell.shared-portalink-shell .shared-profile-sidebar[data-resizable-panel] #shared-profile-portals {
+  scrollbar-width: none !important;
+  scrollbar-gutter: auto !important;
+  -ms-overflow-style: none;
+}
+#root .codex-shell.shared-portalink-shell .shared-profile-sidebar[data-resizable-panel] #shared-profile-portals::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
 }

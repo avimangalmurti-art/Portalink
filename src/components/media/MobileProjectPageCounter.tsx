@@ -12,10 +12,14 @@ export type PagePosition = { scope: string; current: number; total: number; read
 type ReadingMeasurement = { position: PagePosition; parts: ProjectReadingPart[] };
 
 /** Read the pages actually displayed by the current renderer, including lazy PDF pages. */
-export function MobileProjectPageCounter({ surfaceRef, scope, previewSources = [], pdfDocument = null, readingPartPreviews, onPositionChange, showControl = true, readingMode = false, showProgress = readingMode, onSelectPage, density }: {
+export function MobileProjectPageCounter({ surfaceRef, scope, previewSources = [], pdfDocument = null, readingPartPreviews, onPositionChange, showControl = true, readingMode = false, showProgress = readingMode, onSelectPage, density, inHeader = false, closeRequest, densityInPreviews = false }: {
   density?: { value: number; saving: boolean; onPreview?: (value: number) => void; onChange: (value: number) => void; onCommit?: (value: number) => void };
   onPositionChange?: (position: PagePosition | null) => void;
   showControl?: boolean;
+  inHeader?: boolean;
+  /** A different surrounding panel state dismisses previews without moving the reader. */
+  closeRequest?: string;
+  densityInPreviews?: boolean;
   readingMode?: boolean;
   /** Images and documents share scroll-based reading progress. */
   showProgress?: boolean;
@@ -26,7 +30,7 @@ export function MobileProjectPageCounter({ surfaceRef, scope, previewSources = [
   pdfDocument?: PdfDocument | null;
   readingPartPreviews?: ReadingPartPreviews;
 }) {
-  const measurement = useProjectPageMeasurement(surfaceRef, scope);
+  const measurement = useProjectPageMeasurement(surfaceRef, scope, inHeader);
   const position = measurement?.position ?? null;
   const [openScope, setOpenScope] = useState<string | null>(null);
   const open = showControl && openScope === scope && position?.scope === scope;
@@ -52,20 +56,23 @@ export function MobileProjectPageCounter({ surfaceRef, scope, previewSources = [
     };
   }, [open]);
 
+  useEffect(() => { setOpenScope(null); }, [closeRequest]);
+
   useEffect(() => { onPositionChange?.(position); }, [position, onPositionChange]);
   useEffect(() => () => onPositionChange?.(null), [onPositionChange]);
   useMobileScreenActions(showControl && position?.scope === scope ? contextActions('project', { signedIn: true }, { handlers: { pageIndex: () => setOpenScope(scope) } }) : null, 12);
   if (!position || position.scope !== scope) return null;
   const showDensity = Boolean(density && showControl && position.total > 1);
-  return <div ref={navigatorRef} data-mobile-page-navigator="" data-page-density-enabled={showDensity || undefined} data-document-reader-header={readingMode || showProgress || undefined} data-project-reading-control={readingMode || showProgress || undefined}>
-    {showDensity && density && <MobileProjectPageDensityControl key={scope} {...density} />}
+  const densityControl = showDensity && density && <MobileProjectPageDensityControl key={scope} {...density} />;
+  return <div ref={navigatorRef} data-mobile-page-navigator="" data-page-counter-inline={inHeader ? '' : undefined} data-page-density-enabled={showDensity || undefined} data-document-reader-header={readingMode || showProgress || undefined} data-project-reading-control={readingMode || showProgress || undefined}>
+    {!densityInPreviews && densityControl}
     <button hidden={!showControl} ref={triggerRef} type="button" data-mobile-project-page-count="" data-ui-shape="capsule" className="mobile-project-page-counter"
     aria-label={`Page ${position.current} of ${position.total}. ${open ? 'Hide' : 'Show'} page previews`}
     aria-expanded={open} aria-controls={open ? panelId : undefined} onClick={() => setOpenScope(open ? null : scope)}>
     <span>{`${position.current} / ${position.total}`}</span>
     </button>
     {showProgress && <progress aria-label="Reading progress" aria-valuetext={`Page ${position.current} of ${position.total}`} value={position.current} max={position.total} />}
-    {open && <MobilePageThumbnails onSelectPage={onSelectPage} id={panelId} current={position.current} total={position.total} surfaceRef={surfaceRef}
+    {open && <MobilePageThumbnails beforeContent={densityInPreviews ? densityControl : undefined} onSelectPage={onSelectPage} id={panelId} current={position.current} total={position.total} surfaceRef={surfaceRef}
       previewSources={previewSources} pdfDocument={pdfDocument} readingParts={measurement?.parts} readingPartPreviews={readingPartPreviews} />}
   </div>;
 }
@@ -104,11 +111,14 @@ function useProjectPageMeasurement(surfaceRef: React.RefObject<HTMLDivElement>, 
         surface.addEventListener('scroll', onSurfaceScroll, { passive: true, capture: true });
         surface.addEventListener('load', schedule, true);
         mutations?.observe(surface, { childList: true, subtree: true, attributes: true,
-          attributeFilter: ['data-project-page-number', 'data-project-page-total', 'data-project-page-ready', 'data-project-reading-part', 'data-project-reading-count'] });
+          attributeFilter: ['data-project-page-number', 'data-project-page-total', 'data-project-page-ready', 'data-project-reading-part', 'data-project-reading-count',
+            'data-in-app-anchor-attachment', 'data-in-app-anchor-part', 'data-in-app-anchor-page', 'data-in-app-page-grid'] });
         resize?.observe(surface);
       }
       const bounds = surface.getBoundingClientRect();
-      const top = Math.max(0, bounds.top);
+      const inAppHeader = surface.hasAttribute('data-in-app-page-grid')
+        ? surface.closest('[data-project-work-column]')?.querySelector('[data-project-page-bar]') : null;
+      const top = Math.max(0, bounds.top, inAppHeader?.getBoundingClientRect().bottom ?? 0);
       const bottom = Math.min(window.innerHeight, bounds.bottom);
       const left = Math.max(0, bounds.left);
       const right = Math.min(window.innerWidth, bounds.right);
@@ -127,6 +137,7 @@ function useProjectPageMeasurement(surfaceRef: React.RefObject<HTMLDivElement>, 
         }
       }
       let visible: PagePosition | null = null;
+      let anchored: PagePosition | null = null;
       let largestArea = 0;
       // At the end of a vertical document, a short final page can occupy less
       // area than the preceding portrait page. It is still the current page.
@@ -148,6 +159,13 @@ function useProjectPageMeasurement(surfaceRef: React.RefObject<HTMLDivElement>, 
         const rect = page.getBoundingClientRect();
         const area = Math.max(0, Math.min(bottom, rect.bottom) - Math.max(top, rect.top))
           * Math.max(0, Math.min(right, rect.right) - Math.max(left, rect.left));
+        if (area > 0 && surface.hasAttribute('data-in-app-page-grid') && surface.dataset.inAppAnchorPage
+          && page.dataset.projectPageNumber === surface.dataset.inAppAnchorPage
+          && (page.dataset.reachAttachment ?? '') === surface.dataset.inAppAnchorAttachment
+          && (page.closest<HTMLElement>('[data-project-reading-part]')?.dataset.projectReadingPart ?? '') === surface.dataset.inAppAnchorPart) {
+          anchored = { scope, current, total, ready: page.dataset.projectPageReady !== 'false',
+            ...(part && { attachmentId: part.attachmentId, attachmentPage, attachmentTotal }) };
+        }
         // Fractional desktop column widths can differ slightly in the same row.
         const tieTolerance = desktop ? Math.max(0.5, largestArea / 1000) : 0.5;
         // Equivalent coverage follows page order rather than DOM column order.
@@ -158,6 +176,9 @@ function useProjectPageMeasurement(surfaceRef: React.RefObject<HTMLDivElement>, 
             ...(part && { attachmentId: part.attachmentId, attachmentPage, attachmentTotal }) };
         }
       }
+      // A reflow can put the retained page beside an equally visible earlier
+      // page. Keep its identity until the next deliberate reading movement.
+      visible = anchored ?? visible;
       setMeasurement(previous => {
         if (!visible) return null;
         if (!previous) return { position: visible, parts };

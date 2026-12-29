@@ -92,6 +92,11 @@ export function useDocumentReadingScroll(enabled: boolean, host: RefObject<HTMLE
     };
     scheduleRestore();
     const remember = () => {
+      // A page renderer can commit its focused DOM before the parent receives
+      // the focus-mode callback. The smaller scroll extent must not replace
+      // the overview's saved position during that handoff.
+      if (host.current?.hasAttribute('data-in-app-page-grid')
+        && host.current.querySelector('[data-focused-page-scroll], [data-mobile-focused-view]')) return;
       if (restored && !host.current?.closest('.screen-exit') && !host.current?.closest('[data-mobile-project-view]')?.querySelector('[data-mobile-focused-view]')) {
         updateViewerMemory(memoryKey, { scrollTop: scrollTop() });
       }

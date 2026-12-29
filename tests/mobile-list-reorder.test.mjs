@@ -442,3 +442,27 @@ test('visible move actions respect the same group boundaries and disabled state 
   assert.deepEqual(h.moves, [[0, 1]]);
   h.props.disabled=true;firstRow(h.render());assert.equal(actions.moveDown,undefined);
 });
+
+
+test('WEB project rows share bounded Move actions with Alt-arrow keyboard reordering and busy guards', () => {
+  const h = projectHarness(); h.setPresentation('web');
+  const rows = () => all(h.render()).filter(node => node.props.project && 'isDraggable' in node.props);
+  const rowFor = id => rows().find(node => node.props.project.id === id);
+  const first = rowFor('a'); assert.equal(first.props.reorderActions.moveUp, undefined);
+  const target = all(h.renderRow(first)).find(node => node.type === 'button' && node.props.title === 'a');
+  assert.match(target.props['aria-keyshortcuts'], /Alt\+ArrowDown/);
+  const event = { key: 'ArrowDown', altKey: true, preventDefault() { this.prevented = true; }, stopPropagation() { this.stopped = true; } };
+  target.props.onKeyDown(event); assert.equal(event.prevented, true); assert.equal(event.stopped, true);
+  assert.deepEqual(h.saves.at(-1), ['b', 'a', 'p1', 'p2', 'h1', 'h2']);
+  rowFor('p2').props.reorderActions.moveUp(); assert.deepEqual(h.saves.at(-1), ['a', 'b', 'p2', 'p1', 'h1', 'h2']);
+  rowFor('h1').props.reorderActions.moveDown(); assert.deepEqual(h.saves.at(-1), ['a', 'b', 'p1', 'p2', 'h2', 'h1']);
+  assert.deepEqual(h.props.pinnedIds, ['p1', 'p2']); assert.deepEqual(h.props.hiddenIds, ['h1', 'h2']);
+  for (const busy of ['arrangementWriteDisabled', 'mobileReorderDisabled', 'isSavingArrangement']) {
+    h.props[busy] = true; assert.equal(rowFor('a').props.reorderActions, undefined); h.props[busy] = false;
+  }
+  Object.assign(h.props, { projects: [{ id: 'a', title: 'a', categoryId: 'portal' }, { id: 'featured', title: 'featured', categoryId: 'other' }, { id: 'b', title: 'b', categoryId: 'portal' }], primaryPortalId: 'portal', pinnedIds: [], hiddenIds: [] });
+  assert.equal(rowFor('a').props.reorderActions.moveDown, undefined, 'Unwritable featured slots remain barriers');
+  h.props.supportsFeaturedOrder = true; rowFor('a').props.reorderActions.moveDown();
+  assert.deepEqual(h.saves.at(-1), ['featured', 'a', 'b']);
+  h.props.isOwner = false; assert.equal(rows().length, 0, 'Visitor links never receive reorder handlers');
+});

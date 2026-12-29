@@ -1,3 +1,10 @@
+/* Viewer editing covers its details popup without unmounting its saved place. */
+.project-form-overlay[data-project-viewer-layer],
+.mobile-project-editor-screen[data-mobile-upload-surface][data-project-viewer-layer] { z-index: 120 !important; }
+.mobile-upload-surface-backdrop[data-project-viewer-layer] { z-index: 119 !important; }
+.image-reposition-overlay[data-project-viewer-layer] { z-index: 130 !important; }
+.mobile-upload-surface-backdrop[data-project-viewer-cover-layer] { z-index: 129 !important; }
+
 /* The preview takes the space left by readable, vertically stacked controls. */
 .project-form-overlay,
 .image-reposition-overlay {

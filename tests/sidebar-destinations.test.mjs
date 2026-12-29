@@ -84,8 +84,8 @@ function persistedPreference(storage) {
 
 // Execute the actual Sidebar, its local tile components, and the actual MOBILE
 // dock. State and unrelated UI boundaries cannot reach accounts or a backend.
-function harness({ collapsed = false, authenticated = true, presentation = 'web', theme = 'light', pathname = '/p/owner', stateful = false } = {}) {
-  const calls = [], dockCalls = [];
+function harness({ collapsed = false, authenticated = true, presentation = 'web', theme = 'light', pathname = '/p/owner', stateful = false, auth: authOverrides = {} } = {}) {
+  const calls = [], dockCalls = [], modalCalls = [];
   const state = []; let stateCursor = 0;
   const react = { ...React, useEffect() {}, useMemo: factory => factory(), useCallback: callback => callback,
     useRef: initial => ({ current: initial }),
@@ -106,6 +106,7 @@ function harness({ collapsed = false, authenticated = true, presentation = 'web'
     './MobileContextActions': { useMobileActions: () => null },
   });
   const { Sidebar } = sourceModule('src/components/Sidebar.tsx', {
+    '../contexts/AuthContext': { useAuth: () => ({ phase: 'authenticated', isInitializing: false, isAuthenticated: authenticated, viewerProfileId: authenticated ? 'owner' : null, ...authOverrides }) },
     react, 'react-router-dom': router, 'lucide-react': icons,
     '../features/profile/portalHierarchy': sourceModule('src/features/profile/portalHierarchy.ts'),
     'framer-motion': { Reorder: { Group: 'reorder-group', Item: 'reorder-item' }, useDragControls: () => ({ start() {} }), useReducedMotion: () => true },
@@ -113,6 +114,7 @@ function harness({ collapsed = false, authenticated = true, presentation = 'web'
     '../presentation/mobile/MobileNavigation': { MobileNavigation },
     '../presentation/usePresentation': { usePresentation: () => presentation },
     '../hooks/useCompactNavigation': { useCompactNavigation: (value, change) => ({ collapsed: value, toggle: () => change(!value), closeCompact() {} }) },
+    '../hooks/useModalFocus': { useModalFocus: (open, ref, close, preventScroll) => modalCalls.push({ open, ref, close, preventScroll }) },
     '../app/routes': routes,
     './profile/categoryIcons': { getCategoryIcon: () => 'category-icon' },
     './profile/PreviewCreatorName': { CatalogueRowName: 'catalogue-row-name' },
@@ -123,6 +125,7 @@ function harness({ collapsed = false, authenticated = true, presentation = 'web'
     './ui/InterfaceIcon': ui,
     './ui/ResizablePanelHandle': { ResizablePanelHandle: 'resize-handle', useResizablePanelWidth: () => ({ width: 330, updateWidth() {}, commitWidth() {}, resetWidth() {} }) },
     '../utils/panelLayoutDefaults': { panelLayoutDefaults: { navigation: 330 } },
+    './sidebar-layout.css': {},
   });
   const props = {
     isHomeActive: false, isSearchActive: false, isPortalinkActive: false, isMessagesActive: false,
@@ -138,7 +141,7 @@ function harness({ collapsed = false, authenticated = true, presentation = 'web'
     onMessagesOpen: (...args) => calls.push(['messages', ...args]), theme, onThemeChange: value => calls.push(['theme', value]),
     viewedProfile: null, activeCategoryId: null, onCategorySelect() {}, isOwnerMode: false,
   };
-  return { calls, dockCalls, render: overrides => { stateCursor = 0; return Sidebar({ ...props, ...overrides }); } };
+  return { calls, dockCalls, modalCalls, render: overrides => { stateCursor = 0; return Sidebar({ ...props, ...overrides }); } };
 }
 
 function nodes(tree) {
@@ -248,22 +251,21 @@ const globalPages = [
   ['Location', 'portalink', { isPortalinkActive: true }], ['Portals workspace', 'portals', {}],
 ];
 
-test('WEB project header links the viewed creator identity and keeps the same footer and tool destinations', () => {
+test('WEB project sidebar links its portals heading to the viewed creator and retains every destination', () => {
   for (const creatorId of ['owner', 'other']) for (const theme of ['light', 'dark']) {
     const h = harness({ theme }), creator = { ...profile(creatorId), avatar: '/fictional-avatar.png' };
-    const context = { viewedProfile: creator, activeCategoryId: 'portal-a' };
+    const context = { viewedProfile: creator, activeCategoryId: 'portal-a', isOwnerMode: creatorId === 'owner' };
     const original = h.render(context), tree = h.render({ ...context, projectViewer: true });
     const header = nodes(tree).find(node => node.props['data-project-viewer-sidebar-header'] !== undefined);
     const identity = controls(header).filter(node => node.props['data-project-viewer-profile'] !== undefined);
-    assert.equal(identity.length, 1, 'Avatar and name are a single native profile link');
+    assert.equal(identity.length, 1, 'The portals heading is a single native profile link');
     assert.equal(identity[0].type, 'a'); assert.equal(identity[0].props.href, `/p/${creatorId}`);
     assert.equal(identity[0].props.onClick, undefined, 'Modified-click profile navigation remains native');
-    assert.equal(label(identity[0]), `Open ${creator.name}'s profile`);
-    const avatar = nodes(identity[0]).find(node => node.type === 'creator-avatar');
-    assert.equal(avatar.props.name, creator.name); assert.equal(avatar.props.avatar, creator.avatar);
-    assert.ok(nodes(identity[0]).some(node => node.props.children === creator.name));
-    const toggle = named(header, 'Collapse sidebar');
-    assert.equal(toggle.props.title, 'Collapse sidebar'); assert.equal(toggle.props['aria-expanded'], true);
+    assert.equal(label(identity[0]), creatorId === 'owner' ? 'View my profile' : `View ${creator.name}'s profile`);
+    assert.equal(identity[0].props.children, creatorId === 'owner' ? 'My Portals' : `${creator.name}'s Portals`);
+    assert.equal(nodes(header).some(node => node.type === 'creator-avatar'), false);
+    assert.equal(nodes(tree).some(node => node.props['data-sidebar-toggle'] !== undefined), false,
+      'Only the reading header owns the project-viewer toggle');
     assert.equal(nodes(tree).find(node => node.type === 'aside').props['data-project-viewer-sidebar'], '');
     for (const name of ['Explore', 'Work', 'Connect', 'Preferences']) {
       const describe = groupTree => controls(groupTree).map(node => [node.type, label(node), node.props.href, node.props.className, node.props['aria-current']]);
@@ -276,24 +278,38 @@ test('WEB project header links the viewed creator identity and keeps the same fo
   }
 });
 
-test('WEB project sidebar closes to a64px identity rail with its expand action below the avatar', () => {
+test('closed WEB project sidebar retains only the52px destination rail without identity or expand rows', () => {
   const h = harness(), context = { projectViewer: true, viewedProfile: profile('other'), activeCategoryId: 'portal-a' };
-  named(h.render(context), 'Collapse sidebar').props.onClick();
-  let tree = h.render(context);
+  const open = h.render(context), tree = h.render({ ...context, isCollapsed: true });
   const aside = nodes(tree).find(node => node.type === 'aside');
-  assert.match(aside.props.className, /w-\[64px\]/); assert.equal(aside.props['data-collapsed'], 'true');
-  const header = nodes(tree).find(node => node.props['data-project-viewer-sidebar-header'] !== undefined);
-  assert.equal(controls(header).length, 1); assert.equal(controls(header)[0].props.href, '/p/other');
-  assert.ok(nodes(header).some(node => node.type === 'creator-avatar'));
-  assert.equal(nodes(header).some(node => node.props.children === 'Other creator'), false, 'Only the avatar remains visible in the header');
-  const expandRow = nodes(tree).find(node => node.props['data-project-viewer-sidebar-expand'] !== undefined);
-  const expand = named(expandRow, 'Expand sidebar');
-  assert.equal(expand.props.title, 'Expand sidebar'); assert.equal(expand.props['aria-expanded'], false);
-  assert.equal(nodes(tree).filter(node => node.props['data-sidebar-toggle'] !== undefined).length, 1);
-  expand.props.onClick(); tree = h.render(context);
+  assert.equal(aside.props.style.width, '52px'); assert.equal(aside.props['data-collapsed'], 'true');
+  assert.equal(nodes(tree).find(node => node.props['data-project-viewer-sidebar-header'] !== undefined), undefined);
+  assert.equal(nodes(tree).some(node => node.props['data-desktop-portals-pane'] !== undefined || node.type === 'creator-avatar'), false);
   assert.equal(nodes(tree).find(node => node.props['data-project-viewer-sidebar-expand'] !== undefined), undefined);
-  assert.ok(named(tree, 'Collapse sidebar'));
-  assert.deepEqual(h.calls, [['collapsed', true], ['collapsed', false]]);
+  assert.equal(nodes(tree).some(node => node.props['data-sidebar-toggle'] !== undefined), false);
+  assert.deepEqual(controls(main(tree)).map(label), controls(main(open)).map(label));
+  assert.deepEqual(h.calls, [], 'Rendering a closed panel never writes the saved choice');
+});
+
+test('narrow WEB sidebar overlays the pages and dismisses through backdrop, Escape or portal selection', () => {
+  const h = harness(), dismissals = [], selected = [];
+  const context = { projectViewer: true, viewedProfile: profile('other'), activeCategoryId: 'portal-a',
+    viewerOverlay: true, viewerPanelOpen: true, onViewerPanelDismiss: () => dismissals.push('dismiss'),
+    onCategorySelect: id => selected.push(id) };
+  const tree = h.render(context), pane = nodes(tree).find(node => node.props['data-desktop-portals-pane'] !== undefined);
+  assert.equal(nodes(tree).find(node => node.type === 'aside').props.style.width, '52px');
+  assert.equal(pane.props.role, 'dialog'); assert.equal(pane.props['aria-modal'], true);
+  assert.equal(h.modalCalls.at(-1).open, true); assert.equal(h.modalCalls.at(-1).preventScroll, true);
+  controls(tree).find(node => node.props.className === 'desktop-portals-backdrop').props.onClick();
+  h.modalCalls.at(-1).close();
+  nodes(pane).find(node => node.props['data-category-row'] !== undefined).props.onClick();
+  assert.deepEqual(dismissals, ['dismiss', 'dismiss', 'dismiss']);
+  assert.deepEqual(selected, ['portal-a']);
+  assert.equal(named(main(tree), 'Open your profile').props.href, '/p/owner');
+  const closed = h.render({ ...context, viewerPanelOpen: false });
+  assert.equal(nodes(closed).some(node => node.props['data-desktop-portals-pane'] !== undefined), false);
+  assert.equal(h.modalCalls.at(-1).open, false);
+  assert.deepEqual(h.calls, [], 'Transient overlays never change the saved wide-screen preference');
 });
 
 test('project header opt-in preserves non-viewer WEB geometry and the MOBILE dock', () => {
@@ -301,7 +317,7 @@ test('project header opt-in preserves non-viewer WEB geometry and the MOBILE doc
     const nonViewer = harness({ collapsed }).render({ viewedProfile: profile('other') });
     const aside = nodes(nonViewer).find(node => node.type === 'aside');
     assert.equal(aside.props['data-project-viewer-sidebar'], undefined);
-    if (collapsed) assert.match(aside.props.className, /w-\[48px\].*sm:w-\[52px\]/);
+    assert.equal(aside.props.style.width, collapsed ? '52px' : '330px');
     const mobile = harness({ presentation: 'mobile', collapsed });
     const before = mobile.render({ viewedProfile: profile('other') });
     const after = mobile.render({ projectViewer: true, viewedProfile: profile('other') });
@@ -312,16 +328,16 @@ test('project header opt-in preserves non-viewer WEB geometry and the MOBILE doc
   }
 });
 
-test('non-viewer WEB headers name the current portals once while project viewers keep their identity header and lower section', () => {
+test('WEB sidebar renders one linked portals heading and preserves Add portal in either header mode', () => {
   for (const [creator, owner, heading] of [
     [profile('owner'), true, 'My Portals'], [profile('other'), false, "Other creator's Portals"],
     [{ ...profile('other'), name: 'James' }, false, "James' Portals"],
   ]) {
     const h = harness(), context = { viewedProfile: creator, isOwnerMode: owner };
     const tree = h.render(context), header = nodes(tree).find(node => node.props.className?.split(' ').includes('global-control-header'));
-    const headings = nodes(tree).filter(node => node.type === 'h2');
+    const headings = nodes(tree).filter(node => node.props.className?.split(' ').includes('desktop-portals-heading'));
     assert.equal(headings.length, 1); assert.equal(headings[0].props.children, heading);
-    assert.deepEqual(nodes(header).filter(node => node.type === 'h2').map(node => node.props.children), [heading], 'The context heading lives in the fixed header');
+    assert.equal(controls(header).find(node => node.props.className?.split(' ').includes('desktop-portals-heading')).props.href, `/p/${creator.id}`);
     assert.equal(nodes(tree).some(node => node.props.children === 'Portalink Networks'), false);
     assert.equal(Boolean(named(header, 'Add portal')), owner);
     assert.equal(controls(tree).filter(node => label(node) === 'Add portal').length, owner ? 1 : 0);
@@ -329,8 +345,8 @@ test('non-viewer WEB headers name the current portals once while project viewers
     const viewerHeader = nodes(viewer).find(node => node.props['data-project-viewer-sidebar-header'] !== undefined);
     assert.equal(nodes(viewerHeader).some(node => node.type === 'h2'), false);
     assert.equal(controls(viewerHeader).find(node => node.props['data-project-viewer-profile'] !== undefined).props.href, `/p/${creator.id}`);
-    assert.deepEqual(nodes(viewer).filter(node => node.type === 'h2').map(node => node.props.children), [heading]);
-    assert.equal(named(viewerHeader, 'Add portal'), undefined);
+    assert.deepEqual(nodes(viewer).filter(node => node.props.className?.split(' ').includes('desktop-portals-heading')).map(node => node.props.children), [heading]);
+    assert.equal(Boolean(named(viewerHeader, 'Add portal')), owner);
     assert.equal(controls(viewer).filter(node => label(node) === 'Add portal').length, owner ? 1 : 0);
   }
 });
@@ -353,14 +369,13 @@ test('all WEB global pages hide cached profile portals, structural controls and 
     const creator = profile(creatorId), context = { hasProfileContext: false, viewedProfile: creator, isOwnerMode: creatorId === 'owner', ...flags };
     let tree = h.render(context);
     const aside = nodes(tree).find(node => node.type === 'aside');
-    assert.match(aside.props.className, /w-\[48px\]/, page);
-    assert.equal(aside.props.style, undefined);
+    assert.equal(aside.props.style.width, '52px', page);
     assert.equal(main(tree).props['data-global-navigation'], '');
     assert.equal(main(tree).props['data-explore-navigation'], undefined);
     assert.equal(nodes(tree).some(node => node.props.className?.split(' ').includes('global-control-header')), false);
     assert.equal(nodes(tree).some(node => node.props['aria-label'] === 'Navigation and work' || node.type === 'resize-handle'), false);
     assert.equal(nodes(tree).some(node => node.props['aria-label'] === `${creator.name} profile navigation`), false);
-    assert.equal(named(tree, 'Expand sidebar'), undefined); assert.equal(named(tree, 'Collapse sidebar'), undefined);
+    assert.equal(named(tree, 'Show sidebar'), undefined); assert.equal(named(tree, 'Hide sidebar'), undefined);
     assert.equal(named(tree, 'Add portal'), undefined);
     if (page === 'Explore') assert.equal(named(tree, 'Open Home').props['aria-current'], 'page');
     assert.equal(named(tree, 'Open your profile').props.href, '/p/owner');
@@ -370,7 +385,7 @@ test('all WEB global pages hide cached profile portals, structural controls and 
     named(tree, 'Upload project').props.onClick(); assert.deepEqual(h.calls, ['upload']);
     tree = h.render({ ...context, liveShow: 'Fictional live session' });
     assert.ok(named(tree, 'Leave live session: Fictional live session'));
-    assert.equal(named(tree, 'Expand sidebar'), undefined);
+    assert.equal(named(tree, 'Show sidebar'), undefined);
   }
 });
 
@@ -380,13 +395,13 @@ test('WEB profile, portal, project, people and collaboration contexts retain the
     const tree = h.render({ hasProfileContext: true, viewedProfile: creator, isOwnerMode: creatorId === 'owner',
       isProfileActive: creatorId === 'owner' && kind === 'profile', activeCategoryId: ['category', 'project'].includes(kind) ? 'portal-a' : null });
     assert.equal(main(tree).props['data-global-navigation'], undefined);
-    assert.equal(Boolean(named(tree, 'Expand sidebar')), collapsed);
-    assert.equal(Boolean(named(tree, 'Collapse sidebar')), !collapsed);
+    assert.equal(Boolean(named(tree, 'Show sidebar')), collapsed);
+    assert.equal(Boolean(named(tree, 'Hide sidebar')), !collapsed);
     assert.equal(nodes(tree).some(node => node.props['aria-label'] === 'Navigation and work'), !collapsed);
     assert.equal(nodes(tree).some(node => node.props['aria-label'] === `${creator.name} profile navigation`), !collapsed);
     assert.equal(nodes(tree).some(node => node.type === 'resize-handle'), !collapsed);
     assert.equal(Boolean(named(tree, 'Add portal')), !collapsed && creatorId === 'owner');
-    assert.equal(nodes(tree).find(node => node.type === 'aside').props.style?.width, collapsed ? undefined : '330px');
+    assert.equal(nodes(tree).find(node => node.type === 'aside').props.style?.width, collapsed ? '52px' : '330px');
     assert.equal(controls(tree).filter(node => label(node) === 'Upload project').length, 1);
     assert.deepEqual(h.calls, [], `${kind} restores the saved preference without a route-driven write`);
   }
@@ -425,14 +440,14 @@ test('signed-out WEB keeps unavailable slots in their categories without exposin
 });
 
 test('the WEB swap preserves collapse and existing Home, world, search, messages and profile behavior', () => {
-  const h = harness(), props = { profileHref: undefined };
+  const h = harness(), props = { profileHref: undefined, viewedProfile: profile('owner') };
   let tree = h.render(props);
-  named(tree, 'Collapse sidebar').props.onClick(); tree = h.render(props);
+  named(tree, 'Hide sidebar').props.onClick(); tree = h.render(props);
   assert.ok(main(tree));
-  assert.equal(named(main(tree), 'Expand sidebar'), undefined, 'The structural toggle stays outside the destination rail');
-  named(tree, 'Expand sidebar').props.onClick(); tree = h.render(props);
+  assert.equal(named(main(tree), 'Show sidebar'), undefined, 'The structural toggle stays outside the destination rail');
+  named(tree, 'Show sidebar').props.onClick(); tree = h.render(props);
   assert.ok(main(tree));
-  assert.equal(named(main(tree), 'Collapse sidebar'), undefined);
+  assert.equal(named(main(tree), 'Hide sidebar'), undefined);
   for (const target of ['Open Home', 'Open Globe search', 'Search accounts', 'Open messages', 'Open your profile']) named(tree, target).props.onClick();
   assert.deepEqual(h.calls, [['collapsed', true], ['collapsed', false], ['navigate', 'Today'], 'world', 'search', ['messages'], 'profile']);
 });
@@ -542,8 +557,8 @@ test('actual saved sidebar choice survives profile to Messages to Studio and bac
         onCollapsedChange: value => { changes.push(value); choice.change(value); } });
     };
     const assertPanel = (tree, collapsed) => {
-      assert.equal(Boolean(named(tree, 'Expand sidebar')), collapsed);
-      assert.equal(Boolean(named(tree, 'Collapse sidebar')), !collapsed);
+      assert.equal(Boolean(named(tree, 'Show sidebar')), collapsed);
+      assert.equal(Boolean(named(tree, 'Hide sidebar')), !collapsed);
       assert.equal(nodes(tree).some(node => node.props['aria-label'] === `${creator.name} profile navigation`), !collapsed);
     };
     assertPanel(render('profile'), initiallyCollapsed);
@@ -551,12 +566,12 @@ test('actual saved sidebar choice survives profile to Messages to Studio and bac
     for (const kind of ['messages', 'studio']) {
       const tree = render(kind);
       assert.equal(main(tree).props['data-global-navigation'], '');
-      assert.equal(named(tree, 'Expand sidebar'), undefined); assert.equal(named(tree, 'Collapse sidebar'), undefined);
+      assert.equal(named(tree, 'Show sidebar'), undefined); assert.equal(named(tree, 'Hide sidebar'), undefined);
     }
     let tree = render('profile');
     assertPanel(tree, initiallyCollapsed);
     assert.deepEqual(changes, []); assert.equal(preference.writes.length, 1);
-    named(tree, initiallyCollapsed ? 'Expand sidebar' : 'Collapse sidebar').props.onClick();
+    named(tree, initiallyCollapsed ? 'Show sidebar' : 'Hide sidebar').props.onClick();
     tree = render('profile'); assertPanel(tree, !initiallyCollapsed);
     assert.deepEqual(changes, [!initiallyCollapsed]);
     assert.equal(storage.get(SIDEBAR_PREFERENCE_KEY), String(!initiallyCollapsed));
@@ -568,4 +583,23 @@ test('actual saved sidebar choice survives profile to Messages to Studio and bac
     assert.equal(preference.writes.length, 1, 'Reload reads the last deliberate choice before its first panel render');
     assert.deepEqual(changes, [!initiallyCollapsed]);
   }
+});
+
+
+test('Sidebar owner actions wait for the confirmed matching account while keeping My Portals identity', () => {
+  for (const state of [
+    { phase: 'initializing', isInitializing: true },
+    { phase: 'signing-out' },
+    { isAuthenticated: false },
+    { viewerProfileId: null },
+    { viewerProfileId: 'another-owner' },
+  ]) {
+    const h = harness({ auth: state }), tree = h.render({ viewedProfile: profile('owner'), isOwnerMode: true, projectViewer: true });
+    assert.equal(named(tree, 'Add portal'), undefined);
+    assert.equal(nodes(tree).some(node => node.type === 'reorder-group'), false);
+    const heading = nodes(tree).find(node => node.props.className?.split(' ').includes('desktop-portals-heading'));
+    assert.equal(heading.props.children, 'My Portals');
+  }
+  const ready = harness().render({ viewedProfile: profile('owner'), isOwnerMode: true });
+  assert.ok(named(ready, 'Add portal')); assert.ok(nodes(ready).some(node => node.type === 'reorder-group'));
 });

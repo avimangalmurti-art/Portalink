@@ -2,9 +2,10 @@ import { useLayoutEffect, useRef, type CSSProperties, type PointerEvent } from '
 import { usePresentation } from '../../presentation/usePresentation';
 
 /** Fitted MOBILE pages swipe sideways to turn and down to exit; zoomed pages pan. */
-export function useFocusedPageSwipe({ active, zoom, onMove, onExit, readingMode = false }: {
+export function useFocusedPageSwipe({ active, zoom, onMove, onExit, readingMode = false, openedPage = false }: {
   active: boolean;
   readingMode?: boolean;
+  openedPage?: boolean;
   zoom: number;
   onMove: (direction: -1 | 1) => void;
   onExit: () => void;
@@ -39,7 +40,8 @@ export function useFocusedPageSwipe({ active, zoom, onMove, onExit, readingMode 
     if (isMobile) {
       const target = event.target;
       if (multitouchRef.current || !event.isPrimary || !(target instanceof Element) ||
-        target.closest('button, a, input, textarea, select, [contenteditable="true"], [data-media-interaction], [role="dialog"], [role="menu"]')) return;
+        target.closest('button, a, input, textarea, select, [contenteditable="true"], [data-media-interaction], [role="menu"]')
+        || !openedPage && target.closest('[role="dialog"]')) return;
       const bounds = event.currentTarget.getBoundingClientRect();
       // Leave the phone's edge navigation gesture available.
       if (event.clientX - bounds.left < 20 || bounds.right - event.clientX < 20) return;

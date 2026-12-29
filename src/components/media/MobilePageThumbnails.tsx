@@ -60,23 +60,29 @@ export function PageThumbnail({ number, documentPage = number, source, pdfDocume
   </span>;
 }
 
-export function MobilePageThumbnails({ id, current, total, surfaceRef, previewSources, pdfDocument, readingParts, readingPartPreviews, onSelectPage }: {
+export function MobilePageThumbnails({ id, current, total, surfaceRef, previewSources, pdfDocument, readingParts, readingPartPreviews, onSelectPage, beforeContent }: {
   onSelectPage?: (page: number) => void;
   id: string; current: number; total: number; surfaceRef: React.RefObject<HTMLDivElement>;
   previewSources: readonly (string | null | undefined)[]; pdfDocument: PdfDocument | null;
   readingParts?: readonly ProjectReadingPart[];
   readingPartPreviews?: ReadingPartPreviews;
+  beforeContent?: React.ReactNode;
 }) {
   const listRef = useRef<HTMLElement>(null);
+  const initialLeadingContent = useRef(Boolean(beforeContent));
   // Start at the current page, but don't fight the user's scrolling afterward.
   useLayoutEffect(() => {
     const list = listRef.current;
     const selected = list?.querySelector<HTMLButtonElement>('[aria-current="page"]');
     if (!list || !selected) return;
-    list.scrollTop += selected.getBoundingClientRect().top - list.getBoundingClientRect().top - 12;
+    const leading = initialLeadingContent.current ? list.firstElementChild : null;
+    const reserved = leading && leading !== selected ? leading.getBoundingClientRect().height : 0;
+    const target = list.scrollTop + selected.getBoundingClientRect().top - list.getBoundingClientRect().top - reserved - 12;
+    list.scrollTop = initialLeadingContent.current ? Math.max(0, target) : target;
     selected.focus({ preventScroll: true });
   }, []);
   return <nav id={id} ref={listRef} data-mobile-page-thumbnails="" data-ui-shape="popup" className="mobile-page-thumbnails" aria-label="Project pages">
+    {beforeContent}
     {Array.from({ length: total }, (_, index) => {
       const number = index + 1;
       const part = readingParts?.find(({ firstPage, count }) => number >= firstPage && number < firstPage + count);

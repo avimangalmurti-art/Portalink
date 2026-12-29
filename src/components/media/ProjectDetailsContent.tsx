@@ -8,18 +8,21 @@ import type { ProjectCommentsLifecycle } from '../../features/comments/useProjec
 import type { ProjectCredit } from '../../types/domain';
 import { ProjectDetailsComposer, ProjectDetailsThread } from '../comments/ProjectDetailsComments';
 import { FormattedText } from '../text/FormattedText';
+import { ProjectAboutContent } from './ProjectAboutContent';
 import { projectDetailsMetadata, scrollProjectDetailsTo } from './projectDetailsLayout';
 import './project-details-content.css';
 
 export function ProjectDetailsContent({ id, projectId, projectTitle, projectSummary, pageCount, publishedAt,
-  contentTypefaceStack, credits = [], comments, engagement, showComments, beforeContent }: {
+  contentTypefaceStack, credits = [], comments, engagement, showComments, beforeContent, publicAbout = false, shareFeedback }: {
   id: string; projectId: string; projectTitle: string; projectSummary: string; pageCount: number | null;
   publishedAt?: string; contentTypefaceStack?: string; credits?: ProjectCredit[];
   comments: ProjectCommentsLifecycle; engagement?: ProjectEngagementLifecycle; showComments: boolean;
   beforeContent?: React.ReactNode;
+  publicAbout?: boolean;
+  shareFeedback?: React.ReactNode;
 }) {
   const auth = useAuth();
-  const viewer = useProfileQuery(showComments && auth.isAuthenticated ? auth.viewerProfileId : null, 'overview').profile;
+  const viewer = useProfileQuery(!publicAbout && showComments && auth.isAuthenticated ? auth.viewerProfileId : null, 'overview').profile;
   const titleId = useId();
   const scrollRef = useRef<HTMLDivElement>(null);
   const commentsRef = useRef<HTMLDivElement>(null);
@@ -34,21 +37,28 @@ export function ProjectDetailsContent({ id, projectId, projectTitle, projectSumm
 
   useLayoutEffect(() => {
     const container = scrollRef.current;
-    if (!container || comments.phase !== 'ready' || !posted || posted.projectId !== projectId
+    if (publicAbout || !container || comments.phase !== 'ready' || !posted || posted.projectId !== projectId
       || scrolledPost.current === posted.sequence) return;
     const target = Array.from(container.querySelectorAll<HTMLElement>('[data-comment-id]'))
       .find(row => row.dataset.commentId === posted.commentId);
     if (!target) return;
     scrollProjectDetailsTo(container, target);
     scrolledPost.current = posted.sequence;
-  }, [comments.phase, comments.threads, posted, projectId]);
+  }, [comments.phase, comments.threads, posted, projectId, publicAbout]);
 
-  return <div id={id} data-project-details-content="" className="project-details-content">
-    {showComments && <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+  return <div id={id} data-project-details-content="" data-public-project-about={publicAbout ? '' : undefined} className="project-details-content">
+    {!publicAbout && showComments && <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
       {posted?.projectId === projectId && <span key={posted.sequence}>Comment posted.</span>}
     </p>}
     <div ref={scrollRef} data-project-details-scroll="" className="project-details-scroll overflow-y-auto" tabIndex={0}
-      aria-label={showComments ? 'Project information and comments' : 'Project information'}>
+      aria-label={!publicAbout && showComments ? 'Project information and comments' : 'Project information'}>
+      {publicAbout ? <>
+        {shareFeedback}
+        <section id="shared-project-detail-panel" className="project-details-info" aria-label="Project information">
+          <ProjectAboutContent pageCount={pageCount} publishedAt={publishedAt} projectSummary={projectSummary}
+            contentTypefaceStack={contentTypefaceStack} />
+        </section>
+      </> : <>
       {beforeContent}
       <section id="shared-project-detail-panel" className="project-details-info" aria-labelledby={titleId}>
         <h3 id={titleId} data-font-preview="" className="project-details-title" style={{ fontFamily: contentTypefaceStack }}>{projectTitle}</h3>
@@ -75,8 +85,9 @@ export function ProjectDetailsContent({ id, projectId, projectTitle, projectSumm
       {showComments && <div ref={commentsRef} id={`${id}-comments`} tabIndex={-1} className="project-details-thread-target">
         <ProjectDetailsThread comments={comments} projectTitle={projectTitle} />
       </div>}
+      </>}
     </div>
-    {showComments && <ProjectDetailsComposer comments={comments} projectTitle={projectTitle}
+    {!publicAbout && showComments && <ProjectDetailsComposer comments={comments} projectTitle={projectTitle}
       viewer={{ name: viewer?.name ?? auth.user?.displayName ?? 'You', avatar: viewer?.avatar ?? undefined }}
       onSignIn={() => auth.requestAuthenticatedDestination(interactionIntent('comment on this project'))} />}
   </div>;

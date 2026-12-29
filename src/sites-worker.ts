@@ -149,10 +149,9 @@ type ReadableProject = { id: string; category: { id: string }; attachments: Read
  * touching activity. One bounded query covers the whole batch, with no access
  * cache that could survive a revoked follow or a privacy change.
  */
-async function requireReadableTargets(request: Request, targets: Target[], user: AuthenticatedUser | null, includeActionProject = false): Promise<ReadableProject[]> {
+async function requireReadableProjects(request: Request, ids: string[], user: AuthenticatedUser | null, includeActionProject = false): Promise<ReadableProject[]> {
   const unavailable = () => json({ error: 'Page access could not be verified. Please try again.' }, 503)
   if (!SUPABASE_URL || !SUPABASE_KEY) throw unavailable()
-  const ids = [...new Set(targets.map(target => target.projectId))]
   const quote = (value: string) => `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
   const endpoint = new URL(`${SUPABASE_URL}/rest/v1/projects`)
   endpoint.search = new URLSearchParams({
@@ -195,11 +194,16 @@ async function requireReadableTargets(request: Request, targets: Target[], user:
     // Never fall back to D1 or expose upstream error bodies/URLs on failure.
     throw unavailable()
   }
+  return projects
+}
+
+async function requireReadableTargets(request: Request, targets: Target[], user: AuthenticatedUser | null, includeActionProject = false, historicalImageComment = false): Promise<ReadableProject[]> {
+  const projects = await requireReadableProjects(request, [...new Set(targets.map(target => target.projectId))], user, includeActionProject)
   for (const target of targets) {
     const project = projects.find(item => item.id === target.projectId)
     const attachment = project?.attachments.find(item => item.id === target.attachmentId)
     const isImagePage = attachment?.kind === 'image'
-      && project?.attachments.filter(item => item.kind === 'image').findIndex(item => item.id === attachment.id) === target.pageIndex
+      && (historicalImageComment || project?.attachments.filter(item => item.kind === 'image').findIndex(item => item.id === attachment.id) === target.pageIndex)
     // Original PDFs can render in the browser before processing has recorded a
     // count. Keep that existing path bounded by parseTarget; enforce a persisted
     // positive count when present. This is not a server inspection of PDF bytes.
@@ -208,6 +212,40 @@ async function requireReadableTargets(request: Request, targets: Target[], user:
     if (!isImagePage && !isDocumentPage) throw json({ error: 'This page is not available.' }, 404)
   }
   return projects
+}
+
+type ReadablePageRange = [string, number, number]
+function readablePageCommentRanges(project: ReadableProject): ReadablePageRange[] {
+  return project.attachments.flatMap((attachment): ReadablePageRange[] => {
+    if (attachment.id.length < 1 || attachment.id.length > 1_024) return []
+    // An image comment keeps its attachment identity when images are reordered.
+    // Its stored ordinal is historical; new posts still use the current ordinal.
+    if (attachment.kind === 'image') return [[attachment.id, 0, 10_000]]
+    if (attachment.kind !== 'document') return []
+    const last = typeof attachment.page_count === 'number' && attachment.page_count > 0
+      ? Math.min(10_000, attachment.page_count - 1) : 10_000
+    return [[attachment.id, 0, last]]
+  })
+}
+
+const readablePageCommentsCte = `WITH readable AS (
+  SELECT json_extract(value, '$[0]') AS attachment_id,
+    json_extract(value, '$[1]') AS first_page, json_extract(value, '$[2]') AS last_page
+  FROM json_each(?)
+)`
+const readablePageCommentsFilter = `c.project_id = ?
+  AND c.page_index = CAST(c.page_index AS INTEGER)
+  AND EXISTS (SELECT 1 FROM readable r WHERE r.attachment_id = c.attachment_id
+    AND c.page_index BETWEEN r.first_page AND r.last_page)`
+
+async function readProjectPageCommentCount(db: D1Database, projectId: string, ranges: ReadablePageRange[]): Promise<number> {
+  if (ranges.length === 0) return 0
+  const result = await db.prepare(`${readablePageCommentsCte}
+    SELECT COUNT(*) AS count FROM media_comments c WHERE ${readablePageCommentsFilter}`)
+    .bind(JSON.stringify(ranges), projectId).first<{ count: number }>()
+  const count = result?.count
+  if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) throw new Error()
+  return count
 }
 
 function authorIdentity(user: AuthenticatedUser): { name: string; avatarUrl: string | null } {
@@ -279,6 +317,87 @@ async function handleMediaInteractions(request: Request, db: D1Database): Promis
   // Schema is owned by drizzle migrations. Existing deployed D1 tables and
   // records are reused; page reads never perform DDL on a cold isolate.
   const url = new URL(request.url)
+
+  if (url.pathname === '/api/media-interactions/project-comment-count') {
+    if (request.method !== 'GET') return json({ error: 'Method not allowed.' }, 405)
+    const projectId = boundedText(url.searchParams.get('projectId'), 'project')
+    const user = await authenticatedUser(request, false)
+    const [project] = await requireReadableProjects(request, [projectId], user)
+    if (!project) return json({ error: 'This project is not available.' }, 404)
+    // Match page access, including the bounded original-PDF path while its
+    // persisted page count is unknown. Removed or unreadable files contribute
+    // nothing; counting never returns their bodies or author identities.
+    const ranges = readablePageCommentRanges(project)
+    try {
+      const count = await readProjectPageCommentCount(db, projectId, ranges)
+      return json({ projectId, count })
+    } catch {
+      return json({ error: 'The project comment count could not be loaded. Please try again.' }, 503)
+    }
+  }
+
+  if (url.pathname === '/api/media-interactions/project-comments') {
+    if (request.method !== 'GET') return json({ error: 'Method not allowed.' }, 405)
+    const projectId = boundedText(url.searchParams.get('projectId'), 'project')
+    const attachmentId = url.searchParams.get('attachmentId')
+    const rawPageIndex = url.searchParams.get('pageIndex')
+    let pageFilter: Target | null = null
+    if (attachmentId !== null || rawPageIndex !== null) {
+      try {
+        if (attachmentId === null || rawPageIndex === null || !/^\d+$/.test(rawPageIndex)) throw new Error()
+        pageFilter = parseTarget({ projectId, attachmentId, pageIndex: Number(rawPageIndex) })
+      } catch { return json({ error: 'Invalid comment page.' }, 400) }
+    }
+    const rawCursor = url.searchParams.get('cursor')
+    let cursor: { time: string; id: string } | null = null
+    if (rawCursor !== null) {
+      try {
+        if (!rawCursor || rawCursor.length > 2_048) throw new Error()
+        const parsed = JSON.parse(decodeURIComponent(atob(rawCursor)))
+        if (!parsed || parsed.projectId !== projectId || (parsed.attachmentId ?? null) !== (pageFilter?.attachmentId ?? null)
+          || (parsed.pageIndex ?? null) !== (pageFilter?.pageIndex ?? null)) throw new Error()
+        cursor = { time: boundedText(parsed.time, 'comment time', 40), id: boundedText(parsed.id, 'comment') }
+      } catch { return json({ error: 'Invalid project comments cursor.' }, 400) }
+    }
+    const user = await authenticatedUser(request, false)
+    const [project] = await requireReadableProjects(request, [projectId], user)
+    if (!project) return json({ error: 'This project is not available.' }, 404)
+    const readableRanges = readablePageCommentRanges(project)
+    const ranges = pageFilter ? readableRanges.flatMap((range): ReadablePageRange[] => {
+      if (range[0] !== pageFilter.attachmentId || pageFilter.pageIndex < range[1] || pageFilter.pageIndex > range[2]) return []
+      // Images retain their saved attachment identity across historical ordinals.
+      return project.attachments.find(item => item.id === range[0])?.kind === 'image' ? [range]
+        : [[range[0], pageFilter.pageIndex, pageFilter.pageIndex]]
+    }) : readableRanges
+    if (pageFilter && ranges.length === 0) return json({ error: 'This page is not available.' }, 404)
+    if (ranges.length === 0) return json({ projectId, items: [], totalCount: 0, nextCursor: null })
+    try {
+      const query = db.prepare(`${readablePageCommentsCte}
+        SELECT c.id,c.attachment_id,c.page_index,c.body,c.author_name,c.author_avatar_url,c.created_at,c.account_id
+        FROM media_comments c WHERE ${readablePageCommentsFilter}
+        ${cursor ? 'AND (c.created_at > ? OR (c.created_at = ? AND c.id > ?))' : ''}
+        ORDER BY c.created_at,c.id LIMIT 101`)
+        .bind(JSON.stringify(ranges), projectId, ...(cursor ? [cursor.time, cursor.time, cursor.id] : []))
+      const [result, totalCount] = await Promise.all([
+        query.all<{ id: string; attachment_id: string; page_index: number; body: string; author_name: string; author_avatar_url: string | null; created_at: string; account_id: string }>(),
+        readProjectPageCommentCount(db, projectId, ranges),
+      ])
+      const rows = result.results ?? []
+      const page = rows.slice(0, 100)
+      const last = page.at(-1)
+      const items = page.map(row => {
+        const date = new Date(row.created_at.includes('T') ? row.created_at : row.created_at.replace(' ', 'T') + 'Z')
+        return { id: row.id, projectId, attachmentId: row.attachment_id, pageIndex: row.page_index,
+          body: row.body, authorName: row.author_name, authorAvatarUrl: row.author_avatar_url,
+          createdAt: Number.isFinite(date.getTime()) ? date.toISOString() : row.created_at,
+          canDelete: user?.id === row.account_id }
+      })
+      return json({ projectId, items, totalCount, nextCursor: rows.length > 100 && last
+        ? btoa(encodeURIComponent(JSON.stringify({ projectId, ...(pageFilter ? { attachmentId: pageFilter.attachmentId, pageIndex: pageFilter.pageIndex } : {}), time: last.created_at, id: last.id }))) : null })
+    } catch {
+      return json({ error: 'The project page comments could not be loaded. Please try again.' }, 503)
+    }
+  }
 
   if (request.method === 'POST' && url.pathname === '/api/media-interactions/batch') {
     const body = await requestBody(request);
@@ -384,7 +503,14 @@ async function handleMediaInteractions(request: Request, db: D1Database): Promis
         await write.run()
       }
     } else await write.run()
-    return json(await interactionRecord(db, target, user), 201)
+    const stored = await db.prepare('SELECT created_at FROM media_comments WHERE id = ? AND account_id = ?')
+      .bind(commentId, user.id).first<{ created_at: string }>()
+    const date = stored?.created_at
+    const storedDate = date ? new Date(date.includes('T') ? date : date.replace(' ', 'T') + 'Z') : null
+    const createdAt = storedDate && Number.isFinite(storedDate.getTime()) ? storedDate.toISOString() : new Date().toISOString()
+    return json({ ...await interactionRecord(db, target, user), postedComment: { id: commentId, projectId: target.projectId,
+      attachmentId: target.attachmentId, pageIndex: target.pageIndex, body: comment, authorName: author.name,
+      authorAvatarUrl: author.avatarUrl, createdAt, canDelete: true } }, 201)
   }
 
   const deleteMatch = url.pathname.match(/^\/api\/media-interactions\/comments\/([^/]+)$/)
@@ -393,7 +519,7 @@ async function handleMediaInteractions(request: Request, db: D1Database): Promis
     const body = await requestBody(request)
     const target = parseTarget(body)
     const commentId = boundedText(decodeURIComponent(deleteMatch[1]), 'comment')
-    await requireReadableTargets(request, [target], user)
+    await requireReadableTargets(request, [target], user, false, true)
     await db.prepare(`DELETE FROM media_comments WHERE id = ? AND account_id = ?
       AND project_id = ? AND attachment_id = ? AND page_index = ?`)
       .bind(commentId, user.id, target.projectId, target.attachmentId, target.pageIndex).run()
