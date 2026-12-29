@@ -102,21 +102,37 @@ test('the MOBILE HomeFeed call still waits for feed success, layout and restored
   } finally { f.h.dispose(); }
 });
 
-test('the WEB HomeFeed call retains its exact feed/layout/scroll and account-attempt weekly-note gates', async () => {
+test('the WEB HomeFeed call opens usable content while its optional weekly note is pending, failed or stale', async () => {
+  const f = fixture();
+  const currentNote = { account: 'account', attempt: 3, settled: true };
+  try {
+    for (const [label, noteReadiness] of [
+      ['not yet reported', null],
+      ['pending', { ...currentNote, settled: false }],
+      ['settled without requiring successful Reads', currentNote],
+      ['previous account', { ...currentNote, account: 'previous-account' }],
+      ['previous startup attempt', { ...currentNote, attempt: 2 }],
+    ]) {
+      const options = homeCall(f, { isMobile: false, startupAttempt: 3, noteReadiness });
+      assert.equal(options.waitForArtwork, false);
+      assert.equal(options.settled, true, `Usable Home must not wait for an optional note that is ${label}.`);
+      await f.paint(); assert.equal(f.reports.at(-1), true);
+    }
+  } finally { f.h.dispose(); }
+});
+
+test('the WEB HomeFeed call still requires successful feed, matching layout and restored scroll', async () => {
   const f = fixture();
   const currentNote = { account: 'account', attempt: 3, settled: true };
   try {
     for (const patch of [
-      { noteReadiness: null },
-      { noteReadiness: { ...currentNote, settled: false } },
-      { noteReadiness: { ...currentNote, account: 'previous-account' } },
-      { noteReadiness: { ...currentNote, attempt: 2 } },
+      { feed: { status: 'idle' } },
       { feed: { status: 'loading' } },
       { layoutReady: false },
       { scrollRestored: false },
     ]) {
       const options = homeCall(f, { isMobile: false, startupAttempt: 3, noteReadiness: currentNote, ...patch });
-      assert.equal(options.waitForArtwork, false); assert.ok(!options.settled);
+      assert.equal(options.waitForArtwork, false); assert.equal(options.settled, false); assert.equal(options.terminalError, false);
       await f.paint(); assert.equal(f.reports.at(-1), false);
     }
     homeCall(f, { isMobile: false, startupAttempt: 3, noteReadiness: currentNote });
@@ -124,11 +140,46 @@ test('the WEB HomeFeed call retains its exact feed/layout/scroll and account-att
   } finally { f.h.dispose(); }
 });
 
+test('late weekly note changes cannot revoke an already usable WEB Home', async () => {
+  const f = fixture();
+  const currentNote = { account: 'account', attempt: 3, settled: true };
+  try {
+    homeCall(f, { isMobile: false, startupAttempt: 3, noteReadiness: currentNote });
+    await f.paint(); assert.equal(f.reports.at(-1), true);
+    const accepted = [...f.reports];
+    for (const noteReadiness of [
+      { ...currentNote, settled: false },
+      { ...currentNote, account: 'previous-account' },
+      { ...currentNote, attempt: 2 },
+      currentNote,
+    ]) {
+      assert.equal(homeCall(f, { isMobile: false, startupAttempt: 3, noteReadiness }).settled, true);
+      await f.paint();
+      assert.equal(f.reports.at(-1), true);
+      assert.ok(f.reports.slice(accepted.length).every(ready => ready === true), 'Only optional note state changed; core readiness must never be revoked.');
+    }
+  } finally { f.h.dispose(); }
+});
+
+test('a WEB startup retry still waits for its core read while old note settlement is irrelevant', async () => {
+  const f = fixture();
+  const oldNote = { account: 'account', attempt: 3, settled: true };
+  try {
+    homeCall(f, { isMobile: false, startupAttempt: 3, noteReadiness: oldNote });
+    await f.paint(); assert.equal(f.reports.at(-1), true);
+    const retry = homeCall(f, { isMobile: false, startupAttempt: 4, noteReadiness: oldNote, feed: { status: 'loading' } });
+    assert.equal(retry.attempt, 4); assert.equal(retry.settled, false); assert.equal(retry.terminalError, false);
+    await f.paint(); assert.equal(f.reports.at(-1), false);
+    homeCall(f, { isMobile: false, startupAttempt: 4, noteReadiness: oldNote });
+    await f.paint(); assert.equal(f.reports.at(-1), true, 'The fresh core read completed; a weekly note from attempt3 cannot hold attempt4.');
+  } finally { f.h.dispose(); }
+});
+
 test('the HomeFeed production call retains terminal errors, first-project handling and launch-only activation', async () => {
-  for (const patch of [{ feed: { status: 'error' } }, { layoutReady: false, layoutFailed: true }]) {
+  for (const isMobile of [true, false]) for (const patch of [{ feed: { status: 'error' } }, { layoutReady: false, layoutFailed: true }]) {
     const f = fixture();
     try {
-      const options = homeCall(f, patch); assert.equal(options.terminalError, true);
+      const options = homeCall(f, { isMobile, ...patch }); assert.equal(options.terminalError, true);
       await f.paint(); assert.equal(f.reports.at(-1), true, 'A truthful error surface can release the opening for retry');
     } finally { f.h.dispose(); }
   }
@@ -138,10 +189,10 @@ test('the HomeFeed production call retains terminal errors, first-project handli
     assert.equal(options.projectCount, 0); assert.equal(options.settled, true); assert.equal(options.terminalError, false);
     await first.paint(); assert.equal(first.reports.at(-1), true);
   } finally { first.h.dispose(); }
-  for (const patch of [{ startupPending: false }, { locationId: 'city' }]) {
+  for (const isMobile of [true, false]) for (const patch of [{ startupPending: false }, { locationId: 'city' }]) {
     const f = fixture();
     try {
-      assert.equal(homeCall(f, patch).enabled, false); await f.paint(); assert.deepEqual(f.reports, []);
+      assert.equal(homeCall(f, { isMobile, ...patch }).enabled, false); await f.paint(); assert.deepEqual(f.reports, []);
     } finally { f.h.dispose(); }
   }
 });

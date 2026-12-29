@@ -1,5 +1,5 @@
 import { PUBLIC_ORIGIN } from '../features/citations/publicOrigin';
-import {citationJsonLd,citationLicense,plainCitation,type CitationItem} from '../features/citations/model';
+import {citationJsonLd,citationLicense,citationProjectPath,citationUrl,projectCitationRightsNotice,plainCitation,type CitationItem} from '../features/citations/model';
 const escape=(s:string)=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 async function citationError(request: Request, assets: {fetch(request: Request): Promise<Response>}, status: number, kind: 'not-found' | 'network') {
  const response=await assets.fetch(new Request(new URL('/cite',request.url),request));
@@ -16,7 +16,9 @@ export async function handleCitation(request:Request,assets:{fetch(request:Reque
  const response=await assets.fetch(new Request(new URL('/cite',request.url),request));
  let html=await response.text();
  const license=citationLicense(PUBLIC_ORIGIN,item.citable),json=JSON.stringify(citationJsonLd(item,PUBLIC_ORIGIN)).replace(/</g,'\\u003c');
- html=html.replace('<!--CITATION_HEAD-->',`<link rel="license" href="${escape(license)}"><script type="application/ld+json">${json}</script>`).replace('<!--CITATION_BODY-->',`<main><h1>${escape(item.projectTitle)}</h1><blockquote>${escape(plainCitation(item,PUBLIC_ORIGIN))}</blockquote>${item.citable?'':'<p>View only. The creator has not permitted AI retrieval or reproduction.</p>'}</main>`);
+ const projectPath=citationProjectPath(item);
+ const rights=item.kind==='project'?`<p>${escape(projectCitationRightsNotice)}</p>${projectPath?`<a href="${escape(projectPath)}">Open project</a>`:''}`:item.citable?'':'<p>View only. The creator has not permitted AI retrieval or reproduction.</p>';
+ html=html.replace('<!--CITATION_HEAD-->',`${item.kind==='project'?`<link rel="canonical" href="${escape(citationUrl(item,PUBLIC_ORIGIN))}">`:`<link rel="license" href="${escape(license)}">`}<script type="application/ld+json">${json}</script>`).replace('<!--CITATION_BODY-->',`<main><h1>${escape(item.projectTitle)}</h1><blockquote>${escape(plainCitation(item,PUBLIC_ORIGIN))}</blockquote>${rights}</main>`);
  return new Response(request.method==='HEAD'?null:html,{status:200,headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}});
  }catch{return citationError(request,assets,503,'network');}
 }

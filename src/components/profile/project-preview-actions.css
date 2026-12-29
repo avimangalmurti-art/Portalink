@@ -228,3 +228,47 @@
   color: var(--text-primary);
 }
 .inline-project-retry:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+/* Profile/catalogue copy stays compact while retaining the complete date. */
+#root .codex-shell .project-preview-card[data-catalogue-preview] .mobile-project-info-copy {
+  display: block;
+  margin-inline-end: 0;
+  padding-inline-end: 0;
+  overflow: visible;
+}
+#root .codex-shell .project-preview-card[data-catalogue-preview] .mobile-project-info-title {
+  position: relative;
+  display: block;
+  min-width: 0;
+  padding-inline-end: 26px;
+  overflow: hidden;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+  -webkit-line-clamp: unset;
+  text-overflow: clip;
+}
+#root .codex-shell .project-preview-card[data-catalogue-preview] .mobile-project-info-meta {
+  display: block;
+  max-width: none;
+  margin-top: 3px;
+  padding-inline-end: 0;
+  overflow: visible;
+  white-space: nowrap;
+  text-overflow: clip;
+}
+.catalogue-project-title-measure {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: inline-block;
+  width: max-content;
+  visibility: hidden;
+  pointer-events: none;
+}
+/* The catalogue Save target remains a 34px circle even for saved work. */
+[data-catalogue-preview] .explore-card-save {
+  width: 34px;
+  min-width: 34px;
+  padding: 0;
+}

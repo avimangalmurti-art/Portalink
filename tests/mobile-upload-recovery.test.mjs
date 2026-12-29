@@ -430,6 +430,7 @@ test('publishing recovery stays latched when a caller changes its opt-in during 
     '../../hooks/useAsyncAction': { useAsyncAction: run => ({ run, status: 'idle', isLoading: false }) },
     './useMediaPreparation': { useMediaPreparation: () => media }, './useMediaUpload': { useMediaUpload: (_cap, options) => { uploadOptions.push(options); return upload; } },
     './validation': { validateTitle: () => null }, '../../domain/discovery/ranking': { deriveProjectRelevance: () => ({}) },
+    '../../domain/projects/cardSummary': sourceModule('src/domain/projects/cardSummary.ts'),
     './projectPresentation': projectPresentation,
     '../media/persistedMediaAttachments': sourceModule('src/features/media/persistedMediaAttachments.ts', { '../publishing/assetTypes': presentationAssetTypes }),
     '../../presentation/usePresentation': { usePresentation: () => presentation },

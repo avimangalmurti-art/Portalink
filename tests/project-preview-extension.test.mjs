@@ -30,7 +30,12 @@ const allColumns = Array.from({ length: 13 }, (_, index) => index + 1);
 function cardHarness(presentation = 'mobile', inlineContent = {}) {
   const imports = [];
   const contentRequests = [];
-  let expanded = false, lazyFactory, opened = 0, details = 0, popupOpen = false;
+  const previewRequests = [];
+  const previewEvents = [];
+  const state = [];
+  const effectSlots = [], pendingEffects = [];
+  const same = (a, b) => a && b && a.length === b.length && a.every((value, index) => Object.is(value, b[index]));
+  let cursor = 0, dirty = false, expanded = false, lazyFactory, opened = 0, details = 0;
   let inline = false;
   let columns = 13;
   const positions = new Map();
@@ -38,7 +43,21 @@ function cardHarness(presentation = 'mobile', inlineContent = {}) {
   const { ProjectPreviewCard } = load('ProjectPreviewCard', name => {
     imports.push(name);
     if (name === 'framer-motion' || name === './PreviewCreatorName') assert.fail('A bitmap card must not import animated attribution');
-    if (name === 'react') return { ...React, useState: initial => [typeof initial === 'boolean' ? popupOpen : initial, next => { if (typeof initial === 'boolean') popupOpen = next; if (next === true) details++; }], lazy: factory => { lazyFactory = factory; return LazyExtension; }, useEffect: () => undefined };
+    if (name === 'react') return { ...React, useState(initial) {
+      const index = cursor++;
+      if (!(index in state)) state[index] = typeof initial === 'function' ? initial() : initial;
+      return [state[index], update => {
+        const next = typeof update === 'function' ? update(state[index]) : update;
+        if (!Object.is(state[index], next)) dirty = true;
+        state[index] = next;
+        if (typeof initial === 'boolean' && next === true) details++;
+      }];
+    }, lazy: factory => { lazyFactory = factory; return LazyExtension; }, useEffect(callback, deps) {
+      const index = cursor++, before = effectSlots[index];
+      if (same(before?.deps, deps)) return;
+      const slot = effectSlots[index] = { deps };
+      pendingEffects.push(() => { before?.cleanup?.(); slot.cleanup = callback(); });
+    } };
     if (name === 'react-router-dom') return { Link: 'link' };
     if (name === 'lucide-react') return { MoreHorizontalIcon: 'horizontal-dots', InfoIcon: 'info-circle' };
     if (name === './ProjectPageBrowsingContext') return { useInlineProjectPages: () => inline, useProjectPreviewColumns: () => inline ? 1 : columns };
@@ -52,20 +71,156 @@ function cardHarness(presentation = 'mobile', inlineContent = {}) {
     if (name.endsWith('/warmDocumentRenderer')) return { warmProjectDocumentRenderer() {} };
     if (name.endsWith('/useMobileProjectContext')) return { useMobileProjectContext: () => ({}) };
     if (name.endsWith('/usePresentation')) return { usePresentation: () => presentation };
-    if (name.endsWith('/useContentPreview')) return { useContentPreview: () => ({ expanded, events: {}, ref: {}, open: (event, action) => action(), toggleDetails: () => details++ }) };
+    if (name.endsWith('/useContentPreview')) return { useContentPreview: (...args) => { previewRequests.push(args); return { expanded,
+      events: Object.fromEntries(['onPointerDownCapture', 'onPointerMoveCapture', 'onFocusCapture'].map(name => [name, event => previewEvents.push([name, event.pointerType])])),
+      ref: {}, open: (event, action) => action(), toggleDetails: () => details++ }; } };
+    if (name.endsWith('/ExploreCardOverlay')) return { ExploreCardOverlay: 'explore-overlay' };
     if (name.endsWith('/projectPresentation')) return { getProjectAspectRatio: () => 0.75, getProjectCoverPreview: () => undefined };
     if (name.endsWith('/projectContinuity')) return { projectContinuityStyle: () => ({}), getProjectContinuityArtwork: () => project.cover, beginProjectContinuity() {} };
     if (name.endsWith('/ProjectCover')) return { ProjectCover: 'cover' };
     if (name.endsWith('/MobileProjectPopup')) return { MobileProjectPopup: 'project-popup' };
     if (name === './CreatorAvatar') return { CreatorAvatar: 'creator-avatar' };
     if (name === './ProjectHoverDetails') return { ProjectHoverDetails: 'details' };
+    if (name === './CatalogueProjectTitle') return { CatalogueProjectTitle: 'catalogue-title' };
     if (name === './ProjectPreviewExtension') return { ProjectPreviewExtension: 'loaded-extension' };
     return {};
   });
-  return { imports, contentRequests, LazyExtension, openCount: () => opened, detailsCount: () => details, loadExtension: () => lazyFactory(), setInline: value => { inline = value; }, setColumns: value => { columns = value; },
-    render(props = {}, nextExpanded = false) { expanded = nextExpanded; return ProjectPreviewCard({ project, creator, onOpen: () => opened++, ...props }); },
+  return { imports, contentRequests, previewRequests, previewEvents, LazyExtension, openCount: () => opened, detailsCount: () => details, loadExtension: () => lazyFactory(), setInline: value => { inline = value; }, setColumns: value => { columns = value; },
+    render(props = {}, nextExpanded = false) {
+      expanded = nextExpanded;
+      for (let attempt = 0; attempt < 12; attempt++) {
+        cursor = 0; dirty = false;
+        const tree = ProjectPreviewCard({ project, creator, onOpen: () => opened++, ...props });
+        pendingEffects.splice(0).forEach(run => run());
+        if (!dirty) return tree;
+      }
+      assert.fail('Project card effects did not settle');
+    },
   };
 }
+
+test('Explore keeps artwork and actions inside a fixed card and opens directly on touch', () => {
+  for (const presentation of ['web', 'mobile']) {
+    const h = cardHarness(presentation);
+    h.setColumns(3);
+    let creatorOpened = 0;
+    const tree = h.render({ explorePreview: true, showMobileMetadata: true, metadataSecondary: 'creator', onOpenCreator: () => creatorOpened++ }, true);
+    const all = nodes(tree);
+    assert.equal(tree.props['data-expanded'], false);
+    assert.equal(tree.props['data-project-hover-grow'], undefined);
+    assert.equal(tree.props['data-has-extension'], false);
+    assert.equal(h.previewRequests.at(-1)[2], true, 'Touch opens directly; CSS handles fine hover and keyboard focus');
+    assert.equal(all.filter(node => node.type === 'explore-overlay').length, presentation === 'web' ? 1 : 0);
+    assert.equal(all.some(node => node.type === 'details' || node.type === h.LazyExtension), false);
+    const artwork = all.find(node => node.props['data-preview-open'] !== undefined);
+    assert.equal(artwork.props['aria-expanded'], undefined);
+    artwork.props.onClick({});
+    assert.equal(h.openCount(), 1);
+    const creatorLink = all.find(node => node.type === 'link' && node.props.className === 'mobile-project-info-author');
+    assert.equal(creatorLink.props.to, '/p/creator');
+    let prevented = false;
+    creatorLink.props.onClick({ button: 0, preventDefault() { prevented = true; } });
+    assert.equal(prevented, true);
+    assert.equal(creatorOpened, 1);
+    creatorLink.props.onClick({ button: 0, ctrlKey: true, preventDefault() { assert.fail('Modified profile links retain browser navigation'); } });
+    assert.equal(creatorOpened, 1);
+  }
+});
+
+test('Explore video preview reuses its feed cover without downloading full project descriptions', () => {
+  const h = cardHarness('web');
+  h.render({ explorePreview: true, videoCoverAutoplay: 'active', project: { ...project, coverKind: 'video', coverThumbnail: { sourceAttachmentId: 'video' } } });
+  assert.equal(h.contentRequests.at(-1).previewOnly, true);
+  h.setInline(true);
+  h.render({ explorePreview: true });
+  assert.equal(h.contentRequests.at(-1).previewOnly, true, 'One-column browsing also keeps full descriptions out of automatic reads');
+});
+
+test('catalogue cards reuse the artwork overlay without replacing project menus or opening a first-tap preview', () => {
+  for (const presentation of ['web', 'mobile']) {
+    const h = cardHarness(presentation);
+    h.setColumns(3);
+    let tree = h.render({ cataloguePreview: true, showMobileMetadata: true, project: { ...project, publishedAt: '2026-09-03T00:00:00Z' } }, true);
+    let all = nodes(tree);
+    assert.equal(tree.props['data-catalogue-preview'], true);
+    assert.equal(tree.props['data-expanded'], false);
+    assert.equal(tree.props['data-project-hover-grow'], undefined);
+    assert.equal(tree.props['data-has-extension'], false);
+    assert.equal(h.previewRequests.at(-1)[2], true);
+    assert.equal(all.some(node => node.type === 'details' || node.type === h.LazyExtension), false);
+    const overlay = all.find(node => node.type === 'explore-overlay');
+    assert.ok(overlay, 'Keyboard focus can reveal the same Save control at every responsive size');
+    assert.equal(overlay.props.showCount, false);
+    assert.equal(overlay.props.measureText, presentation === 'mobile', 'Only WEB catalogue copy waits for actual pointer or keyboard interest');
+    assert.equal(all.find(node => node.type === 'catalogue-title').props.title, project.title);
+    assert.equal(all.find(node => node.type === 'time').props.children, new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date('2026-09-03T00:00:00Z')));
+    all.find(node => node.props['data-preview-open'] !== undefined).props.onClick({});
+    assert.equal(h.openCount(), 1);
+    all.find(detailsButton).props.onClick({ preventDefault() {}, stopPropagation() {} });
+    tree = h.render({ cataloguePreview: true, showMobileMetadata: true });
+    all = nodes(tree);
+    assert.ok(all.find(node => node.type === 'project-popup'), 'The existing catalogue menu, not the Explore menu, remains');
+    assert.equal(h.contentRequests.at(-1).previewOnly, false, 'Catalogue video/content reads retain their existing contract');
+  }
+});
+
+test('WEB catalogue description fitting activates on mouse interest, not touch, pen or pointer-induced focus', () => {
+  const h = cardHarness('web'), props = { cataloguePreview: true, showMobileMetadata: true };
+  const overlay = tree => nodes(tree).find(node => node.type === 'explore-overlay');
+  let tree = h.render(props);
+  assert.equal(overlay(tree).props.measureText, false);
+  tree.props.onPointerEnter({ pointerType: 'touch' });
+  tree.props.onPointerDownCapture({ pointerType: 'touch' });
+  tree.props.onPointerMoveCapture({ pointerType: 'touch' });
+  tree.props.onPointerEnter({ pointerType: 'pen' });
+  tree.props.onFocusCapture({ target: { matches: selector => { assert.equal(selector, ':focus-visible'); return false; } } });
+  tree = h.render(props);
+  assert.equal(overlay(tree).props.measureText, false);
+  assert.deepEqual(h.previewEvents.map(([name]) => name), ['onPointerDownCapture', 'onPointerMoveCapture', 'onFocusCapture'],
+    'Existing gesture and focus handlers are composed with the activation gate');
+  nodes(tree).find(node => node.props['data-preview-open'] !== undefined).props.onClick({});
+  assert.equal(h.openCount(), 1, 'Touch still opens the artwork on its first activation');
+  tree.props.onPointerEnter({ pointerType: 'mouse' });
+  tree = h.render(props);
+  assert.equal(overlay(tree).props.measureText, true);
+  assert.equal(overlay(h.render(props)).props.measureText, true, 'Once activated, the same project retains its fitted copy');
+  assert.equal(h.detailsCount(), 0);
+});
+
+test('keyboard focus and mouse movement activate only the current enabled WEB catalogue project', () => {
+  const h = cardHarness('web'), props = { cataloguePreview: true };
+  const overlay = tree => nodes(tree).find(node => node.type === 'explore-overlay');
+  let tree = h.render(props);
+  tree.props.onFocusCapture({ target: { matches: selector => selector === ':focus-visible' } });
+  assert.equal(overlay(h.render(props)).props.measureText, true);
+  const second = { ...project, id: 'another-project' };
+  tree = h.render({ ...props, project: second });
+  assert.equal(overlay(tree).props.measureText, false, 'A different project cannot inherit another description’s activation');
+  tree.props.onPointerMoveCapture({ pointerType: 'mouse' });
+  assert.equal(overlay(h.render({ ...props, project: second })).props.measureText, true);
+  assert.equal(h.previewEvents.at(-1)[0], 'onPointerMoveCapture');
+  for (const unavailable of [{ active: false }, { disabled: true }]) {
+    tree = h.render({ ...props, project: second, ...unavailable });
+    assert.equal(overlay(tree), undefined);
+    tree.props.onPointerEnter({ pointerType: 'mouse' });
+    tree.props.onFocusCapture({ target: { matches: () => true } });
+    tree = h.render({ ...props, project: second });
+    assert.equal(overlay(tree).props.measureText, false, 'Reopening an inactive or disabled catalogue needs fresh interest');
+    tree.props.onPointerMoveCapture({ pointerType: 'mouse' });
+    assert.equal(overlay(h.render({ ...props, project: second })).props.measureText, true);
+  }
+});
+
+test('description activation preserves default Explore and MOBILE catalogue measurement', () => {
+  const web = cardHarness('web');
+  const explore = nodes(web.render({ explorePreview: true })).find(node => node.type === 'explore-overlay');
+  assert.equal(explore.props.measureText, true);
+  const mobile = cardHarness('mobile');
+  const catalogue = nodes(mobile.render({ cataloguePreview: true })).find(node => node.type === 'explore-overlay');
+  assert.equal(catalogue.props.measureText, true);
+  assert.equal(nodes(mobile.render({ explorePreview: true })).some(node => node.type === 'explore-overlay'), false);
+  assert.equal(nodes(web.render()).some(node => node.type === 'explore-overlay'), false);
+});
 
 test('shared bitmap cards do not load the animated extension on WEB or MOBILE, even when details expand', () => {
   for (const presentation of ['web', 'mobile']) {
