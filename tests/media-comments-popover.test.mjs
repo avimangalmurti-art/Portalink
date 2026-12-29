@@ -468,6 +468,7 @@ function interactionBarHarness(mode, guest = false, pageWidth = 390) {
   const icon = () => null;
   const { MediaInteractionBar } = load('../src/features/media-interactions/MediaInteractionBar.tsx', {
     '../../components/media/InAppOpenedPageContext': {InAppOpenedPageContext:pageContext},
+    './OpenedPageOwnerMenu': {OpenedPageOwnerMenu:()=>null},
     '../../components/ui/ConfirmationDialog': {ConfirmationDialog:'confirmation'},
     '../references/ownCitation':{ownPageCitation:()=>{throw new Error('Unexpected owner copy in visitor fixture');}},
     '../citations/useCiteTarget': {useCiteTarget:()=>({surface:null,citedIn:null,open(){}})},

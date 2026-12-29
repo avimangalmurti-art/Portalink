@@ -29,6 +29,7 @@ function cachedDocument(task, name = 'document', count = 5) {
 }
 
 function fixture({ mobile = true, focusedPage = 3, observe = false, search = '', openedPageTitle, verticalReading = false, readingMode = false } = {}) {
+  const openedPageContext = React.createContext(null);
   const slots = [], effects = [], tasks = [], errors = [], memoryWrites = [], preview = [];
   const timers = new Map(); let nextTimer = 0, cursor = 0, dirty = true, tree, mounted = true, boundRootKey, presentationMobile = mobile;
   const domDocument = { activeElement: null }, focusCalls = [], counter = {};
@@ -53,6 +54,7 @@ function fixture({ mobile = true, focusedPage = 3, observe = false, search = '',
     if (!same(prior?.deps, deps)) { slots[index] = { deps }; effects.push(() => { prior?.cleanup?.(); slots[index].cleanup = run(); }); }
   };
   const react = { ...React,
+    useContext: context => context._currentValue,
     useRef(initial) { return slots[cursor++] ??= { current: initial }; },
     useState(initial) { const index = cursor++; slots[index] ??= { value: typeof initial === 'function' ? initial() : initial };
       return [slots[index].value, next => { if (!mounted) return; const value = typeof next === 'function' ? next(slots[index].value) : next;
@@ -83,7 +85,7 @@ function fixture({ mobile = true, focusedPage = 3, observe = false, search = '',
       if (path === './useSinglePageZoom') return { useSinglePageZoom: () => 2.25 };
       if (path === './MobileFocusedPageSequence') return { useMobileFocusedPageSequence: options => options };
       if (path === './useFocusedPageSwipe') return { useFocusedPageSwipe: () => ({ isMobile: presentationMobile, swipeStyle: { transform: 'translate3d(0,0,0)' }, swipeHandlers: {} }) };
-      if (path === './InAppOpenedPageContext') return { useInAppOpenedPage: (_title, _attachment, _page, onExit) => ({ close: onExit, target: undefined }) };
+      if (path === './InAppOpenedPageContext') return { InAppOpenedPageContext: openedPageContext, useInAppOpenedPage: (_title, _attachment, _page, onExit) => ({ close: onExit, target: undefined }) };
       if (path.endsWith('/usePresentation')) return { usePresentation: () => presentationMobile ? 'mobile' : 'web' };
       if (path === './useDocumentReadingScroll') return { useDocumentReadingScroll() {} };
       if (path === './useDesktopPagePacking') return { useDesktopPagePacking() {} };

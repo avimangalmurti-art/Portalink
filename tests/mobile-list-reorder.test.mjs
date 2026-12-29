@@ -250,8 +250,20 @@ test('project writes are gated during unavailable arrangements, partial search, 
   assert.equal(evaluate({ isMobile: false, indexQuery: 'filtered' }), true);
   assert.equal(evaluate({ sharedReadOnly: true }), true);
   const indexQuery = source.match(/const indexQuery = ([^;]+);/)?.[1];
-  assert.ok(indexQuery);
-  assert.equal(vm.runInNewContext(indexQuery, { isMobile: true, query: 'filtered' }), '', 'MOBILE has no index search filter');
+  const publicWorkspace = source.match(/const publicWorkspace = ([^;]+);/)?.[1];
+  assert.ok(indexQuery && publicWorkspace);
+  const filteredQuery = (overrides = {}) => vm.runInNewContext(`const publicWorkspace = ${publicWorkspace}; ${indexQuery}`, {
+    isMobile: true, query: 'filtered', sharedReadOnly: false, publicPanels: null, activeProjectId: 'project', ...overrides,
+  });
+  assert.equal(filteredQuery(), '', 'Legacy MOBILE has no index search filter');
+  assert.equal(filteredQuery({ isMobile: false }), 'filtered', 'WEB keeps its index search');
+  for (const isMobile of [true, false]) {
+    const indexQuery = filteredQuery({ isMobile, sharedReadOnly: true, publicPanels: { enabled: true } });
+    assert.equal(indexQuery, 'filtered', 'The opt-in public workspace keeps search on both presentations');
+    assert.equal(evaluate({ isMobile, sharedReadOnly: true, indexQuery }), true, 'Public search cannot enable arrangement writes');
+  }
+  assert.equal(filteredQuery({ sharedReadOnly: true, publicPanels: { enabled: false } }), '', 'Legacy public MOBILE keeps its existing filter behavior');
+  assert.equal(filteredQuery({ sharedReadOnly: true, publicPanels: { enabled: true }, activeProjectId: null }), '', 'Public workspace search is scoped to an active project');
 });
 
 // Exercise the installed sensor's gesture lifecycle as well as our component
