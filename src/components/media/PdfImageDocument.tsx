@@ -429,6 +429,9 @@ export function PdfImagePage({
  */
 export function PdfImageDocument({ projectId, attachmentId, source, openPdfRanges, label, openedPageTitle, columns = 1, inAppPageGrid = false, onError, onPageCount, onPreviewDocument, onFocusModeChange, memoryKey, controlsVisible = true, showMediaInteractions = true, isOwner = false, pageViewToggleRequest = 0, readingMode = false, verticalReading = false, manageReadingScroll = true, readerPageRequest = null, onReaderRequestHandled }: PdfImageDocumentProps) {
   const mobilePresentation = usePresentation() === 'mobile';
+  // Private pages receive their opened-page title; public grids retain the
+  // existing reader and scroll inside the public workspace's stage.
+  const mobilePublicGrid = inAppPageGrid && mobilePresentation && openedPageTitle === undefined;
   const scrollRootRef = useRef<HTMLDivElement>(null);
   const pageGridRef = useRef<HTMLOListElement>(null);
   const onErrorRef = useRef(onError);
@@ -441,7 +444,7 @@ export function PdfImageDocument({ projectId, attachmentId, source, openPdfRange
       return;
     }
     const callbacks = overviewPages.current;
-    const root = inAppPageGrid ? mobilePresentation ? null : host.closest('[data-in-app-page-grid]')
+    const root = inAppPageGrid ? mobilePresentation && !mobilePublicGrid ? null : host.closest('[data-in-app-page-grid]')
       : manageReadingScroll ? scrollRootRef.current : host.closest('[data-web-ordered-reading]') ?? scrollRootRef.current;
     // One observer shares the actual reader scroller, including its preload area.
     const observer = overviewObserver.current ??= new IntersectionObserver(entries => {
@@ -457,7 +460,7 @@ export function PdfImageDocument({ projectId, attachmentId, source, openPdfRange
         overviewObserver.current = null;
       }
     };
-  }, [manageReadingScroll, inAppPageGrid, mobilePresentation]);
+  }, [manageReadingScroll, inAppPageGrid, mobilePresentation, mobilePublicGrid]);
   // Reader-local presentation history contains page numbers only. Keep it when
   // a transport recovers or a page leaves the viewport, not across documents.
   const presentedPagesRef = useRef(new Set<number>());
@@ -693,7 +696,7 @@ export function PdfImageDocument({ projectId, attachmentId, source, openPdfRange
           inAppPageGrid={inAppPageGrid}
           pageNumber={pageNumber}
           label={label}
-          observeOverviewPage={!isMobile && focusedPageNumber === null ? observeOverviewPage : undefined}
+          observeOverviewPage={(!isMobile || mobilePublicGrid) && focusedPageNumber === null ? observeOverviewPage : undefined}
           isFocused={focusedPageNumber === pageNumber} openedPage={openedPageTitle !== undefined}
           readingMode={openedPageTitle !== undefined && focusedPageNumber === pageNumber ? false : readingMode || (verticalReading && !(isMobile && focusedPageNumber === pageNumber))}
           retainCanvasWhileLoading={isMobile}

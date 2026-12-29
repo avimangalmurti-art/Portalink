@@ -65,6 +65,8 @@ function harness({ signedIn = true, auth = {}, mobile = true, readOnlyShare = fa
   pageComments = { phase: 'ready', items: [], totalCount: 0, error: null, hasMore: false, isLoadingMore: false,
     loadMore() {}, reload: () => pageCommentReloads.push('reload'), ...pageComments };
   const detailsTabCalls = [], citationOptions = [];
+  const publicShareCalls = [], publicShares = [];
+  let publicShareFeedback = null;
   const pageHistoryCalls = [], pageHistoryActions = [];
   const openedPageCommentCalls = [], openedPageCommentStates = new Map();
   const openedPageComments = { target: null, phase: 'ready', items: [], totalCount: 0, loadError: null,
@@ -147,6 +149,14 @@ function harness({ signedIn = true, auth = {}, mobile = true, readOnlyShare = fa
     if (name.endsWith('/publicOrigin')) return { PUBLIC_ORIGIN: 'https://portalinknetworks.com' };
     if (name.endsWith('/useCiteProject')) return { useCiteProject: (projectId, options) => {
       citationIds.push(projectId); citationOptions.push(options); return { isOpen: false, surface: null, open: trigger => citationOpens.push({ projectId, trigger }) };
+    } };
+    if (name.endsWith('/usePublicProjectShare')) return { usePublicProjectShare: options => {
+      publicShareCalls.push(options);
+      return { feedback: publicShareFeedback, share: () => {
+        assert.equal(options.enabled, true, 'Only the active public header can invoke public sharing.');
+        publicShares.push({ title: options.title, url: options.url });
+        publicShareFeedback = React.createElement('p', { role: 'status' }, 'Link copied');
+      } };
     } };
     if (name.endsWith('/InternalContentShare')) return { useInternalContentShare: () => target => sharedTargets.push(target) };
     if (name.endsWith('/copyPublicLink')) return { copyPublicLink: async value => copies.push(value) };
@@ -238,7 +248,7 @@ function harness({ signedIn = true, auth = {}, mobile = true, readOnlyShare = fa
   const attachments = empty ? [] : ['first', 'second'].map(id => ({ id, kind: mediaKind, displayName: id, typeLabel: 'Video' }));
   const index = React.createElement('aside', { 'data-project-index-panel': '' }, React.createElement('button', { onClick: () => { panel = null; }, 'aria-label': 'Collapse document list' }));
   let unmounted = false;
-  return { auth, engagement, comments, pageComments, pageCommentCalls, pageCommentStates, pageCommentReloads, detailsTabCalls, citationOptions, pageHistoryCalls, pageHistoryActions, openedPageComments, openedPageCommentCalls, openedPageCommentStates, gates, attachments, inAppGridCalls, inAppGridState, overviewReturnEvents, optionCalls, screenActions, sharedTargets, copies, serviceIds, citationIds, citationOpens, modalCalls, viewerMemory, memoryWrites, swipeCalls, swipeHandlers, navigationCalls, outsideCalls, readingScroll, onBack, audioInterruptions, openIndex() { panel = 'index'; }, setScreenActive(active) { screenActive = active; },
+  return { publicShareCalls, publicShares, auth, engagement, comments, pageComments, pageCommentCalls, pageCommentStates, pageCommentReloads, detailsTabCalls, citationOptions, pageHistoryCalls, pageHistoryActions, openedPageComments, openedPageCommentCalls, openedPageCommentStates, gates, attachments, inAppGridCalls, inAppGridState, overviewReturnEvents, optionCalls, screenActions, sharedTargets, copies, serviceIds, citationIds, citationOpens, modalCalls, viewerMemory, memoryWrites, swipeCalls, swipeHandlers, navigationCalls, outsideCalls, readingScroll, onBack, audioInterruptions, openIndex() { panel = 'index'; }, setScreenActive(active) { screenActive = active; },
     setBrowserRoute(nextSearch, state = null, nextHash = '') {
       const url = new URL(browserWindow.location.href); url.search = nextSearch; url.hash = nextHash;
       Object.assign(browserWindow.location, { search: url.search, hash: url.hash, href: url.href }); browserWindow.history.state = state;
@@ -1373,7 +1383,15 @@ test('public opt-in reuses the actual shared panel buttons and header while reta
     assert.ok(button(bar, 'Show details')); assert.equal(withProp(tree, 'data-project-response-rail'), undefined);
     assert.equal(nodes(tree).filter(node => node.props['data-workspace-details-toggle'] !== undefined).length, 1);
     assert.equal(withProp(tree, 'data-mobile-page-reader') !== undefined, mobile);
-    assert.equal(withProp(tree, 'data-project-stage').props['data-in-app-page-grid'], undefined);
+    assert.equal(withProp(tree, 'data-project-stage').props['data-in-app-page-grid'], '');
+    assert.equal(h.inAppGridCalls.at(-1).enabled, true);
+    const renderer = nodes(tree).find(node => node.type === AttachmentRenderer);
+    assert.equal(renderer.props.inAppPageGrid, true); assert.equal(renderer.props.openedPageTitle, undefined);
+    assert.equal(renderer.props.showMediaInteractions, false);
+    assert.equal(h.pageHistoryCalls.at(-1).enabled, false, 'Public grid entry cannot enable the private opened-page history controller.');
+    assert.equal(h.pageHistoryCalls.at(-1).target, null); assert.deepEqual(h.pageHistoryActions, []);
+    assert.equal(nodes(tree).find(node => node.type === 'in-app-opened-page-context').props.value, null,
+      'Public pages keep their legacy open/close frame rather than the private interaction dialog.');
     button(bar, 'Show details').props.onClick(); tree = h.render(props);
     const rail = withProp(tree, 'data-project-response-rail'), header = withProp(rail, 'data-project-details-header');
     assert.ok(button(header, 'Hide details')); assert.equal(button(header, 'Collapse details'), undefined);
@@ -1382,6 +1400,29 @@ test('public opt-in reuses the actual shared panel buttons and header while reta
     assert.equal(content.props.projectSummary, 'Original public description'); assert.equal(content.props.showComments, false);
     assert.ok(h.serviceIds.every(id => id === null), 'A public header does not enable private comments or engagement reads.');
   }
+});
+
+test('the active public header shares only the whole-project URL and sends copy feedback to its public About body', () => {
+  const controls = { sidebarOpen: false, projectsOpen: false, onSidebarToggle() {}, onProjectsToggle() {} };
+  for (const mobile of [false, true]) {
+    const h = harness({ mobile, readOnlyShare: true, mediaKind: 'image', search: '?media=first&page=2&view=page&via=friend' });
+    const props = { publicViewerLayout: true, desktopWorkspaceControls: controls, primaryPortalId: 'original' };
+    let tree = h.render(props); button(withProp(tree, 'data-project-page-bar'), 'Show details').props.onClick(); tree = h.render(props);
+    const actions = nodes(tree).find(node => node.type === ProjectDetailsActions);
+    assert.equal(actions.props.readOnly, true); actions.props.onShare(); tree = h.render(props);
+    assert.equal(h.publicShares.length, 1); assert.equal(h.publicShares[0].title, 'Work');
+    assert.equal(h.publicShares[0].url, 'https://portalinknetworks.com/share/creator/c/original/project');
+    assert.equal(h.sharedTargets.length, 0, 'Public Share does not invoke internal account messaging.');
+    const content = detailsContent(tree); assert.equal(content.props.publicAbout, true);
+    assert.equal(content.props.shareFeedback.props.children, 'Link copied');
+    assert.equal(h.publicShareCalls.at(-1).enabled, true);
+    h.setScreenActive(false); h.render(props); assert.equal(h.publicShareCalls.at(-1).enabled, false);
+  }
+  const privateViewer = harness({ mobile: false }); let tree = privateViewer.render();
+  assert.equal(privateViewer.publicShareCalls.at(-1).enabled, false);
+  button(tree, 'Expand details').props.onClick(); tree = privateViewer.render();
+  nodes(tree).find(node => node.type === ProjectDetailsActions).props.onShare();
+  assert.equal(privateViewer.publicShares.length, 0); assert.equal(privateViewer.sharedTargets.length, 1);
 });
 
 test('narrow in-app details use the shared modal dismissal policy and preserve the comments instance', () => {

@@ -108,11 +108,11 @@ test('public overlays share controller dismissal on phone and narrow WEB without
   }
 });
 
-test('public density/search live under the list header, while original media and authoring gates remain unchanged', () => {
+test('public search remains under the list header without a density slider, while media and authoring gates stay unchanged', () => {
   for (const mobile of [false, true]) {
     const h = fixture({ mobile }); if (mobile) h.panels.onIndexChange(true); h.render();
-    if (mobile) assert.equal(h.density, undefined, 'PHONE density stays in its existing 1..13 counter control.');
-    else { assert.equal(h.density.props.value, 3); h.density.props.onChange(2); h.render(); assert.equal(h.viewer.props.pagesPerRow, 2); }
+    assert.equal(h.density, undefined, 'Public grid density has no index slider on either presentation.');
+    if (!mobile) { h.viewer.props.onPagesPerRowChange(2); h.render(); assert.equal(h.viewer.props.pagesPerRow, 2, 'The existing local callback still updates its own state without authoring a layout'); }
     const search = nodes(h.index).find(node => node.type === 'input' && node.props.type === 'search');
     search.props.onChange({ target: { value: 'Another' } }); h.render();
     assert.deepEqual(Array.from(nodes(h.index).find(node => node.type === 'project-index').props.projects, value => value.id), ['second']);

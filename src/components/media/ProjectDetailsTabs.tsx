@@ -12,9 +12,9 @@ import { ProjectCommentsConversation } from '../comments/ProjectCommentsConversa
 import type { useProjectPageComments } from '../../features/media-interactions/useProjectPageComments';
 import type { CommentPageReference, ResolvedCommentPage } from './projectCommentPage';
 import type { PdfDocument } from './PdfPage';
-import { FormattedText } from '../text/FormattedText';
+import { ProjectAboutContent } from './ProjectAboutContent';
 import { InterfaceIcon } from '../ui/InterfaceIcon';
-import { projectDetailsMetadata, scrollProjectDetailsTo } from './projectDetailsLayout';
+import { scrollProjectDetailsTo } from './projectDetailsLayout';
 import type { ProjectDetailsTab, ProjectDetailsTabState } from './useProjectDetailsTabs';
 import './project-details-content.css';
 import './project-details-tabs.css';
@@ -48,7 +48,6 @@ export function ProjectDetailsTabs({ id, projectId, projectTitle, projectSummary
     localPost.current = null;
   }
   const scrolledPost = state.handledPost ?? localPost;
-  const metadata = projectDetailsMetadata(pageCount, publishedAt);
   const posted = comments.lastPosted;
   const positions = state.positions.current;
   const hasDescription = projectSummary.trim().length > 0;
@@ -106,9 +105,8 @@ export function ProjectDetailsTabs({ id, projectId, projectTitle, projectSummary
       <div ref={about} data-project-details-scroll="about" className="project-details-scroll project-details-about-scroll"
         tabIndex={0} aria-label="Project information" onScroll={event => remember('about', event.currentTarget)}>
         {feedback}
-        {metadata && <p className="project-details-about-metadata">{metadata}</p>}
-        {hasDescription && <FormattedText text={projectSummary} className="project-details-description"
-          style={{ fontFamily: contentTypefaceStack, marginTop: metadata ? undefined : 0 }} />}
+        <ProjectAboutContent pageCount={pageCount} publishedAt={publishedAt} projectSummary={projectSummary}
+          contentTypefaceStack={contentTypefaceStack} />
         {!hasDescription && onAddDescription && <div className="project-details-empty-description" data-project-description-empty="">
           <p>People see this first when they open your project.</p>
           <button type="button" className="project-details-add-description" data-keep-color=""

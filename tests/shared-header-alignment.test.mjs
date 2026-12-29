@@ -83,21 +83,21 @@ test('mobile information keeps its icon while desktop Details keeps an accessibl
   assert.match(source, /<InterfaceIcon icon=\{InfoIcon\} size="lg" \/>/);
   assert.equal(source.includes('data-shared-info-glyph'), false);
   assert.match(source, /data-project-details-title="" className="sr-only">Details<\/h2>/);
-  assert.match(source, /<ProjectDetailsActions[^>]*engagement=\{engagement\} onShare=\{shareWholeProject\}/);
+  assert.match(source, /<ProjectDetailsActions readOnly=\{publicLayout\} engagement=\{engagement\} onShare=\{publicLayout \? publicProjectShare\.share : shareWholeProject\}/);
+  assert.match(source, /enabled: publicLayout && screenActive/);
   assert.match(source, /aria-label=\{isRailOpen \? 'Collapse details' : 'Expand details'\}/);
 });
 
-test('private workspace omits density while the public opt-in relocates it into its list and legacy bars retain it', () => {
+test('public and private grids use shared density while legacy bars retain their original control and About uses one body leaf', () => {
   const path = '../src/components/profile/ProfileCategoryPage.tsx';
   const source = read(path);
   assert.equal(attributes(path, 'data-shared-page-count').result.length, 0);
   assert.ok(!source.includes('activePageLabel'));
-  assert.match(source, /publicWorkspace && !isMobile && <ProjectPagesPerRowControl value=\{pageLayoutDraft\} onChange=\{setPageLayoutDraft\} variant="header"/);
+  assert.doesNotMatch(source, /<ProjectPagesPerRowControl/);
   assert.doesNotMatch(source, /data-project-owner-profile/);
   assert.match(source, /onPagesPerRowCommit=\{showsOwnerTools \? commitPageLayout : undefined\}/);
   const sharedReader = read('../src/visitor/VisitorProjectPage.tsx');
-  assert.match(sharedReader, /publicWorkspace && !isMobile && indexExpanded && <div data-public-page-layout-control/);
-  assert.match(sharedReader, /<ProjectPagesPerRowControl value=\{pagesPerRow\} onChange=\{setPagesPerRow\} variant="header"/);
+  assert.doesNotMatch(sharedReader, /<ProjectPagesPerRowControl/);
   assert.doesNotMatch(sharedReader, /data-project-owner-profile/);
   assert.match(sharedReader, /onPagesPerRowChange=\{setPagesPerRow\}/);
   const bar = read('../src/components/media/DesktopProjectPageBar.tsx');
@@ -116,8 +116,18 @@ test('private workspace omits density while the public opt-in relocates it into 
   assert.match(slider, /max=\{MAX_PAGES_PER_ROW\}/);
   assert.match(source, /pageCount=\{activePageCount\}/);
   const viewer = read('../src/components/media/ProjectMediaViewer.tsx');
+  assert.match(viewer, /const inAppPageGrid = \(!readOnlyShare \|\| publicLayout\)/);
+  assert.match(viewer, /enabled: inAppPageGrid && hasPageLayout/);
   assert.match(viewer, /<ProjectDetailsContent[\s\S]*?pageCount=\{pageCount\}/,
     'Details receives the same page total for its metadata row.');
+  const publicAbout = read('../src/components/media/ProjectDetailsContent.tsx');
+  const privateAbout = read('../src/components/media/ProjectDetailsTabs.tsx');
+  for (const about of [publicAbout, privateAbout]) assert.match(about, /<ProjectAboutContent pageCount=\{pageCount\} publishedAt=\{publishedAt\} projectSummary=\{projectSummary\}/);
+  const common = read('../src/components/media/ProjectAboutContent.tsx');
+  assert.match(common, /projectDetailsMetadata\(pageCount, publishedAt\)/);
+  assert.match(common, /className="project-details-about-metadata"/);
+  assert.match(common, /<FormattedText text=\{projectSummary\} className="project-details-description"/);
+  assert.match(common, /marginTop: metadata \? undefined : 0/);
   assert.equal(Object.keys(declarations(`${scope} [data-shared-page-count]`)).length, 0);
 });
 

@@ -61,14 +61,13 @@ function fixture(presentation='web',{enabled=true,overlay=false}={}){
  return{state,alpha,beta,panels,calls,modals,processingReads,render,renderRaw,flushFrames:()=>frames.splice(0).forEach(run=>run())};
 }
 
-for(const presentation of ['web','mobile'])test(`${presentation} opted-in public workspace keeps the portal header/search, adapted density and unchanged read-only media`,()=>{
+for(const presentation of ['web','mobile'])test(`${presentation} opted-in public workspace keeps the portal header/search and unchanged read-only media without a density slider`,()=>{
  const h=fixture(presentation),tree=h.render(),index=one(tree,'index'),viewer=one(tree,'viewer'),header=one(tree,'header');
  assert.equal(tree.props['data-public-project-workspace'],'');assert.equal(text(header),'Structural Design');
  assert.equal(one(header,'h2').props.title,'Structural Design');assert.equal(nodes(header).filter(node=>node.type==='button').length,0);
  assert.equal(button(tree,'Back'),undefined);assert.equal(button(tree,'Go back'),undefined);assert.equal(one(tree,'portal-toolbar'),undefined);
  assert.equal(one(tree,'input').props.type,'search');
- if(presentation==='web'){assert.equal(one(tree,'density').props.value,4);assert.equal(one(tree,'density').props.onCommit,undefined);}
- else assert.equal(one(tree,'density'),undefined,'PHONE keeps its existing internal mobile density model rather than mounting the WEB control');
+ assert.equal(one(tree,'density'),undefined,'The public grid owns temporary density without a header or index slider');
  assert.deepEqual(Array.from(index.props.projects,item=>item.id),['alpha','beta']);
  assert.equal(index.props.isOwner,false);assert.equal(index.props.sharedReadOnly,true);assert.equal(index.props.onEdit,undefined);assert.equal(index.props.onDelete,undefined);
  for(const field of ['projectId','projectTitle','projectSummary','publishedAt','credits','attachments']){
@@ -92,7 +91,7 @@ test('public closed panels use zero index space with no collapse rail and restor
  assert.equal(current.props.singlePanel,null);assert.equal(current.props.isRailOpen,false);assert.equal(current.props.pagesPerRow,6);assert.equal(current.props.pageCount,12);
  current.props.desktopWorkspaceControls.onProjectsToggle();tree=h.render();assert.equal(one(tree,'aside').props.style.width,240);
  assert.equal(one(tree,'input').props.value,'BETA');assert.deepEqual(Array.from(one(tree,'index').props.projects,item=>item.id),['beta']);
- assert.equal(one(tree,'density').props.value,6);assert.equal(h.alpha.design.pagesPerRow,4,'Public density does not write the authored layout');
+ assert.equal(one(tree,'density'),undefined);assert.equal(one(tree,'viewer').props.pagesPerRow,6);assert.equal(h.alpha.design.pagesPerRow,4,'Public density does not write the authored layout');
 });
 
 for(const presentation of ['web','mobile'])test(`${presentation} public index uses one modal contract and real outside/Escape callbacks in narrow layouts`,()=>{
@@ -114,7 +113,7 @@ test('public pending header uses trusted WEB metadata and canonical header contr
  const title=nodes(tree).find(node=>node.props['data-project-page-title']!==undefined);assert.equal(text(title),'Beta project');assert.equal(title.props.title,'Beta project');
  assert.equal(title.props.tabIndex,0);assert.ok(button(tree,'Hide sidebar'));assert.ok(button(tree,'Hide projects'));
  assert.equal(button(tree,'Show details').props.disabled,true);assert.equal(text(nodes(tree).find(node=>node.props['data-desktop-project-page-count']!==undefined)),'— / 9');
- assert.equal(nodes(tree).filter(node=>node.type==='density').length,1,'Density remains in the index, outside the page header');
+ assert.equal(nodes(tree).filter(node=>node.type==='density').length,0,'Pending public navigation does not recreate the removed density slider');
  button(tree,'Hide projects').props.onClick();tree=h.render();assert.equal(one(tree,'aside').props.style.width,0);assert.equal(text(nodes(tree).find(node=>node.props['data-project-page-title']!==undefined)),'Beta project');
 });
 

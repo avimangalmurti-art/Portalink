@@ -5,7 +5,7 @@ import { sourceModule } from './helpers/source-module.mjs';
 
 const plain = value => JSON.parse(JSON.stringify(value));
 const nodes = node => React.isValidElement(node)
-  ? [node, ...React.Children.toArray(node.props.children).flatMap(nodes)] : [];
+  ? [node, ...React.Children.toArray(node.type?.name === 'ProjectAboutContent' ? node.type(node.props) : node.props.children).flatMap(nodes)] : [];
 const text = node => React.isValidElement(node) ? React.Children.toArray(node.props.children).map(text).join('')
   : typeof node === 'string' || typeof node === 'number' ? String(node) : '';
 const marked = (tree, name) => nodes(tree).find(node => node.props[name] !== undefined);
@@ -42,6 +42,8 @@ function fixture({ scrollPaddingTop = '0px' } = {}) {
   const layout = sourceModule('src/components/media/projectDetailsLayout.ts', {}, {
     getComputedStyle: () => ({ scrollPaddingTop }),
   });
+  const about = sourceModule('src/components/media/ProjectAboutContent.tsx', { react: React,
+    '../text/FormattedText': { FormattedText: 'formatted-text' }, './projectDetailsLayout': layout });
   const api = sourceModule('src/components/media/ProjectDetailsContent.tsx', {
     react,
     '../../contexts/AuthContext': { useAuth: () => auth },
@@ -57,6 +59,7 @@ function fixture({ scrollPaddingTop = '0px' } = {}) {
     '../text/FormattedText': { FormattedText: 'formatted-text' },
     './project-details-content.css': {},
     './projectDetailsLayout': layout,
+    './ProjectAboutContent': about,
   });
   return { ...api, ...layout, auth, outer, container, commentsTarget, profileReads, intents, gates, scrolls, focuses,
     setViewer(next) { viewer = next; }, setRows(next) { domRows = next; },
@@ -208,6 +211,38 @@ test('public information omits the composer, conversation and comment-count link
   assert.equal(nodes(tree).find(node => node.type === 'formatted-text').props.text, 'Full project description');
   assert.equal(marked(tree, 'data-project-details-scroll').props['aria-label'], 'Project information');
   assert.equal(h.gates.length, 0);
+});
+
+test('public About shares the private body leaf while omitting repeated titles, empty text, credits and all conversation UI', () => {
+  const h = fixture(), description = 'Complete original paragraph. '.repeat(400) + '\n\nThe final paragraph.';
+  const credits = [{ label: 'Credit', value: 'Existing author' }];
+  const tree = h.render({ publicAbout: true, projectSummary: description, pageCount: 81, publishedAt: '2026-10-01',
+    contentTypefaceStack: 'Original project font', credits, showComments: true, comments: { ...baseComments(), totalCount: 9 },
+    beforeContent: React.createElement('button', {}, 'Legacy Back'), engagement: {} });
+  assert.equal(marked(tree, 'data-public-project-about').props['data-public-project-about'], '');
+  const formatted = nodes(tree).find(node => node.type === 'formatted-text');
+  assert.equal(formatted.props.text, description); assert.equal(formatted.props.style.fontFamily, 'Original project font');
+  assert.equal(formatted.props.className, 'project-details-description'); assert.equal(formatted.props.style.marginTop, undefined);
+  const month = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' }).format(new Date('2026-10-01'));
+  assert.equal(nodes(tree).find(node => node.props.className === 'project-details-about-metadata').props.children, `81 pages, ${month}`);
+  assert.equal(nodes(tree).some(node => ['h2', 'h3', 'h4', 'dt', 'dd', 'details-thread', 'details-composer', 'engagement-feedback', 'button', 'a'].includes(node.type)), false);
+  assert.equal(nodes(tree).some(node => node.props.role === 'tab' || node.props.role === 'tablist'), false);
+  assert.deepEqual(h.profileReads, [[null, 'overview']]); assert.equal(credits[0].value, 'Existing author');
+  const empty = h.render({ projectSummary: ' \n\t', pageCount: null, publishedAt: 'invalid-date' });
+  assert.equal(nodes(empty).some(node => node.type === 'formatted-text' || node.props.className === 'project-details-about-metadata'), false);
+  assert.equal(/No project description|Add a description|Project title/.test(text(empty)), false);
+});
+
+test('public About resets only its content scroller on project changes and never follows a private posted-comment event', () => {
+  const h = fixture(); h.render({ publicAbout: true }); h.container.scrollTop = 380;
+  h.setRows([row('posted', 260)]);
+  const comments = { ...baseComments(), lastPosted: { projectId: 'project-a', commentId: 'posted', sequence: 1 } };
+  h.render({ comments }); assert.equal(h.scrolls.length, 0); assert.equal(h.container.scrollTop, 380);
+  h.render({ projectId: 'project-b' }); assert.equal(h.container.scrollTop, 0); assert.equal(h.outer.scrollTop, 815);
+  const feedback = React.createElement('p', { role: 'status' }, 'Link copied');
+  const tree = h.render({ shareFeedback: feedback }); assert.equal(nodes(tree).find(node => node.props.role === 'status').props.children, 'Link copied');
+  assert.equal(marked(tree, 'data-project-details-scroll').props.tabIndex, 0);
+  assert.equal(marked(tree, 'data-project-details-scroll').props['aria-label'], 'Project information');
 });
 
 

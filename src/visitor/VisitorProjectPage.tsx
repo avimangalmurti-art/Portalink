@@ -24,7 +24,6 @@ import '../components/profile/web-reader-spacing.css';
 import { projectBelongsToPortal } from '../features/projects/projectPortals';
 import { usePublicProjectPanels } from '../components/profile/PublicProjectPanels';
 import { useModalFocus } from '../hooks/useModalFocus';
-import { ProjectPagesPerRowControl } from '../components/media/ProjectPagesPerRowControl';
 import type { ProjectBackSwipeUnderlay } from '../components/media/projectBackSwipeMotion';
 
 /** Uses the canonical media viewer without importing owner workspace/editors. */
@@ -155,9 +154,6 @@ export function VisitorProjectPage({ profile, project, categoryId, loading = fal
             placeholder="Search projects" aria-label={`Search projects in ${category?.label ?? 'this portal'}`} className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[13px] leading-none text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:outline-none" />
         </div>
       </div>
-    </div>}
-    {publicWorkspace && !isMobile && indexExpanded && <div data-public-page-layout-control="" className="side-panel-content-inset shrink-0">
-      <ProjectPagesPerRowControl value={pagesPerRow} onChange={setPagesPerRow} variant="header" />
     </div>}
     {indexExpanded && <nav data-project-index-list="" aria-label={`${category?.label ?? 'Project'} index`} className="side-panel-content-inset scrollbar-hidden min-h-0 flex-1 overflow-y-auto pb-4">
       {onOpenChild && category && <PortalChildren categories={profile.categories} parent={category} onSelect={onOpenChild} />}

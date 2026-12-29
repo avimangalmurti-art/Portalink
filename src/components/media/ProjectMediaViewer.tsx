@@ -7,6 +7,7 @@ import { useCiteProject } from '../../features/citations/useCiteProject';
 import { useInternalContentShare } from '../../features/sharing/InternalContentShare';
 import { CreatorAvatar } from '../profile/CreatorAvatar';
 import { ProjectDetailsContent } from './ProjectDetailsContent';
+import { usePublicProjectShare } from '../../features/sharing/usePublicProjectShare';
 import { ProjectDetailsTabs } from './ProjectDetailsTabs';
 import { useProjectDetailsTabs } from './useProjectDetailsTabs';
 import { useProjectPageComments } from '../../features/media-interactions/useProjectPageComments';
@@ -303,6 +304,8 @@ export function ProjectMediaViewer({
     ? buildPath('sharedProject', { profileId: creator.id, categoryId: primaryPortalId, projectId })
     : sharePath.replace(/^\/p\//, '/share/');
   const shareWholeProject = () => sendContent({ title: projectTitle, url: new URL(wholeProjectPath, PUBLIC_ORIGIN).href });
+  const publicProjectShare = usePublicProjectShare({ projectId, title: projectTitle,
+    url: new URL(wholeProjectPath, PUBLIC_ORIGIN).href, enabled: publicLayout && screenActive });
   const selected = attachments.find((item) => item.id === activeId) ?? attachments[0];
   const singlePageNumber = Number(mediaQuery?.get('page'));
   const explicitPageLink = readOnlyShare && mediaQuery?.get('view') === 'page' && Number.isSafeInteger(singlePageNumber) && singlePageNumber >= 1
@@ -494,7 +497,7 @@ export function ProjectMediaViewer({
     ? `clamp(min(240px, 100%), ${100 / previewColumns}%, 100%)` : undefined;
   const densitySurfaceRef = useRef<HTMLDivElement>(null);
   const pageSurfaceRef = densitySurfaceRef;
-  const inAppPageGrid = !readOnlyShare && !customPresentation && !explicitPageLink
+  const inAppPageGrid = (!readOnlyShare || publicLayout) && !customPresentation && !explicitPageLink
     && (orderedReading || active?.kind === 'image' || active?.kind === 'document');
   const inAppGridOverview = inAppPageGrid && !isImmersive;
   const pageGrid = useInAppPageGrid({ surfaceRef: pageSurfaceRef, projectId,
@@ -522,7 +525,7 @@ export function ProjectMediaViewer({
   const linkedGridPage = linkedReadingPart ? linkedReadingPage : deepLinkedAttachmentId === active?.id && singlePageNumber >= 1 && Number.isSafeInteger(singlePageNumber)
     ? active?.kind === 'image' ? imagePages.findIndex(page => page.id === deepLinkedAttachmentId) + 1 : singlePageNumber : null;
   const gridReadingScope = orderedReading ? 'ordered' : active?.kind === 'image' ? 'images' : active?.id ?? 'empty';
-  useDocumentReadingScroll(inAppGridOverview, pageSurfaceRef, `${viewerMemoryKey}:grid:${gridReadingScope}`, linkedGridPage, linkedReadingPart?.id, !isMobileViewer);
+  useDocumentReadingScroll(inAppGridOverview, pageSurfaceRef, `${viewerMemoryKey}:grid:${gridReadingScope}`, linkedGridPage, linkedReadingPart?.id, !isMobileViewer || publicLayout);
   const [openedReader, setOpenedReader] = useState<string | null>(null);
   const opening = isMobileViewer && screenActive && !mobileNavigation?.isIndexOpen && Boolean(active) && openedReader !== viewerMemoryKey;
   useLayoutEffect(() => { setOpenedReader(null); }, [viewerMemoryKey]);
@@ -941,7 +944,7 @@ export function ProjectMediaViewer({
           { id: 'export', label: 'Export project', onAction: () => setExportOpen(true) },
         ]} /> : undefined;
   const commentCountPending = comments.phase === 'loading' || pageComments.phase === 'loading';
-  const mobilePageCounter = !customPresentation && isMobileViewer ? <MobileProjectPageCounter density={readOnlyShare && isVerticalReading && hasPageLayout ? { value: mobilePagesPerRow, saving: false, onPreview: previewMobileDensity, onChange: changeMobileDensity } : undefined} readingMode={!publicLayout && isDocumentReading && !isImmersive} showProgress={isReadingHeader && !isImmersive} onSelectPage={isDocumentReading ? page => { jumpToProjectPage(pageSurfaceRef.current, page); } : undefined} onPositionChange={setContextPosition} showControl={!isImmersive} inHeader={publicLayout} densityInPreviews={publicLayout} closeRequest={publicLayout ? `${workspaceControls?.sidebarOpen}:${mobileNavigation?.isIndexOpen}:${isRailOpen}` : undefined} key={previewScope} surfaceRef={pageSurfaceRef} scope={previewScope} previewSources={pagePreviewSources} pdfDocument={previewPdf?.scope === previewScope ? previewPdf.document : null} readingPartPreviews={readingPartPreviews} /> : undefined;
+  const mobilePageCounter = !customPresentation && isMobileViewer ? <MobileProjectPageCounter density={readOnlyShare && !publicLayout && isVerticalReading && hasPageLayout ? { value: mobilePagesPerRow, saving: false, onPreview: previewMobileDensity, onChange: changeMobileDensity } : undefined} readingMode={!publicLayout && isDocumentReading && !isImmersive} showProgress={isReadingHeader && !isImmersive} onSelectPage={isDocumentReading ? page => { jumpToProjectPage(pageSurfaceRef.current, page); } : undefined} onPositionChange={setContextPosition} showControl={!isImmersive} inHeader={publicLayout} densityInPreviews={publicLayout} closeRequest={publicLayout ? `${workspaceControls?.sidebarOpen}:${mobileNavigation?.isIndexOpen}:${isRailOpen}` : undefined} key={previewScope} surfaceRef={pageSurfaceRef} scope={previewScope} previewSources={pagePreviewSources} pdfDocument={previewPdf?.scope === previewScope ? previewPdf.document : null} readingPartPreviews={readingPartPreviews} /> : undefined;
   const desktopDetailsToggle = <ProjectPanelButton panel="details" buttonRef={detailsToggleRef} open={isRailOpen}
     controls={isRailOpen ? railContentId : undefined}
     onClick={() => { restoreDetailsToggleFocus.current = true; onRailOpenChange(!isRailOpen); }} />;
@@ -958,7 +961,7 @@ export function ProjectMediaViewer({
           detailsControl={workspaceControls && !isRailOpen ? desktopDetailsToggle : undefined}
           counter={!customPresentation && (active?.kind === 'image' || active?.kind === 'document')
             ? publicLayout && isMobileViewer ? mobilePageCounter : <DesktopProjectPageCounter key={previewScope} surfaceRef={pageSurfaceRef} scope={previewScope} fallbackTotal={pageCount} /> : undefined}
-          density={readOnlyShare && !customPresentation && onPagesPerRowChange ? { value: normalizedPagesPerRow,
+          density={readOnlyShare && !publicLayout && !customPresentation && onPagesPerRowChange ? { value: normalizedPagesPerRow,
             onChange: onPagesPerRowChange, onCommit: onPagesPerRowCommit, saving: savingPageLayout } : undefined} />}
         <div ref={densitySurfaceRef} {...backSwipe} data-project-stage="" data-in-app-page-grid={inAppGridOverview ? '' : undefined}
           data-in-app-combined-grid={inAppGridOverview && orderedReading ? '' : undefined}
@@ -1087,7 +1090,7 @@ export function ProjectMediaViewer({
           <h2 data-project-details-title="" className="sr-only">Details</h2>
           {workspaceControls && !publicLayout && desktopCreator}
           {isRailOpen && <div className={`min-w-0 flex-1 ${workspaceControls ? publicLayout ? 'flex justify-start' : 'flex justify-end' : ''}`}>
-            {(showEngagement || publicLayout) && <ProjectDetailsActions readOnly={publicLayout} engagement={engagement} onShare={shareWholeProject}
+            {(showEngagement || publicLayout) && <ProjectDetailsActions readOnly={publicLayout} engagement={engagement} onShare={publicLayout ? publicProjectShare.share : shareWholeProject}
               owner={ownerReader} ownershipReady={ownershipReady} onEdit={openOwnerEditor}
               onCite={showEngagement ? projectCitation.open : undefined} citeOpen={projectCitation.isOpen} />}
           </div>}
@@ -1098,7 +1101,7 @@ export function ProjectMediaViewer({
             <InterfaceIcon icon={isRailOpen ? PanelRightCloseIcon : PanelRightOpenIcon} size="lg" weight="medium" mirroredInRtl />
           </button>}
         </header>
-        {isRailOpen && (readOnlyShare ? <ProjectDetailsContent key={`${projectId}:${journeyAuth.user?.id ?? 'guest'}`} id={railContentId}
+        {isRailOpen && (readOnlyShare ? <ProjectDetailsContent key={`${projectId}:${journeyAuth.user?.id ?? 'guest'}`} id={railContentId} publicAbout={publicLayout} shareFeedback={publicLayout ? publicProjectShare.feedback : undefined}
           projectId={projectId} projectTitle={projectTitle} projectSummary={projectSummary ?? ''} pageCount={pageCount}
           publishedAt={publishedAt} contentTypefaceStack={contentTypefaceStack} credits={credits}
           comments={comments} engagement={showEngagement ? engagement : undefined} showComments={showEngagement}

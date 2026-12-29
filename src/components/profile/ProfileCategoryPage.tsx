@@ -25,7 +25,6 @@ import { useElementSize } from '../../hooks/useElementSize';
 import { allocateProjectPanels, projectPanelGeometry, type ProjectPanel } from '../../utils/projectPanelLayout';
 import { ProjectMediaViewer } from '../media/ProjectMediaViewer';
 import { DesktopProjectPageBar, ProjectPanelButton } from '../media/DesktopProjectPageBar';
-import { ProjectPagesPerRowControl } from '../media/ProjectPagesPerRowControl';
 import { usePublicProjectPanels } from './PublicProjectPanels';
 import type { DesktopProjectPanels } from './useDesktopProjectPanels';
 import { useModalFocus } from '../../hooks/useModalFocus';
@@ -711,7 +710,6 @@ export function ProfileCategoryPage({
                 </button>}
               {showsCategoryShare && <PortalLinkCopyButton key={`${profile.id}:${category.id}`} profileId={profile.id} categoryId={category.id} compact />}
             </div>
-            {publicWorkspace && !isMobile && <ProjectPagesPerRowControl value={pageLayoutDraft} onChange={setPageLayoutDraft} variant="header" />}
           </div>}
 
         {!isIndexCollapsed && <nav data-project-index-list="" aria-label={`${category.label} index`} className="side-panel-content-inset scrollbar-hidden min-h-0 flex-1 overflow-y-auto pb-4">

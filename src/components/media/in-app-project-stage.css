@@ -1,5 +1,5 @@
-/* The in-app overview owns its layout and scroll host. Public readers and the
-   existing opened-page view do not carry these attributes. */
+/* The shared project overview owns its layout and scroll host. Catalogue and
+   existing opened-page views do not carry these attributes. */
 #root .codex-shell[data-presentation] [data-in-app-page-grid] {
   --in-app-page-gap: 2px;
   position: relative;

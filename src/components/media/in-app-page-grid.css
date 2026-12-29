@@ -1,4 +1,4 @@
-/* Explicit in-app opt-in: public and catalogue renderers keep their layouts. */
+/* Explicit project-grid opt-in shared by private and public readers. Catalogue layouts remain separate. */
 #root [data-in-app-page-grid] [data-in-app-page-list] {
   display: grid !important;
   grid-template-columns: repeat(var(--in-app-page-columns, var(--in-app-renderer-columns, 1)), minmax(0, 1fr)) !important;

@@ -5,7 +5,7 @@ import React from 'react';
 import postcss from 'postcss';
 import { sourceModule } from './helpers/source-module.mjs';
 
-const nodes = value => React.isValidElement(value) ? [value, ...React.Children.toArray(value.props.children).flatMap(nodes)] : [];
+const nodes = value => React.isValidElement(value) ? [value, ...React.Children.toArray(value.type?.name === 'ProjectAboutContent' ? value.type(value.props) : value.props.children).flatMap(nodes)] : [];
 const text = value => React.isValidElement(value) ? React.Children.toArray(value.props.children).map(text).join('')
   : typeof value === 'string' || typeof value === 'number' ? String(value) : '';
 const row = (id, top) => ({ dataset: { commentId: id }, getBoundingClientRect: () => ({ top }) });
@@ -52,6 +52,8 @@ function fixture({ scrollPaddingTop = '0px', legacy = false } = {}) {
   const buttons = { about: { focus: options => focuses.push({ tab: 'about', options }) },
     comments: { focus: options => focuses.push({ tab: 'comments', options }) } };
   const layout = sourceModule('src/components/media/projectDetailsLayout.ts', {}, { getComputedStyle: () => ({ scrollPaddingTop }) });
+  const aboutContent = sourceModule('src/components/media/ProjectAboutContent.tsx', { react: React,
+    '../text/FormattedText': { FormattedText: 'formatted-text' }, './projectDetailsLayout': layout });
   const imports = { react,
     'lucide-react': { InfoIcon: 'info-icon', MessageCircleIcon: 'comments-icon' },
     '../../contexts/AuthContext': { useAuth: () => auth },
@@ -62,6 +64,7 @@ function fixture({ scrollPaddingTop = '0px', legacy = false } = {}) {
     '../comments/ProjectCommentsConversation': { ProjectCommentsConversation: 'details-conversation' },
     '../text/FormattedText': { FormattedText: 'formatted-text' }, '../ui/InterfaceIcon': { InterfaceIcon: 'icon' },
     './projectDetailsLayout': layout, './project-details-content.css': {}, './project-details-tabs.css': {},
+    './ProjectAboutContent': aboutContent,
   };
   const { useProjectDetailsTabs } = sourceModule('src/components/media/useProjectDetailsTabs.ts', { react });
   const Component = legacy ? sourceModule('src/components/media/ProjectDetailsContent.tsx', imports).ProjectDetailsContent

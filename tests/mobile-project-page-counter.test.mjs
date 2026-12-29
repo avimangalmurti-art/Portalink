@@ -19,7 +19,7 @@ const page = (number, total, bounds) => ({ dataset: { projectPageNumber: `${numb
 const part = (id, count, pages = []) => ({ dataset: { projectReadingPart: id, projectReadingCount: count }, pages,
   querySelector() { return this.pages[0]; }, querySelectorAll() { return this.pages; } });
 
-function mount(pages = [], { delayedRef = false, readingEnd = false, parts = [], desktop = false, controlledEffects = false } = {}) {
+function mount(pages = [], { delayedRef = false, readingEnd = false, parts = [], desktop = false, controlledEffects = false, initialProps = {} } = {}) {
   const states = [], refs = [], documentEvents = new Map();
   const effectSlots = [], pendingEffects = [];
   let dirty = false;
@@ -73,7 +73,7 @@ function mount(pages = [], { delayedRef = false, readingEnd = false, parts = [],
     for (let pass = 0; pass < 12; pass++) {
       stateIndex = 0; refIndex = 0; effectIndex = 0; dirty = false;
       const Counter = desktop ? exports.DesktopProjectPageCounter : exports.MobileProjectPageCounter;
-      const tree = Counter({ surfaceRef, scope, ...props });
+      const tree = Counter({ surfaceRef, scope, ...initialProps, ...props });
       pendingEffects.splice(0).forEach(run => run());
       if (!controlledEffects || !dirty) return tree;
     }
@@ -168,6 +168,21 @@ test('desktop canonical totals keep the page counter present until actual pages 
   assert.deepEqual(count(undefined, 9), ['3 / 5', 'Page 3 of 5'], 'Rendered pages replace the provisional metadata count');
   assert.deepEqual(count('new-project', 7), ['1 / 7', 'Page 1 of 7'], 'An old visible page cannot leak its position into a new project');
   h.cleanup(); assert.equal(h.clean, true);
+});
+
+test('public inline PHONE counter reaches the short last page at local stage end while private PHONE retains window reading', () => {
+  for (const inHeader of [false, true]) {
+    const h = mount([page(2, 3, rect(0, 600)), page(3, 3, rect(602, 800))], { initialProps: { inHeader } });
+    h.flush(); assert.equal(h.position.current, 2);
+    const scroller = new h.Scroller(); scroller.scrollTop = 800;
+    h.scroll(scroller);
+    const current = inHeader ? 3 : 2;
+    assert.equal(h.position.current, current, 'Only the explicit public inline counter uses the nested stage end');
+    assert.ok(control(h.render(), `Page ${current} of 3. Show page previews`));
+    assert.equal(h.render().props['data-page-counter-inline'], inHeader ? '' : undefined);
+    scroller.scrollTop = 300; h.scroll(scroller); assert.equal(h.position.current, 2, 'Leaving the end restores visible-area selection');
+    h.cleanup(); assert.equal(h.clean, true);
+  }
 });
 
 test('desktop equivalent columns choose the earliest page despite subpixel width differences', () => {

@@ -160,26 +160,34 @@ test('private image and stored-PDF entry use the shared opened frame and one can
   }
 });
 
-test('PDF overview laziness observes the actual WEB stage or MOBILE viewport, retaining public roots', () => {
+test('PDF overview laziness observes the public PHONE stage while private PHONE and legacy readers retain their roots', () => {
   const source = readFileSync(new URL('../src/components/media/PdfImageDocument.tsx', import.meta.url), 'utf8');
   const file = ts.createSourceFile('pdf.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  let callback;
+  let callback, publicGrid, observerProp;
   const visit = node => {
     if (ts.isVariableDeclaration(node) && node.name.getText(file) === 'observeOverviewPage') callback = node.initializer.arguments[0].getText(file);
+    if (ts.isVariableDeclaration(node) && node.name.getText(file) === 'mobilePublicGrid') publicGrid = node.initializer.getText(file);
+    if (ts.isJsxAttribute(node) && node.name.getText(file) === 'observeOverviewPage') observerProp = node.initializer.expression.getText(file);
     ts.forEachChild(node, visit);
   };
-  visit(file); assert.ok(callback);
-  for (const inAppPageGrid of [false, true]) for (const mobilePresentation of [false, true]) for (const manageReadingScroll of [false, true]) {
+  visit(file); assert.ok(callback); assert.ok(publicGrid); assert.ok(observerProp);
+  for (const inAppPageGrid of [false, true]) for (const mobilePresentation of [false, true]) for (const manageReadingScroll of [false, true]) for (const openedPageTitle of [undefined, 'Private opened page']) {
     const stage = {}, legacy = {}, shared = {}, roots = [], values = [];
+    const mobilePublicGrid = vm.runInNewContext(publicGrid, { inAppPageGrid, mobilePresentation, openedPageTitle });
+    assert.equal(mobilePublicGrid, inAppPageGrid && mobilePresentation && openedPageTitle === undefined);
     const observe = vm.runInNewContext(ts.transpileModule(`const observe = ${callback}; observe;`, {
       compilerOptions: { target: ts.ScriptTarget.ES2022 },
-    }).outputText, { inAppPageGrid, mobilePresentation, manageReadingScroll, scrollRootRef: { current: legacy },
+    }).outputText, { inAppPageGrid, mobilePresentation, mobilePublicGrid, manageReadingScroll, scrollRootRef: { current: legacy },
       overviewPages: { current: new Map() }, overviewObserver: { current: null },
       IntersectionObserver: class { constructor(deliver, options) { this.deliver = deliver; roots.push(options.root); } observe(host) { this.deliver([{ target: host, isIntersecting: true }]); } unobserve() {} disconnect() {} },
     });
     const release = observe({ closest: selector => selector === '[data-in-app-page-grid]' ? stage : shared }, near => values.push(near));
-    assert.deepEqual(roots, [inAppPageGrid ? mobilePresentation ? null : stage : manageReadingScroll ? legacy : shared]);
+    assert.deepEqual(roots, [inAppPageGrid ? mobilePresentation && !mobilePublicGrid ? null : stage : manageReadingScroll ? legacy : shared]);
     assert.deepEqual(values, [true]); release();
+    for (const focusedPageNumber of [null, 3]) {
+      const passedObserver = vm.runInNewContext(observerProp, { isMobile: mobilePresentation, mobilePublicGrid, focusedPageNumber, observeOverviewPage: observe });
+      assert.equal(passedObserver, (!mobilePresentation || mobilePublicGrid) && focusedPageNumber === null ? observe : undefined);
+    }
   }
 });
 

@@ -30,7 +30,7 @@ export function MobileProjectPageCounter({ surfaceRef, scope, previewSources = [
   pdfDocument?: PdfDocument | null;
   readingPartPreviews?: ReadingPartPreviews;
 }) {
-  const measurement = useProjectPageMeasurement(surfaceRef, scope);
+  const measurement = useProjectPageMeasurement(surfaceRef, scope, inHeader);
   const position = measurement?.position ?? null;
   const [openScope, setOpenScope] = useState<string | null>(null);
   const open = showControl && openScope === scope && position?.scope === scope;
