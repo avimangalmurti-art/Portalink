@@ -133,14 +133,12 @@ export function HomeFeed({
   const [webLocationGridChoice, setWebLocationGridChoice] = useState<number | null>(null);
   const hasRestoredScrollRef = useRef(false);
   const [scrollRestored, setScrollRestored] = useState(false);
-  const [noteReadiness, setNoteReadiness] = useState<{ account: string | null; attempt: number; settled: boolean } | null>(null);
   const account = user?.id ?? null;
   const recoveryIdentity = useMemo(() => ({ account, locationId }), [account, locationId]);
   const cancelRecovery = useMobileFeedRecovery({ enabled: isMobile && screenActive, identity: recoveryIdentity, feed });
   const { retry: requestFeedRetry, loadMore: requestMore } = feed;
   const retryFeed = useCallback(() => { cancelRecovery(); requestFeedRetry(); }, [cancelRecovery, requestFeedRetry]);
   const loadMoreFeed = useCallback(() => { cancelRecovery(); requestMore(); }, [cancelRecovery, requestMore]);
-  const reportNoteReadiness = useCallback((settled: boolean) => setNoteReadiness(current => current?.account === account && current.attempt === startupAttempt && current.settled === settled ? current : { account, attempt: startupAttempt, settled }), [account, startupAttempt]);
   const previousStartupAttempt = useRef(startupAttempt);
   const latestScrollTopRef = useRef(readFeedScroll(scrollMemoryKey));
   const persistFrameRef = useRef(0);
@@ -202,12 +200,13 @@ export function HomeFeed({
     }
     previousStartupAttempt.current = startupAttempt;
   }, [startupPending, startupAttempt, locationId, retryFeed, retryLayout]);
+  // The optional weekly Reads note settles independently of usable Home content.
   useHomeStartupReadiness({
     enabled: startupPending && !locationId,
     waitForArtwork: false,
     attempt: startupAttempt,
     ref: autoScrollRef,
-    settled: (firstProjectHome && feed.status === 'success') || (feed.status === 'success' && layoutReady && scrollRestored && (isMobile || noteReadiness?.account === account && noteReadiness.attempt === startupAttempt && noteReadiness.settled)),
+    settled: (firstProjectHome && feed.status === 'success') || (feed.status === 'success' && layoutReady && scrollRestored),
     terminalError: feed.status === 'error' || (!firstProjectHome && layoutFailed),
     projectCount: firstProjectHome ? 0 : projects.length,
     documentProjects,
@@ -362,7 +361,7 @@ export function HomeFeed({
             </p>
             {layoutReady && <DensitySeparator columns={density.columns} onChange={density.setColumns} onPreview={density.previewColumns} label="Home content per row" />}
           </header>}
-          {!locationId && <WeeklyReadNote startupPending={startupPending} startupAttempt={startupAttempt} onStartupSettled={startupPending ? reportNoteReadiness : undefined} />}
+          {!locationId && <WeeklyReadNote startupPending={startupPending} startupAttempt={startupAttempt} />}
           <section aria-labelledby="home-work-title">
             <h1 id="home-work-title" className="sr-only">Home</h1>
             {density.saveError && <p role="status" className="py-2 text-[13px] text-[var(--text-secondary)]">{density.saveError} <button type="button" onClick={() => { void density.retry(); }} className="text-[var(--accent-text)] underline">Retry layout save</button></p>}

@@ -50,7 +50,8 @@ function fixture({ presentation = 'mobile', installed = false, installedHomeIntr
     assert.fail(`Unexpected DOM read ${id}`);
   } };
   class BrowserEvent { constructor(type) { this.type = type; } }
-  const globals = { window, document, Event: BrowserEvent };
+  // This fixture does not advance time or deliver timer callbacks.
+  const globals = { window, document, performance: { now: () => 0 }, Event: BrowserEvent };
   const resumeState = sourceModule('src/presentation/mobile/mobileResumeState.ts', {}, globals);
   if (savedPath) assert.equal(resumeState.saveMobileResumeRoute('account', savedPath), true);
   const messageDrafts = sourceModule('src/presentation/mobile/mobileMessageDrafts.ts', {}, globals);

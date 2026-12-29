@@ -5,7 +5,7 @@ import { sourceModule } from './helpers/source-module.mjs';
 
 function bootstrap(presentation, authenticated = true, search = authenticated ? '' : '?welcome=1', initializing = false, pathname = '/') {
   const slots = [], timers = new Map();
-  let cursor = 0, effects = [], timer = 0, dirty = true, rendered;
+  let cursor = 0, effects = [], timer = 0, dirty = true, rendered, now = 0;
   const react = {
     ...React,
     useState(initial) {
@@ -53,7 +53,8 @@ function bootstrap(presentation, authenticated = true, search = authenticated ? 
     '../features/install/useMobileInstall': { useMobileInstallCapture() {} },
     '../presentation/mobile/useMobileResumeSession': { useMobileResumeSession: () => ({ resumeTo: null, launchRecord: null }) },
     '../presentation/mobile/MobileResumeContext': { MobileResumeProvider: 'resume-provider' },
-  }, { Event: class { constructor(type) { this.type = type; } }, document: { getElementById: () => null }, window: { dispatchEvent() {},
+  }, { Event: class { constructor(type) { this.type = type; } }, performance: { now: () => now },
+    document: { visibilityState: 'visible', getElementById: () => null, addEventListener() {}, removeEventListener() {} }, window: { dispatchEvent() {},
     sessionStorage: { getItem: () => null, removeItem() { return; } },
     setTimeout(callback, delay) { timers.set(++timer, { callback, delay }); return timer; },
     clearTimeout(id) { timers.delete(id); },
@@ -63,7 +64,7 @@ function bootstrap(presentation, authenticated = true, search = authenticated ? 
     authenticate() { auth.isAuthenticated = true; auth.user = user; auth.session = { user }; auth.pendingView = null; },
     render() { cursor = 0; effects = []; dirty = false; const tree = ApplicationBootstrap(); effects.forEach(effect => effect()); rendered = tree.props.children.map(child => child?.type === 'resume-provider' ? child.props.children : child); return rendered; },
     settle() { for (let count = 0; dirty && count < 25; count++) this.render(); assert.equal(dirty, false, 'Bootstrap must settle'); return rendered; },
-    timeout() { const pending = [...timers.values()].find(item => item.delay === 12000); assert.ok(pending); pending.callback(); },
+    timeout() { const pending = [...timers.entries()].find(([, item]) => item.delay === 12000); assert.ok(pending); timers.delete(pending[0]); now += pending[1].delay; pending[1].callback(); },
   };
 }
 

@@ -183,10 +183,39 @@ export function ApplicationBootstrap() {
   const waitingForHome = homeStartupTarget && !hasStartupCompleted && !homeReady;
   useEffect(() => {
     if (!waitingForHome || auth.isInitializing || holdLanding || auth.pendingView) return;
-    const timer = window.setTimeout(() => {
-      if (currentHomeScope.current === homeScope) setHomeWaitExpired(homeScope);
-    }, HOME_STARTUP_TIMEOUT_MS);
-    return () => window.clearTimeout(timer);
+    // Background tabs can suspend the frames needed for scroll restoration.
+    // Keep the existing deadline, counting only time the page is visible.
+    let remaining = HOME_STARTUP_TIMEOUT_MS;
+    let visibleSince: number | null = null;
+    let timer: number | null = null;
+    let active = true;
+    const pauseDeadline = () => {
+      if (timer !== null) window.clearTimeout(timer);
+      timer = null;
+      if (visibleSince !== null) remaining = Math.max(0, remaining - (performance.now() - visibleSince));
+      visibleSince = null;
+    };
+    const syncDeadline = () => {
+      pauseDeadline();
+      if (!active || document.visibilityState !== 'visible') return;
+      visibleSince = performance.now();
+      const armedTimer = window.setTimeout(() => {
+        if (!active || timer !== armedTimer) return;
+        if (document.visibilityState !== 'visible') { pauseDeadline(); return; }
+        timer = null;
+        visibleSince = null;
+        document.removeEventListener('visibilitychange', syncDeadline);
+        if (currentHomeScope.current === homeScope) setHomeWaitExpired(homeScope);
+      }, remaining);
+      timer = armedTimer;
+    };
+    document.addEventListener('visibilitychange', syncDeadline);
+    syncDeadline();
+    return () => {
+      active = false;
+      pauseDeadline();
+      document.removeEventListener('visibilitychange', syncDeadline);
+    };
   }, [waitingForHome, auth.isInitializing, holdLanding, auth.pendingView, homeScope, homeAttempt]);
   const showHomeRetry = waitingForHome && homeWaitExpired === homeScope && !holdLanding && !selectingIntro && !accountIntroPending && !auth.pendingView;
   const desktopLoading = playDesktopIntro && openingAudience === 'workspace' && !hasStartupCompleted && !isRecovery && !auth.pendingView
