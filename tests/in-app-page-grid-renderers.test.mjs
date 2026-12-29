@@ -76,6 +76,8 @@ function rendererFixture(name, mobile = false) {
     if (dependency === 'react') return react;
     if (dependency.endsWith('/useSinglePageZoom')) return { useSinglePageZoom: options => { zoom.push(options); return 1; } };
     if (dependency.endsWith('/useFocusedPageSwipe')) return { useFocusedPageSwipe: () => ({ isMobile: mobile, swipeHandlers: {}, swipeStyle: {} }) };
+    if (dependency.endsWith('/InAppOpenedPageContext')) return { useInAppOpenedPage: (_title, _attachment, _page, onExit) => ({ close: onExit, target: undefined }) };
+    if (dependency.endsWith('/usePresentation')) return { usePresentation: () => mobile ? 'mobile' : 'web' };
     if (dependency.endsWith('/MobileFocusedPageSequence')) return { useMobileFocusedPageSequence: options => options };
     if (dependency.endsWith('/useDocumentReadingScroll')) return { useDocumentReadingScroll: (...args) => reading.push(args) };
     if (dependency.endsWith('/useDesktopPagePacking')) return { useDesktopPagePacking: (...args) => packing.push(args) };
@@ -126,6 +128,35 @@ test('in-app rendered PDF pages reserve their aspect ratio, omit overview action
     const publicPage = nodes(publicTree).find(node => node.props['data-project-page-number']);
     assert.equal(publicPage.props['data-in-app-page-cell'], undefined); assert.equal(typeof publicPage.props.onDoubleClick, 'function');
     assert.equal(publicFixture.zoom.at(-1).overviewGesturesDisabled, false);
+  }
+});
+
+test('private image and stored-PDF entry use the shared opened frame and one canonical page-action slot on WEB and phone', () => {
+  for (const mobile of [false, true]) for (const kind of ['ImageAttachment', 'DocumentAttachment']) {
+    const h = rendererFixture(kind, mobile), props = { inAppPageGrid: true, openedPageTitle: 'Original project title' };
+    const overview = h.render(props);
+    if (kind === 'ImageAttachment') nodes(overview).find(node => node.props.attachment?.id === 'image-3').props.onToggleFocus('image-3');
+    else {
+      const page = nodes(overview).find(node => node.props['data-project-page-number'] === 3);
+      page.props.onKeyDown({ key: 'Enter', target: page, currentTarget: page, preventDefault() {} });
+    }
+    const tree = h.render(props), frame = nodes(tree).find(node => node.type === 'stub-InAppOpenedPageFrame');
+    assert.ok(frame); assert.equal(frame.props.projectTitle, 'Original project title');
+    assert.equal(frame.props.current, 3); assert.equal(frame.props.total, 5);
+    assert.equal(typeof frame.props.onPrevious, 'function'); assert.equal(typeof frame.props.onNext, 'function');
+    assert.equal(frame.props.actions.type, 'page-actions'); assert.equal(frame.props.actions.props.openedPage, true);
+    assert.equal(frame.props.actions.props.target.attachmentId, kind === 'ImageAttachment' ? 'image-3' : 'pdf');
+    assert.equal(frame.props.actions.props.target.pageIndex, 2);
+    assert.equal(nodes(frame.props.children).some(node => node.type === 'page-actions'), false, 'Artwork does not add another toolbar');
+    if (kind === 'DocumentAttachment') {
+      const original = nodes(tree).find(node => node.type === 'stub-OpenedOriginalPdfPage');
+      assert.equal(original.props.source, 'source.pdf'); assert.equal(original.props.page, 3);
+      assert.equal(nodes(original.props.fallback).filter(node => node.props['data-project-page-number']).length, 1);
+    }
+    assert.equal(h.zoom.at(-1).stayFocused, true); assert.equal(h.zoom.at(-1).openedPage, true);
+    frame.props.onClose();
+    assert.equal(nodes(h.render(props)).some(node => node.type === 'stub-InAppOpenedPageFrame'), false);
+    assert.ok(nodes(h.render(props)).find(node => node.props['data-in-app-page-list'] === ''));
   }
 });
 

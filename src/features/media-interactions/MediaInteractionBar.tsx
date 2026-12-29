@@ -35,9 +35,12 @@ export function MediaInteractionBar({
   placement = 'page',
   pageCount,
   isOwner = false,
-  contextOnly = false
+  contextOnly = false,
+  openedPage = false
 }: {
   contextOnly?: boolean;
+  /** Private full-window page chrome; existing readers keep their own toolbar. */
+  openedPage?: boolean;
   target: MediaInteractionTarget;
   placement?: 'page' | 'focused';
   /** The focused attachment's total, separate from its engagement counts. */
@@ -53,12 +56,12 @@ export function MediaInteractionBar({
   // They never belong in the social UI, including when the creator views their
   // own work. A stable page number keeps every audience-facing label clean.
   const presentedTarget = useMemo(() => ({
-    ...target,
-    label: `Page ${target.pageIndex + 1}`
-  }), [target.attachmentId, target.pageIndex, target.projectId]);
+    projectId: target.projectId, attachmentId: target.attachmentId, pageIndex: target.pageIndex,
+    label: openedPage && /^Page [1-9]\d*$/.test(target.label) ? target.label : `Page ${target.pageIndex + 1}`
+  }), [target.attachmentId, target.pageIndex, target.projectId, target.label, openedPage]);
   const { ref: engagementRef, pageWidth, hostWidth, isVisible } = useMediaPageSize();
   const sharePath = useContext(ProjectSharePathContext);
-  const activity = useMediaInteractions(presentedTarget, contextOnly || isVisible, sharePath);
+  const activity = useMediaInteractions(presentedTarget, openedPage || contextOnly || isVisible, sharePath, openedPage);
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [commentBody, setCommentBody] = useState('');
   const composerRef = useRef<HTMLTextAreaElement>(null);
@@ -112,7 +115,7 @@ export function MediaInteractionBar({
   copyIdentity.current=`${auth.user?.id??''}:${target.projectId}:${target.attachmentId}:${target.pageIndex}`;
   useEffect(()=>()=>{copyIdentity.current=null;},[]);
   useEffect(()=>setCitationStatus(''),[target.attachmentId,target.pageIndex,auth.viewerProfileId]);
-  const citation = useCiteTarget(target.attachmentId,target.pageIndex,isVisible || contextOnly);
+  const citation = useCiteTarget(target.attachmentId,target.pageIndex,openedPage || isVisible || contextOnly);
   const current = currentPage?.projectId === target.projectId && currentPage.attachmentId === target.attachmentId && currentPage.pageIndex === target.pageIndex;
   useMobileScreenActions(current ? contextActions(currentPage?.shared ? 'shared' : 'project', { signedIn: auth.isAuthenticated, owner: isOwner }, { handlers: {
     copyCitation: isOwner&&auth.viewerProfileId?async()=>{const identity=copyIdentity.current;try{const text=await ownPageCitation(auth.viewerProfileId!,target.projectId,target.attachmentId,target.pageIndex);if(copyIdentity.current!==identity)return;await navigator.clipboard.writeText(text);setCitationStatus('Citation copied.');}catch(caught){if(copyIdentity.current===identity)setCitationStatus(caught instanceof Error?caught.message:'Citation could not be copied.');}}:undefined,
@@ -161,20 +164,21 @@ export function MediaInteractionBar({
     ref={engagementRef}
     data-media-interaction=""
     data-context-only={contextOnly || undefined}
+    data-opened-page-actions={openedPage || undefined}
     data-open={commentsOpen ? 'true' : undefined}
-    className={`media-item-engagement absolute z-40 flex gap-2 ${placement === 'focused' ? 'media-item-engagement--focused bottom-2 left-2 flex-col-reverse items-start' : 'bottom-1 left-1 flex-col-reverse items-start'}`}
-    style={{ maxWidth: `calc(100% - ${pageInset * 2}px)` }}
+    className={openedPage ? 'media-item-engagement in-app-opened-page-actions' : `media-item-engagement absolute z-40 flex gap-2 ${placement === 'focused' ? 'media-item-engagement--focused bottom-2 left-2 flex-col-reverse items-start' : 'bottom-1 left-1 flex-col-reverse items-start'}`}
+    style={openedPage ? undefined : { maxWidth: `calc(100% - ${pageInset * 2}px)` }}
     onPointerDown={stop}
     onPointerUp={stop}
     onClick={stop}
     onDoubleClick={stop}
-    onKeyDown={stop}
+    onKeyDown={openedPage ? undefined : stop}
   >
     {citation.surface}
     {citation.citedIn}
     {showingSave && <ConfirmationDialog key={isMobile?`${saveScope}:${saveRevision}`:undefined} title={saved?'Page saved':'Save this page?'} description={saved?'This page has been saved privately in your Bookmarks.':'This page will be saved privately in your Bookmarks.'} confirmLabel={isMobile&&saveRetry?'Retry':'Save'} successLabel={saved?'Saved':undefined} cancelLabel={saved?'Done':undefined} pendingLabel="Saving…" pending={activity.pendingKind==='save'} error={activity.failure} onCancel={closeSave} onConfirm={confirmSave}/>}
     <div hidden={contextOnly} data-media-controls-row="" className="flex max-w-full items-center gap-2">
-    <div data-material="media-overlay" role="group" aria-label={`Actions for ${presentedTarget.label}`} className="media-item-engagement-bar shrink-0" style={{
+    <div data-material="media-overlay" role="group" aria-label={`Actions for ${presentedTarget.label}`} className="media-item-engagement-bar shrink-0" style={openedPage ? undefined : {
       width: layout.width,
       '--media-action-unit': `${layout.unit}px`,
       gridTemplateColumns: `repeat(${actionColumns}, minmax(${isMobile ? '44px' : '0px'}, 1fr))`,
@@ -188,7 +192,9 @@ export function MediaInteractionBar({
           type="button"
           aria-pressed={engaged}
           aria-label={`${engaged ? `Remove ${label.toLowerCase()}` : label}: ${presentedTarget.label}${count > 0 ? ` (${count})` : ''}`}
-          title={`${label}: ${count}`}
+          title={openedPage ? undefined : `${label}: ${count}`}
+          data-opened-page-action={openedPage ? kind : undefined}
+          data-opened-page-saved={openedPage && engaged || undefined}
           disabled={!sharedGuest && (activity.pendingKind === kind || activity.isResolvingEngagement)}
           onClick={() => { if (!requireAccount()) { if (kind === 'save') savePage(); else activity.toggle(kind); } }}
           className="media-item-action focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] disabled:opacity-55"
@@ -196,7 +202,7 @@ export function MediaInteractionBar({
           {activity.pendingKind === kind
             ? <Loader2Icon className="media-item-action-loader animate-spin motion-reduce:animate-none" aria-hidden="true" />
             : <InterfaceIcon icon={Icon} size="sm" weight="regular" keepColor fill={engaged ? 'currentColor' : 'none'} stroke="currentColor" />}
-          {count > 0 ? <span className="media-item-action-count font-semibold tabular-nums">{counts[index]}</span> : null}
+          {!openedPage && count > 0 ? <span className="media-item-action-count font-semibold tabular-nums">{counts[index]}</span> : null}
         </button>;
       })}
       <button
@@ -205,7 +211,8 @@ export function MediaInteractionBar({
         aria-expanded={commentsOpen}
         aria-controls={commentsOpen ? commentsId : undefined}
         aria-label={`${commentsOpen ? 'Hide' : 'Show'} comments for ${presentedTarget.label}${counts[ACTIONS.length] ? ` (${activity.record.comments.length})` : ''}`}
-        title={`Comments: ${activity.record.comments.length}`}
+        title={openedPage ? undefined : `Comments: ${activity.record.comments.length}`}
+        data-opened-page-action={openedPage ? 'comment' : undefined}
         onClick={() => { if (!requireAccount()) setCommentsOpen((open) => !open); }}
         onKeyDown={(event) => {
           if (event.key === 'Escape' && commentsOpen) {
@@ -219,9 +226,10 @@ export function MediaInteractionBar({
         <InterfaceIcon icon={MessageCircleIcon} size="sm" weight="regular" keepColor stroke="currentColor" />
         {counts[ACTIONS.length] ? <span className="media-item-action-count font-semibold tabular-nums">{counts[ACTIONS.length]}</span> : null}
       </button>
-      <button type="button" aria-label="Cite this page" title="Cite" onClick={()=>void citation.open()} className="media-item-action"><InterfaceIcon icon={QuoteIcon} size="sm" weight="regular" keepColor /></button>
+      <button type="button" aria-label="Cite this page" title={openedPage ? undefined : 'Cite'} data-opened-page-action={openedPage ? 'cite' : undefined} onClick={()=>void citation.open()} className="media-item-action"><InterfaceIcon icon={QuoteIcon} size="sm" weight="regular" keepColor /></button>
       <button
         type="button"
+        data-opened-page-action={openedPage ? 'share' : undefined}
         aria-pressed={activity.shareState === 'shared'}
         aria-label={`${activity.shareState === 'shared' ? 'Shared' : 'Share'} ${presentedTarget.label}`}
         onClick={() => { if (!requireAccount()) void activity.share(); }}
@@ -241,7 +249,10 @@ export function MediaInteractionBar({
       className="min-h-11 max-w-full rounded-[10px] border border-[var(--hairline-strong)] bg-[var(--surface-raised)] px-3 text-[12px] text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]"
     >Activity unavailable Â· Retry</button> : null}
 
-    {commentsOpen ? <MediaCommentsPopover id={commentsId} label={`Comments for ${presentedTarget.label}`} anchorRef={engagementRef} triggerRef={commentsTriggerRef} onClose={closeComments} mobileMotion>{dismiss => <>
+    {openedPage && activity.failure && !activity.isResolvingEngagement && !commentsOpen && !showingSave && !deleteCommentId
+      ? <p role="alert" data-opened-page-action-error="">{activity.failure}</p> : null}
+
+    {commentsOpen ? <MediaCommentsPopover id={commentsId} label={`Comments for ${presentedTarget.label}`} anchorRef={engagementRef} triggerRef={commentsTriggerRef} onClose={closeComments} modal={openedPage} mobileMotion>{dismiss => <>
       <header data-comments-header="" className="flex items-center justify-between border-b border-white/10 px-3.5 py-2.5">
         <div className="min-w-0">
           <h3 className="truncate text-[12px] font-semibold text-white">Comments</h3>

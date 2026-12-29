@@ -86,7 +86,7 @@ function takePendingAction(key: string): PendingMediaAction | null {
   }
 }
 
-export function useMediaInteractions(target: MediaInteractionTarget, enabled = true, sharePath?: string) {
+export function useMediaInteractions(target: MediaInteractionTarget, enabled = true, sharePath?: string, openedPageLink = false) {
   const auth = useAuth();
   const key = targetKey(target);
   const actionScope = `${key}:${auth.user?.id ?? ''}`;
@@ -278,8 +278,10 @@ export function useMediaInteractions(target: MediaInteractionTarget, enabled = t
 
   const sendContent = useInternalContentShare();
   const share = useCallback(async () => {
-    sendContent({title:target.label,url:mediaDeepLink(target, sharePath).toString(),onSent:()=>setShareState('shared')});
-  }, [target,sendContent,sharePath]);
+    const url = mediaDeepLink(target, sharePath);
+    if (openedPageLink) url.searchParams.set('view', 'page');
+    sendContent({title:target.label,url:url.toString(),onSent:()=>setShareState('shared')});
+  }, [target,sendContent,sharePath,openedPageLink]);
 
   return {
     record,

@@ -1,0 +1,37 @@
+import { createContext, useContext, useEffect, useRef } from 'react';
+import type { MediaInteractionTarget } from '../../features/media-interactions/useMediaInteractions';
+
+export type OpenedPageHandle = { attachmentId: string; page: number; onExit: () => void };
+export type OpenedPageController = {
+  generation: number;
+  report: (owner: object, handle: OpenedPageHandle) => void;
+  release: (owner: object) => void;
+  close: () => void;
+  target: (attachmentId: string, page: number) => MediaInteractionTarget;
+};
+export const InAppOpenedPageContext = createContext<OpenedPageController | null>(null);
+
+/** Renderer identity stays local; one project owns history across file boundaries. */
+export function useInAppOpenedPage(title: string | undefined, attachmentId: string, page: number, onExit: () => void) {
+  const controller = useContext(InAppOpenedPageContext);
+  const owner = useRef({});
+  const exit = useRef(onExit); exit.current = onExit;
+  const generation = controller?.generation;
+  const seen = useRef(generation);
+  const closing = seen.current !== generation;
+  useEffect(() => {
+    if (!closing) return;
+    seen.current = generation;
+    if (title !== undefined) exit.current();
+  }, [closing, generation, title]);
+  useEffect(() => {
+    if (closing || title === undefined || page < 1 || !controller) return;
+    const token = owner.current;
+    controller.report(token, { attachmentId, page, onExit: () => exit.current() });
+    return () => controller.release(token);
+  }, [controller, title, attachmentId, page, closing]);
+  return {
+    close: controller?.close ?? onExit,
+    target: controller?.target(attachmentId, page),
+  };
+}

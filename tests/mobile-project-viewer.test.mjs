@@ -12,6 +12,7 @@ const actionMap = sourceModule('src/presentation/mobile/contextActions.ts', { 'l
 const pageLayout = sourceModule('src/features/projects/pageLayout.ts', {});
 const portalBrowsing = sourceModule('src/components/profile/portalProjectBrowsing.ts');
 const projectCommentPage = sourceModule('src/components/media/projectCommentPage.ts');
+const openedProjectPageHistory = sourceModule('src/components/media/openedProjectPageHistory.ts');
 const videoPlayback = sourceModule('src/features/media/videoPlayback.ts', { '../../../public/portalink-media-core.js': mediaCore });
 const audioVisual = sourceModule('src/features/media/audioVisual.ts', { './videoPlayback': videoPlayback });
 const coverSources = sourceModule('src/features/media/coverThumbnailSources.ts', { './publicMediaUrl': { publicMediaUrl: source => source } });
@@ -57,12 +58,16 @@ function assertNoAiVerification(tree) {
   assert.equal(nodes(tree).some(node => node.type === MediaCommentsPopover && node.props.label === 'AI verification'), false);
 }
 
-function harness({ signedIn = true, auth = {}, mobile = true, readOnlyShare = false, empty = false, engagement = {}, comments = {}, pageComments = {}, mediaKind = 'video', search = '', hash = '', lifecycle = false, openingStage = null, sourceTransform = source => source, audioPlayback } = {}) {
+function harness({ signedIn = true, auth = {}, mobile = true, readOnlyShare = false, empty = false, engagement = {}, comments = {}, pageComments = {}, mediaKind = 'video', search = '', hash = '', lifecycle = false, openingStage = null, sourceTransform = source => source, audioPlayback, historyInitialTarget = null } = {}) {
   engagement = { isPending: () => false, isEngaged: () => false, canEngage: true, isResolving: false, resolveError: null, retryResolve() {}, toggle() {}, ...engagement };
   const pageCommentReloads = [], pageCommentCalls = [], pageCommentStates = new Map();
   pageComments = { phase: 'ready', items: [], totalCount: 0, error: null, hasMore: false, isLoadingMore: false,
     loadMore() {}, reload: () => pageCommentReloads.push('reload'), ...pageComments };
   const detailsTabCalls = [], citationOptions = [];
+  const pageHistoryCalls = [], pageHistoryActions = [];
+  const pageHistory = { open(target) { pageHistoryActions.push({ action: 'open', target }); pageHistoryCalls.at(-1)?.onRequestOpen(target); },
+    replace(target) { pageHistoryActions.push({ action: 'replace', target }); pageHistoryCalls.at(-1)?.onRequestOpen(target); },
+    close() { pageHistoryActions.push({ action: 'close' }); pageHistoryCalls.at(-1)?.onRequestClose(); } };
   const slots = [], transitionUpdates = []; let cursor = 0, panel = null, dirty = false, lastOverrides = {}, childEffect = null, deferring = false;
   const pending = { layout: [], passive: [] };
   const frames = new Map();
@@ -85,7 +90,9 @@ function harness({ signedIn = true, auth = {}, mobile = true, readOnlyShare = fa
     pending[phase].push(() => { slot.cleanup?.(); slot.cleanup = effect(); });
   };
   const serviceIds = [], gates = [], audioInterruptions = [], citationIds = [], citationOpens = [], modalCalls = [];
-  const inAppGridCalls = [], inAppGridState = { columns: mobile ? 1 : 3, width: mobile ? 420 : 1280, requestedColumns: null };
+  const overviewReturnEvents = [];
+  const inAppGridCalls = [], inAppGridState = { columns: mobile ? 1 : 3, width: mobile ? 420 : 1280, requestedColumns: null,
+    adoptOverview: () => overviewReturnEvents.push('adopt') };
   let screenActive = true;
   const viewerMemory = new Map(), memoryWrites = [];
   const swipeCalls = [], navigationCalls = [], outsideCalls = [], optionCalls = [], screenActions = [], sharedTargets = [], copies = [], readingScroll = [];
@@ -99,6 +106,12 @@ function harness({ signedIn = true, auth = {}, mobile = true, readOnlyShare = fa
       if (!lifecycle) return fn;
       const index = cursor++, slot = slots[index];
       if (!slot || !sameDeps(slot.deps, deps)) slots[index] = { deps, value: fn };
+      return slots[index].value;
+    },
+    useMemo(factory, deps) {
+      if (!lifecycle) return factory();
+      const index = cursor++, slot = slots[index];
+      if (!slot || !sameDeps(slot.deps, deps)) slots[index] = { deps, value: factory() };
       return slots[index].value;
     },
     useRef(initial) { const i = cursor++; return slots[i] ??= { current: initial }; },
@@ -116,9 +129,14 @@ function harness({ signedIn = true, auth = {}, mobile = true, readOnlyShare = fa
   };
   const { useProjectDetailsTabs: actualDetailsTabs } = sourceModule('src/components/media/useProjectDetailsTabs.ts', { react });
   const exports = {};
+  const browserWindow = { history: { state: null }, innerWidth: 420, innerHeight: 912, addEventListener() {}, removeEventListener() {},
+    setTimeout: () => 1, clearTimeout() {}, location: { pathname: readOnlyShare ? '/share/creator/c/portal/project' : '/p/creator/c/portal/project',
+      origin: 'https://portalink.test', href: 'https://portalink.test/p/creator/c/portal/project' + search + hash, search, hash } };
   vm.runInNewContext(ts.transpileModule(sourceTransform(readFileSync(new URL('../src/components/media/ProjectMediaViewer.tsx', import.meta.url), 'utf8')), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true },
-  }).outputText, { exports, URL, URLSearchParams, ...openingBrowser, window: { innerWidth: 420, innerHeight: 912, addEventListener() {}, removeEventListener() {}, setTimeout: () => 1, clearTimeout() {}, location: {pathname:readOnlyShare?'/share/creator/c/portal/project':'/p/creator/c/portal/project',origin:'https://portalink.test',href:'https://portalink.test/p/creator/c/portal/project'+search+hash,search,hash} }, require(name) {
+  }).outputText, { exports, URL, URLSearchParams,
+    requestAnimationFrame(callback) { frames.set(++nextFrame, callback); return nextFrame; }, cancelAnimationFrame: id => frames.delete(id),
+    ...openingBrowser, window: browserWindow, require(name) {
     if (name.endsWith('/publicOrigin')) return { PUBLIC_ORIGIN: 'https://portalinknetworks.com' };
     if (name.endsWith('/useCiteProject')) return { useCiteProject: (projectId, options) => {
       citationIds.push(projectId); citationOptions.push(options); return { isOpen: false, surface: null, open: trigger => citationOpens.push({ projectId, trigger }) };
@@ -130,6 +148,8 @@ function harness({ signedIn = true, auth = {}, mobile = true, readOnlyShare = fa
     if (name.endsWith('/contextActions')) return actionMap;
     if (name.endsWith('/useProjectReach')) return { useProjectReach() {} };
     if (name.endsWith('/useInAppPageGrid')) return { useInAppPageGrid: options => { inAppGridCalls.push(options); return inAppGridState; } };
+    if (name.endsWith('/projectPageScroll')) return { projectPageSelector: '[data-project-page-number][data-project-page-total]',
+      jumpToProjectPage: (_surface, number) => { overviewReturnEvents.push(`jump:${number}`); return true; } };
     if (name.endsWith('/useModalFocus')) return { useModalFocus: (open, ref, close, preventScroll) => modalCalls.push({ open, ref, close, preventScroll }) };
     if (name === 'react-router-dom') return { useNavigate: () => path => navigationCalls.push(path) };
     if (name.endsWith('/app/routes')) return { buildPath: (kind, {profileId, categoryId, projectId}) => kind === 'sharedProject'
@@ -137,6 +157,15 @@ function harness({ signedIn = true, auth = {}, mobile = true, readOnlyShare = fa
     if (name.endsWith('/AuthContext')) return { useAuth: () => ({ isAuthenticated: signedIn, requestAuthenticatedDestination: (intent,view) => gates.push({intent,view}), isInitializing: false, viewerProfileId: null, ...auth }) };
     if (name.endsWith('/ProjectSharePathContext')) return { ProjectSharePathContext: { Provider: 'project-share-path' } };
     if (name.endsWith('/MobilePageContext')) return { MobilePageContext: { Provider: 'mobile-page-context' } };
+    if (name.endsWith('/InAppOpenedPageContext')) return { InAppOpenedPageContext: { Provider: 'in-app-opened-page-context' } };
+    if (name.endsWith('/useOpenedProjectPageHistory')) return { useOpenedProjectPageHistory: options => {
+      pageHistoryCalls.push(options);
+      if (historyInitialTarget) react.useLayoutEffect(() => {
+        if (options.enabled && options.active) options.onRequestOpen(historyInitialTarget);
+      }, [options.enabled, options.active, options.projectId]);
+      return pageHistory;
+    } };
+    if (name.endsWith('/openedProjectPageHistory')) return openedProjectPageHistory;
     if (name.endsWith('/MobileContextActions')) return { MobileContextButton: 'context-button', useMobileActions: () => ({ open(model) { optionCalls.push(model); } }), useMobileScreenActions(model, priority, onOpen) { screenActions.push({model,priority,onOpen}); } };
     if (name.endsWith('/MobileBackNavigation')) return { useMobileScreenActive: () => screenActive };
     if (name.endsWith('/profileAudioPlayback')) return audioPlayback ?? {
@@ -195,7 +224,11 @@ function harness({ signedIn = true, auth = {}, mobile = true, readOnlyShare = fa
   const attachments = empty ? [] : ['first', 'second'].map(id => ({ id, kind: mediaKind, displayName: id, typeLabel: 'Video' }));
   const index = React.createElement('aside', { 'data-project-index-panel': '' }, React.createElement('button', { onClick: () => { panel = null; }, 'aria-label': 'Collapse document list' }));
   let unmounted = false;
-  return { auth, engagement, comments, pageComments, pageCommentCalls, pageCommentStates, pageCommentReloads, detailsTabCalls, citationOptions, gates, attachments, inAppGridCalls, inAppGridState, optionCalls, screenActions, sharedTargets, copies, serviceIds, citationIds, citationOpens, modalCalls, viewerMemory, memoryWrites, swipeCalls, swipeHandlers, navigationCalls, outsideCalls, readingScroll, onBack, audioInterruptions, openIndex() { panel = 'index'; }, setScreenActive(active) { screenActive = active; },
+  return { auth, engagement, comments, pageComments, pageCommentCalls, pageCommentStates, pageCommentReloads, detailsTabCalls, citationOptions, pageHistoryCalls, pageHistoryActions, gates, attachments, inAppGridCalls, inAppGridState, overviewReturnEvents, optionCalls, screenActions, sharedTargets, copies, serviceIds, citationIds, citationOpens, modalCalls, viewerMemory, memoryWrites, swipeCalls, swipeHandlers, navigationCalls, outsideCalls, readingScroll, onBack, audioInterruptions, openIndex() { panel = 'index'; }, setScreenActive(active) { screenActive = active; },
+    setBrowserRoute(nextSearch, state = null, nextHash = '') {
+      const url = new URL(browserWindow.location.href); url.search = nextSearch; url.hash = nextHash;
+      Object.assign(browserWindow.location, { search: url.search, hash: url.hash, href: url.href }); browserWindow.history.state = state;
+    },
     transition(callback) { deferring = true; try { callback(); } finally { deferring = false; } },
     flushTransitions() { transitionUpdates.splice(0).forEach(update => update()); },
     unmount() {
@@ -779,7 +812,8 @@ test('MOBILE restored focus is re-reported after a callback, project or viewer s
 test('leaving MOBILE image focus restores normal controls and switching attachments clears focused ownership', () => {
   for (const readOnlyShare of [false, true]) {
     const reports = [], h = harness({ lifecycle: true, mediaKind: 'image', readOnlyShare, search: '?media=first&page=2&view=page' });
-    const attachments = [h.attachments[0], { ...h.attachments[1], kind: 'document', typeLabel: 'Document' }];
+    const attachments = [h.attachments[0], { ...h.attachments[1], kind: 'document', typeLabel: 'Document' },
+      { id: 'clip', kind: 'video', displayName: 'Clip', typeLabel: 'Video' }];
     const props = { attachments, onPageFocusModeChange: value => reports.push(value) };
     assertFocusedControls(h, h.commitFocusedPage(true, props), true);
     let tree = h.commitFocusedPage(false, props);
@@ -919,13 +953,13 @@ test('WEB platform and shared readers place images and PDF pages in one grid whi
   }
 });
 
-test('explicit page links and non-document media keep file switching on MOBILE and WEB', () => {
+test('public explicit page links and non-document media keep file switching on MOBILE and WEB', () => {
   for (const mobile of [true, false]) {
     for (const [search, otherKind, active] of [
       ['?media=second&page=1&view=page', 'image', 'second'],
       ['', 'video', 'first'],
     ]) {
-      const h = harness({ mobile, search, mediaKind: 'image' });
+      const h = harness({ mobile, search, mediaKind: 'image', readOnlyShare: Boolean(search) });
       const [cover, pdf] = mixedCoverPdf(h.attachments);
       const tree = h.render({ attachments: [{ ...cover, kind: otherKind }, pdf] });
       assert.equal(readingParts(tree).length, 0);
@@ -2474,7 +2508,7 @@ test('in-app page readers use temporary grid columns without sliders or authored
   }
 });
 
-test('the in-app page grid is excluded from public links, focused page links and non-page media', () => {
+test('the page grid stays private while direct links retain the intended private and public readers', () => {
   for (const mobile of [false, true]) {
     const shared = harness({ mobile, mediaKind: 'image', readOnlyShare: true });
     shared.inAppGridState.columns = 6;
@@ -2492,8 +2526,11 @@ test('the in-app page grid is excluded from public links, focused page links and
       assert.equal(media.inAppGridCalls.at(-1).enabled, false);
     }
     const linked = harness({ mobile, mediaKind: 'image', search: '?media=first&page=2&view=page' });
-    assert.equal(withProp(linked.render(), 'data-project-stage').props['data-in-app-page-grid'], undefined);
-    assert.equal(linked.inAppGridCalls.at(-1).enabled, false, 'Explicit single-page citation links retain their existing renderer');
+    assert.equal(withProp(linked.render(), 'data-project-stage').props['data-in-app-page-grid'], '');
+    assert.equal(linked.inAppGridCalls.at(-1).enabled, true, 'Private direct-page links use the shared grid and opened-page controller');
+    const publicLink = harness({ mobile, readOnlyShare: true, mediaKind: 'image', search: '?media=first&page=2&view=page' });
+    assert.equal(withProp(publicLink.render(), 'data-project-stage').props['data-in-app-page-grid'], undefined);
+    assert.equal(publicLink.inAppGridCalls.at(-1).enabled, false, 'Public single-page citation links retain their existing renderer');
   }
 });
 
@@ -2703,6 +2740,7 @@ test('private WEB and phone comment links target the saved image identity and co
     tabs.props.onOpenPage({ attachmentId: 'deleted-file', pageIndex: 0 });
     assert.equal(nodes(h.render(props)).find(node => node.type === AttachmentRenderer).props.readerPageRequest, null);
     tabs.props.onOpenPage(reference); tree = h.render(props);
+    assert.equal(h.pageHistoryActions.at(-1).action, 'open', 'Comment context opens through the same transient history owner');
     let renderer = nodes(tree).find(node => node.type === AttachmentRenderer);
     assert.equal(renderer.props.attachment.id, 'second');
     assert.deepEqual(JSON.parse(JSON.stringify(renderer.props.readerPageRequest)), { projectId: 'project', attachmentId: 'second', page: 2, sequence: 1 });
@@ -2726,9 +2764,211 @@ test('ordered comment page links show the combined ordinal but request the match
   assert.equal(tabs.props.resolvePage(reference).requestPage, 3);
   assert.equal(tabs.props.documentFor('second'), null, 'No PDF handle is invented before its real preview reports readiness');
   tabs.props.onOpenPage(reference);
+  assert.equal(h.pageHistoryActions.at(-1).target.page, 3);
   const part = nodes(h.render(props)).find(node => node.props.renderer?.attachment.id === 'second');
   assert.equal(part.props.renderer.readerPageRequest.page, 3); assert.equal(part.props.renderer.readerPageRequest.attachmentId, 'second');
   assert.equal(part.props.renderer.readerPageRequest.projectId, 'project');
+});
+
+test('only private renderers receive the opened-page title and project history controller on WEB and phone', () => {
+  for (const mobile of [false, true]) for (const readOnlyShare of [false, true]) {
+    const h = harness({ mobile, readOnlyShare, mediaKind: 'image' });
+    const tree = h.render({ projectTitle: 'Whole project' });
+    const renderer = nodes(tree).find(node => node.type === AttachmentRenderer);
+    const provider = nodes(tree).find(node => node.type === 'in-app-opened-page-context');
+    assert.equal(renderer.props.openedPageTitle, readOnlyShare ? undefined : 'Whole project');
+    assert.equal(provider.props.value === null, readOnlyShare);
+    assert.equal(h.pageHistoryCalls.at(-1).enabled, !readOnlyShare);
+    assert.equal(h.pageHistoryCalls.at(-1).active, true);
+    assert.deepEqual(h.pageHistoryActions, [], 'Rendering the project itself does not create a page-history entry');
+  }
+});
+
+test('the private controller uses canonical attachment indices while keeping combined page labels and file-local document requests', () => {
+  const h = harness({ mobile: false, mediaKind: 'image' });
+  const attachments = mixedCoverPdf(h.attachments).map((attachment, order) => ({ ...attachment, order,
+    metadata: attachment.kind === 'document' ? { pageCount: 5 } : undefined }));
+  attachments.push({ id: 'last-image', kind: 'image', sourceUrl: '/last.png', displayName: 'Last image', order: 2 });
+  const props = { attachments };
+  let tree = h.render(props), controller = nodes(tree).find(node => node.type === 'in-app-opened-page-context').props.value;
+  const image = controller.target('last-image', 1), document = controller.target('second', 3);
+  assert.deepEqual(JSON.parse(JSON.stringify(image)), { projectId: 'project', attachmentId: 'last-image', pageIndex: 1, label: 'Page 7' });
+  assert.deepEqual(JSON.parse(JSON.stringify(document)), { projectId: 'project', attachmentId: 'second', pageIndex: 2, label: 'Page 4' });
+  controller.report({}, { attachmentId: 'last-image', page: 1, onExit() {} }); h.render(props);
+  assert.deepEqual(JSON.parse(JSON.stringify(h.pageHistoryCalls.at(-1).target)), { attachmentId: 'last-image', page: 2 });
+  h.pageHistoryCalls.at(-1).onRequestOpen({ attachmentId: 'second', page: 3 }); tree = h.render(props);
+  const requested = nodes(tree).find(node => node.props.renderer?.attachment.id === 'second').props.renderer.readerPageRequest;
+  assert.equal(requested.attachmentId, 'second'); assert.equal(requested.page, 3);
+  controller = nodes(tree).find(node => node.type === 'in-app-opened-page-context').props.value;
+  assert.equal(controller.close, nodes(h.render(props)).find(node => node.type === 'in-app-opened-page-context').props.value.close,
+    'Renderer transitions retain the project-level close owner');
+});
+
+test('pending private page navigation rejects outgoing reports and native-close clears its request with a fresh close generation', () => {
+  const h = harness({ mobile: false, mediaKind: 'image', comments: { composer: { body: 'Unsent project draft' } } });
+  const attachments = mixedCoverPdf(h.attachments).map((attachment, order) => ({ ...attachment, order,
+    metadata: attachment.kind === 'document' ? { pageCount: 5 } : undefined }));
+  const props = { attachments, isRailOpen: true }, exits = [];
+  const controller = tree => nodes(tree).find(node => node.type === 'in-app-opened-page-context').props.value;
+  let tree = h.render(props); assert.equal(controller(tree).generation, 0);
+  h.pageHistoryCalls.at(-1).onRequestOpen({ attachmentId: 'second', page: 4 }); tree = h.render(props);
+  controller(tree).report({}, { attachmentId: 'first', page: 1, onExit: () => exits.push('outgoing') });
+  tree = h.render(props);
+  assert.equal(h.pageHistoryCalls.at(-1).target, null, 'An outgoing image cannot replace an incoming PDF target');
+  assert.equal(nodes(tree).find(node => node.props.renderer?.attachment.id === 'second').props.renderer.readerPageRequest.page, 4);
+  controller(tree).report({}, { attachmentId: 'second', page: 4, onExit: () => exits.push('current') });
+  tree = h.render(props); assert.equal(h.pageHistoryCalls.at(-1).target.page, 4);
+  h.pageHistoryCalls.at(-1).onRequestClose(); tree = h.render(props);
+  assert.deepEqual(exits, ['current']); assert.equal(controller(tree).generation, 1);
+  assert.equal(h.pageHistoryCalls.at(-1).target, null);
+  assert.equal(nodes(tree).find(node => node.props.renderer?.attachment.id === 'second').props.renderer.readerPageRequest, null);
+  assert.equal(detailsContent(tree).props.comments.composer.body, 'Unsent project draft');
+});
+
+test('a managed first-page-open URL preserves its existing image renderer and focus while unmanaged direct links still select their attachment', () => {
+  for (const mobile of [false, true]) {
+    const h = harness({ mobile, lifecycle: true, mediaKind: 'image' }), exits = [];
+    let tree = h.commitFocusedPage(false);
+    const initial = nodes(tree).find(node => node.type === AttachmentRenderer).props.attachment.id;
+    tree = h.commitFocusedPage(true);
+    nodes(tree).find(node => node.type === 'in-app-opened-page-context').props.value.report({},
+      { attachmentId: 'second', page: 2, onExit: () => exits.push('closed') });
+    tree = h.commitFocusedPage(true);
+    const marker = { [openedProjectPageHistory.OPENED_PROJECT_PAGE_HISTORY_MARKER]: {
+      version: 1, projectId: 'project', token: 'first-open', baseHref: '/p/creator/c/portal/project', baseIndex: 0,
+    } };
+    h.setBrowserRoute('?media=second&page=2&view=page', marker, '#page-2');
+    tree = h.commitFocusedPage(true);
+    assert.equal(nodes(tree).find(node => node.type === AttachmentRenderer).props.attachment.id, initial,
+      'A page-history query must not replace the image-sequence renderer that just opened the page');
+    assert.equal(withProp(tree, 'data-premium-project-viewer').props['data-immersive'], 'true');
+    assert.deepEqual(exits, []); assert.equal(h.pageHistoryCalls.at(-1).target.attachmentId, 'second');
+    assert.equal(h.pageHistoryCalls.at(-1).target.page, 2);
+    const direct = harness({ mobile, lifecycle: true, mediaKind: 'image' }); direct.commitFocusedPage(false);
+    direct.setBrowserRoute('?media=second&page=2&view=page', null, '#page-2');
+    assert.equal(nodes(direct.commitFocusedPage(false)).find(node => node.type === AttachmentRenderer).props.attachment.id, 'second',
+      'An unmanaged citation/direct-page navigation retains its existing attachment selection');
+    h.unmount(); direct.unmount();
+  }
+});
+
+test('a private document direct-open request survives initial history layout adoption and retained-screen activation', () => {
+  for (const mobile of [false, true]) for (const initiallyInactive of [false, true]) {
+    const h = harness({ mobile, lifecycle: true, mediaKind: 'document', search: '?media=second&page=3&view=page',
+      historyInitialTarget: { attachmentId: 'second', page: 3 } });
+    h.attachments.forEach((attachment, order) => { attachment.order = order; attachment.metadata = { pageCount: 5 }; });
+    h.setScreenActive(!initiallyInactive);
+    let tree = h.commitFocusedPage(null);
+    const request = value => readingParts(value).find(part => part.renderer.attachment.id === 'second').renderer.readerPageRequest;
+    if (initiallyInactive) {
+      assert.equal(request(tree), null); h.setScreenActive(true); tree = h.commitFocusedPage(null);
+    }
+    assert.deepEqual(JSON.parse(JSON.stringify(request(tree))), { projectId: 'project', attachmentId: 'second', page: 3, sequence: 1 },
+      'The parent mount/activation reset must precede the history hook that creates the incoming request');
+    h.setScreenActive(false); tree = h.commitFocusedPage(null); assert.equal(request(tree), null);
+    h.setScreenActive(true); tree = h.commitFocusedPage(null);
+    assert.equal(request(tree).page, 3); assert.equal(request(tree).sequence, 2);
+    h.pageHistoryCalls.at(-1).onRequestClose(); tree = h.commitFocusedPage(null); assert.equal(request(tree), null);
+    h.unmount();
+  }
+});
+
+test('private direct PDF links retain the shared page layout while public links preserve their legacy single-page presentation', () => {
+  for (const mobile of [false, true]) for (const readOnlyShare of [false, true]) {
+    const h = harness({ mobile, readOnlyShare, mediaKind: 'image', search: '?media=second&page=3&view=page' });
+    const attachments = mixedCoverPdf(h.attachments).map((attachment, order) => ({ ...attachment, order,
+      metadata: attachment.kind === 'document' ? { pageCount: 5 } : undefined }));
+    const tree = h.render({ attachments }), parts = readingParts(tree);
+    assert.equal(parts.length, readOnlyShare ? 0 : 2);
+    assert.equal(withProp(tree, 'data-project-stage').props['data-in-app-combined-grid'], readOnlyShare ? undefined : '');
+    assert.equal(h.inAppGridCalls.at(-1).enabled, !readOnlyShare);
+    if (readOnlyShare) {
+      const renderer = nodes(tree).find(node => node.type === AttachmentRenderer);
+      assert.equal(renderer.props.attachment.id, 'second'); assert.equal(renderer.props.inAppPageGrid, false);
+      assert.equal(renderer.props.openedPageTitle, undefined); assert.ok(withProp(tree, 'data-project-file-strip'));
+    } else {
+      assert.ok(parts.every(part => part.renderer.inAppPageGrid && part.renderer.openedPageTitle === 'Work'));
+      assert.equal(withProp(tree, 'data-project-file-strip'), undefined);
+    }
+  }
+});
+
+test('a private opened image or PDF is handed to the incoming presentation without reopening its history entry', () => {
+  for (const mediaKind of ['image', 'document']) {
+    const h = harness({ mobile: false, lifecycle: true, mediaKind }), exits = [];
+    if (mediaKind === 'document') { h.attachments.splice(1); h.attachments[0].metadata = { pageCount: 5 }; }
+    const target = { attachmentId: mediaKind === 'image' ? 'second' : 'first', page: mediaKind === 'image' ? 2 : 3 };
+    const controller = tree => nodes(tree).find(node => node.type === 'in-app-opened-page-context').props.value;
+    const renderer = tree => nodes(tree).find(node => node.type === AttachmentRenderer);
+    let tree = h.commitFocusedPage(true);
+    controller(tree).report({}, { ...target, onExit: () => exits.push('closed') }); tree = h.commitFocusedPage(true);
+    const generation = controller(tree).generation, historyActions = h.pageHistoryActions.length;
+    const phone = { mobileNavigation: { index: null, isIndexOpen: false, onOpenIndex() {}, onCloseIndex() {}, onBack: h.onBack } };
+    tree = h.commitFocusedPage(null, phone);
+    let request = renderer(tree).props.readerPageRequest;
+    assert.equal(request.attachmentId, target.attachmentId); assert.equal(request.page, target.page);
+    assert.equal(controller(tree).generation, generation); assert.deepEqual(exits, []);
+    assert.equal(h.pageHistoryCalls.at(-1).target.attachmentId, target.attachmentId);
+    renderer(tree).props.onReaderRequestHandled(request.sequence);
+    controller(tree).report({}, { ...target, onExit: () => exits.push('closed') });
+    tree = h.commitFocusedPage(true, phone);
+    tree = h.commitFocusedPage(null, { mobileNavigation: undefined });
+    request = renderer(tree).props.readerPageRequest;
+    assert.equal(request.attachmentId, target.attachmentId); assert.equal(request.page, target.page); assert.equal(request.sequence, 2);
+    assert.equal(controller(tree).generation, generation); assert.deepEqual(exits, []);
+    assert.equal(h.pageHistoryActions.length, historyActions, 'Presentation handoff reissues the reader request directly');
+    h.unmount();
+  }
+});
+
+test('project changes and outgoing retained screens clear private frame ownership without navigating history', () => {
+  for (const leave of ['project', 'inactive']) {
+    const h = harness({ mobile: false, lifecycle: true, mediaKind: 'image' }), exits = [];
+    const controller = tree => nodes(tree).find(node => node.type === 'in-app-opened-page-context').props.value;
+    let tree = h.commitFocusedPage(true);
+    controller(tree).report({}, { attachmentId: 'second', page: 2, onExit: () => exits.push('closed') });
+    tree = h.commitFocusedPage(true); assert.equal(h.pageHistoryCalls.at(-1).target.page, 2);
+    if (leave === 'inactive') h.setScreenActive(false);
+    tree = h.commitFocusedPage(null, leave === 'project' ? { projectId: 'different-project' } : {});
+    assert.deepEqual(exits, ['closed']); assert.equal(controller(tree).generation, 1);
+    assert.equal(h.pageHistoryCalls.at(-1).target, null);
+    assert.deepEqual(h.pageHistoryActions, [], 'Scope cleanup does not invoke open, replace or close navigation');
+    assert.equal(nodes(tree).find(node => node.type === AttachmentRenderer).props.readerPageRequest, null);
+    h.unmount();
+  }
+});
+
+test('a presentation handoff gives an unpainted incoming image or PDF request priority over the outgoing registered page', () => {
+  for (const mediaKind of ['image', 'document']) {
+    const h = harness({ mobile: false, lifecycle: true, mediaKind });
+    if (mediaKind === 'document') { h.attachments.splice(1); h.attachments[0].metadata = { pageCount: 5 }; }
+    const controller = tree => nodes(tree).find(node => node.type === 'in-app-opened-page-context').props.value;
+    const renderer = tree => nodes(tree).find(node => node.type === AttachmentRenderer);
+    let tree = h.commitFocusedPage(true);
+    controller(tree).report({}, { attachmentId: 'first', page: 1, onExit() {} }); tree = h.commitFocusedPage(true);
+    const incoming = { attachmentId: mediaKind === 'image' ? 'second' : 'first', page: mediaKind === 'image' ? 2 : 4 };
+    h.pageHistoryCalls.at(-1).onRequestOpen(incoming); tree = h.commitFocusedPage(null);
+    assert.equal(renderer(tree).props.readerPageRequest.page, incoming.page);
+    assert.equal(h.pageHistoryCalls.at(-1).target.page, 1, 'The outgoing child is deliberately still registered');
+    tree = h.commitFocusedPage(null, { mobileNavigation: { index: null, isIndexOpen: false,
+      onOpenIndex() {}, onCloseIndex() {}, onBack: h.onBack } });
+    const request = renderer(tree).props.readerPageRequest;
+    assert.equal(request.attachmentId, incoming.attachmentId); assert.equal(request.page, incoming.page);
+    assert.equal(request.sequence, 2); assert.deepEqual(h.pageHistoryActions, []);
+    h.unmount();
+  }
+});
+
+test('closing an opened page adopts its final overview position after the jump and before restoring tile focus', () => {
+  const h = harness({ mobile: false, mediaKind: 'image' });
+  let tree = h.render();
+  const controller = nodes(tree).find(node => node.type === 'in-app-opened-page-context').props.value;
+  controller.report({}, { attachmentId: 'second', page: 2, onExit() {} }); tree = h.render();
+  const cell = { dataset: { reachAttachment: 'second', projectPageNumber: '2' },
+    focus(options) { assert.equal(options.preventScroll, true); h.overviewReturnEvents.push('focus'); } };
+  h.inAppGridCalls.at(-1).surfaceRef.current = { querySelectorAll: () => [cell] };
+  h.pageHistoryCalls.at(-1).onRequestClose(); h.render(); h.inspectOpeningFrame();
+  assert.deepEqual(h.overviewReturnEvents, ['jump:2', 'adopt', 'focus']);
 });
 
 test('private phone information keeps project Save/Share and tabs while withholding phone Cite', () => {

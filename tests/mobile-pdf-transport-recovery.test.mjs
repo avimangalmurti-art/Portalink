@@ -28,9 +28,9 @@ function cachedDocument(task, name = 'document', count = 5) {
   };
 }
 
-function fixture({ mobile = true, focusedPage = 3, observe = false, search = '' } = {}) {
+function fixture({ mobile = true, focusedPage = 3, observe = false, search = '', openedPageTitle, verticalReading = false, readingMode = false } = {}) {
   const slots = [], effects = [], tasks = [], errors = [], memoryWrites = [], preview = [];
-  const timers = new Map(); let nextTimer = 0, cursor = 0, dirty = true, tree, mounted = true, boundRootKey;
+  const timers = new Map(); let nextTimer = 0, cursor = 0, dirty = true, tree, mounted = true, boundRootKey, presentationMobile = mobile;
   const domDocument = { activeElement: null }, focusCalls = [], counter = {};
   const stage = { focus(options) { domDocument.activeElement = stage; focusCalls.push({ target: 'stage', preventScroll: options?.preventScroll }); } };
   const host = { scrollTop: 321, scrollLeft: 89, hasStage: false,
@@ -68,6 +68,7 @@ function fixture({ mobile = true, focusedPage = 3, observe = false, search = '' 
   } };
   let props = { projectId: 'project', attachmentId: 'pdf', source: 'report.pdf', memoryKey: 'workspace:pdf', label: 'Report',
     columns: 1, onError: () => errors.push('initial-failure'), onPreviewDocument: doc => preview.push(doc), showMediaInteractions: false,
+    openedPageTitle, verticalReading, readingMode,
   };
   const exports = {};
   const code = ts.transpileModule(readFileSync(new URL('../src/components/media/PdfImageDocument.tsx', import.meta.url), 'utf8'), {
@@ -81,7 +82,9 @@ function fixture({ mobile = true, focusedPage = 3, observe = false, search = '' 
       if (path === './PdfPage') return { loadPdfJs: async () => pdfjs, pdfSourceOptions: source => ({ url: source }) };
       if (path === './useSinglePageZoom') return { useSinglePageZoom: () => 2.25 };
       if (path === './MobileFocusedPageSequence') return { useMobileFocusedPageSequence: options => options };
-      if (path === './useFocusedPageSwipe') return { useFocusedPageSwipe: () => ({ isMobile: mobile, swipeStyle: { transform: 'translate3d(0,0,0)' }, swipeHandlers: {} }) };
+      if (path === './useFocusedPageSwipe') return { useFocusedPageSwipe: () => ({ isMobile: presentationMobile, swipeStyle: { transform: 'translate3d(0,0,0)' }, swipeHandlers: {} }) };
+      if (path === './InAppOpenedPageContext') return { useInAppOpenedPage: (_title, _attachment, _page, onExit) => ({ close: onExit, target: undefined }) };
+      if (path.endsWith('/usePresentation')) return { usePresentation: () => presentationMobile ? 'mobile' : 'web' };
       if (path === './useDocumentReadingScroll') return { useDocumentReadingScroll() {} };
       if (path === './useDesktopPagePacking') return { useDesktopPagePacking() {} };
       if (path === './viewerMemory') return { readViewerMemory: () => memory, updateViewerMemory: (key, patch) => memoryWrites.push({ key, patch }) };
@@ -109,6 +112,7 @@ function fixture({ mobile = true, focusedPage = 3, observe = false, search = '' 
     get tree() { return tree; }, pages() { return nodes(tree).filter(node => node.type?.name === 'PdfImagePage'); },
     resolve(index, name = 'document', count = 5) { const doc = cachedDocument(tasks[index], name, count); tasks[index].resolve(doc); return doc; },
     async render(next) { props = { ...props, ...next }; dirty = true; await flush(); },
+    async setPresentation(mobile) { presentationMobile = mobile; dirty = true; await flush(); },
     dispose() { mounted = false; for (const slot of slots) slot?.cleanup?.(); },
   };
 }
@@ -249,6 +253,30 @@ test('initial load failure still reaches the existing fallback and WEB receives 
   const web = fixture({ mobile: false }); await web.flush(); web.resolve(0); await web.flush();
   assert.equal(web.pages()[0].props.onRecoverDocument, undefined); assert.equal(web.pages()[0].props.retainCanvasWhileLoading, false);
   assert.equal(web.tasks.length, 1); web.dispose();
+});
+
+test('private opened live PDF keeps its document and page across presentation/reading flags, but replaces the transport on source scope change', async () => {
+  const f = fixture({ mobile: false, openedPageTitle: 'Project title' }); await f.flush();
+  const original = f.resolve(0); await f.flush();
+  const opened = () => nodes(f.tree).find(node => node.type === 'stub-InAppOpenedPageFrame');
+  assert.equal(opened().props.current, 3);
+  await f.render({ verticalReading: true }); await f.setPresentation(true);
+  assert.equal(f.tasks.length, 1); assert.equal(f.tasks[0].destroyCount, 0); assert.equal(opened().props.current, 3);
+  await f.render({ readingMode: true, verticalReading: false }); await f.setPresentation(false);
+  assert.equal(f.tasks.length, 1); assert.equal(opened().props.current, 3);
+  assert.equal(f.pages()[0].props.document, original); assert.equal(f.preview.at(-1), original);
+  await f.render({ source: '/different.pdf', attachmentId: 'other-pdf', memoryKey: 'workspace:other-pdf' });
+  assert.equal(f.tasks.length, 2); assert.equal(f.tasks[0].destroyCount, 1);
+  assert.equal(f.tasks[1].options.url, '/different.pdf'); f.dispose();
+});
+
+test('legacy live PDF preserves its existing transport reset when vertical reading changes', async () => {
+  const f = fixture({ mobile: false }); await f.flush(); f.resolve(0); await f.flush();
+  assert.equal(f.pages().filter(page => page.props.isFocused).length, 1);
+  await f.render({ verticalReading: true });
+  assert.equal(f.tasks.length, 2); assert.equal(f.tasks[0].destroyCount, 1);
+  f.resolve(1); await f.flush();
+  assert.equal(f.pages().filter(page => page.props.isFocused).length, 0); f.dispose();
 });
 
 test('WEB overview shares one observer rooted in its reader and can directly load a distant visible page', async () => {

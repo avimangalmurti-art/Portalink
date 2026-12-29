@@ -15,6 +15,8 @@ import { useMobileMediaRecovery } from './useMobileMediaRecovery';
 import { MobileFocusedPageViewer } from './MobileFocusedPageViewer';
 import { useMobileFocusedPageSequence } from './MobileFocusedPageSequence';
 import { installInAppPageEntry, restoreInAppPageFocus } from './inAppPageEntry';
+import { InAppOpenedPageFrame } from './InAppOpenedPageFrame';
+import { useInAppOpenedPage } from './InAppOpenedPageContext';
 
 function deepLinkedImageId(pages: ProjectAttachment[]): string | null {
   if (typeof window === 'undefined') return null;
@@ -202,6 +204,7 @@ export function ImageAttachment({
   verticalReading = false,
   manageReadingScroll = true,
   inAppPageGrid = false,
+  openedPageTitle,
   readerPageRequest = null,
   onReaderRequestHandled
 
@@ -212,7 +215,7 @@ export function ImageAttachment({
 
 
 
-}: {projectId: string; verticalReading?: boolean; manageReadingScroll?: boolean; inAppPageGrid?: boolean; /** Ordered image pages. A single-image project simply has one. */pages: ProjectAttachment[]; /**
+}: {projectId: string; openedPageTitle?: string; verticalReading?: boolean; manageReadingScroll?: boolean; inAppPageGrid?: boolean; /** Ordered image pages. A single-image project simply has one. */pages: ProjectAttachment[]; /**
    * How many pages sit side by side. Presentation only — it changes how much
    * width a page is given, never the page's own proportions or its order.
    */columns?: number;onFocusModeChange?: (focused: boolean) => void;controlsVisible?: boolean;showMediaInteractions?: boolean;isOwner?: boolean;memoryScope?: string;pageViewToggleRequest?: number;
@@ -242,7 +245,13 @@ export function ImageAttachment({
       restoreInAppPageFocus(zoomSurfaceRef.current, previous.page);
     }
   }, [inAppPageGrid, focusedPageIndex, memoryKey]);
+  const openedScope = useRef(memoryKey);
+  useLayoutEffect(() => {
+    if (openedPageTitle !== undefined && openedScope.current !== memoryKey) setFocusedPageId(null);
+    openedScope.current = memoryKey;
+  }, [memoryKey, openedPageTitle]);
   useEffect(() => {
+    if (openedPageTitle !== undefined) return;
     if (verticalReading) { setFocusedPageId(null); return; }
     if (linkedImageId) {
       setFocusedPageId(linkedImageId);
@@ -251,7 +260,7 @@ export function ImageAttachment({
     const remembered = readViewerMemory(memoryKey).focusedPageId;
     const pageIds = pageIdsKey ? pageIdsKey.split('|') : [];
     setFocusedPageId(remembered && pageIds.includes(remembered) ? remembered : null);
-  }, [linkedImageId, memoryKey, pageIdsKey, verticalReading]);
+  }, [linkedImageId, memoryKey, pageIdsKey, verticalReading, openedPageTitle]);
   useEffect(() => {
     if (focusedPageId && !pageIdsKey.split('|').includes(focusedPageId)) {
       setFocusedPageId(null);
@@ -298,6 +307,7 @@ export function ImageAttachment({
   }, [exitFocus, focusPage, focusedPageId, memoryKey, pageViewToggleRequest, pages]);
   const focusedExitRef = useRef(exitFocus);
   const zoom = useSinglePageZoom({
+    openedPage: openedPageTitle !== undefined, stayFocused: openedPageTitle !== undefined,
     surfaceRef: zoomSurfaceRef,
     doubleTapRef,
     active: focusedPage !== null,
@@ -320,18 +330,29 @@ export function ImageAttachment({
     if (nextIndex !== focusedPageIndex) focusPage(pages[nextIndex].id);
   }, [focusPage, focusedPageIndex, pages]);
 
-  const { isMobile, swipeStyle, swipeHandlers } = useFocusedPageSwipe({ active: focusedPage !== null, zoom, onMove: moveFocusedPage, onExit: () => focusedExitRef.current() });
   const focusedSequence = useMobileFocusedPageSequence({
+    sharedSequence: openedPageTitle !== undefined,
     attachmentId: focusedPage?.id ?? pages[0]?.id ?? '', current: focusedPageIndex + 1, total: pages.length,
     previewSources: pages.map(page => page.sourceUrl), onSelect: page => { if (pages[page - 1]) focusPage(pages[page - 1].id); }, onExit: exitFocus,
   });
-  focusedExitRef.current = isMobile ? focusedSequence.onExit : exitFocus;
+  const openedPage = useInAppOpenedPage(openedPageTitle, focusedPage?.id ?? '', focusedPageIndex + 1, focusedSequence.onExit);
+  const { isMobile, swipeStyle, swipeHandlers } = useFocusedPageSwipe({ active: focusedPage !== null, zoom,
+    openedPage: openedPageTitle !== undefined, onMove: direction => openedPageTitle !== undefined
+      ? focusedSequence.onSelect(focusedSequence.current + direction) : moveFocusedPage(direction), onExit: () => focusedExitRef.current() });
+  focusedExitRef.current = openedPageTitle !== undefined ? openedPage.close : isMobile ? focusedSequence.onExit : exitFocus;
   useEffect(() => {
     const root = zoomSurfaceRef.current;
-    if (!(focusedPage) || !root || (isMobile && root.contains(document.activeElement))) return;
+    if (openedPageTitle !== undefined || !(focusedPage) || !root || (isMobile && root.contains(document.activeElement))) return;
     const target = isMobile ? root.querySelector<HTMLElement>('.mobile-focused-page-stage') ?? root : root;
     target.focus({ preventScroll: true });
-  }, [focusedPage, isMobile]);
+  }, [focusedPage, isMobile, openedPageTitle]);
+  useEffect(() => {
+    if (openedPageTitle === undefined || focusedPageIndex < 0 || typeof Image === 'undefined') return;
+    for (const index of [focusedPageIndex - 1, focusedPageIndex + 1]) {
+      const source = pages[index]?.sourceUrl;
+      if (source) { const image = new Image(); image.decoding = 'async'; image.src = source; }
+    }
+  }, [openedPageTitle, focusedPageIndex, pages]);
 
   useDocumentReadingScroll(!inAppPageGrid && manageReadingScroll && isMobile && !focusedPage, gridScrollRef, memoryKey, verticalReading && linkedImageId ? pages.findIndex(page => page.id === linkedImageId) + 1 : null);
   useLayoutEffect(() => {
@@ -340,6 +361,18 @@ export function ImageAttachment({
     if (element) element.scrollTop = readViewerMemory(memoryKey).scrollTop ?? 0;
   }, [focusedPage, memoryKey, isMobile, inAppPageGrid]);
 
+  if (focusedPage && openedPageTitle !== undefined) {
+    return <InAppOpenedPageFrame projectTitle={openedPageTitle} current={focusedSequence.current} total={focusedSequence.total} previews={focusedSequence.previewPages}
+      onClose={openedPage.close} onPrevious={focusedSequence.current > 1 ? () => focusedSequence.onSelect(focusedSequence.current - 1) : undefined}
+      onNext={focusedSequence.current < focusedSequence.total ? () => focusedSequence.onSelect(focusedSequence.current + 1) : undefined}
+      surfaceRef={zoomSurfaceRef} surfaceProps={{ ...swipeHandlers, style: swipeStyle }}
+      actions={showMediaInteractions ? <MediaInteractionBar openedPage pageCount={focusedSequence.total} isOwner={isOwner}
+        target={openedPage.target ?? { projectId, attachmentId: focusedPage.id, pageIndex: focusedPageIndex, label: `Page ${focusedSequence.current}` }} /> : undefined}>
+      <ol className="m-0 h-full w-full list-none p-0"><ImagePage isMobile={isMobile} projectId={projectId} attachment={focusedPage}
+        pageNumber={focusedPageIndex + 1} pageCount={pages.length} priorityCount={pages.length} isFocused zoom={zoom}
+        showMediaInteractions={false} isOwner={isOwner} focusMemoryKey={`${memoryKey}:${focusedPage.id}`} /></ol>
+    </InAppOpenedPageFrame>;
+  }
   if (focusedPage && isMobile) {
     return <div ref={zoomSurfaceRef} tabIndex={-1} data-mobile-focused-view="" className="relative h-full min-h-0 w-full overflow-hidden outline-none">
       <MobileFocusedPageViewer {...focusedSequence} zoom={zoom} previewSources={pages.map(page => page.sourceUrl)}

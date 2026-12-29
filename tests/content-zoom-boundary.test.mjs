@@ -64,7 +64,7 @@ function densityHarness({ readOnly = false, mobile = false, controlled = true, p
     addEventListener: (type, callback) => listeners.set(type, callback),
     removeEventListener: (type, callback) => { if (listeners.get(type) === callback) listeners.delete(type); },
   };
-  const react = { ...React, useCallback: fn => fn, useId: () => 'project-response-content',
+  const react = { ...React, useCallback: fn => fn, useMemo: factory => factory(), useId: () => 'project-response-content',
     useRef(initial) { return slots[cursor++] ??= { current: initial }; },
     useState(initial) {
       const i = cursor++;
@@ -86,7 +86,7 @@ function densityHarness({ readOnly = false, mobile = false, controlled = true, p
     if (name === 'react') return react;
     if (name.endsWith('/contextActions')) return actionMap;
     if (name.endsWith('/useProjectReach')) return { useProjectReach() {} };
-    if (name.endsWith('/useInAppPageGrid')) return { useInAppPageGrid: options => { gridCalls.push(options); return { columns: 3, width: 1280, requestedColumns: null }; } };
+    if (name.endsWith('/useInAppPageGrid')) return { useInAppPageGrid: options => { gridCalls.push(options); return { columns: 3, width: 1280, requestedColumns: null, adoptOverview() {} }; } };
     if (name.endsWith('/MobileBackNavigation')) return { useMobileScreenActive: () => true };
     if (name === 'react-router-dom') return { useNavigate: () => () => {} };
     if (name.endsWith('/AuthContext')) return { useAuth: () => ({ isInitializing: false, viewerProfileId: null }) };
@@ -101,11 +101,13 @@ function densityHarness({ readOnly = false, mobile = false, controlled = true, p
     if (name.endsWith('/useProjectComments')) return { useProjectComments: () => ({}) };
     if (name.endsWith('/useProjectPageComments')) return { useProjectPageComments: () => ({ phase: 'ready', items: [], totalCount: 0, error: null, hasMore: false, isLoadingMore: false, loadMore() {}, reload() {} }) };
     if (name.endsWith('/useProjectDetailsTabs')) return { useProjectDetailsTabs: () => ({ tab: 'about', positions: { current: { about: 0, comments: 0 } }, select() {} }) };
+    if (name.endsWith('/InAppOpenedPageContext')) return { InAppOpenedPageContext: React.createContext(null) };
+    if (name.endsWith('/useOpenedProjectPageHistory')) return { useOpenedProjectPageHistory: () => ({ open() {}, replace() {}, close() {} }) };
     return new Proxy({}, { get: () => () => null });
   }, { URL, URLSearchParams, MutationObserver: class { observe() {} disconnect() {} },
     requestAnimationFrame: callback => { frames.set(++timerId, callback); return timerId; }, cancelAnimationFrame: id => frames.delete(id),
     performance: { now: () => time }, WheelEvent: { DOM_DELTA_LINE: 1, DOM_DELTA_PAGE: 2 },
-    window: { addEventListener: (name, callback) => windowEvents.set(name, callback), removeEventListener: (name, callback) => { if(windowEvents.get(name) === callback)windowEvents.delete(name); }, location: { search: '', hash: '', pathname: '/p/creator/c/category/project', origin: 'https://portalink.test' }, setTimeout(fn) { timers.set(++timerId, fn); return timerId; }, clearTimeout(id) { timers.delete(id); } },
+    window: { history: { state: null }, addEventListener: (name, callback) => windowEvents.set(name, callback), removeEventListener: (name, callback) => { if(windowEvents.get(name) === callback)windowEvents.delete(name); }, location: { search: '', hash: '', pathname: '/p/creator/c/category/project', origin: 'https://portalink.test' }, setTimeout(fn) { timers.set(++timerId, fn); return timerId; }, clearTimeout(id) { timers.delete(id); } },
   });
   const attachments = customAttachments ?? ['one', 'two'].map(id => ({ id, kind: 'image', displayName: id, typeLabel: 'Image' }));
   const setPages = next => { pages = next; };

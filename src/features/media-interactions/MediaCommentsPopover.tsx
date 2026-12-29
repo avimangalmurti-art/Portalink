@@ -22,6 +22,8 @@ type Props = {
   triggerRef: RefObject<HTMLButtonElement>;
   onClose: () => void;
   mobileMotion?: boolean;
+  /** A private opened-page parent is modal; its portalled child joins that stack. */
+  modal?: boolean;
   children: React.ReactNode | ((dismiss: () => void) => React.ReactNode);
 };
 
@@ -29,7 +31,7 @@ export function MediaCommentsPopover(props: Props) {
   return usePresentation() === 'mobile' ? <MobileMediaCommentsSheet {...props} /> : <AnchoredMediaComments {...props} />;
 }
 
-function MobileMediaCommentsSheet({ id, label, anchorRef, onClose, children, mobileMotion = false }: Props) {
+function MobileMediaCommentsSheet({ id, label, anchorRef, onClose, children, mobileMotion = false, modal = false }: Props) {
   const motion = useSheetMotion(onClose, 'base');
   const finish = motion.finish;
   const closing = mobileMotion && motion.closing;
@@ -81,7 +83,7 @@ function MobileMediaCommentsSheet({ id, label, anchorRef, onClose, children, mob
   // Release viewport listeners before focus return can collapse the keyboard.
   useModalFocus(!closing, panelRef, dismiss, mobileMotion);
   const stop = (event: React.SyntheticEvent) => event.stopPropagation();
-  return createPortal(<div ref={element => { if (element) element.inert = closing; }} data-presentation="mobile" data-mobile-comments-motion={mobileMotion || undefined} data-closing={closing || undefined} data-reduce-motion={mobileMotion && reducedMotion() || undefined} aria-hidden={closing || undefined}><div ref={viewportRef} data-mobile-media-comments=""
+  return createPortal(<div ref={element => { if (element) element.inert = closing; }} data-presentation="mobile" data-opened-page-child-modal={modal || undefined} style={modal ? { position: 'relative', zIndex: 145 } : undefined} data-mobile-comments-motion={mobileMotion || undefined} data-closing={closing || undefined} data-reduce-motion={mobileMotion && reducedMotion() || undefined} aria-hidden={closing || undefined}><div ref={viewportRef} data-mobile-media-comments=""
     style={{ top: 'var(--dialog-viewport-top, 0px)', height: 'var(--dialog-viewport-height, 100dvh)' }}
     onPointerDown={event => { stop(event); if (event.target === event.currentTarget) dismiss(); }}
     onPointerUp={stop} onClick={stop} onDoubleClick={stop} onWheel={stop} onTouchMove={stop} onKeyDown={stop}>
@@ -93,10 +95,11 @@ function MobileMediaCommentsSheet({ id, label, anchorRef, onClose, children, mob
   </div></div>, host);
 }
 
-function AnchoredMediaComments({ id, label, anchorRef, triggerRef, onClose, children }: Props) {
+function AnchoredMediaComments({ id, label, anchorRef, triggerRef, onClose, children, modal = false }: Props) {
   const panelRef = useRef<HTMLElement>(null);
   const [host, setHost] = useState(popupHost);
   const [position, setPosition] = useState<ReturnType<typeof positionMediaComments> | null>(null);
+  useModalFocus(modal, panelRef, onClose, true);
 
   useEffect(() => {
     const changeHost = () => setHost(popupHost());
@@ -162,10 +165,14 @@ function AnchoredMediaComments({ id, label, anchorRef, triggerRef, onClose, chil
     ref={panelRef}
     id={id}
     data-media-interaction=""
+    data-opened-page-child-modal={modal || undefined}
     data-ui-shape="popup"
     aria-label={label}
+    role={modal ? 'dialog' : undefined}
+    aria-modal={modal || undefined}
+    tabIndex={modal ? -1 : undefined}
     className="media-comments-popover scrollbar-overlay fixed z-[75] overflow-y-auto overscroll-contain rounded-[14px] text-left"
-    style={position ?? { visibility: 'hidden' }}
+    style={{ ...(position ?? { visibility: 'hidden' }), ...(modal ? { zIndex: 145 } : {}) }}
     onPointerDown={stop}
     onPointerUp={stop}
     onClick={stop}

@@ -101,6 +101,13 @@ export function useInAppPageGrid({ surfaceRef, projectId, enabled, focused, acti
     remember(saved.snapshot);
     return true;
   }, [remember]);
+  const adoptOverview = useCallback(() => {
+    // An explicitly returned reader page supersedes the pre-entry grid anchor.
+    cancelRestore();
+    overviewReturn.current = null;
+    pausedForFocus.current = false;
+    baseline.current = captureInAppGridSnapshot(surfaceRef.current);
+  }, [cancelRestore, surfaceRef]);
   const change = useCallback((value: number, point?: GridPoint, snapshot?: InAppGridSnapshot | null) => {
     const state = current.current;
     const next = normalizeInAppGridColumns(value);
@@ -378,5 +385,5 @@ export function useInAppPageGrid({ surfaceRef, projectId, enabled, focused, acti
     };
   }, [enabled, active, screenActive, projectId, surfaceRef, change, remember, cancelRestore, saveOverview, saveActivatedPage, suspendOverview, resumeOverview]);
 
-  return { columns, width, requestedColumns };
+  return { columns, width, requestedColumns, adoptOverview };
 }

@@ -1,0 +1,213 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { sourceModule } from './helpers/source-module.mjs';
+
+const api = sourceModule('src/components/media/openedProjectPageHistory.ts', {}, { URL, queueMicrotask });
+const project = '/p/creator/c/portal/project';
+const page = (attachmentId = 'document', number = 1) => ({ attachmentId, page: number });
+const settle = () => new Promise(setImmediate);
+
+function fixture(initial = `${project}?via=friend&filter=all#comments`) {
+  const usr = { fromTimeline: true, source: { scroll: 950 } };
+  const entries = [{ href: 'https://external.test/start', state: null }, { href: new URL(initial, 'https://portalink.test').href, state: { usr, idx: 1, key: 'project-entry', custom: 'preserved' } }];
+  const listeners = [], calls = [], requests = [];
+  let index = 1, routerIndex = 1, key = 0, controller, options;
+  const browser = { location: { get href() { return entries[index].href; } },
+    history: { get state() { return entries[index].state; },
+      pushState(state, _unused, url) { entries.splice(index + 1); entries.push({ state, href: new URL(url, browser.location.href).href }); index++; },
+      replaceState(state, _unused, url) { entries[index] = { state, href: new URL(url, browser.location.href).href }; },
+    },
+    addEventListener(name, callback, capture) { assert.equal(name, 'popstate'); listeners.push({ callback, capture }); },
+    removeEventListener(name, callback) { assert.equal(name, 'popstate'); const found = listeners.findIndex(listener => listener.callback === callback); if (found >= 0) listeners.splice(found, 1); },
+  };
+  const pop = delta => {
+    const next = Math.max(0, Math.min(entries.length - 1, index + delta));
+    if (next === index) return;
+    index = next;
+    const event = { state: browser.history.state };
+    for (const listener of [...listeners].sort((a, b) => Number(Boolean(b.capture)) - Number(Boolean(a.capture)))) listener.callback(event);
+  };
+  browser.addEventListener('popstate', event => { routerIndex = event.state?.idx ?? 0; calls.push(['router-pop', event.state]); });
+  const navigator = {
+    push(url, state) { calls.push(['push', url, state]); browser.history.pushState({ usr: state, idx: ++routerIndex, key: `route-${++key}` }, '', url); },
+    replace(url, state) { calls.push(['replace', url, state]); browser.history.replaceState({ usr: state, idx: routerIndex, key: `route-${++key}` }, '', url); },
+    go(delta) { calls.push(['go', delta]); queueMicrotask(() => pop(delta)); },
+  };
+  const attach = () => { controller = new api.OpenedProjectPageHistoryController(browser); controller.attach(); };
+  attach();
+  options = { enabled: true, active: true, projectId: 'project', target: null, state: usr, navigator,
+    onRequestOpen: target => requests.push(['open', target]), onRequestClose: () => requests.push(['close']) };
+  const update = changes => { options = { ...options, ...changes }; controller.update(options); };
+  return { api, browser, navigator, calls, requests, entries, usr, update,
+    get controller() { return controller; }, get index() { return index; }, get routerIndex() { return routerIndex; },
+    back: () => pop(-1), forward: () => pop(1),
+    reload() { controller.detach(); attach(); controller.update(options); },
+    dispose() { controller.detach(); },
+  };
+}
+
+test('opening once and changing page/file keeps one Router-owned entry and preserves unrelated URL/state', () => {
+  const h = fixture();
+  try {
+    const base = h.browser.location.href, state = h.browser.history.state;
+    h.update({}); h.controller.open(page('path/作品 +?.pdf', 3)); h.update({ target: page('path/作品 +?.pdf', 3) });
+    assert.equal(h.calls.filter(call => call[0] === 'push').length, 1); assert.equal(h.index, 2);
+    assert.equal(h.browser.history.state.usr, h.usr); assert.equal(h.browser.history.state.idx, 2); assert.match(h.browser.history.state.key, /^route-/);
+    assert.equal(api.isOpenedProjectPageEntry(h.browser.history.state, 'project'), true);
+    const opened = new URL(h.browser.location.href);
+    assert.equal(opened.searchParams.get('media'), 'path/作品 +?.pdf'); assert.equal(opened.searchParams.get('page'), '3');
+    assert.equal(opened.searchParams.get('filter'), 'all'); assert.equal(opened.searchParams.get('via'), 'friend'); assert.equal(opened.hash, '#comments');
+    h.controller.open(page('path/作品 +?.pdf', 3));
+    assert.equal(h.requests.length, 1, 'Repeated renderer registration is idempotent');
+    h.update({ target: page('other.pdf', 80) }); h.update({ target: page('other.pdf', 79) });
+    assert.equal(h.calls.filter(call => call[0] === 'push').length, 1); assert.equal(h.calls.filter(call => call[0] === 'replace').length, 2);
+    assert.equal(h.entries[1].href, base); assert.equal(h.entries[1].state, state);
+    assert.equal(api.readOpenedProjectPageTarget(h.browser.location.href).page, 79);
+  } finally { h.dispose(); }
+});
+
+test('browser Back closes exactly once and Forward restores the same page entry without another push', () => {
+  const h = fixture();
+  try {
+    const base = h.browser.location.href;
+    h.update({}); h.controller.open(page('document', 80)); h.update({ target: page('document', 80) });
+    h.back(); assert.equal(h.browser.location.href, base); assert.equal(h.routerIndex, 1);
+    assert.equal(h.requests.filter(call => call[0] === 'close').length, 1);
+    h.update({ target: null }); h.forward();
+    assert.equal(h.requests.at(-1)[0], 'open'); assert.equal(h.requests.at(-1)[1].page, 80);
+    h.update({ target: page('document', 80) });
+    assert.equal(h.calls.filter(call => call[0] === 'push').length, 1);
+    h.back(); h.update({ target: null }); h.back();
+    assert.equal(h.browser.location.href, 'https://external.test/start');
+    assert.equal(h.requests.filter(call => call[0] === 'close').length, 2, 'The later ordinary Back is not trapped');
+  } finally { h.dispose(); }
+});
+
+for (const method of ['imperative', 'controlled']) {
+  test(`${method} frame close consumes the one page entry and restores the exact project URL`, async () => {
+    const h = fixture();
+    try {
+      const base = h.browser.location.href, baseState = h.browser.history.state;
+      h.update({}); h.controller.open(page()); h.update({ target: page() });
+      if (method === 'imperative') { h.controller.close(); h.controller.close(); }
+      else h.update({ target: null });
+      assert.equal(h.requests.filter(call => call[0] === 'close').length, 1);
+      await settle(); h.update({ target: null });
+      assert.equal(h.browser.location.href, base); assert.equal(h.browser.history.state, baseState);
+      assert.equal(h.calls.filter(call => call[0] === 'go').length, 1);
+    } finally { h.dispose(); }
+  });
+}
+
+test('a pasted page seeds one safe project stop and refresh reuses its owned entry', async () => {
+  const h = fixture(`${project}?via=friend&media=long%2Fpath.pdf&page=9&view=page#anchor`);
+  try {
+    h.update({});
+    assert.equal(h.requests[0][0], 'open'); assert.equal(h.requests[0][1].page, 9);
+    assert.equal(h.calls.filter(call => call[0] === 'replace').length, 1); assert.equal(h.calls.filter(call => call[0] === 'push').length, 1);
+    assert.equal(new URL(h.entries[1].href).search, '?via=friend');
+    h.update({ target: page('long/path.pdf', 9) }); h.reload();
+    assert.equal(h.calls.filter(call => call[0] === 'push').length, 1, 'Refresh does not add another page stop');
+    h.update({ target: page('long/path.pdf', 9) }); h.controller.close(); await settle(); h.update({ target: null });
+    const base = new URL(h.browser.location.href);
+    assert.equal(base.pathname, project); assert.equal(base.search, '?via=friend'); assert.equal(base.hash, '#anchor'); assert.equal(h.index, 1);
+  } finally { h.dispose(); }
+});
+
+test('direct-page browser Back returns to the project even with an external predecessor', () => {
+  const h = fixture(`${project}?media=image&page=2&view=page`);
+  try { h.update({}); h.update({ target: page('image', 2) }); h.back(); assert.equal(new URL(h.browser.location.href).pathname, project); assert.equal(h.index, 1); }
+  finally { h.dispose(); }
+});
+
+test('a newly navigated direct link in the same mounted project opens its target and gets a safe project predecessor', async () => {
+  const h = fixture();
+  try {
+    h.update({}); h.controller.open(page('first', 1)); h.update({ target: page('first', 1) });
+    h.navigator.push(`${project}?media=second&page=8&view=page&via=reference`, h.usr);
+    h.update({ target: page('first', 1) });
+    assert.equal(h.requests.at(-1)[0], 'open'); assert.equal(h.requests.at(-1)[1].attachmentId, 'second');
+    h.update({ target: page('first', 1) });
+    assert.equal(api.readOpenedProjectPageTarget(h.browser.location.href).attachmentId, 'second', 'The retained outgoing renderer cannot replace a pending direct target');
+    h.update({ target: page('second', 8) }); h.controller.close(); await settle(); h.update({ target: null });
+    const current = new URL(h.browser.location.href);
+    assert.equal(current.pathname, project); assert.equal(current.search, '?via=reference');
+  } finally { h.dispose(); }
+});
+
+test('only the matching renderer acknowledges a pending page/file request', () => {
+  const h = fixture();
+  try {
+    h.update({}); h.controller.open(page('outgoing', 2)); h.update({ target: page('outgoing', 2) });
+    h.controller.replace(page('incoming', 80));
+    const requested = h.browser.location.href, replaces = h.calls.filter(call => call[0] === 'replace').length;
+    h.update({ target: page('outgoing', 2) }); h.update({ target: page('outgoing', 3) });
+    assert.equal(h.browser.location.href, requested);
+    assert.equal(h.calls.filter(call => call[0] === 'replace').length, replaces);
+    assert.equal(h.calls.filter(call => call[0] === 'push').length, 1);
+    h.update({ target: page('incoming', 80) });
+    h.update({ target: page('incoming', 81) });
+    assert.equal(api.readOpenedProjectPageTarget(h.browser.location.href).attachmentId, 'incoming');
+    assert.equal(api.readOpenedProjectPageTarget(h.browser.location.href).page, 81, 'Ordinary next-page reports resume after the matching acknowledgement');
+  } finally { h.dispose(); }
+});
+
+test('closing an unacknowledged page request still consumes only its owned entry', async () => {
+  const h = fixture();
+  try {
+    const base = h.browser.location.href;
+    h.update({}); h.controller.open(page('slow-pdf', 80));
+    h.update({ target: null });
+    assert.equal(api.readOpenedProjectPageTarget(h.browser.location.href).page, 80);
+    h.controller.close(); h.controller.close(); await settle(); h.update({ target: null });
+    assert.equal(h.browser.location.href, base);
+    assert.equal(h.requests.filter(request => request[0] === 'close').length, 1);
+    assert.equal(h.calls.filter(call => call[0] === 'go').length, 1);
+  } finally { h.dispose(); }
+});
+
+test('StrictMode replay and hidden/disabled project scopes never add entries or rewrite another destination', () => {
+  const h = fixture();
+  try {
+    h.update({}); h.controller.open(page()); h.update({ target: page() });
+    h.controller.detach(); h.controller.attach(); h.update({ target: page() });
+    assert.equal(h.calls.filter(call => call[0] === 'push').length, 1);
+    h.update({ active: false }); const count = h.calls.length;
+    h.controller.open(page('other', 5)); h.controller.replace(page('other', 6)); h.controller.close();
+    assert.equal(h.calls.length, count);
+    h.navigator.push('/settings?section=appearance', h.usr); const href = h.browser.location.href;
+    h.update({ active: true, target: null }); h.controller.open(page()); h.controller.close();
+    assert.equal(h.browser.location.href, href);
+  } finally { h.dispose(); }
+});
+
+for (const path of ['/share/creator/c/portal/project?media=a&page=1&view=page', '/auth/callback?media=a&page=1&view=page', '/p/creator/c/portal/other?media=a&page=1&view=page']) {
+  test(`page history leaves unrelated/public routes untouched: ${path}`, () => {
+    const h = fixture(path);
+    try { const before = h.browser.location.href; h.update({}); h.controller.open(page()); h.controller.replace(page()); h.controller.close(); assert.equal(h.calls.length, 0); assert.equal(h.requests.length, 0); assert.equal(h.browser.location.href, before); }
+    finally { h.dispose(); }
+  });
+}
+
+test('malformed targets do not write history and grid query parameters remain unchanged when no page is open', () => {
+  const h = fixture(`${project}?page=4&media=filter&view=projects&keep=yes`);
+  try {
+    h.update({});
+    for (const target of [page('', 1), page('document', 0), page('document', 1.5), page('document', Infinity)]) h.controller.open(target);
+    assert.equal(h.calls.length, 0); assert.equal(h.requests.length, 0);
+    assert.equal(api.projectHrefWithoutOpenedPage(h.browser.location.href), `${project}?page=4&media=filter&view=projects&keep=yes`);
+  } finally { h.dispose(); }
+});
+
+test('a close followed immediately by a new page open waits for the base before creating one new owned stop', async () => {
+  const h = fixture();
+  try {
+    const base = h.browser.location.href;
+    h.update({}); h.controller.open(page()); h.update({ target: page() });
+    h.controller.close(); h.update({ target: null }); h.controller.open(page('next', 7));
+    await settle(); h.update({ target: page('next', 7) });
+    assert.equal(h.requests.at(-1)[0], 'open'); assert.equal(h.requests.at(-1)[1].page, 7);
+    assert.equal(h.index, 2); assert.equal(h.entries[1].href, base);
+    assert.equal(h.calls.filter(call => call[0] === 'push').length, 2);
+  } finally { h.dispose(); }
+});

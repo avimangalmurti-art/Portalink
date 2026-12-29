@@ -254,6 +254,31 @@ test('opened-page DOM cannot replace the retained overview before the parent foc
   h.unmount();
 });
 
+test('an explicitly returned reader page supersedes suspended overview anchors and queued restore frames', () => {
+  for (const order of ['before-parent-resume', 'after-parent-resume']) {
+    const h = fixture(); h.render(); h.resizeHeight(700); h.flush();
+    h.setCapturePage(4); h.dispatch('wheel', { deltaY: 20 }); h.flush();
+    h.setFocusedDOM(true); h.render({ focused: true });
+    h.setCapturePage(1); h.setFocusedDOM(false);
+    if (order === 'after-parent-resume') {
+      h.render({ focused: false });
+      assert.equal(h.restores.at(-1).pageNumber, 4, 'The old grid restore is deliberately in flight');
+    }
+    h.setCapturePage(120); // The parent's explicit jump to the last viewed page.
+    const beforeAdoption = h.restores.length;
+    h.render().adoptOverview();
+    h.render({ focused: false }); h.flush();
+    assert.equal(h.restores.length, beforeAdoption, `${order}: queued old-anchor frames cannot overwrite the reader return`);
+    assert.equal(h.attributes.size, 0, 'A stale preferred-page counter pin is cleared');
+    h.resizeHeight(500); h.flush();
+    assert.equal(h.restores.at(-1).pageNumber, 120, `${order}: later layout changes use the adopted reader position`);
+    h.setFocusedDOM(true); h.render({ focused: true }); h.setCapturePage(1);
+    h.setFocusedDOM(false); h.render({ focused: false }); h.flush();
+    assert.equal(h.restores.at(-1).pageNumber, 120, 'A subsequent focus cycle also starts from the adopted baseline');
+    h.unmount();
+  }
+});
+
 test('a temporary panel pause preserves choice while a retained screen leave resets it before POP reentry', () => {
   const h = fixture(); h.render(); h.dispatch('keydown', { key: '-' }); h.render();
   assert.equal(h.render().requestedColumns, 4);

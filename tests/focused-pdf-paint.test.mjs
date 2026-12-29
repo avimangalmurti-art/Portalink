@@ -11,7 +11,7 @@ const code = ts.transpileModule(`${source}\nexport { PdfImagePage };`, { compile
   module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.React, esModuleInterop: true,
 } }).outputText;
 
-function harness(retainCanvasWhileLoading = true, focused = true, throwRender = false, presentedPages = new Set(), { observeOverviewPage, desktopQueue, readingMode = false, pageHeight, inAppPageGrid = false } = {}) {
+function harness(retainCanvasWhileLoading = true, focused = true, throwRender = false, presentedPages = new Set(), { observeOverviewPage, desktopQueue, readingMode = false, pageHeight, inAppPageGrid = false, openedPage = false } = {}) {
   const slots = [], effects = [], tasks = [];
   const {createPageRenderQueue} = sourceModule('src/components/media/pageRenderQueue.ts');
   const queuePageRender = createPageRenderQueue();
@@ -55,7 +55,7 @@ function harness(retainCanvasWhileLoading = true, focused = true, throwRender = 
     },
   });
   props = { projectId: 'project', attachmentId: 'pdf', label: 'Work', pageNumber: 1, observeOverviewPage,
-    isFocused: focused, readingMode, inAppPageGrid, zoom: 1, retainCanvasWhileLoading, showMediaInteractions: false, onSettled() {},
+    isFocused: focused, readingMode, inAppPageGrid, openedPage, zoom: 1, retainCanvasWhileLoading, showMediaInteractions: false, onSettled() {},
     presentedPages,
     document: { getPage: async pageNumber => ({ pageNumber, cleanup() {},
       getTextContent: async () => ({ items: [] }),
@@ -124,6 +124,24 @@ test('WEB retains direct canvas rendering', async () => {
   const h = harness(false); await h.flush();
   assert.equal(h.tasks[0].target, h.canvas);
   h.tasks[0].finish(); await h.flush(); assert.equal(h.canvas.painted, 1); h.unmount();
+});
+
+test('private opened PDF zoom repaints a sharper bounded canvas while retaining its completed page', async () => {
+  const h = harness(false, true, false, new Set(), { openedPage: true });
+  await h.flush(); h.tasks[0].finish(); await h.flush();
+  assert.equal(h.canvas.width, 390); assert.equal(h.canvas.height, 585);
+  const previous = [h.canvas.width, h.canvas.height], count = h.tasks.length;
+  await h.setProps({ zoom: 2 });
+  assert.equal(h.tasks.length, count + 1); assert.notEqual(h.tasks.at(-1).target, h.canvas);
+  assert.equal(h.tasks.at(-1).target.width, 780); assert.equal(h.tasks.at(-1).target.height, 1170);
+  assert.deepEqual([h.canvas.width, h.canvas.height], previous); assert.equal(h.canvas.painted, 1);
+  h.tasks.at(-1).finish(); await h.flush();
+  assert.equal(h.canvas.width, 780); assert.equal(h.canvas.height, 1170);
+  assert.equal(canvasElement(h.tree).props.style.width, '780px');
+  await h.setProps({ zoom: 4 });
+  assert.ok(Math.max(h.tasks.at(-1).target.width, h.tasks.at(-1).target.height) <= 2048,
+    'The opened-page path keeps the existing PDF raster memory bound');
+  h.tasks.at(-1).finish(); await h.flush(); assert.equal(h.canvas.painted, 1); h.unmount();
 });
 
 test('in-app WEB overview keeps presented pixels during resize until the replacement is complete', async () => {

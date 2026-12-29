@@ -26,7 +26,7 @@ function compile(path, require, globals = {}) {
 
 /** Exercise the actual renderer effects; raster/image loading and DOM geometry remain browser checks. */
 function fixture(kind, { mobile = false, readyPdf = true, ...initial } = {}) {
-  const slots = [], effects = [], memory = new Map(), writes = [], handled = [], errors = [], timers = new Map();
+  const slots = [], effects = [], memory = new Map(), writes = [], handled = [], errors = [], timers = new Map(), zoomOptions = [];
   let cursor = 0, dirty = true, tree, timer = 0, loadedPdf;
   const pdfPromise = new Promise(resolve => { loadedPdf = resolve; });
   const pdf = { numPages: 3, getPage: async number => ({ pageNumber: number }) };
@@ -55,9 +55,10 @@ function fixture(kind, { mobile = false, readyPdf = true, ...initial } = {}) {
     if (name === 'react') return react;
     if (name === './viewerMemory') return { readViewerMemory: key => memory.get(key) ?? {},
       updateViewerMemory: (key, patch) => { writes.push({ key, patch }); memory.set(key, { ...memory.get(key), ...patch }); } };
-    if (name === './useSinglePageZoom') return { useSinglePageZoom: () => 1 };
+    if (name === './useSinglePageZoom') return { useSinglePageZoom: options => { zoomOptions.push(options); return 1; } };
     if (name === './useFocusedPageSwipe') return { useFocusedPageSwipe: () => ({ isMobile: mobile, swipeStyle: {}, swipeHandlers: {} }) };
     if (name === './MobileFocusedPageSequence') return { useMobileFocusedPageSequence: options => options };
+    if (name === './InAppOpenedPageContext') return { useInAppOpenedPage: (_title, _attachmentId, _page, onExit) => ({ close: onExit, target: undefined }) };
     if (name === './useMobileMediaRecovery') return { useMobileMediaRecovery: () => () => {} };
     if (name === './useDocumentReadingScroll') return { useDocumentReadingScroll() {} };
     if (name === './useDesktopPagePacking') return { useDesktopPagePacking() {} };
@@ -86,7 +87,7 @@ function fixture(kind, { mobile = false, readyPdf = true, ...initial } = {}) {
     for (let count = 0; count < 12; count++) { await Promise.resolve(); if (dirty) render(); }
     return tree;
   };
-  return { render, flush, handled, writes, memory, errors, get tree() { return tree; },
+  return { render, flush, handled, writes, memory, errors, zoomOptions, get tree() { return tree; },
     resolvePdf(count = 3) { pdf.numPages = count; loadedPdf(pdf); },
     dispose() { slots.forEach(slot => slot?.cleanup?.()); },
   };
@@ -104,10 +105,11 @@ test('AttachmentRenderer forwards the targeted request and acknowledgment throug
     return new Proxy({ [component]: components[component] }, { get: (target, key) => target[key] ?? String(key) });
   });
   for (const attachment of [image('a', 0), documentAttachment()]) {
-    const tree = AttachmentRenderer({ projectId: 'project', projectTitle: 'Project', attachment, inAppPageGrid: true,
+    const tree = AttachmentRenderer({ projectId: 'project', projectTitle: 'Project', attachment, inAppPageGrid: true, openedPageTitle: 'Project',
       readerPageRequest: request, onReaderRequestHandled: handled, onClose() {} });
     const target = nodes(tree).find(node => node.props.readerPageRequest === request);
     assert.ok(target); assert.equal(target.props.onReaderRequestHandled, handled); assert.equal(target.props.inAppPageGrid, true);
+    assert.equal(target.props.openedPageTitle, 'Project');
     if (attachment.kind === 'document') assert.equal((await target.type.load()).default, 'DocumentAttachment');
     else assert.equal(target.type, 'ImageAttachment');
   }
@@ -222,5 +224,24 @@ test('private renderers reject malformed page requests while established reading
     assert.equal(h.writes.at(-1).patch.focusedPageNumber, 3, 'Live reading memory stays one-based');
     if (kind === 'DocumentAttachment') assert.equal(h.writes.find(write => write.key.endsWith(':rendered')).patch.focusedPageNumber, 2);
     h.dispose();
+  }
+});
+
+for (const mobile of [false, true]) test(`${mobile ? 'MOBILE' : 'WEB'} private image/rendered/live-PDF readers use one shared frame, fitted zoom contract and existing page-action controller`, async () => {
+  for (const kind of ['ImageAttachment', 'DocumentAttachment', 'PdfImageDocument']) {
+    const h = fixture(kind, { mobile, openedPageTitle: 'Whole project title', showMediaInteractions: true });
+    h.render({ readerPageRequest: { page: 3, sequence: 50 } }); await h.flush();
+    let frame = find(h.tree, 'InAppOpenedPageFrame'); assert.ok(frame, kind);
+    assert.equal(frame.props.projectTitle, 'Whole project title'); assert.equal(frame.props.current, 3); assert.equal(frame.props.total, 3);
+    assert.ok(frame.props.surfaceRef); assert.ok(frame.props.surfaceProps);
+    assert.equal(h.zoomOptions.at(-1).openedPage, true); assert.equal(h.zoomOptions.at(-1).stayFocused, true);
+    const actions = frame.props.actions; assert.equal(actions.type, 'MediaInteractionBar'); assert.equal(actions.props.openedPage, true);
+    assert.equal(actions.props.target.projectId, 'project'); assert.equal(actions.props.target.pageIndex, 2);
+    assert.equal(actions.props.target.attachmentId, kind === 'ImageAttachment' ? 'c' : 'pdf');
+    assert.equal(frame.props.onNext, undefined); frame.props.onPrevious(); h.render(); await h.flush();
+    frame = find(h.tree, 'InAppOpenedPageFrame'); assert.equal(frame.props.current, 2);
+    assert.equal(frame.props.actions.props.target.pageIndex, 1);
+    frame.props.onClose(); h.render(); await h.flush(); assert.equal(find(h.tree, 'InAppOpenedPageFrame'), undefined);
+    assert.deepEqual(h.errors, []); h.dispose();
   }
 });

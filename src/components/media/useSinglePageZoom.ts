@@ -38,6 +38,7 @@ export function useSinglePageZoom({
   inlineOverviewZoom = true,
   overviewGesturesDisabled = false,
   stayFocused = false,
+  openedPage = false,
   onExit,
   memoryKey,
   doubleTapRef
@@ -51,6 +52,8 @@ export function useSinglePageZoom({
   /** The in-app grid owns overview taps and density; focused zoom remains here. */
   overviewGesturesDisabled?: boolean;
   stayFocused?: boolean;
+  /** Private full-window pages enter fitted and let their dialog own dismissal. */
+  openedPage?: boolean;
   onExit: () => void;
   memoryKey?: string;
   /** The MOBILE focused shell owns tap recognition; zoom owns focal anchoring. */
@@ -58,7 +61,7 @@ export function useSinglePageZoom({
 }) {
   const isMobile = usePresentation() === 'mobile';
   const mobileOverview = !overviewGesturesDisabled && isMobile && !active && inlineOverviewZoom;
-  const initialZoom = memoryKey ? readViewerMemory(memoryKey).zoom ?? MIN_ZOOM : MIN_ZOOM;
+  const initialZoom = !openedPage && memoryKey ? readViewerMemory(memoryKey).zoom ?? MIN_ZOOM : MIN_ZOOM;
   const [zoom, setZoomState] = useState(() => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, initialZoom)));
   const zoomRef = useRef(MIN_ZOOM);
   const exitPullRef = useRef(0);
@@ -138,18 +141,69 @@ export function useSinglePageZoom({
     anchor.element.scrollTop = anchor.contentY * heightRatio - anchor.viewportY;
   }, [zoom, mobileOverview, entryReady, memoryKey, surfaceRef]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     pinchStartRef.current?.motion?.cancel();
     settlingMotionRef.current?.cancel();
     settlingMotionRef.current = null;
-    const remembered = (active || mobileOverview) && memoryKey ? readViewerMemory(memoryKey).zoom ?? MIN_ZOOM : MIN_ZOOM;
+    const remembered = !openedPage && (active || mobileOverview) && memoryKey ? readViewerMemory(memoryKey).zoom ?? MIN_ZOOM : MIN_ZOOM;
     const next = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, remembered));
     zoomRef.current = next;
     setZoomState(next);
     exitPullRef.current = 0;
     pinchStartRef.current = null;
     pendingAnchorRef.current = null;
-  }, [active, memoryKey, mobileOverview]);
+    if (openedPage && active) {
+      const element = surfaceRef.current?.querySelector<HTMLElement>('[data-focused-page-scroll]');
+      if (element) { element.scrollLeft = 0; element.scrollTop = 0; }
+    }
+  }, [active, memoryKey, mobileOverview, openedPage, surfaceRef]);
+
+  useEffect(() => {
+    const surface = surfaceRef.current;
+    if (!openedPage || !active || !surface) return;
+    let lastTouch: { time: number; x: number; y: number } | null = null;
+    let touchToggle = -Infinity;
+    let drag: { id: number; x: number; y: number; left: number; top: number; element: HTMLElement } | null = null;
+    const page = (target: EventTarget | null) => target instanceof Element && Boolean(target.closest('[data-media-page-surface]'));
+    const toggle = (x: number, y: number) => {
+      if (pinchStartRef.current || inAppPageEntryCoolingDown(surface.ownerDocument)) return;
+      setZoom(zoomRef.current > 1.01 ? 1 : 2.5, x, y);
+    };
+    const double = (event: MouseEvent) => {
+      if (!page(event.target) || performance.now() - touchToggle < 500) return;
+      event.preventDefault(); event.stopPropagation(); toggle(event.clientX, event.clientY);
+    };
+    const down = (event: PointerEvent) => {
+      if (event.pointerType === 'touch' || event.button !== 0 || zoomRef.current <= 1.01 || !page(event.target)) return;
+      const element = surface.querySelector<HTMLElement>('[data-focused-page-scroll]') ?? surface;
+      drag = { id: event.pointerId, x: event.clientX, y: event.clientY, left: element.scrollLeft, top: element.scrollTop, element };
+      surface.setPointerCapture?.(event.pointerId); event.preventDefault();
+    };
+    const move = (event: PointerEvent) => {
+      if (!drag || drag.id !== event.pointerId) return;
+      drag.element.scrollLeft = drag.left - event.clientX + drag.x;
+      drag.element.scrollTop = drag.top - event.clientY + drag.y;
+      event.preventDefault();
+    };
+    const up = (event: PointerEvent) => {
+      if (drag?.id === event.pointerId) { drag = null; return; }
+      if (event.pointerType !== 'touch' || !event.isPrimary || !page(event.target)) return;
+      const time = performance.now();
+      if (lastTouch && time - lastTouch.time < 320 && Math.hypot(event.clientX - lastTouch.x, event.clientY - lastTouch.y) < 24) {
+        lastTouch = null; touchToggle = time; toggle(event.clientX, event.clientY);
+      } else lastTouch = { time, x: event.clientX, y: event.clientY };
+    };
+    const cancel = () => { drag = null; lastTouch = null; };
+    const preventDrag = (event: DragEvent) => event.preventDefault();
+    surface.addEventListener('dblclick', double); surface.addEventListener('pointerdown', down);
+    surface.addEventListener('pointermove', move); surface.addEventListener('pointerup', up);
+    surface.addEventListener('pointercancel', cancel); surface.addEventListener('dragstart', preventDrag);
+    return () => {
+      surface.removeEventListener('dblclick', double); surface.removeEventListener('pointerdown', down);
+      surface.removeEventListener('pointermove', move); surface.removeEventListener('pointerup', up);
+      surface.removeEventListener('pointercancel', cancel); surface.removeEventListener('dragstart', preventDrag);
+    };
+  }, [openedPage, active, memoryKey, setZoom, surfaceRef]);
 
   useEffect(() => {
     const surface = surfaceRef.current;
@@ -265,7 +319,7 @@ export function useSinglePageZoom({
     surface.addEventListener('touchmove', handleTouchMove, { passive: false });
     surface.addEventListener('touchend', handleTouchEnd, { passive: true });
     surface.addEventListener('touchcancel', handleTouchEnd, { passive: true });
-    if (active) document.addEventListener('keydown', handleKeyDown);
+    if (active && !openedPage) document.addEventListener('keydown', handleKeyDown);
     return () => {
       pinchStartRef.current?.motion?.cancel();
       pinchStartRef.current = null;
@@ -276,9 +330,9 @@ export function useSinglePageZoom({
       surface.removeEventListener('touchmove', handleTouchMove);
       surface.removeEventListener('touchend', handleTouchEnd);
       surface.removeEventListener('touchcancel', handleTouchEnd);
-      if (active) document.removeEventListener('keydown', handleKeyDown);
+      if (active && !openedPage) document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [active, entryReady, memoryKey, setZoom, surfaceRef, isMobile, mobileOverview, stayFocused]);
+  }, [active, entryReady, memoryKey, setZoom, surfaceRef, isMobile, mobileOverview, stayFocused, openedPage]);
 
   return zoom;
 }
