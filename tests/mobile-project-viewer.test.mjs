@@ -161,7 +161,7 @@ function harness({ signedIn = true, auth = {}, mobile = true, readOnlyShare = fa
     if (name === 'react-router-dom') return { useNavigate: () => path => navigationCalls.push(path) };
     if (name.endsWith('/app/routes')) return { buildPath: (kind, {profileId, categoryId, projectId}) => kind === 'sharedProject'
       ? `/share/${encodeURIComponent(profileId)}/c/${encodeURIComponent(categoryId)}/${encodeURIComponent(projectId)}` : `${kind}:${profileId}` };
-    if (name.endsWith('/AuthContext')) return { useAuth: () => ({ isAuthenticated: signedIn, requestAuthenticatedDestination: (intent,view) => gates.push({intent,view}), isInitializing: false, viewerProfileId: null, ...auth }) };
+    if (name.endsWith('/AuthContext')) return { useAuth: () => ({ phase: signedIn ? 'authenticated' : 'unauthenticated', isAuthenticated: signedIn, requestAuthenticatedDestination: (intent,view) => gates.push({intent,view}), isInitializing: false, viewerProfileId: signedIn ? 'creator' : null, ...auth }) };
     if (name.endsWith('/ProfileDataContext')) return { useProfileQuery: id => ({ profile: id ? { name: 'Canonical viewer', avatar: '/viewer.png' } : undefined }) };
     if (name.endsWith('/ProjectSharePathContext')) return { ProjectSharePathContext: { Provider: 'project-share-path' } };
     if (name.endsWith('/MobilePageContext')) return { MobilePageContext: { Provider: 'mobile-page-context' } };
@@ -288,7 +288,7 @@ function harness({ signedIn = true, auth = {}, mobile = true, readOnlyShare = fa
     render(overrides = {}) {
     cursor = 0;
     lastOverrides = overrides;
-    return exports.ProjectMediaViewer({ projectId: 'project', projectTitle: 'Work', attachments, pageCount: null,
+    return exports.ProjectMediaViewer({ projectId: 'project', projectTitle: 'Work', creator: { id: 'creator', name: 'Creator' }, attachments, pageCount: null,
       responseRailWidth: { width: panel === 'response' ? 320 : 52 }, singlePanel: null, readOnlyShare,
       mobileNavigation: mobile ? { index, isIndexOpen: panel === 'index', onOpenIndex: () => { panel = 'index'; }, onCloseIndex: () => { panel = null; }, onBack } : undefined,
       isRailOpen: panel === 'response', onRailOpenChange: open => { panel = open ? 'response' : null; },
@@ -1830,7 +1830,8 @@ test('project workspace handles mobile projects, nested Portals and Back', async
   const IndexPortal = () => null;
   const PageDensity = () => null;
   const CreatorAvatar = () => null;
-  let arrangementRead = {}, typographyRead = {};
+  const PortalCopy = () => null;
+  let arrangementRead = {}, typographyRead = {}, rememberedResponseWidth = 315;
   const reorderWrites = [];
   const react = { ...React, useState(initial) {
       const i = cursor++;
@@ -1843,6 +1844,7 @@ test('project workspace handles mobile projects, nested Portals and Back', async
       if (!effects[i] || deps.some((value, j) => !Object.is(value, effects[i][j]))) pendingEffects.push(fn);
       effects[i] = deps;
     } };
+  const categoryAuth = { phase: 'authenticated', isAuthenticated: true, isInitializing: false, viewerProfileId: 'owner' };
   const { ProfileCategoryPage } = compile('../src/components/profile/ProfileCategoryPage.tsx', name => {
     if (name.endsWith('/projectPresentationPages')) return projectPresentationPages;
     if (name.endsWith('/projectPortals')) return compile('../src/features/projects/projectPortals.ts', () => ({}));
@@ -1860,15 +1862,16 @@ test('project workspace handles mobile projects, nested Portals and Back', async
     if (name.endsWith('/useProjectReach')) return { useProjectReach() {} };
     if (name === 'react-router-dom') return { useNavigate: () => () => {} };
     if (name.endsWith('/app/routes')) return { buildPath: (kind, {profileId}) => `${kind}:${profileId}` };
-    if (name.endsWith('/AuthContext')) return { useAuth: () => ({ isAuthenticated: signedIn, requestAuthenticatedDestination: (intent,view) => gates.push({intent,view}), isInitializing: false, viewerProfileId: null }) };
+    if (name.endsWith('/AuthContext')) return { useAuth: () => categoryAuth };
     if (name.endsWith('/usePresentation')) return { usePresentation: () => presentation };
     if (name.endsWith('/useAppRoute')) return { useAppRoute: () => currentRoute };
     if (name.endsWith('/projectPanelLayout')) return geometry;
     if (name.endsWith('/useElementSize')) return { useElementSize: () => ({ ref: { current: null }, width: workspaceWidth }) };
-    if (name.endsWith('/ResizablePanelHandle')) return { ResizablePanelHandle: () => null, useResizablePanelWidth: () => ({ preferredWidth: 315 }) };
+    if (name.endsWith('/ResizablePanelHandle')) return { ResizablePanelHandle: () => null, useResizablePanelWidth: options => { const width = /response|details/.test(options.id) ? rememberedResponseWidth : 315; return { preferredWidth: width, width }; } };
     if (name.endsWith('/ProjectMediaViewer')) return { ProjectMediaViewer: Viewer };
     if (name.endsWith('/ProjectPagesPerRowControl')) return { ProjectPagesPerRowControl: PageDensity };
     if (name.endsWith('/CreatorAvatar')) return { CreatorAvatar };
+    if (name.endsWith('/PortalLinkCopyButton')) return { PortalLinkCopyButton: PortalCopy };
     if (name.endsWith('/MobileProjectIndexPortal')) return { MobileProjectIndexPortal: IndexPortal };
     if (name.endsWith('/ProjectIndexList')) return { ProjectIndexList: Index };
     if (name.endsWith('/MobilePortalProjectToolbar')) return { MobilePortalProjectToolbar };
@@ -2335,6 +2338,45 @@ test('project workspace handles mobile projects, nested Portals and Back', async
     direct.props.onClick();
     assert.equal(creations.at(-1), 'project');
   });
+  await t.test('collapsed project panels retain the remembered details width for opened-page comments without reserving overview space', () => {
+    presentation = 'web'; workspaceWidth = 1536;
+    const desktopPanels = { overlay: false, sidebarOpen: false, activePanel: null, onSidebarToggle() {}, onPanelChange() {} };
+    for (const remembered of [304, 410]) {
+      rememberedResponseWidth = remembered;
+      const closed = render({ ...props, activeProjectId: 'work', isIndexCollapsed: true, isEngagementOpen: false, desktopPanels });
+      const pageViewer = nodes(closed).find(node => node.type === Viewer);
+      assert.equal(pageViewer.props.isRailOpen, false);
+      assert.equal(withProp(closed, 'data-project-index-panel').props.style.width, '0px', 'Closed navigation consumes no page width');
+      assert.equal(pageViewer.props.responseRailWidth.width, remembered,
+        'A separately opened page-comment panel receives its usable stored width even when the project details allocation is zero');
+    }
+    rememberedResponseWidth = 315;
+  });
+  await t.test('left owner controls require the current confirmed session and public navigation stays view-only', () => {
+    presentation = 'web';
+    const ownerProps = { ...props, viewerRole: 'owner', isIndexCollapsed: false, canShareCategory: true };
+    for (const state of [
+      { phase: 'initializing', isInitializing: true, viewerProfileId: 'owner' },
+      { phase: 'authenticated', isInitializing: false, viewerProfileId: 'another-owner' },
+      { phase: 'unauthenticated', isInitializing: false, isAuthenticated: false, viewerProfileId: null },
+      { phase: 'signing-out', isInitializing: false, isAuthenticated: true, viewerProfileId: 'owner' },
+    ]) {
+      Object.assign(categoryAuth, { phase: 'authenticated', isAuthenticated: true, isInitializing: false, viewerProfileId: 'owner' }, state);
+      const tree = render(ownerProps), index = nodes(tree).find(node => node.type === Index);
+      assert.equal(index.props.isOwner, false); assert.equal(index.props.onEdit, undefined); assert.equal(index.props.onDelete, undefined);
+      assert.equal(button(tree, 'Add to Portal'), undefined);
+      assert.equal(nodes(tree).some(node => node.type === PortalCopy), false);
+    }
+    Object.assign(categoryAuth, { phase: 'authenticated', isAuthenticated: true, isInitializing: false, viewerProfileId: 'owner' });
+    const ownerTree = render(ownerProps);
+    assert.equal(nodes(ownerTree).find(node => node.type === Index).props.isOwner, true);
+    assert.equal(nodes(ownerTree).some(node => node.type === PortalCopy), true);
+    const publicTree = render({ ...ownerProps, sharedReadOnly: true });
+    const publicIndex = nodes(publicTree).find(node => node.type === Index);
+    assert.equal(publicIndex.props.isOwner, false); assert.equal(publicIndex.props.onEdit, undefined);
+    assert.equal(nodes(publicTree).some(node => node.type === PortalCopy), true, 'Public copy control retains its existing caller contract');
+    assert.equal(nodes(publicTree).find(node => node.type === Viewer)?.props.isOwner, false);
+  });
 });
 
 test('direct public-project Back remains public; existing browser history takes priority', () => {
@@ -2443,7 +2485,7 @@ test('project information opens directly and dismissal preserves the selected at
 });
 
 test('owner and visitor readers retain portal, information and creator actions', () => {
- const h=harness({mediaKind:'image'});
+ const h=harness({mediaKind:'image',auth:{viewerProfileId:'creator-id'}});
  const props={isOwner:true,creator:{id:'creator-id',name:'Creator',avatar:''}};
  let tree=h.render(props);
  const controls=nodes(tree).find(n=>n.props.className==='mobile-content-action-bar'); assert.ok(controls); assert.equal(nodes(controls).filter(n=>n.type==='button').length,3);
@@ -2451,7 +2493,7 @@ test('owner and visitor readers retain portal, information and creator actions',
  const actions=[...screen.model.primary,...screen.model.groups.flat()];
  for(const id of ['list','projectInfo','viewProfile'])assert.ok(actions.some(a=>a.id===id));
  actions.find(a=>a.id==='list').run();assert.ok(withProp(h.render(props),'data-project-index-panel'));
- const info=harness({mediaKind:'image'});info.render(props);info.screenActions.at(-1).model.groups.flat().find(a=>a.id==='projectInfo').run();
+ const info=harness({mediaKind:'image',auth:{viewerProfileId:'creator-id'}});info.render(props);info.screenActions.at(-1).model.groups.flat().find(a=>a.id==='projectInfo').run();
  assert.ok(nodes(info.render(props)).some(n=>n.type===FollowContentInfoPopup));
  actions.find(a=>a.id==='viewProfile').run();assert.equal(h.navigationCalls.at(-1),'profile:creator-id');
  const visitor=harness({mediaKind:'image',readOnlyShare:true});const publicTree=visitor.render(props);
@@ -2459,9 +2501,9 @@ test('owner and visitor readers retain portal, information and creator actions',
  assert.equal(typeof visitor.screenActions.at(-1).onOpen,'function');
 });
 
-test('owner information offers only Edit project and Delete project through the existing editor and confirmation',()=>{
+test('owner information preserves editing, reading, presentation, export and deletion through canonical actions',()=>{
  for(const command of ['edit','delete']){
-  const calls=[],h=harness({mediaKind:'image'}),props={isOwner:true,creator:{id:'creator-id',name:'Creator',avatar:''},
+  const calls=[],h=harness({mediaKind:'image',auth:{viewerProfileId:'creator-id'}}),props={isOwner:true,creator:{id:'creator-id',name:'Creator',avatar:''},
    descriptionEditor:{open:id=>calls.push(['edit',id])},onDeleteProject:()=>calls.push(['delete'])};
   h.render(props);h.screenActions.at(-1).onOpen();
   const info=nodes(h.render(props)).find(node=>node.type===FollowContentInfoPopup);
@@ -2470,12 +2512,12 @@ test('owner information offers only Edit project and Delete project through the 
   const controls=info.props.optionsContent.props;
   assert.equal(controls.onOptions,undefined);
   const buttons=nodes(ProjectPopupOwnerActions(controls)).filter(node=>node.type==='button');
-  assert.deepEqual(buttons.map(node=>node.props.children),['Edit project','Delete project']);
-  assert.equal(buttons[0].props['data-destructive'],undefined);assert.equal(buttons[1].props['data-destructive'],true);
+  assert.deepEqual(buttons.map(node=>node.props.children),['Edit project','Reads','Start here','Then / Now','Export project','Delete project']);
+  assert.equal(buttons[0].props['data-destructive'],undefined);assert.equal(buttons.at(-1).props['data-destructive'],true);
   const label=command==='edit'?'Edit project':'Delete project';
   buttons.find(node=>node.props.children===label).props.onClick();
   assert.deepEqual(calls,command==='edit'?[['edit','project']]:[['delete']]);
-  assert.equal(nodes(h.render(props)).some(node=>node.type===FollowContentInfoPopup),false);
+  assert.equal(nodes(h.render(props)).some(node=>node.type===FollowContentInfoPopup),command==='edit', 'Editing keeps Details mounted for return; deletion dismisses before confirmation');
   assert.equal(h.optionCalls.length,0);
  }
  const visitor=harness({readOnlyShare:true,mediaKind:'image'});
@@ -2842,7 +2884,7 @@ test('the private page-comment controller binds exact-page lifecycle, combined p
     assert.equal(owner.comments.count(target), 137);
     assert.equal(owner.comments.count(owner.target('first', 1)), null, 'A neighbouring target never receives the current count');
     const mismatched = owner.comments.render(owner.target('first', 1));
-    assert.equal(mismatched.props.lifecycle, null, 'An outgoing frame never displays another page’s comments');
+    assert.equal(mismatched.props.lifecycle, null, 'An outgoing frame never displays another pageâ€™s comments');
     owner.comments.show(); tree = h.render(props); owner = openedControllerOf(tree);
     const panel = owner.comments.render(target);
     assert.equal(panel.type, OpenedPageCommentsPanel); assert.equal(panel.props.lifecycle, page);
@@ -3096,7 +3138,7 @@ test('closing an opened page adopts its final overview position after the jump a
   assert.deepEqual(h.overviewReturnEvents, ['jump:2', 'adopt', 'focus']);
 });
 
-test('private phone information keeps project Save/Share and tabs while withholding phone Cite', () => {
+test('private phone information keeps whole-project Save/Cite/Share and tabs', () => {
   const { ProjectDetailsActions: HeaderActions } = sourceModule('src/components/media/ProjectDetailsActions.tsx', {
     react: React, 'lucide-react': new Proxy({}, { get: (_, key) => key }),
     '../ui/InterfaceIcon': { InterfaceIcon: 'interface-icon' }, './project-details-actions.css': {},
@@ -3117,11 +3159,11 @@ test('private phone information keeps project Save/Share and tabs while withhold
   const actions = nodes(header).find(node => node.type === ProjectDetailsActions);
   assert.equal(actions.props.engagement, h.engagement);
   const controls = HeaderActions(actions.props);
-  assert.deepEqual(nodes(controls).filter(node => node.type === 'button').map(node => node.props['aria-label']), ['Save project', 'Share project']);
+  assert.deepEqual(nodes(controls).filter(node => node.type === 'button').map(node => node.props['aria-label']), ['Save project', 'Cite project', 'Share project']);
   button(controls, 'Save project').props.onClick(); assert.deepEqual(saves, ['save']);
-  assert.equal(actions.props.onCite, undefined); assert.equal(button(controls, 'Cite project'), undefined);
-  assert.ok(h.citationIds.every(id => id === null), 'The phone cannot mount an undiscarded project citation sheet');
-  assert.deepEqual(h.citationOpens, []);
+  const trigger = {}; button(controls, 'Cite project').props.onClick({ currentTarget: trigger });
+  assert.equal(h.citationOpens.at(-1).projectId, 'project'); assert.equal(h.citationOpens.at(-1).trigger, trigger);
+  assert.equal(h.citationIds.at(-1), 'project');
   button(controls, 'Share project').props.onClick();
   assert.equal(h.sharedTargets.at(-1).url, 'https://portalinknetworks.com/share/creator/c/primary%20portal/project');
   button(header, 'Hide details').props.onClick();
@@ -3156,4 +3198,37 @@ test('phone header Save uses the actual canonical guest gate without issuing a s
   button(HeaderActions(actions.props), 'Save project').props.onClick();
   assert.equal(gates.length, 1); assert.equal(gates[0].label, 'save this project');
   assert.equal(lifecycle.isEngaged('save'), false, 'Gating does not present a saved project');
+});
+
+
+test('private project header edits require the confirmed creator and phone Save/Cancel return to the same details tab and position', () => {
+  for (const mobile of [false, true]) {
+    const events = [], editor = { projectId: null, phase: 'idle', open: id => { editor.projectId = id; editor.phase = 'editing'; events.push(['open', id]); }, close: async () => { editor.projectId = null; editor.phase = 'idle'; events.push(['close']); return true; } };
+    const auth = { phase: 'authenticated', isInitializing: false, isAuthenticated: true, viewerProfileId: 'creator' };
+    const h = harness({ mobile, lifecycle: true, mediaKind: 'document', auth, comments: { phase: 'ready', totalCount: 2 } });
+    const props = { isOwner: true, descriptionEditor: editor, isRailOpen: true };
+    const commit = () => h.commitFocusedPage(null, { ...props, descriptionEditor: { ...editor } });
+    let tree = commit();
+    if (mobile) { button(tree, 'Show project information').props.onClick(); tree = commit(); }
+    const panel = tree => mobile ? nodes(tree).find(node => node.type === FollowContentInfoPopup)?.props : null;
+    const tabs = tree => mobile ? panel(tree)?.detailsContent : detailsContent(tree);
+    const actions = tree => mobile ? nodes(panel(tree).detailsHeader(() => {})).find(node => node.type === ProjectDetailsActions) : nodes(tree).find(node => node.type === ProjectDetailsActions);
+    tabs(tree).props.state.select('comments'); tabs(tree).props.state.positions.current.comments = 287;
+    tree = commit(); const edit = actions(tree);
+    assert.equal(edit.props.owner, true); assert.equal(edit.props.ownershipReady, true);
+    edit.props.onEdit(); tree = commit();
+    assert.equal(editor.projectId, 'project'); assert.deepEqual(events, [['open', 'project']]);
+    assert.ok(tabs(tree)); assert.equal(tabs(tree).props.state.tab, 'comments'); assert.equal(tabs(tree).props.state.positions.current.comments, 287);
+    editor.close(); tree = commit();
+    assert.equal(tabs(tree).props.state.tab, 'comments'); assert.equal(tabs(tree).props.state.positions.current.comments, 287);
+    actions(tree).props.onEdit(); editor.phase = 'saved'; tree = commit();
+    assert.equal(editor.projectId, null, 'A confirmed saved phase closes through the canonical editor lifecycle');
+    assert.equal(tabs(tree).props.state.tab, 'comments'); assert.equal(tabs(tree).props.state.positions.current.comments, 287);
+    for (const state of [{ phase: 'initializing', isInitializing: true }, { phase: 'signing-out' }, { viewerProfileId: 'other' }, { isAuthenticated: false }]) {
+      Object.assign(auth, { phase: 'authenticated', isInitializing: false, isAuthenticated: true, viewerProfileId: 'creator' }, state);
+      tree = commit();
+      assert.equal(actions(tree).props.owner, false); assert.equal(actions(tree).props.onEdit, undefined);
+      assert.equal(tabs(tree).props.onAddDescription, undefined);
+    }
+  }
 });

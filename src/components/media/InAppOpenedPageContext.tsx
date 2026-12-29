@@ -4,6 +4,7 @@ import type { MediaInteractionTarget } from '../../features/media-interactions/u
 
 export type OpenedPageHandle = { attachmentId: string; page: number; onExit: () => void };
 export type OpenedPageController = {
+  ownership?: { ready: boolean; owner: boolean };
   generation: number;
   report: (owner: object, handle: OpenedPageHandle) => void;
   release: (owner: object) => void;

@@ -1,6 +1,7 @@
 import { motionSeconds, motionCurve } from '../presentation/motion/motion';
 import { SavedChangeNotice } from './ui/SavedChangeNotice';
 import { MobileNavigation } from '../presentation/mobile/MobileNavigation';
+import { useAuth } from '../contexts/AuthContext';
 import { usePresentation } from '../presentation/usePresentation';
 import { useCompactNavigation } from '../hooks/useCompactNavigation';
 import { useModalFocus } from '../hooks/useModalFocus';
@@ -446,6 +447,9 @@ export function Sidebar({
   onCategorySelect,
   isOwnerMode
 }: SidebarProps) {
+  const auth = useAuth();
+  const ownerToolsReady = isOwnerMode && auth.phase === 'authenticated' && !auth.isInitializing
+    && auth.isAuthenticated && Boolean(viewedProfile && auth.viewerProfileId === viewedProfile.id);
   const isMobile = usePresentation() === 'mobile';
   const isProjectViewer = projectViewer && !isMobile && Boolean(viewedProfile);
   const compactNavigation = useCompactNavigation(preferredSidebarCollapsed, onCollapsedChange);
@@ -537,12 +541,14 @@ export function Sidebar({
    * created until there is something to call it.
    */
   async function addCategory(label: string, iconName?: string) {
+    if (!ownerToolsReady) return;
     const created = await management.createCategory(label, iconName);
     if (created) {
       handleCategorySelect(created.id);
     }
   }
   async function commitRename(categoryId: string, label: string) {
+    if (!ownerToolsReady) return;
     const saved = await management.renameCategory(categoryId, label);
     if (saved) {
       setRenamingCategoryId(null);
@@ -551,6 +557,7 @@ export function Sidebar({
     // typed value is never discarded by a failure.
   }
   async function deleteCategory(categoryId: string) {
+    if (!ownerToolsReady) return false;
     const deleted = await management.deleteCategory(categoryId);
     if (!deleted) {
       return false;
@@ -568,12 +575,14 @@ export function Sidebar({
     return true;
   }
   // The owner adds categories from their profile page; that request lands here.
+  const handledAddCategoryRequest = useRef<number | null>(null);
   useEffect(() => {
-    if (addCategoryRequest) {
+    if (ownerToolsReady && addCategoryRequest && handledAddCategoryRequest.current !== addCategoryRequest.nonce) {
+      handledAddCategoryRequest.current = addCategoryRequest.nonce;
       void addCategory(addCategoryRequest.label, addCategoryRequest.iconName);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [addCategoryRequest?.nonce]);
+  }, [addCategoryRequest?.nonce, ownerToolsReady]);
   function decorateCategory(category: ProfileCategory): ProfileCategory {
     return {
       ...category,
@@ -611,7 +620,7 @@ export function Sidebar({
     return draftCategoryIds.map((id) => byId.get(id)).filter((category): category is ProfileCategory => Boolean(category));
   }, [rootCategories, draftCategoryIds]);
   const displayedCategoryIds = useMemo(() => displayedCategories.map((category) => category.id), [displayedCategories]);
-  const isCategoryReorderDisabled = management.isLoadingArrangement || !management.arrangement || management.pending !== null;
+  const isCategoryReorderDisabled = !ownerToolsReady || management.isLoadingArrangement || !management.arrangement || management.pending !== null;
 
   function updateDraftCategoryOrder(nextIds: string[]) {
     draftCategoryIdsRef.current = nextIds;
@@ -738,7 +747,7 @@ export function Sidebar({
             <Link to={buildPath('profile', { profileId: viewedProfile.id })} data-project-viewer-profile={isProjectViewer ? '' : undefined} aria-label={isOwnerMode ? 'View my profile' : `View ${viewedProfile.name}'s profile`} title={portalsHeading} onClick={overlayOpen ? dismissOverlay : undefined} className="desktop-portals-heading min-w-0 flex-1 truncate text-[14px] font-semibold text-[var(--text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">
               {portalsHeading}
             </Link>
-              {isOwnerMode && <button type="button" onClick={() => setIsAddingPortal(true)} aria-label="Add portal" title="Add portal" aria-haspopup="dialog" className="desktop-portals-add shape-compact flex shrink-0 items-center justify-center text-[var(--text-tertiary)] transition-[color,background-color] duration-[var(--m-fast)] hover:bg-[var(--surface-hover)] hover:text-[var(--accent-text)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">
+              {ownerToolsReady && <button type="button" onClick={() => setIsAddingPortal(true)} aria-label="Add portal" title="Add portal" aria-haspopup="dialog" className="desktop-portals-add shape-compact flex shrink-0 items-center justify-center text-[var(--text-tertiary)] transition-[color,background-color] duration-[var(--m-fast)] hover:bg-[var(--surface-hover)] hover:text-[var(--accent-text)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">
                 <InterfaceIcon icon={PlusIcon} size="sm" weight="medium" />
               </button>}
             {/* Last in the row, matching the project sidebar's panel-close control. */}
@@ -776,7 +785,7 @@ export function Sidebar({
                   {/* The arrangement could not be read, so management is offered
                          read-only rather than letting an edit write over an order
                          nobody has actually seen. */}
-                  {isOwnerMode && management.arrangementError && <div role="alert" className="mb-2 flex flex-col gap-1.5 rounded-[10px] border border-[var(--hairline-strong)] px-2.5 py-2 text-[12px] leading-relaxed">
+                  {ownerToolsReady && management.arrangementError && <div role="alert" className="mb-2 flex flex-col gap-1.5 rounded-[10px] border border-[var(--hairline-strong)] px-2.5 py-2 text-[12px] leading-relaxed">
                       <span className="flex items-center gap-1.5">
                         <AlertCircleIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                         <span className="min-w-0 flex-1">{management.arrangementError}</span>
@@ -785,8 +794,8 @@ export function Sidebar({
                     </div>}
                   {/* One failure surface for every operation, naming what failed
                          and offering the same attempt again. */}
-                  {isOwnerMode && <SavedChangeNotice history={management.history} />}
-                  {isOwnerMode && management.failure && <div role="alert" className="mb-2 flex flex-col gap-1.5 rounded-[10px] border border-[var(--hairline-strong)] px-2.5 py-2 text-[12px] leading-relaxed">
+                  {ownerToolsReady && <SavedChangeNotice history={management.history} />}
+                  {ownerToolsReady && management.failure && <div role="alert" className="mb-2 flex flex-col gap-1.5 rounded-[10px] border border-[var(--hairline-strong)] px-2.5 py-2 text-[12px] leading-relaxed">
                       <span className="flex items-center gap-1.5">
                         <AlertCircleIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                         <span className="min-w-0 flex-1">{management.failure.message}</span>
@@ -796,7 +805,7 @@ export function Sidebar({
                         <button type="button" onClick={management.dismissFailure} className="text-[var(--text-secondary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">Dismiss</button>
                       </span>
                     </div>}
-                  {isOwnerMode ? <Reorder.Group as="ul" axis="y" values={displayedCategoryIds} onReorder={updateDraftCategoryOrder} className="m-0 list-none p-0">
+                  {ownerToolsReady ? <Reorder.Group as="ul" axis="y" values={displayedCategoryIds} onReorder={updateDraftCategoryOrder} className="m-0 list-none p-0">
                       {displayedCategories.map((category) => <DraggableCategoryRow key={category.id} category={decorateCategory(category)} isActive={activeTarget === 'category' && activeRootCategoryId === category.id} accentColor={accentColor} theme={theme} isHidden={hiddenCategoryIds.includes(category.id)} isReorderDisabled={isCategoryReorderDisabled} isRenaming={renamingCategoryId === category.id} isBusy={management.pending?.categoryId === category.id} readDeletionCapability={() => management.readDeletionCapability(category.id)} onSelect={() => handleCategorySelect(category.id)} onMoveByKeyboard={moveCategory} onReorderCommit={() => void commitDraftCategoryOrder()} onHideToggle={() => void management.toggleCategoryHidden(category.id)} onRenameStart={() => setRenamingCategoryId(category.id)} onRenameCancel={() => setRenamingCategoryId(null)} onRenameCommit={(label) => {
                         // The category page titles itself from the record, so the
                         // rename goes to the record rather than to a local label map.
@@ -817,7 +826,7 @@ export function Sidebar({
         {!isProjectViewer && !isGlobalRail && isSidebarCollapsed && <div className="desktop-portals-opener">{sidebarToggle}</div>}
         {!isSidebarCollapsed && !overlayOpen && <ResizablePanelHandle side="right" value={mainSidebarWidth.width} min={184} max={360} onResize={mainSidebarWidth.updateWidth} onResizeEnd={mainSidebarWidth.commitWidth} onReset={mainSidebarWidth.resetWidth} label="Resize main navigation. Double-click to restore the default width." />}
       </aside>
-      {isAddingPortal && isOwnerMode && <NewCategoryDialog itemName="portal" onCancel={() => setIsAddingPortal(false)} onCreate={(label, iconName) => {
+      {isAddingPortal && ownerToolsReady && <NewCategoryDialog itemName="portal" onCancel={() => setIsAddingPortal(false)} onCreate={(label, iconName) => {
         void addCategory(label, iconName);
         setIsAddingPortal(false);
       }} />}

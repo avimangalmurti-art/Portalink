@@ -22,7 +22,7 @@ import './project-details-tabs.css';
 /** In-app presentation only; public readers retain ProjectDetailsContent. */
 export function ProjectDetailsTabs({ id, projectId, projectTitle, projectSummary, pageCount, publishedAt,
   contentTypefaceStack, credits = [], comments, engagement, state, commentCount, countPending = false, countError, afterAbout, mobileComments,
-  pageComments, resolvePage, onOpenPage, documentFor }: {
+  pageComments, resolvePage, onOpenPage, documentFor, onAddDescription }: {
   id: string; projectId: string; projectTitle: string; projectSummary: string; pageCount: number | null;
   publishedAt?: string; contentTypefaceStack?: string; credits?: ProjectCredit[];
   comments: ProjectCommentsLifecycle; engagement?: ProjectEngagementLifecycle; state: ProjectDetailsTabState;
@@ -32,6 +32,8 @@ export function ProjectDetailsTabs({ id, projectId, projectTitle, projectSummary
   resolvePage?: (reference: CommentPageReference) => ResolvedCommentPage | null;
   onOpenPage?: (reference: CommentPageReference) => void;
   documentFor?: (attachmentId: string) => PdfDocument | null;
+  /** Supplied only after confirming this viewer can edit the project. */
+  onAddDescription?: () => void;
 }) {
   const auth = useAuth();
   const viewer = useProfileQuery(!mobileComments && auth.isAuthenticated ? auth.viewerProfileId : null, 'overview').profile;
@@ -107,6 +109,11 @@ export function ProjectDetailsTabs({ id, projectId, projectTitle, projectSummary
         {metadata && <p className="project-details-about-metadata">{metadata}</p>}
         {hasDescription && <FormattedText text={projectSummary} className="project-details-description"
           style={{ fontFamily: contentTypefaceStack, marginTop: metadata ? undefined : 0 }} />}
+        {!hasDescription && onAddDescription && <div className="project-details-empty-description" data-project-description-empty="">
+          <p>People see this first when they open your project.</p>
+          <button type="button" className="project-details-add-description" data-keep-color=""
+            onClick={onAddDescription}>Add a description</button>
+        </div>}
         {credits.length > 0 && <div className="project-details-credits">
           <h4>Credits</h4>
           <dl>{credits.map((credit, index) => <div key={`${credit.label}-${credit.value}-${index}`}>

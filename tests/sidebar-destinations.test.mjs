@@ -84,7 +84,7 @@ function persistedPreference(storage) {
 
 // Execute the actual Sidebar, its local tile components, and the actual MOBILE
 // dock. State and unrelated UI boundaries cannot reach accounts or a backend.
-function harness({ collapsed = false, authenticated = true, presentation = 'web', theme = 'light', pathname = '/p/owner', stateful = false } = {}) {
+function harness({ collapsed = false, authenticated = true, presentation = 'web', theme = 'light', pathname = '/p/owner', stateful = false, auth: authOverrides = {} } = {}) {
   const calls = [], dockCalls = [], modalCalls = [];
   const state = []; let stateCursor = 0;
   const react = { ...React, useEffect() {}, useMemo: factory => factory(), useCallback: callback => callback,
@@ -106,6 +106,7 @@ function harness({ collapsed = false, authenticated = true, presentation = 'web'
     './MobileContextActions': { useMobileActions: () => null },
   });
   const { Sidebar } = sourceModule('src/components/Sidebar.tsx', {
+    '../contexts/AuthContext': { useAuth: () => ({ phase: 'authenticated', isInitializing: false, isAuthenticated: authenticated, viewerProfileId: authenticated ? 'owner' : null, ...authOverrides }) },
     react, 'react-router-dom': router, 'lucide-react': icons,
     '../features/profile/portalHierarchy': sourceModule('src/features/profile/portalHierarchy.ts'),
     'framer-motion': { Reorder: { Group: 'reorder-group', Item: 'reorder-item' }, useDragControls: () => ({ start() {} }), useReducedMotion: () => true },
@@ -582,4 +583,23 @@ test('actual saved sidebar choice survives profile to Messages to Studio and bac
     assert.equal(preference.writes.length, 1, 'Reload reads the last deliberate choice before its first panel render');
     assert.deepEqual(changes, [!initiallyCollapsed]);
   }
+});
+
+
+test('Sidebar owner actions wait for the confirmed matching account while keeping My Portals identity', () => {
+  for (const state of [
+    { phase: 'initializing', isInitializing: true },
+    { phase: 'signing-out' },
+    { isAuthenticated: false },
+    { viewerProfileId: null },
+    { viewerProfileId: 'another-owner' },
+  ]) {
+    const h = harness({ auth: state }), tree = h.render({ viewedProfile: profile('owner'), isOwnerMode: true, projectViewer: true });
+    assert.equal(named(tree, 'Add portal'), undefined);
+    assert.equal(nodes(tree).some(node => node.type === 'reorder-group'), false);
+    const heading = nodes(tree).find(node => node.props.className?.split(' ').includes('desktop-portals-heading'));
+    assert.equal(heading.props.children, 'My Portals');
+  }
+  const ready = harness().render({ viewedProfile: profile('owner'), isOwnerMode: true });
+  assert.ok(named(ready, 'Add portal')); assert.ok(nodes(ready).some(node => node.type === 'reorder-group'));
 });

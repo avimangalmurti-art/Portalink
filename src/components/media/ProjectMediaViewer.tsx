@@ -273,7 +273,7 @@ export function ProjectMediaViewer({
   // reading omits engagement controls and their reads.
   const showEngagement = !readOnlyShare;
   const engagement = useProjectEngagement(showEngagement ? projectId : null);
-  const projectCitation = useCiteProject(showEngagement && screenActive && !isMobileViewer ? projectId : null);
+  const projectCitation = useCiteProject(showEngagement && screenActive ? projectId : null);
   // Keyed to the project, so project A's thread, pending reply, or failure can
   // never appear on project B.
   const comments = useProjectComments(showEngagement ? projectId : null);
@@ -406,22 +406,46 @@ export function ProjectMediaViewer({
   copyScope.current=`${projectId}:${journeyAuth.user?.id??''}:${pageAttachment?.id??''}:${currentPage??''}`;
   useEffect(()=>()=>{copyScope.current=null;},[]);
   useEffect(()=>{setExportOpen(false);setOwnCopyStatus('');},[projectId,journeyAuth.user?.id]);
-  const ownerReader = isOwner && !readOnlyShare;
+  const ownershipReady = !journeyAuth.isInitializing && (journeyAuth.phase === 'authenticated' || journeyAuth.phase === 'unauthenticated')
+    && (!isOwner || (journeyAuth.isAuthenticated && Boolean(creator?.id) && creator?.id === journeyAuth.viewerProfileId));
+  const ownerReader = isOwner && !readOnlyShare && ownershipReady && journeyAuth.isAuthenticated
+    && Boolean(journeyAuth.viewerProfileId) && creator?.id === journeyAuth.viewerProfileId;
+  const openOwnerEditor = ownerReader && descriptionEditor ? () => descriptionEditor.open(projectId) : undefined;
+  const addOwnerDescription = ownerReader && descriptionEditor ? () => descriptionEditor.open(projectId, 'story') : undefined;
+  const editorReturnScope = useRef('');
+  editorReturnScope.current = `${projectId}:${journeyAuth.user?.id ?? ''}:${ownerReader}:${screenActive}`;
+  // Keep this viewer mounted while the canonical editor refreshes its record.
+  // Closing a confirmed save restores the same panel, tab, page and scroll state.
+  useEffect(() => {
+    if (ownerReader && screenActive && descriptionEditor?.projectId === projectId && descriptionEditor.phase === 'saved') {
+      const scope = editorReturnScope.current;
+      void descriptionEditor.close().then(closed => {
+        if (!closed) return;
+        requestAnimationFrame(() => {
+          if (!viewerRootRef.current || editorReturnScope.current !== scope || document.activeElement !== document.body) return;
+          // The empty-description opener disappears after its successful save.
+          const edit = viewerRootRef.current?.querySelector<HTMLButtonElement>('[aria-label="Edit project"]')
+            ?? (isMobileViewer ? document.querySelector<HTMLButtonElement>('#mobile-project-popup [aria-label="Edit project"]') : null);
+          edit?.focus({ preventScroll: true });
+        });
+      });
+    }
+  }, [ownerReader, screenActive, projectId, descriptionEditor, isMobileViewer]);
   const creatorProfileId = creator?.id;
   const portalProject = ownerReader && creatorProfileId && creatorProfileId === journeyAuth.viewerProfileId
     ? { id: projectId, title: projectTitle, profileId: creatorProfileId }
     : undefined;
-  const projectActionModel = contextActions(readOnlyShare ? 'shared' : 'project', { signedIn: engagement.canEngage, owner: isOwner }, { title: projectTitle, handlers: {
+  const projectActionModel = contextActions(readOnlyShare ? 'shared' : 'project', { signedIn: engagement.canEngage, owner: ownerReader }, { title: projectTitle, handlers: {
     list: ownerReader ? mobileNavigation?.onOpenIndex : undefined,
     projectInfo: ownerReader ? () => setMobilePopup('description') : undefined,
     viewProfile: ownerReader && creatorProfileId ? () => journeyNavigate(buildPath('profile', { profileId: creatorProfileId })) : undefined,
-    edit: isOwner && !readOnlyShare && descriptionEditor ? () => { closeMobilePopup(); descriptionEditor.open(projectId); } : undefined,
-    delete: isOwner && !readOnlyShare && onDeleteProject ? () => { closeMobilePopup(); onDeleteProject(); } : undefined,
-    reads: isOwner ? () => journeyNavigate(`/insights?project=${encodeURIComponent(projectId)}`) : undefined,
-    startHere: isOwner && journeyAuth.viewerProfileId ? () => journeyNavigate(`/p/${journeyAuth.viewerProfileId}?startHere=${encodeURIComponent(projectId)}`) : undefined,
-    thenNow: isOwner && journeyAuth.viewerProfileId ? () => journeyNavigate(`/p/${journeyAuth.viewerProfileId}?journeyPair=${encodeURIComponent(projectId)}`) : undefined,
-    saveProject: showEngagement && !engagement.isResolving && !engagement.isPending('save') && !engagement.resolveError ? () => engagement.toggle('save') : undefined,
-    ...(isOwner&&!readOnlyShare&&!isImmersive&&pageAttachment?.kind==='image'&&currentPage!==null&&journeyAuth.viewerProfileId?{copyCitation:async()=>{const scope=copyScope.current;try{const module=await import('../../features/references/ownCitation');const text=await module.ownPageCitation(journeyAuth.viewerProfileId!,projectId,pageAttachment.id,currentPage);if(copyScope.current!==scope)return;await navigator.clipboard.writeText(text);setOwnCopyStatus('Citation copied.');}catch(caught){if(copyScope.current===scope)setOwnCopyStatus(caught instanceof Error?caught.message:'Citation could not be copied.');}}}:{}),
+    edit: openOwnerEditor,
+    delete: ownerReader && onDeleteProject ? () => { closeMobilePopup(); onDeleteProject(); } : undefined,
+    reads: ownerReader ? () => journeyNavigate(`/insights?project=${encodeURIComponent(projectId)}`) : undefined,
+    startHere: ownerReader && journeyAuth.viewerProfileId ? () => journeyNavigate(`/p/${journeyAuth.viewerProfileId}?startHere=${encodeURIComponent(projectId)}`) : undefined,
+    thenNow: ownerReader && journeyAuth.viewerProfileId ? () => journeyNavigate(`/p/${journeyAuth.viewerProfileId}?journeyPair=${encodeURIComponent(projectId)}`) : undefined,
+    saveProject: showEngagement && ownershipReady && !ownerReader && !engagement.isResolving && !engagement.isPending('save') && !engagement.resolveError ? () => engagement.toggle('save') : undefined,
+    ...(ownerReader&&!isImmersive&&pageAttachment?.kind==='image'&&currentPage!==null&&journeyAuth.viewerProfileId?{copyCitation:async()=>{const scope=copyScope.current;try{const module=await import('../../features/references/ownCitation');const text=await module.ownPageCitation(journeyAuth.viewerProfileId!,projectId,pageAttachment.id,currentPage);if(copyScope.current!==scope)return;await navigator.clipboard.writeText(text);setOwnCopyStatus('Citation copied.');}catch(caught){if(copyScope.current===scope)setOwnCopyStatus(caught instanceof Error?caught.message:'Citation could not be copied.');}}}:{}),
     export: creator?.id ? ()=>setExportOpen(true) : undefined,
     share: shareProject, copy: () => copyPublicLink(publicUrl),
   }, labels: { list: 'Open portal', projectInfo: 'Project information', saveProject: engagement.isEngaged('save') ? 'Unsave project' : 'Save project' } });
@@ -809,7 +833,8 @@ export function ProjectMediaViewer({
   const openedController = useMemo<OpenedPageController>(() => ({ generation: openedGeneration, report: reportOpenedPage,
     // File transitions unmount the outgoing frame before the incoming one registers.
     release: () => { /* The project keeps its entry during file transitions. */ }, close: pageHistory.close, target: openedInteractionTarget,
-    comments: openedCommentsController }), [openedGeneration, reportOpenedPage, pageHistory.close, openedInteractionTarget, openedCommentsController]);
+    ownership: { ready: ownershipReady, owner: ownerReader },
+    comments: openedCommentsController }), [openedGeneration, reportOpenedPage, pageHistory.close, openedInteractionTarget, openedCommentsController, ownershipReady, ownerReader]);
   const emptyMedia = <div data-premium-project-viewer="" data-document-reading-view={isDocumentReading || undefined} data-mobile-page-reader={isMobileViewer && (active?.kind === 'document' || active?.kind === 'image') ? '' : undefined} data-project-continuity-surface="" data-project-continuity-id={projectId} style={projectContinuityStyle(projectId)} className="flex h-full min-h-0 w-full items-center justify-center p-6">
         <div className="premium-project-empty flex max-w-sm flex-col items-center text-center">
           <span className="mb-4 flex h-12 w-12 items-center justify-center rounded-[14px] bg-[var(--surface-sunken)] text-[var(--text-secondary)]">
@@ -905,8 +930,14 @@ export function ProjectMediaViewer({
     <CreatorAvatar name={creator.name} avatar={creator.avatar} className="h-[30px] w-[30px]" />
   </button>;
   const mobileOwnerOptions = ownerReader && (descriptionEditor || onDeleteProject || portalProject)
-    ? <ProjectPopupOwnerActions onEditTitle={descriptionEditor ? () => descriptionEditor.open(projectId) : undefined}
-        portalProject={portalProject} onDelete={onDeleteProject} onClose={closeMobilePopup} /> : undefined;
+    ? <ProjectPopupOwnerActions onEditTitle={openOwnerEditor ? () => { if (isMobileViewer) setMobilePopup('description'); openOwnerEditor(); } : undefined}
+        portalProject={portalProject} onDelete={onDeleteProject} onClose={closeMobilePopup}
+        additionalActions={[
+          { id: 'reads', label: 'Reads', onAction: () => journeyNavigate(`/insights?project=${encodeURIComponent(projectId)}`) },
+          { id: 'start-here', label: 'Start here', onAction: () => journeyNavigate(`/p/${journeyAuth.viewerProfileId}?startHere=${encodeURIComponent(projectId)}`) },
+          { id: 'then-now', label: 'Then / Now', onAction: () => journeyNavigate(`/p/${journeyAuth.viewerProfileId}?journeyPair=${encodeURIComponent(projectId)}`) },
+          { id: 'export', label: 'Export project', onAction: () => setExportOpen(true) },
+        ]} /> : undefined;
   const commentCountPending = comments.phase === 'loading' || pageComments.phase === 'loading';
   const desktopDetailsToggle = <button ref={detailsToggleRef} type="button" data-workspace-details-toggle="" className="project-workspace-panel-toggle"
     aria-expanded={isRailOpen} aria-controls={isRailOpen ? railContentId : undefined}
@@ -1057,6 +1088,7 @@ export function ProjectMediaViewer({
           {workspaceControls && desktopCreator}
           {isRailOpen && <div className={`min-w-0 flex-1 ${workspaceControls ? 'flex justify-end' : ''}`}>
             {showEngagement && <ProjectDetailsActions engagement={engagement} onShare={shareWholeProject}
+              owner={ownerReader} ownershipReady={ownershipReady} onEdit={openOwnerEditor}
               onCite={projectCitation.open} citeOpen={projectCitation.isOpen} />}
           </div>}
           {workspaceControls ? desktopDetailsToggle : <button type="button" data-structural-toggle="" data-project-panel-toggle="" onClick={() => onRailOpenChange(!isRailOpen)}
@@ -1080,7 +1112,8 @@ export function ProjectMediaViewer({
           publishedAt={publishedAt} contentTypefaceStack={contentTypefaceStack} credits={credits}
           comments={comments} engagement={engagement} state={detailsTabs} commentCount={detailsCommentCount}
           countPending={commentCountPending} pageComments={pageComments} resolvePage={resolveCommentReference}
-          onOpenPage={handleCommentPage} documentFor={commentDocument} />)}
+          onOpenPage={handleCommentPage} documentFor={commentDocument} onAddDescription={addOwnerDescription}
+          afterAbout={mobileOwnerOptions && <details className="project-details-about-options"><summary>Project options</summary>{mobileOwnerOptions}</details>} />)}
         {isRailOpen && !readOnlyShare && !singlePanel && !desktopPanelsOverlay && <ResizablePanelHandle side="left" value={responseRailWidth.width} min={304} max={440} onResize={responseRailWidth.updateWidth} onResizeEnd={responseRailWidth.commitWidth} onReset={responseRailWidth.resetWidth} label="Resize engagement sidebar. Double-click to restore the default width." />}
       </aside>}
       {projectCitation.surface}
@@ -1097,7 +1130,8 @@ export function ProjectMediaViewer({
           className="follow-info-header project-details-popup-header">
           {desktopCreator}
           <div className="min-w-0 flex flex-1 justify-end"><ProjectDetailsActions engagement={engagement}
-            onShare={shareWholeProject} /></div>
+            owner={ownerReader} ownershipReady={ownershipReady} onEdit={openOwnerEditor}
+            onCite={projectCitation.open} citeOpen={projectCitation.isOpen} onShare={shareWholeProject} /></div>
           <button type="button" className="project-workspace-panel-toggle" aria-expanded="true" aria-controls={railContentId}
             aria-label="Hide details" title="Hide details" onClick={dismiss}>
             <InterfaceIcon icon={PanelRightIcon} weight="medium" mirroredInRtl />
@@ -1108,6 +1142,7 @@ export function ProjectMediaViewer({
           contentTypefaceStack={contentTypefaceStack} credits={credits} comments={comments} engagement={engagement}
           state={detailsTabs} commentCount={detailsCommentCount} countPending={commentCountPending}
           pageComments={pageComments} resolvePage={resolveCommentReference} onOpenPage={handleCommentPage} documentFor={commentDocument}
+          onAddDescription={addOwnerDescription}
           afterAbout={<>{audioFileDetails}{mobileOwnerOptions && <details className="project-details-about-options">
             <summary>Project options</summary>{mobileOwnerOptions}
           </details>}</>} />}

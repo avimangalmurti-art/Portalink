@@ -84,3 +84,9 @@
   min-width: 3ch;
   font-size: 14px;
 }
+
+/* Selecting a row with the keyboard also reveals its separate owner actions. */
+[data-private-project-navigation] .project-index-row:focus-within [data-project-row-actions] { opacity: 1; }
+@media (hover: none), (pointer: coarse) {
+  [data-private-project-navigation] [data-project-row-actions] { opacity: 1; }
+}

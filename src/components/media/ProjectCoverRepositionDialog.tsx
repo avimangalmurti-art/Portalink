@@ -15,12 +15,13 @@ type Props = {
   frame?: ProjectCoverFrame;
   aspectRatio?: number;
   onClose: () => void;
+  viewerLayer?: boolean;
   onChooseCover?: () => void;
   onSave: (result: ImageCropResult & { frame: ProjectCoverFrame }) => void | Promise<void>;
 };
 
 /** Every authoring entry edits the same cover frame used by profile and discovery. */
-export function ProjectCoverRepositionDialog({ source, kind = 'image', pageNumber = 1, alt, frame, aspectRatio = 16 / 9, onClose, onChooseCover, onSave }: Props) {
+export function ProjectCoverRepositionDialog({ source, kind = 'image', pageNumber = 1, alt, frame, aspectRatio = 16 / 9, onClose, onChooseCover, onSave, viewerLayer = false }: Props) {
   const isMobile = usePresentation() === 'mobile';
   const initialFrame = normalizeProjectCoverFrame(frame);
   const initialRatio = initialFrame.aspectRatio ?? aspectRatio;
@@ -54,7 +55,7 @@ export function ProjectCoverRepositionDialog({ source, kind = 'image', pageNumbe
     { value: initialRatio, label: isMobile ? initialShape : 'Current shape' },
     ...standardRatios,
   ].filter((item, index, all) => all.findIndex((other) => Math.abs(other.value - item.value) < 0.00001) === index);
-  return <ImageRepositionDialog mobileAuthoring title={isMobile ? 'Edit cover' : 'Reposition project preview'} source={isImage ? source : prepared ?? ''} alt={alt} aspectRatio={ratio} initialPosition={initialFrame} outputWidth={1920}
+  return <ImageRepositionDialog viewerLayer={viewerLayer} mobileAuthoring title={isMobile ? 'Edit cover' : 'Reposition project preview'} source={isImage ? source : prepared ?? ''} alt={alt} aspectRatio={ratio} initialPosition={initialFrame} outputWidth={1920}
     preparing={!isImage && !prepared} preparationError={error} onRetryPreparation={() => setAttempt((value) => value + 1)} onClose={onClose}
     controls={<>
       {isMobile && onChooseCover && <Button variant="secondary" data-ui-shape="action" size="sm" className="mb-2" onClick={onChooseCover}>Change cover</Button>}

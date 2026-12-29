@@ -39,7 +39,7 @@ function fixture({ mobile = false, openedPage = true, comments = 2, label = 'Upl
   const { MediaInteractionBar } = sourceModule('src/features/media-interactions/MediaInteractionBar.tsx', {
     react, '../references/ownCitation': {}, '../citations/useCiteTarget': { useCiteTarget: (...args) => { calls.push(['citationTarget', ...args]); return { surface: null, citedIn: null, open: async () => calls.push(['cite']) }; } },
     '../../components/ui/ConfirmationDialog': { ConfirmationDialog: 'confirmation' }, '../auth/registration': { readSharedReturnPath: () => undefined },
-    '../../contexts/AuthContext': { useAuth: () => ({ isAuthenticated: true, user: { id: 'account' }, viewerProfileId: 'viewer' }) },
+    '../../contexts/AuthContext': { useAuth: () => ({ isAuthenticated: true, isInitializing: false, phase: 'authenticated', user: { id: 'account' }, viewerProfileId: 'viewer' }) },
     './MobilePageContext': { MobilePageContext: {} }, './ProjectSharePathContext': { ProjectSharePathContext: {} },
     '../../components/media/InAppOpenedPageContext': { InAppOpenedPageContext: pageContext },
     '../../presentation/mobile/MobileContextActions': { useMobileScreenActions() {} }, '../../presentation/mobile/contextActions': { contextActions: () => null },
@@ -48,7 +48,7 @@ function fixture({ mobile = false, openedPage = true, comments = 2, label = 'Upl
     './mediaToolbarLayout': { mediaToolbarLayout: () => ({ width: 200, unit: 1 }), mobileFocusedMediaToolbarLayout: () => ({ width: 200, unit: 1 }) },
     '../../presentation/usePresentation': { usePresentation: () => mobile ? 'mobile' : 'web' },
     './useMediaPageSize': { useMediaPageSize: () => ({ ref: { current: null }, pageWidth: 0, hostWidth: 0, isVisible: false }) },
-    './MediaCommentsPopover': { MediaCommentsPopover: 'popover' }, '../media/publicMediaUrl': { publicMediaUrl: value => value },
+    './MediaCommentsPopover': { MediaCommentsPopover: 'popover' }, './OpenedPageOwnerMenu': { OpenedPageOwnerMenu: 'owner-menu' }, '../media/publicMediaUrl': { publicMediaUrl: value => value },
   }, { window: { location: { search: '', pathname: '/project' } }, setTimeout: () => 1, clearTimeout() {} });
   const target = { projectId: 'project', attachmentId: 'file', pageIndex: 2, label };
   const render = () => { for (let count = 0; count < 12; count++) {

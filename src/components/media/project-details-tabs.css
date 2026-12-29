@@ -49,6 +49,37 @@
 [data-project-details-tabs] .project-details-description { margin-top: 12px; font-size: 14px; line-height: 1.5; }
 [data-project-details-tabs] .project-details-description:first-child { margin-top: 0; }
 [data-project-details-tabs] .project-details-description :is(p, a, blockquote, li) { overflow-wrap: anywhere; }
+[data-project-details-tabs] .project-details-empty-description {
+  box-sizing: border-box;
+  margin-top: 12px;
+  padding: 16px;
+  border: 1px dashed var(--hairline-strong);
+  border-radius: 8px;
+  color: var(--text-secondary);
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+[data-project-details-tabs] .project-details-empty-description:first-child { margin-top: 0; }
+[data-project-details-tabs] .project-details-empty-description > p { margin: 0; }
+[data-project-details-tabs] .project-details-add-description {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  margin-top: 8px;
+  padding: 4px 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--system-pink);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+  text-align: start;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+[data-project-details-tabs] .project-details-add-description:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
 .project-details-tab-feedback:empty { display: none; }
 .project-details-tab-feedback:not(:empty) { position: sticky; top: 0; z-index: 2; margin-bottom: 12px; padding: 8px; background: var(--surface-raised); border-radius: 8px; }
 .project-details-about-options { margin-top: 20px; font-size: 13px; color: var(--text-secondary); }

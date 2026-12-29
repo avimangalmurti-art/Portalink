@@ -132,6 +132,39 @@ test('credits and existing owner/audio slots stay below the description in About
   assert.equal(nodes(h.panel('comments')).some(node => node.props['data-owner-audio-slot'] !== undefined), false);
 });
 
+test('an empty owner description offers the exact dashed-box prompt and working Add a description action', () => {
+  const h = fixture(), calls = [], footer = React.createElement('existing-owner-options', {}, 'Existing project options');
+  const addDescription = () => calls.push('description-editor');
+  h.render({ projectSummary: ' \n\t', pageCount: 81, onAddDescription: addDescription,
+    credits: [{ label: 'Photography', value: 'Creator name' }], afterAbout: footer });
+  const all = nodes(h.panel('about')), empty = all.find(node => node.props['data-project-description-empty'] !== undefined);
+  assert.ok(empty); assert.equal(empty.props.className, 'project-details-empty-description');
+  const copy = nodes(empty).find(node => node.type === 'p');
+  assert.equal(text(copy), 'People see this first when they open your project.');
+  const button = nodes(empty).find(node => node.type === 'button');
+  assert.equal(text(button), 'Add a description'); assert.equal(button.props.type, 'button');
+  assert.equal(button.props.onClick, addDescription); assert.equal(button.props.onKeyDown, undefined);
+  button.props.onClick(); assert.deepEqual(calls, ['description-editor']);
+  assert.ok(all.findIndex(node => node === empty) > all.findIndex(node => node.props.className === 'project-details-about-metadata'));
+  assert.ok(all.findIndex(node => node === empty) < all.findIndex(node => node.props.className === 'project-details-credits'));
+  assert.ok(all.find(node => node.type === 'existing-owner-options'));
+  assert.equal(nodes(h.panel('comments')).some(node => node.props['data-project-description-empty'] !== undefined), false);
+  assert.equal(nodes(h.tree).find(node => node.type === 'details-composer').props.comments, h.comments);
+  h.render({ projectSummary: 'The complete existing description.' });
+  assert.equal(nodes(h.tree).some(node => node.props['data-project-description-empty'] !== undefined), false);
+  assert.equal(nodes(h.panel('about')).find(node => node.type === 'formatted-text').props.text, 'The complete existing description.');
+});
+
+test('visitors and unresolved owners have no empty-description edit affordance without an authorized callback', () => {
+  const h = fixture();
+  for (const description of ['', ' \n\t']) {
+    h.render({ projectSummary: description });
+    assert.equal(nodes(h.tree).some(node => node.props['data-project-description-empty'] !== undefined
+      || node.props.className === 'project-details-add-description'), false);
+    assert.equal(/People see this first|Add a description/.test(text(h.panel('about'))), false);
+  }
+});
+
 test('exactly two linked tabs use roving focus, and zero/unknown comment counts remain hidden', () => {
   const h = fixture();
   for (const count of [null, 0, 1, 27]) {
@@ -280,4 +313,10 @@ test('the tab row retains the requested45px geometry, equal tracks, active under
   assert.equal(declarations(".project-details-tab[aria-selected='true']::after").background, 'var(--system-pink)');
   assert.equal(declarations('.project-details-tab:focus-visible').outline, '2px solid var(--focus-ring)');
   assert.equal(declarations('.project-details-tab-panel[hidden]').display, 'none');
+  const empty = declarations('[data-project-details-tabs] .project-details-empty-description');
+  assert.equal(empty.border, '1px dashed var(--hairline-strong)'); assert.equal(empty.color, 'var(--text-secondary)');
+  const add = declarations('[data-project-details-tabs] .project-details-add-description');
+  assert.equal(add.color, 'var(--system-pink)'); assert.equal(add.background, 'transparent');
+  assert.equal(add['min-height'], '32px');
+  assert.equal(declarations('[data-project-details-tabs] .project-details-add-description:focus-visible').outline, '2px solid var(--focus-ring)');
 });

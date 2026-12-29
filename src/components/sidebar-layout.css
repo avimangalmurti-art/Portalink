@@ -142,3 +142,9 @@
 @media (prefers-reduced-motion: reduce) {
   #root .codex-shell[data-presentation='web'] [data-desktop-navigation-layout] :is(.sidebar-tools-rail, [data-desktop-portals-pane]) { transition: none; }
 }
+
+/* Portal actions remain reachable from the focused row and touch pointers. */
+[data-desktop-portals-pane] .side-panel-row:focus-within > :has(> [data-row-menu]) { opacity: 1; }
+@media (hover: none), (pointer: coarse) {
+  [data-desktop-portals-pane] .side-panel-row > :has(> [data-row-menu]) { opacity: 1; }
+}

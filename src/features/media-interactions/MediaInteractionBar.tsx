@@ -17,6 +17,7 @@ import { mediaToolbarLayout, mobileFocusedMediaToolbarLayout } from './mediaTool
 import { usePresentation } from '../../presentation/usePresentation';
 import { useMediaPageSize } from './useMediaPageSize';
 import { MediaCommentsPopover } from './MediaCommentsPopover';
+import { OpenedPageOwnerMenu } from './OpenedPageOwnerMenu';
 import { publicMediaUrl } from '../media/publicMediaUrl';
 
 const countFormatter = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 });
@@ -107,6 +108,11 @@ export function MediaInteractionBar({
   }, [commentBody, commentsOpen, isMobile]);
 
   const auth = useAuth(), currentPage = useContext(MobilePageContext);
+  const privateOwnership = pageController?.ownership;
+  const ownershipReady = privateOwnership?.ready ?? (!auth.isInitializing && (auth.phase === 'authenticated' || auth.phase === 'unauthenticated'));
+  const privateOwner = Boolean(pageController) && (privateOwnership?.owner ?? (isOwner && ownershipReady && auth.isAuthenticated));
+  // Historical self-saves stay in Saved. This viewer only changes their controls.
+  const canShowSave = !pageController || (ownershipReady && !privateOwner);
   useEffect(() => {
     const query = new URLSearchParams(window.location.search);
     if (!openedPage && auth.isAuthenticated && isOwner && query.get('comments') === '1' && query.get('media') === target.attachmentId && Number(query.get('page')) === target.pageIndex + 1) setCommentsOpen(true);
@@ -121,16 +127,28 @@ export function MediaInteractionBar({
   };
   const [citationStatus,setCitationStatus]=useState('');
   const copyIdentity=useRef<string|null>(null);
-  copyIdentity.current=`${auth.user?.id??''}:${target.projectId}:${target.attachmentId}:${target.pageIndex}`;
+  copyIdentity.current=`${auth.user?.id??''}:${auth.phase}:${target.projectId}:${target.attachmentId}:${target.pageIndex}:${isOwner}`;
   useEffect(()=>()=>{copyIdentity.current=null;},[]);
   useEffect(()=>setCitationStatus(''),[target.attachmentId,target.pageIndex,auth.viewerProfileId]);
   const citation = useCiteTarget(target.attachmentId,target.pageIndex,openedPage || isVisible || contextOnly);
+  const copyOwnCitation = (pageController ? privateOwner : isOwner) && auth.viewerProfileId ? async () => {
+    const identity = copyIdentity.current, profileId = auth.viewerProfileId;
+    if (!profileId) return;
+    try {
+      const text = await ownPageCitation(profileId, target.projectId, target.attachmentId, target.pageIndex);
+      if (copyIdentity.current !== identity) return;
+      await navigator.clipboard.writeText(text);
+      if (copyIdentity.current === identity) setCitationStatus('Citation copied.');
+    } catch (caught) {
+      if (copyIdentity.current === identity) setCitationStatus(caught instanceof Error ? caught.message : 'Citation could not be copied.');
+    }
+  } : undefined;
   const current = currentPage?.projectId === target.projectId && currentPage.attachmentId === target.attachmentId && currentPage.pageIndex === target.pageIndex;
-  useMobileScreenActions(current ? contextActions(currentPage?.shared ? 'shared' : 'project', { signedIn: auth.isAuthenticated, owner: isOwner }, { handlers: {
-    copyCitation: isOwner&&auth.viewerProfileId?async()=>{const identity=copyIdentity.current;try{const text=await ownPageCitation(auth.viewerProfileId!,target.projectId,target.attachmentId,target.pageIndex);if(copyIdentity.current!==identity)return;await navigator.clipboard.writeText(text);setCitationStatus('Citation copied.');}catch(caught){if(copyIdentity.current===identity)setCitationStatus(caught instanceof Error?caught.message:'Citation could not be copied.');}}:undefined,
+  useMobileScreenActions(current ? contextActions(currentPage?.shared ? 'shared' : 'project', { signedIn: auth.isAuthenticated, owner: pageController ? privateOwner : isOwner }, { handlers: {
+    copyCitation: copyOwnCitation,
     cite: () => citation.open(),
     share: () => activity.share(),
-    savePage: sharedGuest || (!activity.isResolvingEngagement && activity.pendingKind !== 'save') ? () => savePage() : undefined,
+    savePage: canShowSave && (sharedGuest || (!activity.isResolvingEngagement && activity.pendingKind !== 'save')) ? () => savePage() : undefined,
     comment: () => { if (pageComments) pageComments.show(); else if (!requireAccount()) setCommentsOpen(true); },
   }, labels: { savePage: activity.record.engaged.save ? 'Unsave this page' : 'Save this page' } }) : null, 15);
   const [saveChoice,setSaveChoice]=useState<false|true|{scope:string;revision:number}>(false),[saveRetry,setSaveRetry]=useState(false);
@@ -153,6 +171,7 @@ export function MediaInteractionBar({
     return()=>clearTimeout(timer);
   },[saved,saveScope,saveRevision,closeSave]);
   const savePage=()=>{
+    if (!canShowSave) return;
     if(requireAccount())return;
     if(auth.isAuthenticated && !activity.record.engaged.save){
       if(isMobile){saveSession.current.revision+=1;saveSession.current.confirmed=false;setSaveSuccess(null);setSaveRetry(false);activity.dismissFailure();}
@@ -160,6 +179,7 @@ export function MediaInteractionBar({
     }else activity.toggle('save');
   };
   const confirmSave=async()=>{
+    if (!canShowSave) return false;
     if(!isMobile){activity.toggle('save');setSaveChoice(false);return true;}
     const session=saveSession.current,revision=saveRevision;
     if(!session.active||session.scope!==saveScope||session.revision!==revision||session.confirmed)return false;
@@ -185,7 +205,7 @@ export function MediaInteractionBar({
   >
     {citation.surface}
     {citation.citedIn}
-    {showingSave && <ConfirmationDialog key={isMobile?`${saveScope}:${saveRevision}`:undefined} title={saved?'Page saved':'Save this page?'} description={saved?'This page has been saved privately in your Bookmarks.':'This page will be saved privately in your Bookmarks.'} confirmLabel={isMobile&&saveRetry?'Retry':'Save'} successLabel={saved?'Saved':undefined} cancelLabel={saved?'Done':undefined} pendingLabel="Saving…" pending={activity.pendingKind==='save'} error={activity.failure} onCancel={closeSave} onConfirm={confirmSave}/>}
+    {canShowSave && showingSave && <ConfirmationDialog key={isMobile?`${saveScope}:${saveRevision}`:undefined} title={saved?'Page saved':'Save this page?'} description={saved?'This page has been saved privately in your Bookmarks.':'This page will be saved privately in your Bookmarks.'} confirmLabel={isMobile&&saveRetry?'Retry':'Save'} successLabel={saved?'Saved':undefined} cancelLabel={saved?'Done':undefined} pendingLabel="Saving…" pending={activity.pendingKind==='save'} error={activity.failure} onCancel={closeSave} onConfirm={confirmSave}/>}
     <div hidden={contextOnly} data-media-controls-row="" className="flex max-w-full items-center gap-2">
     <div data-material="media-overlay" role="group" aria-label={`Actions for ${presentedTarget.label}`} className="media-item-engagement-bar shrink-0" style={openedPage ? undefined : {
       width: layout.width,
@@ -194,6 +214,7 @@ export function MediaInteractionBar({
       minWidth: minimumWidth
     } as React.CSSProperties}>
       {ACTIONS.map(({ kind, label, icon: Icon }, index) => {
+        if (kind === 'save' && !canShowSave) return null;
         const engaged = activity.record.engaged[kind];
         const count = activity.record.counts[kind];
         return <button
@@ -247,6 +268,8 @@ export function MediaInteractionBar({
       >
         <InterfaceIcon icon={SendIcon} size="sm" weight="regular" keepColor fill={activity.shareState === 'shared' ? 'currentColor' : 'none'} stroke="currentColor" />
       </button>
+      {openedPage && privateOwner && copyOwnCitation && <OpenedPageOwnerMenu
+        scope={copyIdentity.current} actions={[{ id: 'copy-citation', label: 'Copy citation', onAction: copyOwnCitation }]} />}
     </div>
 
     {citationStatus&&<span role="status">{citationStatus}</span>}
