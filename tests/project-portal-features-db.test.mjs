@@ -87,12 +87,13 @@ test('featured Portal memberships preserve access, identity, and atomic owner ed
   await owner();
   await setHidden('projects', project, false);
   await db.query('update public.profiles set is_private = true where id = $1', [ownerProfile]);
+  assert.equal((await db.query('select is_private from public.profiles where id = $1', [ownerProfile])).rows[0].is_private, false);
   await as('anon');
-  assert.deepEqual(await placements(), []);
+  assert.deepEqual(await placements(), [secondPortal], 'A retired privacy write cannot hide public placements');
   await as('authenticated', otherAccount);
-  assert.deepEqual(await placements(), [], 'pending followers cannot see private placements');
+  assert.deepEqual(await placements(), [secondPortal], 'A pending follow is not required to read public placements');
   await as('authenticated', followerAccount);
-  assert.deepEqual(await placements(), [secondPortal], 'accepted followers retain ordinary access to private work');
+  assert.deepEqual(await placements(), [secondPortal], 'Accepted followers see the same filtered public placements');
 
   await owner();
   assert.deepEqual(await save([]), []);
@@ -233,8 +234,9 @@ test('an owner can arrange home and featured projects together without changing 
   await owner();
   await db.query('update public.portfolio_categories set is_hidden = false where id = $1', [secondPortal]);
   await db.query('update public.profiles set is_private = true where id = $1', [ownerProfile]);
+  assert.equal((await db.query('select is_private from public.profiles where id = $1', [ownerProfile])).rows[0].is_private, false);
   await as('anon');
-  assert.deepEqual(await order(secondPortal), []);
+  assert.deepEqual(await order(secondPortal), savedOrder, 'Public ordering survives a stale private-account update');
   await as('authenticated', followerAccount);
   assert.deepEqual(await order(secondPortal), savedOrder);
 

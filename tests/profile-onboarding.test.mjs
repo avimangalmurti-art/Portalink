@@ -73,12 +73,12 @@ test('automatic handle collision retries use a new handle and upload the avatar 
   assert.equal(h.uploads(), 1);
 });
 
-test('visibility is written on the initial insert and retained during handle retries', async () => {
+test('Public account and Timeline flags are forced on initial insertion and every handle retry', async () => {
   for (const isPrivate of [undefined, false, true]) {
     const h = creationService([{ code: '23505', message: 'duplicate key violates profiles_handle_key' }]);
     await h.service.createProfile('account', { name: 'Creator', isPrivate });
     assert.equal(h.inserts.length, 2);
-    for (const row of h.inserts) assert.equal(row.is_private, isPrivate === true);
+    for (const row of h.inserts) { assert.equal(row.is_private, false); assert.equal(row.show_journey, true); }
   }
 });
 test('explicit handles/headlines survive and duplicate accounts are not retried as handle collisions', async () => {
@@ -213,13 +213,12 @@ test('setup collects name, handle and location without a photo picker or hidden 
   fields[0].props.onChange('Avi');
   find(tree, node => node.props.id === 'onboarding-location').props.onChange('San Francisco');
   const visibility = find(tree, node => node.type === 'ProfileVisibilityField');
-  assert.equal(Boolean(visibility), presentation === 'mobile');
-  visibility?.props.onChange(true);
+  assert.equal(visibility, undefined, 'Neither onboarding layout offers a private account choice');
   tree = render();
   await find(tree, (node) => node.type === 'form').props.onSubmit({ preventDefault() {} });
   assert.equal(submitted.name, 'Avi');
   assert.equal(submitted.location, 'San Francisco');
-  assert.equal(submitted.isPrivate, presentation === 'mobile');
+  assert.equal(submitted.isPrivate, false);
   assert.equal(submitted.handle, 'avi');
   assert.equal(submitted.avatar,undefined);
   assert.equal('headline' in submitted, false);
@@ -290,7 +289,8 @@ test('profile setup busy presentation retains authored fields and location witho
   assert.equal(tree.props.busy,true);assert.equal(find(form,node=>node.type==='AvatarPicker'),undefined);assert.equal(nodes(form).some(node=>node.type==='input'&&node.props.type==='file'),false);
   for(const id of ['onboarding-name','onboarding-handle','onboarding-location'])assert.equal(find(form,node=>node.props.id===id).props.disabled,true);
   assert.equal(find(form,node=>node.props.id==='onboarding-name').props.value,'Retained creator');assert.equal(find(form,node=>node.props.id==='onboarding-location').props.value,'A custom place');
-  if(presentation==='mobile')assert.equal(find(form,node=>node.type==='ProfileVisibilityField').props.disabled,true);
+  assert.equal(find(form,node=>node.type==='ProfileVisibilityField'),undefined);
+  if(presentation==='mobile')assert.equal(find(form,node=>node.type==='MobileOnboardingAction').props.busy,true);
   else assert.equal(find(form,node=>node.type==='Button').props.disabled,true);
   await form.props.onSubmit({preventDefault(){}});assert.equal(writes,0);
  }

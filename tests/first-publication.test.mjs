@@ -236,6 +236,7 @@ function homeHarness(presentation, feed, props) {
     if (name.endsWith('/useMobileFeedResume')) return { useMobileFeedResume: () => ({ restoring: false, handled: false }) };
     if (name.endsWith('/useMobileFeedRecovery')) return { useMobileFeedRecovery: () => () => {} };
     if (name.endsWith('/useFeed')) return { useFeed: () => feed };
+    if (name.endsWith('/useExploreProjectSearch')) return { useExploreProjectSearch: projects => ({ projects, pending: false, error: null, retry() {} }) };
     if (name.endsWith('/useProjectManagement')) return { useProjectManagement: () => ({ editor: { projectId: null, close() {} }, deletion: { projectId: null, cancel() {} } }) };
     if (name.endsWith('/usePresentation')) return { usePresentation: () => presentation };
     if (name.endsWith('/AuthContext')) return { useAuth: () => ({ viewerProfileId: null, isAuthenticated: true }) };

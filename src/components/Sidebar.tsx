@@ -14,6 +14,7 @@ import type { NavigationDestination } from './navigation';
 import type { Profile, PortfolioCategory as ProfileCategory } from '../types/domain';
 import { getCategoryIcon } from './profile/categoryIcons';
 import { CatalogueRowName } from './profile/PreviewCreatorName';
+import { CreatorAvatar } from './profile/CreatorAvatar';
 import type { CategoryManagement } from '../features/profile/useCategoryManagement';
 import { applyPortalOrder, portalChildren, portalRootId } from '../features/profile/portalHierarchy';
 import type { CategoryDeletionCapability } from '../types/domain';
@@ -94,6 +95,10 @@ type SidebarProps = {
   isSavedActive?: boolean;
   isStudioActive?: boolean;
   isPortalSearchActive?: boolean;
+  /** A confirmed, readable creator route can expose its portal panel. */
+  hasProfileContext: boolean;
+  /** Align the desktop profile navigation with the project viewer's header. */
+  projectViewer?: boolean;
   /** True only when the signed-in user's own profile overview is open. */
   isProfileActive?: boolean;
   /**
@@ -426,15 +431,20 @@ export function Sidebar({
   isStudioActive = false,
   isPortalSearchActive = false,
   isProfileActive = false,
+  hasProfileContext = false,
+  projectViewer = false,
   viewedProfile,
   activeCategoryId,
   onCategorySelect,
   isOwnerMode
 }: SidebarProps) {
   const isMobile = usePresentation() === 'mobile';
+  const isProjectViewer = projectViewer && !isMobile && Boolean(viewedProfile);
   const compactNavigation = useCompactNavigation(preferredSidebarCollapsed, onCollapsedChange);
-  const isExploreRail = !isMobile && isHomeActive;
-  const isSidebarCollapsed = isExploreRail || compactNavigation.collapsed;
+  // Global destinations use only the rail, without changing the profile's
+  // saved open/closed choice. Returning to a creator restores that choice.
+  const isGlobalRail = !isMobile && !hasProfileContext;
+  const isSidebarCollapsed = isGlobalRail || compactNavigation.collapsed;
   const mainSidebarWidth = useResizablePanelWidth({
     id: 'main-navigation',
     defaultWidth: panelLayoutDefaults.navigation,
@@ -630,12 +640,12 @@ export function Sidebar({
   }
   /* One system panel control in both states, matching the project and engagement
      sidebars instead of giving the main sidebar a separate globe metaphor. */
-  const sidebarToggle = <button type="button" onClick={toggleCollapsed} aria-label={isSidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-expanded={!isSidebarCollapsed} data-sidebar-toggle="" data-structural-toggle="" data-ui-shape="icon" className={`shape-compact flex shrink-0 items-center justify-center text-[var(--text-secondary)] transition-colors duration-[var(--m-fast)] ease-[var(--m-enter)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${isSidebarCollapsed ? 'sidebar-rail-slot' : 'side-panel-header-control side-panel-header-icon'}`}>
+  const sidebarToggle = <button type="button" onClick={toggleCollapsed} aria-label={isSidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'} title={isSidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-expanded={!isSidebarCollapsed} data-sidebar-toggle="" data-structural-toggle="" data-ui-shape="icon" className={`shape-compact flex shrink-0 items-center justify-center text-[var(--text-secondary)] transition-colors duration-[var(--m-fast)] ease-[var(--m-enter)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${isSidebarCollapsed ? 'sidebar-rail-slot' : 'side-panel-header-control side-panel-header-icon'}`}>
       <InterfaceIcon icon={isSidebarCollapsed ? PanelLeftOpenIcon : PanelLeftCloseIcon} size="sm" weight="medium" />
     </button>;
   if (isMobile) return <MobileNavigation onMessages={fromDock=>onMessagesOpen(undefined,fromDock)}
     onProfile={onProfileOpen} profileHref={profileHref} isProfileActive={isProfileActive} />;
-  const desktopNavigation = <nav className="sidebar-tools-rail" data-collapsed={isSidebarCollapsed ? '' : undefined} data-explore-navigation={isExploreRail ? '' : undefined} aria-label="Main destinations">
+  const desktopNavigation = <nav className="sidebar-tools-rail" data-collapsed={isSidebarCollapsed ? '' : undefined} data-global-navigation={isGlobalRail ? '' : undefined} aria-label="Main destinations">
     {liveShow && isSidebarCollapsed && <button type="button" onClick={onLeaveShow} aria-label={`Leave live session: ${liveShow}`} title={`Live — ${liveShow}`} data-static-icon="" className="sidebar-rail-slot shape-compact shrink-0 focus:outline-none">
       <Disc3Icon data-keep-color="" className="h-4 w-4" aria-hidden="true" style={{ color: 'var(--live-accent)' }} />
     </button>}
@@ -651,9 +661,9 @@ export function Sidebar({
         {isAuthenticated ? <PersonalNavigationTile destination="insights" active={isInsightsActive} /> : <PortalNetworkTile />}
         {isAuthenticated && <>
           <PersonalNavigationTile destination="studio" active={isStudioActive} />
-          {(!isSidebarCollapsed || isExploreRail) && <button type="button" onClick={onUploadProject} aria-label="Upload project" title="Upload project" className="nav-button sidebar-rail-slot shape-compact flex shrink-0 items-center justify-center transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">
+          <button type="button" onClick={onUploadProject} aria-label="Upload project" title="Upload project" className="nav-button sidebar-rail-slot shape-compact flex shrink-0 items-center justify-center transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">
             <InterfaceIcon icon={PlusIcon} size="sm" weight="medium" />
-          </button>}
+          </button>
         </>}
       </div>
       <div role="group" aria-label="Connect" className="sidebar-rail-category">
@@ -680,7 +690,7 @@ export function Sidebar({
          the surface spans the full rail and its centre is the sidebar's. Each
          responsive width now follows Apple Notes-style three-pane proportions,
          leaving room for full labels while keeping the content dominant. */}
-      <aside data-saved-change-scope="" data-resizable-panel="" style={isSidebarCollapsed ? undefined : { width: `${mainSidebarWidth.width}px` }} className={`sidebar-starfield relative h-full shrink-0 ${isSidebarCollapsed ? 'w-[48px] py-0 sm:w-[52px]' : 'p-0'}`} aria-label="Portalink navigation">
+      <aside data-saved-change-scope="" data-resizable-panel="" data-project-viewer-sidebar={isProjectViewer ? '' : undefined} data-collapsed={isProjectViewer ? isSidebarCollapsed ? 'true' : 'false' : undefined} style={isSidebarCollapsed ? undefined : { width: `${mainSidebarWidth.width}px` }} className={`sidebar-starfield relative h-full shrink-0 ${isSidebarCollapsed ? isProjectViewer ? 'w-[64px] py-0' : 'w-[48px] py-0 sm:w-[52px]' : 'p-0'}`} aria-label="Portalink navigation">
         {/* Flat application region: one hairline divider, no floating card.
            It sits above the starfield layers behind it. */}
         {/* Collapsed, the surface carries no side padding: a 40px rail tile does
@@ -690,9 +700,17 @@ export function Sidebar({
         <div data-material="navigation" className={`ps-panel sidebar-surface relative z-10 flex h-full min-h-0 flex-col overflow-hidden border-r pb-2 ${isSidebarCollapsed ? 'px-0' : 'side-panel-content-inset'}`}>
           {/* Collapsed, the rail owns the rhythm: brand, then destinations, all
              on one axis with one gap. Expanded, this is the header row. */}
-          {!isExploreRail && <div className={`global-control-header shrink-0 ${isSidebarCollapsed ? 'sidebar-rail sidebar-rail-brand justify-center' : 'justify-between gap-1.5'}`}>
-            {isSidebarCollapsed && sidebarToggle}
-            {!isSidebarCollapsed && <span className="cdx-dense-label min-w-0 flex-1 pl-2 pr-1 text-[12px] font-semibold text-[var(--text-primary)]">Portalink Networks</span>}
+          {!isGlobalRail && <div data-project-viewer-sidebar-header={isProjectViewer ? '' : undefined} className={`global-control-header shrink-0 ${isSidebarCollapsed ? 'sidebar-rail sidebar-rail-brand justify-center' : 'justify-between gap-1.5'}`}>
+            {isSidebarCollapsed && !isProjectViewer && sidebarToggle}
+            {isProjectViewer && viewedProfile ? <Link to={buildPath('profile', { profileId: viewedProfile.id })} data-project-viewer-profile="" aria-label={`Open ${viewedProfile.name}'s profile`} title={`${viewedProfile.name}'s profile`} className={`flex h-10 min-w-0 items-center gap-3 rounded-[10px] text-[var(--text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${isSidebarCollapsed ? 'justify-center' : 'flex-1'}`}>
+              <CreatorAvatar name={viewedProfile.name} avatar={viewedProfile.avatar} className="h-9 w-9" />
+              {!isSidebarCollapsed && <span className="cdx-dense-label min-w-0 flex-1 truncate text-[14px] font-semibold">{viewedProfile.name}</span>}
+            </Link> : !isSidebarCollapsed && <div className="group/portals-heading relative flex h-7 min-w-0 flex-1 items-center">
+              <h2 className="cdx-dense-label min-w-0 flex-1 pl-2 pr-10 text-[12px] font-semibold text-[var(--text-primary)]">{portalsHeading}</h2>
+              {viewedProfile && isOwnerMode && <button type="button" onClick={() => setIsAddingPortal(true)} aria-label="Add portal" title="Add portal" aria-haspopup="dialog" className="shape-compact pointer-events-none absolute right-2 flex h-6 w-6 items-center justify-center opacity-0 text-[var(--text-tertiary)] transition-[opacity,color,background-color] duration-[var(--m-fast)] hover:bg-[var(--surface-hover)] hover:text-[var(--accent-text)] focus:outline-none focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] group-hover/portals-heading:pointer-events-auto group-hover/portals-heading:opacity-100 group-focus-within/portals-heading:pointer-events-auto group-focus-within/portals-heading:opacity-100">
+                <InterfaceIcon icon={PlusIcon} size="sm" weight="medium" />
+              </button>}
+            </div>}
             {!isSidebarCollapsed && <div className="side-panel-control-row ml-auto min-w-0 shrink">
               {/* A spinning record marks the live session the viewer has joined. */}
               {liveShow && <button type="button" onClick={onLeaveShow} aria-label={`Leave live session: ${liveShow}`} title={`Live — ${liveShow}`} data-static-icon="" className="side-panel-header-control side-panel-header-icon shape-compact flex shrink-0 items-center justify-center focus:outline-none">
@@ -704,6 +722,7 @@ export function Sidebar({
             {/* Last in the row, matching the project sidebar's panel-close control. */}
             {!isSidebarCollapsed && sidebarToggle}
           </div>}
+          {isProjectViewer && isSidebarCollapsed && <div data-project-viewer-sidebar-expand="" className="flex shrink-0 items-center justify-center">{sidebarToggle}</div>}
 
           {desktopNavigation}
           {!isSidebarCollapsed && <div className="flex min-h-0 flex-1 flex-col overflow-hidden" aria-label="Navigation and work">
@@ -730,14 +749,14 @@ export function Sidebar({
                        the categories pass beneath it rather than scrolling the
                        label they belong to off the screen. Opaque, so rows really
                        disappear under it instead of showing through. */}
-                  <div className="group/portals-heading relative my-2 flex h-7 w-full shrink-0 items-center">
+                  {isProjectViewer && <div className="group/portals-heading relative my-2 flex h-7 w-full shrink-0 items-center">
                     <h2 className="ps-heading portals-heading flex h-full min-w-0 flex-1 items-center pl-2 pr-10 text-left text-[14px] font-semibold text-[var(--text-tertiary)]">
                       {portalsHeading}
                     </h2>
                     {isOwnerMode && <button type="button" onClick={() => setIsAddingPortal(true)} aria-label="Add portal" title="Add portal" aria-haspopup="dialog" className="shape-compact pointer-events-none absolute right-2 flex h-6 w-6 items-center justify-center opacity-0 text-[var(--text-tertiary)] transition-[opacity,color,background-color] duration-[var(--m-fast)] hover:bg-[var(--surface-hover)] hover:text-[var(--accent-text)] focus:outline-none focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] group-hover/portals-heading:pointer-events-auto group-hover/portals-heading:opacity-100 group-focus-within/portals-heading:pointer-events-auto group-focus-within/portals-heading:opacity-100">
                         <InterfaceIcon icon={PlusIcon} size="sm" weight="medium" />
                       </button>}
-                  </div>
+                  </div>}
                   {/* The edge fade is driven by scroll POSITION, so it is only
                        present at an edge the list is actually travelling past —
                        a short list, or one resting at either end, shows none. */}

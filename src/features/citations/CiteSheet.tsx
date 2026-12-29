@@ -5,7 +5,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import { ModalPortal } from '../../components/ui/ModalPortal';
 import { requireSupabase } from '../../services/supabase/client';
-import { citationPath, type CitationItem, type CitationRecord } from './model';
+import { citationPath, citationItemLabel, type CitationItem, type CitationRecord } from './model';
 import { citeItem, citationNote } from './service';
 import './citations.css';
 import {formatCitation,citationFormatLabels,type CitationFormat} from './formats';
@@ -31,7 +31,7 @@ export function CiteSheet({item,onClose,onCited,opening}:{item:CitationItem|null
  };
  useModalFocus(true,dialog,dismiss,true);
  const auth=useAuth(),[projects,setProjects]=useState<Array<{id:string;title:string}>>([]),[busy,setBusy]=useState(false),[error,setError]=useState(''),[chosen,setChosen]=useState<{record:CitationRecord;title:string}|null>(null),[note,setNote]=useState(''),[status,setStatus]=useState('');
- const canAttach=Boolean(item)&&auth.isAuthenticated && Boolean(auth.viewerProfileId) && auth.viewerProfileId!==item?.creatorId && item?.citable && !auth.isInitializing && auth.phase!=='authenticating' && auth.phase!=='signing-out';
+ const canAttach=Boolean(item)&&auth.isAuthenticated && Boolean(auth.viewerProfileId) && auth.viewerProfileId!==item?.creatorId && (item?.kind==='project'||item?.citable) && !auth.isInitializing && auth.phase!=='authenticating' && auth.phase!=='signing-out';
  useEffect(()=>{
   if(!showProjects||!canAttach||!auth.viewerProfileId)return;
   let live=true;setLoadingProjects(true);setProjects([]);setError('');
@@ -44,7 +44,7 @@ export function CiteSheet({item,onClose,onCited,opening}:{item:CitationItem|null
 
  return <ModalPortal><div ref={backdrop} className="citation-backdrop" data-presentation={managedMobile?'mobile':undefined} data-cite-reduced-motion={managedMobile&&reducedMotion()?'':undefined} data-motion-scrim="" data-motion-closing={motion.closing||undefined}><section ref={dialog} tabIndex={-1} data-ui-surface="sheet" className="cite-sheet cite-source-sheet" data-cite-pending={managedMobile&&!item?'':undefined} data-motion-sheet="" data-motion-closing={motion.closing||undefined} data-sheet-dragging={drag.current!==null||undefined} style={{['--sheet-drag-y' as string]:`${dragY}px`}} role="dialog" aria-modal="true" aria-labelledby="cite-heading"><header onPointerDown={e=>{if(!busy&&e.isPrimary&&!(e.target instanceof Element&&e.target.closest('button'))){drag.current=e.clientY;e.currentTarget.setPointerCapture(e.pointerId);}}} onPointerMove={e=>{if(drag.current!==null)setDragY(Math.max(0,e.clientY-drag.current));}} onPointerUp={e=>{const distance=Math.max(0,e.clientY-(drag.current??e.clientY));drag.current=null;if(distance>64)dismiss();else setDragY(0);}} onPointerCancel={()=>{drag.current=null;setDragY(0);}}><h2 id="cite-heading">Cite this work</h2><button data-ui-shape="icon" data-control-size="sm" disabled={busy} aria-label="Close" onClick={dismiss}><InterfaceIcon icon={XIcon} size="lg" /></button></header>
  {!item?<div className="cite-opening-feedback">{opening?.error?<><p role="alert">{opening.error}</p><button data-ui-shape="action" data-control-size="md" type="button" onClick={()=>{dialog.current?.focus({preventScroll:true});opening.onRetry();}}>Retry</button></>:<p role="status">Loading citation…</p>}</div>:<>
- <div className="cite-source-summary" aria-label="Source being cited"><strong>{item.projectTitle}</strong><span>By {item.creator}</span><span>{item.kind==='page'?'Page':'Image'} {item.number}{item.madeOn?` · ${item.madeOn}`:''}</span></div>
+ <div className="cite-source-summary" aria-label="Source being cited"><strong>{item.projectTitle}</strong><span>By {item.creator}</span><span>{citationItemLabel(item)}{item.madeOn?` · ${item.madeOn}`:''}</span></div>
  <label className="cite-format">Citation format<select value={format} onChange={e=>{copyRequest.current+=1;setCopiedCitation(null);setFormat(e.target.value as CitationFormat);setStatus('');}}>{Object.entries(citationFormatLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
  <textarea className="cite-preview" aria-label="Citation preview" readOnly value={preview}/>
  <p className="cite-format-help">Draft citation from the creator’s details. Check the author name, date and formatting required for your work.</p>

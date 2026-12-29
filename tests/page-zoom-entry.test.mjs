@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import ts from 'typescript';
 import { readFileSync } from 'node:fs';
 
-function harness({ pages: customPages, onEnter, overviewTaps = false, flattened = false } = {}) {
+function harness({ pages: customPages, onEnter, overviewTaps = false, flattened = false, desktopDensity } = {}) {
   const events = new Map(), entries = [], motions = [], removals = [];
   const documentEvents = new Map();
   let time = 1000;
@@ -19,13 +19,16 @@ function harness({ pages: customPages, onEnter, overviewTaps = false, flattened 
   });
   const pages = customPages ?? [page(1, 0, -300), page(2, 0, 20), page(3, 200, 20), page(4, 0, 290), page(5, 200, 290)];
   const grid = { getBoundingClientRect: () => box(0, 0, 400, 540), querySelectorAll: () => [page(99, 200, 290)] };
+  const densitySurface = { dataset: { desktopPageDensity: desktopDensity === undefined ? undefined : String(desktopDensity) } };
   const surface = {
     ownerDocument: {
       addEventListener: (name, handler) => documentEvents.set(name, handler),
       removeEventListener: (name) => documentEvents.delete(name),
     },
     querySelectorAll: () => pages,
-    closest: selector => flattened && selector === '[data-mobile-ordered-page-grid]' ? grid : null,
+    closest: selector => selector === '[data-desktop-page-density]'
+      ? desktopDensity === undefined ? null : densitySurface
+      : flattened && selector === '[data-mobile-ordered-page-grid]' ? grid : null,
     getBoundingClientRect: () => flattened ? box(0, 0, 0, 0) : box(0, 0, 400, 540),
     addEventListener(name, fn, options) { assert.equal(events.has(name), false); events.set(name, { fn, options }); },
     removeEventListener(name, fn) { if (events.get(name)?.fn === fn) events.delete(name); removals.push(name); },
@@ -67,6 +70,7 @@ function harness({ pages: customPages, onEnter, overviewTaps = false, flattened 
     identifier: index, clientX: x + (index === 0 ? -distance / 2 : distance / 2), clientY: y,
   }));
   return { entries, motions, events, removals, cleanup, Element, page, documentEvents,
+    setDesktopDensity(value) { desktopDensity = value; densitySurface.dataset.desktopPageDensity = value === undefined ? undefined : String(value); },
     advance(milliseconds) { time += milliseconds; },
     overviewPointer(type, pageNumber, detail = {}) {
       const target = { closest: selector => selector === '[data-project-page-number]' ? { dataset: { projectPageNumber: String(pageNumber) } } : null };
@@ -115,6 +119,46 @@ test('modified zoom-in selects the page under the pointer and immediately starts
     assert.ok(h.entries[0].zoom > 1 && h.entries[0].zoom <= 4);
     h.cleanup();
   }
+});
+
+test('WEB overview entry releases zoom-in to density until one page per row without reinstalling listeners', () => {
+  for (const modifier of [{ ctrlKey: true }, { ctrlKey: false, metaKey: true }]) {
+    for (const [deltaMode, deltaY] of [[0, -40], [1, -3], [2, -1]]) {
+      const h = harness({ desktopDensity: 3 });
+      const listener = h.events.get('wheel').fn;
+      for (const density of [3, 2]) {
+        h.setDesktopDensity(density);
+        const event = h.wheel({ ...modifier, deltaMode, deltaY });
+        assert.equal(event.defaultPrevented, false, 'The overview entry must leave density-owned input untouched.');
+        assert.notEqual(event.stopped, true);
+        assert.deepEqual(h.entries, []);
+      }
+      h.setDesktopDensity(1);
+      assert.equal(h.events.get('wheel').fn, listener, 'The handler reads the current parent density for every event.');
+      const focused = h.wheel({ ...modifier, deltaMode, deltaY, defaultPrevented: true });
+      assert.equal(focused.stopped, true, 'The app capture boundary may already have contained browser zoom.');
+      assert.equal(h.entries[0].pageNumber, 3);
+      assert.ok(h.entries[0].zoom > 1 && h.entries[0].zoom <= 4);
+      h.cleanup();
+    }
+  }
+});
+
+test('removing a desktop density owner restores standalone entry while ordinary scrolling and zoom-out keep bubbling', () => {
+  const h = harness({ desktopDensity: 4 });
+  for (const density of [4, 1]) {
+    h.setDesktopDensity(density);
+    for (const detail of [{ ctrlKey: false }, { deltaY: 0 }, { deltaY: 40 }]) {
+      const event = h.wheel(detail);
+      assert.equal(event.defaultPrevented, false);
+      assert.notEqual(event.stopped, true);
+    }
+  }
+  assert.deepEqual(h.entries, []);
+  h.setDesktopDensity(undefined);
+  assert.equal(h.wheel().stopped, true, 'An unmarked standalone surface retains its existing entry behavior.');
+  assert.equal(h.entries[0].pageNumber, 3);
+  h.cleanup();
 });
 
 test('ordinary scrolling, horizontal-only input and zoom-out remain available to their existing handlers', () => {

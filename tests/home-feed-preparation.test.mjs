@@ -34,7 +34,7 @@ function fixture({ gate, metadataError, prepare = async () => [{ project: { id: 
   const exports = {}, blocked = new Set();
   vm.runInNewContext(ts.transpileModule(`${fn.getText(source)}\nexports.run=discoveryContext;`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, {
     exports, requireSupabase: () => client,
-    readFeedPage: async (scope, cursor, limit) => { pageCalls.push({ scope, cursor, limit }); if (pageError) throw pageError; return page; },
+    readFeedPage: async (scope, cursor, limit, previewOnly) => { pageCalls.push({ scope, cursor, limit, previewOnly }); if (pageError) throw pageError; return page; },
     feedViews: async (rows, covers) => { preparations.push({ rows, covers }); return prepare(); },
     allPublicProjectIds: async () => { fallback.push('public-ids'); return ['fallback']; },
     latestProjectIds: async () => { fallback.push('latest-ids'); return ['fallback']; },
@@ -55,6 +55,7 @@ test('Home prepares its one public page while account ranking reads are pending 
   assert.equal(h.pageCalls.length, 1);
   assert.equal(h.pageCalls[0].scope, 'global');
   assert.equal(h.pageCalls[0].limit, 30);
+  assert.equal(h.pageCalls[0].previewOnly, true, 'Explore requests bounded descriptions before hydration');
   assert.equal(h.preparations.length, 1);
   assert.equal(h.preparations[0].covers, true);
   assert.equal(finished, false);
@@ -115,6 +116,7 @@ test('global discovery keeps its existing preparation timing and cover-only cont
   const pending = h.run('global');
   await tick();
   assert.equal(h.pageCalls[0].limit, 120);
+  assert.equal(h.pageCalls[0].previewOnly, false, 'The separate Discover surface retains its established data contract');
   assert.equal(h.preparations.length, 0);
   metadata.resolve(); await pending;
   assert.equal(h.preparations.length, 1);

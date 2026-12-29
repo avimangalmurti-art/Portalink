@@ -5,6 +5,7 @@ import { useProfileData } from '../../contexts/ProfileDataContext';
 import { normalizeProjectCoverFrame } from '../../utils/coverFrame';
 import { getProjectAspectRatio } from '../../utils/projectPresentation';
 import { validateTitle } from '../publishing/validation';
+import { limitCardSummary, validateCardSummary } from '../../domain/projects/cardSummary';
 import { useMediaPreparation } from '../publishing/useMediaPreparation';
 import { reorderPhotoSlots } from '../publishing/reorderPhotoSlots';
 import { useMediaUpload } from '../publishing/useMediaUpload';
@@ -33,7 +34,7 @@ import type { DeleteProjectResult, DraftMetadata, PersistedAttachment, ProjectAt
  */
 export type EditorPhase = 'idle' | 'loading' | 'editing' | 'saving' | 'saved' | 'load-failed';
 export type DeletePhase = 'idle' | 'confirming' | 'deleting' | 'deleted' | 'failed';
-export type MetadataFieldKey = 'title' | 'summary' | 'madeOn' | 'accessLevel';
+export type MetadataFieldKey = 'title' | 'cardSummary' | 'summary' | 'madeOn' | 'accessLevel';
 export type ProjectEditorMode = 'details' | 'description' | 'cover' | 'files' | 'journey' | 'story' | 'cover-choice';
 export type ProjectMutationFailure = {
   code: ProjectMutationErrorCode;
@@ -43,6 +44,7 @@ export type ProjectMutationFailure = {
 };
 const EMPTY_METADATA: DraftMetadata = {
   title: '',
+  cardSummary: '',
   summary: ''
 };
 function failureFrom(error: unknown, fallback: string): {
@@ -115,6 +117,7 @@ export function useProjectManagement(profileId: Id | null) {
       madeOn: project.madeOn ?? project.publishedAt?.slice(0,10),
       accessLevel: project.isPubliclyVisible === false ? 'private' as const : project.citationPermitted ? 'citable' as const : 'public' as const,
       title: project.title,
+      cardSummary: project.cardSummary ?? '',
       thenNowCaption: project.thenNowCaption ?? '',
       creationDetails: project.creationDetails,
       summary: project.summary
@@ -206,7 +209,7 @@ export function useProjectManagement(profileId: Id | null) {
   const setMetadataField = useCallback((key: MetadataFieldKey, value: string) => {
     setMetadata((current) => ({
       ...current,
-      [key]: value
+      [key]: key === 'cardSummary' ? limitCardSummary(value) : value
     }));
     setFieldErrors((current) => ({
       ...current,
@@ -314,14 +317,15 @@ export function useProjectManagement(profileId: Id | null) {
       const current = attachmentEdits[index];
       return !current || current.id !== original.id || current.displayName !== original.displayName || current.order !== original.order || current.isCover !== original.isCover || JSON.stringify(normalizeProjectCoverFrame(current.coverFrame)) !== JSON.stringify(normalizeProjectCoverFrame(original.coverFrame));
     });
-    return metadata.madeOn !== originalMetadata.madeOn || metadata.accessLevel !== originalMetadata.accessLevel || JSON.stringify(metadata.creationDetails) !== JSON.stringify(originalMetadata.creationDetails) || (metadata.thenNowCaption ?? '') !== (originalMetadata.thenNowCaption ?? '') || metadata.title.trim() !== originalMetadata.title.trim() || metadata.summary.trim() !== originalMetadata.summary.trim() || attachmentsChanged || addedMedia.items.length > 0;
+    return metadata.madeOn !== originalMetadata.madeOn || metadata.accessLevel !== originalMetadata.accessLevel || JSON.stringify(metadata.creationDetails) !== JSON.stringify(originalMetadata.creationDetails) || (metadata.thenNowCaption ?? '') !== (originalMetadata.thenNowCaption ?? '') || metadata.title.trim() !== originalMetadata.title.trim() || (metadata.cardSummary ?? '').trim() !== (originalMetadata.cardSummary ?? '').trim() || metadata.summary.trim() !== originalMetadata.summary.trim() || attachmentsChanged || addedMedia.items.length > 0;
   }, [addedMedia.items.length, attachmentEdits, metadata, originalAttachments, originalMetadata]);
   const validate = useCallback((): MetadataFieldKey | null => {
     const next: Partial<Record<MetadataFieldKey, string>> = {
-      title: validateTitle(metadata.title) ?? undefined
+      title: validateTitle(metadata.title) ?? undefined,
+      cardSummary: validateCardSummary(metadata.cardSummary) ?? undefined
     };
     setFieldErrors(next);
-    const order: MetadataFieldKey[] = ['title'];
+    const order: MetadataFieldKey[] = ['title', 'cardSummary'];
     return order.find((key) => next[key]) ?? null;
   }, [metadata]);
 
@@ -435,6 +439,8 @@ export function useProjectManagement(profileId: Id | null) {
             madeOn: metadata.madeOn,
             accessLevel: metadata.accessLevel,
             title: metadata.title.trim(),
+            ...((metadata.cardSummary ?? '').trim() !== (originalMetadata.cardSummary ?? '').trim()
+              ? { cardSummary: (metadata.cardSummary ?? '').trim() } : {}),
             creationDetails: editorMode === 'cover-choice' ? metadata.creationDetails ?? EMPTY_CREATION : metadata.creationDetails,
             summary: metadata.summary.trim()
           },
