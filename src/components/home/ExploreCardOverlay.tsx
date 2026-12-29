@@ -9,7 +9,7 @@ import './explore-card-overlay.css';
 const countFormat = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 });
 
 /** Explore keeps the artwork as its only project-opening target. */
-export function ExploreCardOverlay({ project, active = true, showCount = true, minimumTextWidth = 120 }: { project: Project; active?: boolean; showCount?: boolean; minimumTextWidth?: number }) {
+export function ExploreCardOverlay({ project, active = true, showCount = true, minimumTextWidth = 120, measureText = true }: { project: Project; active?: boolean; showCount?: boolean; minimumTextWidth?: number; measureText?: boolean }) {
   const engagement = useProjectEngagement(active ? project.id : null);
   const rowRef = useRef<HTMLDivElement>(null);
   const measureRef = useRef<HTMLSpanElement>(null);
@@ -25,6 +25,9 @@ export function ExploreCardOverlay({ project, active = true, showCount = true, m
   const previewSource = exploreCardPreviewSource(project);
 
   useLayoutEffect(() => {
+    // Catalogue cards keep their canonical Save control mounted while their
+    // hidden description waits for the first mouse or keyboard interaction.
+    if (!measureText) { setText(current => current === '' ? current : ''); return; }
     const row = rowRef.current;
     const measure = measureRef.current;
     const button = buttonRef.current;
@@ -52,7 +55,7 @@ export function ExploreCardOverlay({ project, active = true, showCount = true, m
       observer?.disconnect();
       document.fonts?.removeEventListener('loadingdone', update);
     };
-  }, [project.id, previewSource, project.title, count, minimumTextWidth]);
+  }, [project.id, previewSource, project.title, count, minimumTextWidth, measureText]);
 
   return <div className="explore-card-overlay" data-keep-color="" data-explore-save-failed={failed || undefined}>
     <div ref={rowRef} className="explore-card-overlay-row" data-explore-countless={!showCount || undefined}>

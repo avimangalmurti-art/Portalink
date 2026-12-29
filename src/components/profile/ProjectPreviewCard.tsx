@@ -82,9 +82,16 @@ export function ProjectPreviewCard({ active = true, contextHandlers, onEditDescr
   showEngagementMetrics = true, showCreator = true, showMobileMetadata = false, metadataSecondary = 'date', metrics, footerEnd, desktopOwnerActions, editor, cover, aspectRatio, sharedCoverFallback = false, allowPdfFallback = true, allowVideoFallback = true, explorePreview = false, cataloguePreview = false }: Props) {
   const [popupOpen, setPopupOpen] = useState(false);
   const [explorePointer, setExplorePointer] = useState('none');
+  const [measuredCatalogueProjectId, setMeasuredCatalogueProjectId] = useState<string | null>(null);
   const [selection, setSelection] = useState({ projectId: project.id, position: getCataloguePagePosition(project.id) });
   useEffect(() => { if (!active) setPopupOpen(false); }, [active]);
   const isMobile = usePresentation() === 'mobile';
+  useEffect(() => {
+    setMeasuredCatalogueProjectId(current => cataloguePreview && !isMobile && active && !disabled && current === project.id ? current : null);
+  }, [cataloguePreview, isMobile, active, disabled, project.id]);
+  const activateCatalogueText = () => {
+    if (cataloguePreview && !isMobile && active && !disabled) setMeasuredCatalogueProjectId(current => current === project.id ? current : project.id);
+  };
   const fixedPreview = explorePreview || cataloguePreview;
   const showOverlay = (cataloguePreview || (explorePreview && !isMobile)) && active && !disabled;
   // Explicit saved-page/custom artwork keeps its own navigation contract.
@@ -157,9 +164,10 @@ export function ProjectPreviewCard({ active = true, contextHandlers, onEditDescr
     aria-label={`Show details for ${project.title}`} aria-haspopup="dialog" aria-expanded={popupOpen}
     onClick={event => { event.preventDefault(); event.stopPropagation(); setPopupOpen(true); }}><InterfaceIcon icon={MoreHorizontalIcon} size="sm" weight="medium" keepColor /></button>;
   return <article ref={preview.ref} {...preview.events}
-    onPointerEnter={event => { if (fixedPreview) setExplorePointer(event.pointerType); }}
+    onPointerEnter={event => { if (fixedPreview) setExplorePointer(event.pointerType); if (event.pointerType === 'mouse') activateCatalogueText(); }}
     onPointerDownCapture={event => { preview.events.onPointerDownCapture(event); if (fixedPreview) setExplorePointer(event.pointerType); }}
-    onPointerMoveCapture={event => { preview.events.onPointerMoveCapture(event); if (fixedPreview) setExplorePointer(event.pointerType); }}
+    onPointerMoveCapture={event => { preview.events.onPointerMoveCapture(event); if (fixedPreview) setExplorePointer(event.pointerType); if (event.pointerType === 'mouse') activateCatalogueText(); }}
+    onFocusCapture={event => { preview.events.onFocusCapture(event); if (event.target.matches(':focus-visible')) activateCatalogueText(); }}
     data-project-preview="" data-catalogue-preview={cataloguePreview || undefined} data-explore-pointer={fixedPreview ? explorePointer : undefined} data-explore-hover={showOverlay ? '' : undefined} data-project-hover-grow={!fixedPreview && !isMobile && active && !disabled ? '' : undefined} data-project-card-frame={showMobileInfo ? '' : undefined} data-inline-project-pages={inlinePages || undefined} data-mobile-project-card={isMobile ? '' : undefined} data-expanded={inlinePages || fixedPreview ? false : preview.expanded} data-has-extension={hasExtension} className={`project-preview-card ${showMobileInfo ? 'individual-content-outline ' : ''}relative min-w-0 ${className}`}>
     <div data-packing-base="" className={`project-card-frame ${showMobileInfo ? '' : 'individual-content-outline '}relative w-full`} style={{ aspectRatio: aspectRatio ?? getProjectAspectRatio(project), height: 'var(--project-cover-height, auto)' }}>
       {inlinePages && content.metadataComplete ? <Suspense fallback={targetHref ? <Link to={targetHref} {...openProps}>{artwork}</Link> : <button type="button" {...openProps}>{artwork}</button>}>
@@ -169,7 +177,8 @@ export function ProjectPreviewCard({ active = true, contextHandlers, onEditDescr
       </Suspense> : targetHref ? <Link to={targetHref} {...openProps}>{artwork}</Link> : <button type="button" {...openProps}>{artwork}</button>}
       {!isMobile && inlinePages && content.error && <button type="button" data-ui-shape="capsule" className="inline-project-retry" onClick={event => { event.preventDefault(); event.stopPropagation(); content.retry(); }}>Retry loading pages</button>}
       {!fixedPreview && !inlinePages && <ProjectHoverDetails summary={project.summary} href={targetHref} onOpen={(event) => { if(isMobile) { event.preventDefault(); event.stopPropagation(); setPopupOpen(true); } else preview.open(event, href ? () => undefined : onOpen); }} className="project-preview-description" />}
-      {showOverlay && <ExploreCardOverlay project={project} showCount={!cataloguePreview} minimumTextWidth={cataloguePreview ? 48 : undefined} />}
+      {showOverlay && <ExploreCardOverlay project={project} showCount={!cataloguePreview} minimumTextWidth={cataloguePreview ? 48 : undefined}
+        measureText={!cataloguePreview || isMobile || measuredCatalogueProjectId === project.id} />}
       {!showMobileInfo && detailsButton}
       {isMobile && !showMobileInfo && contentTypeLabel && <span className="mobile-feed-content-type">{contentTypeLabel}</span>}
       {editor}

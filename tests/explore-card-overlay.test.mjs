@@ -6,11 +6,11 @@ import React from 'react';
 import ts from 'typescript';
 
 const read = name => readFileSync(new URL(`../src/components/home/${name}`, import.meta.url), 'utf8');
-function load(name, require = () => ({})) {
+function load(name, require = () => ({}), globals = {}) {
   const exports = {};
   vm.runInNewContext(ts.transpileModule(read(name), { compilerOptions: {
     module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true,
-  } }).outputText, { exports, require, Intl });
+  } }).outputText, { exports, require, Intl, ...globals });
   return exports;
 }
 const { exploreCardPreviewSource, fitExploreCardPreview } = load('exploreCardPreview.ts');
@@ -165,4 +165,167 @@ test('failed state resolution offers retry through the same button without issui
   button.props.onClick({ preventDefault() {}, stopPropagation() {} });
   assert.ok(h.calls.includes('retry-resolve'));
   assert.equal(h.calls.includes('save'), false);
+});
+
+function measurementHarness() {
+  let current;
+  const instances = [], observers = [], readyCallbacks = [], fontListeners = new Set();
+  const subscriptions = { ready: 0, added: 0, removed: 0 };
+  const engagementCalls = [];
+  const engagement = { canEngage: true, isEngaged: () => false, count: () => 0, isPending: () => false, isResolving: false };
+  const same = (a, b) => a && b && a.length === b.length && a.every((value, index) => Object.is(value, b[index]));
+  const react = { ...React,
+    useRef(initial) { const index = current.cursor++; return current.slots[index] ??= { current: initial }; },
+    useState(initial) {
+      const instance = current, index = instance.cursor++;
+      instance.slots[index] ??= { value: typeof initial === 'function' ? initial() : initial };
+      return [instance.slots[index].value, update => {
+        const before = instance.slots[index].value;
+        const next = typeof update === 'function' ? update(before) : update;
+        if (!Object.is(before, next)) { instance.slots[index].value = next; instance.dirty = true; }
+      }];
+    },
+    useLayoutEffect(callback, deps) {
+      const instance = current, index = instance.cursor++, before = instance.slots[index];
+      if (same(before?.deps, deps)) return;
+      const slot = instance.slots[index] = { deps };
+      instance.effects.push(() => { before?.cleanup?.(); slot.cleanup = callback(); });
+    },
+  };
+  const { ExploreCardOverlay } = load('ExploreCardOverlay.tsx', name => {
+    if (name === 'react') return react;
+    if (name.endsWith('/useProjectEngagement')) return { useProjectEngagement: id => { engagementCalls.push(id); return engagement; } };
+    if (name.endsWith('/InterfaceIcon')) return { InterfaceIcon: 'icon' };
+    if (name === 'lucide-react') return { BookmarkIcon: 'bookmark' };
+    if (name === './exploreCardPreview') return { exploreCardPreviewSource, fitExploreCardPreview };
+    return {};
+  }, {
+    ResizeObserver: class {
+      constructor(callback) { this.callback = callback; this.observed = []; observers.push(this); }
+      observe(node) { this.observed.push(node); }
+      disconnect() { this.closed = true; }
+    },
+    document: { fonts: {
+      ready: { then(callback) { subscriptions.ready++; readyCallbacks.push(callback); } },
+      addEventListener(kind, callback) { assert.equal(kind, 'loadingdone'); subscriptions.added++; fontListeners.add(callback); },
+      removeEventListener(kind, callback) { assert.equal(kind, 'loadingdone'); subscriptions.removed++; fontListeners.delete(callback); },
+    } },
+  });
+  return {
+    instances, observers, readyCallbacks, fontListeners, subscriptions, engagementCalls,
+    mount(props = {}) {
+      const reads = { rectangles: 0, textWrites: 0, height: 0, width: 0, styleWrites: 0 };
+      let candidate = '', measureWidth = 0;
+      const instance = { cursor: 0, slots: [], effects: [], dirty: false, props: {
+        project: { id: `project-${instances.length}`, title: 'Title', summary: 'A long description of a growing collection of artwork and printed studies.' },
+        ...props,
+      }, reads, rowWidth: 280 };
+      const row = { getBoundingClientRect() { reads.rectangles++; return { width: instance.rowWidth }; } };
+      const button = { getBoundingClientRect() { reads.rectangles++; return { width: 34 }; } };
+      const measure = {
+        style: { set width(value) { reads.styleWrites++; measureWidth = parseFloat(value); } },
+        set textContent(value) { reads.textWrites++; candidate = value; },
+        get scrollHeight() { reads.height++; return Math.ceil(candidate.length * 7 / Math.max(1, measureWidth)) * 18; },
+        get scrollWidth() { reads.width++; return Math.min(candidate.length * 7, measureWidth); },
+      };
+      instance.render = (next = {}) => {
+        instance.props = { ...instance.props, ...next };
+        for (let attempt = 0; attempt < 12; attempt++) {
+          current = instance; instance.cursor = 0; instance.dirty = false;
+          instance.tree = ExploreCardOverlay(instance.props);
+          for (const node of nodes(instance.tree)) {
+            const ref = Object.getOwnPropertyDescriptor(node, 'ref')?.value
+              ?? Object.getOwnPropertyDescriptor(node.props, 'ref')?.value;
+            if (!ref) continue;
+            ref.current = node.props['data-explore-save'] !== undefined ? button
+              : node.props.className === 'explore-card-overlay-row' ? row : measure;
+          }
+          instance.effects.splice(0).forEach(run => run());
+          if (!instance.dirty) return instance.tree;
+        }
+        assert.fail('Description measurement did not settle');
+      };
+      instance.dispose = () => instance.slots.forEach(slot => slot?.cleanup?.());
+      instances.push(instance); instance.render(); return instance;
+    },
+  };
+}
+
+test('sixty deferred catalogue descriptions mount without geometry reads, text fitting or font observers', () => {
+  const h = measurementHarness();
+  for (let i = 0; i < 60; i++) {
+    const card = h.mount({ measureText: false, showCount: false });
+    assert.equal(saveButton(card.tree).props['aria-label'], 'Save project');
+    assert.deepEqual(card.reads, { rectangles: 0, textWrites: 0, height: 0, width: 0, styleWrites: 0 });
+  }
+  assert.equal(h.engagementCalls.length, 60, 'Deferring hidden copy does not replace canonical engagement');
+  assert.equal(h.observers.length, 0);
+  assert.deepEqual(h.subscriptions, { ready: 0, added: 0, removed: 0 });
+  h.instances.forEach(card => card.dispose());
+});
+
+test('activating deferred copy fits its first preview and disabling cleans up pending font and resize work', () => {
+  const h = measurementHarness(), card = h.mount({ measureText: false });
+  card.render({ measureText: true });
+  assert.equal(card.reads.rectangles, 2);
+  assert.ok(card.reads.height > 0 && card.reads.width > 0);
+  const preview = nodes(card.tree).find(node => node.props.className === 'explore-card-preview');
+  assert.match(text(preview), /^A long description/);
+  assert.ok(text(preview).endsWith('...'), 'The activated copy uses the real whole-word fitter');
+  assert.equal(h.observers.length, 1);
+  assert.equal(h.observers[0].observed.length, 2);
+  assert.equal(h.fontListeners.size, 1);
+  card.rowWidth = 400;
+  h.observers[0].callback([]); card.render();
+  assert.equal(card.reads.rectangles, 4, 'Active copy still responds to a real width change');
+  const observer = h.observers[0], ready = h.readyCallbacks[0], font = [...h.fontListeners][0];
+  card.render({ measureText: false });
+  assert.equal(observer.closed, true);
+  assert.equal(h.fontListeners.size, 0);
+  assert.equal(h.subscriptions.removed, 1);
+  const settled = { ...card.reads };
+  observer.callback([]); ready(); font();
+  assert.deepEqual(card.reads, settled, 'Disposed callbacks cannot force hidden layout');
+  card.render({ measureText: true });
+  const activeObserver = h.observers[1], activeReady = h.readyCallbacks[1];
+  card.dispose();
+  assert.equal(activeObserver.closed, true);
+  assert.equal(h.fontListeners.size, 0);
+  const unmounted = { ...card.reads };
+  activeObserver.callback([]); activeReady();
+  assert.deepEqual(card.reads, unmounted);
+});
+
+test('default Explore previews still fit immediately without an explicit activation prop', () => {
+  const h = measurementHarness(), card = h.mount();
+  assert.equal(card.reads.rectangles, 2);
+  assert.ok(card.reads.height > 0);
+  assert.equal(h.observers.length, 1);
+  card.dispose();
+});
+
+test('deferred descriptions preserve pending Save, guest sign-in and failed-resolution retry', () => {
+  const props = { measureText: false, showCount: false };
+  const h = overlayHarness();
+  saveButton(h.render(props)).props.onClick({ preventDefault() {}, stopPropagation() {} });
+  let button = saveButton(h.render(props));
+  assert.equal(button.props['aria-pressed'], true);
+  assert.equal(button.props['aria-disabled'], true);
+  button.props.onClick({ preventDefault() {}, stopPropagation() {} });
+  assert.equal(h.calls.filter(call => call === 'save').length, 1);
+  h.reject();
+  assert.equal(saveButton(h.render(props)).props['aria-pressed'], false);
+  assert.match(text(nodes(h.render(props)).find(node => node.props.role === 'status')), /Couldn’t update saved project/);
+
+  const guest = overlayHarness(); guest.guestWithPendingRead();
+  button = saveButton(guest.render(props));
+  assert.equal(button.props['aria-disabled'], undefined);
+  button.props.onClick({ preventDefault() {}, stopPropagation() {} });
+  assert.ok(guest.calls.includes('sign-in'));
+  assert.equal(guest.calls.includes('save'), false);
+
+  const retry = overlayHarness(); retry.failResolve();
+  saveButton(retry.render(props)).props.onClick({ preventDefault() {}, stopPropagation() {} });
+  assert.ok(retry.calls.includes('retry-resolve'));
+  assert.equal(retry.calls.includes('save'), false);
 });
