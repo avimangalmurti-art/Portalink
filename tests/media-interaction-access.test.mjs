@@ -27,11 +27,12 @@ function setup() {
   let accessFailure;
   let authFailure;
   let sessionFailure;
+  let countFailure;
   const binding = {
     prepare(sql) { let values = []; return {
       bind(...args) { values = args; return this; },
       async all() { executions.push({ kind: 'read', sql, values }); return { results: sqlite.prepare(sql).all(...values) }; },
-      async first() { executions.push({ kind: 'read', sql, values }); return sqlite.prepare(sql).get(...values) ?? null; },
+      async first() { executions.push({ kind: 'read', sql, values }); if (countFailure && sql.includes('COUNT(*) AS count FROM media_comments')) throw new Error('secret database failure'); return sqlite.prepare(sql).get(...values) ?? null; },
       async run() { executions.push({ kind: 'write', sql, values }); return sqlite.prepare(sql).run(...values); },
     }; },
   };
@@ -95,6 +96,7 @@ function setup() {
   }), { DB: binding, ASSETS: { fetch: async () => new Response('shell') } });
   const readTarget = (value = target(), account = null) => request(`${base}?${new URLSearchParams(value)}`, { account });
   const batch = (targets, account = null) => request(`${base}/batch`, { account, method: 'POST', body: { targets } });
+  const countComments = (projectId = 'public', account = null) => request(`${base}/project-comment-count?${new URLSearchParams({ projectId })}`, { account });
   const engage = (value = target(), account = 'alice', engaged = true) => request(`${base}/engagement`, { account, method: 'POST', body: { ...value, kind: 'save', engaged } });
   const comment = (value = target(), account = 'alice') => request(`${base}/comments`, { account, method: 'POST', body: { ...value, body: 'A real comment' } });
   const removeComment = (id, value = target(), account = 'alice') => request(`${base}/comments/${id}`, { account, method: 'DELETE', body: value });
@@ -102,10 +104,108 @@ function setup() {
     .run(account, value.projectId, value.attachmentId, value.pageIndex, 'save');
   const seedComment = (id, account, value = target()) => sqlite.prepare('INSERT INTO media_comments(id,account_id,project_id,attachment_id,page_index,author_name,body) VALUES (?,?,?,?,?,?,?)')
     .run(id, account, value.projectId, value.attachmentId, value.pageIndex, account, `Private body ${id}`);
-  return { sqlite, projects, calls, executions, request, readTarget, batch, engage, comment, removeComment, seedSave, seedComment,
+  return { sqlite, projects, calls, executions, request, readTarget, batch, countComments, engage, comment, removeComment, seedSave, seedComment,
     failAccess(value) { accessFailure = value; }, failAuth(value) { authFailure = value; }, failSession(value) { sessionFailure = value; },
+    failCount(value) { countFailure = value; },
     clear() { calls.length = 0; executions.length = 0; }, close() { sqlite.close(); } };
 }
+
+test('project page-comment totals count beyond the page-list cap with a read-only response', async () => {
+  const s = setup();
+  try {
+    for (let i = 0; i < 237; i++) s.seedComment(`comment-${i}`, 'alice');
+    s.seedComment('last-page', 'bob', target('public', 'pdf', 2));
+    s.seedComment('other-project', 'alice', target('private', 'private-pdf'));
+    const page = await (await s.readTarget()).json();
+    assert.equal(page.comments.length, 200);
+    s.clear();
+    const response = await s.countComments();
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { projectId: 'public', count: 238 });
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.equal(s.calls.length, 1); assert.equal(s.calls[0].headers.get('authorization'), null);
+    assert.equal(s.executions.length, 1); assert.equal(s.executions[0].kind, 'read');
+    assert.equal(s.sqlite.prepare('SELECT count(*) AS count FROM media_comments').get().count, 239);
+  } finally { s.close(); }
+});
+
+test('project totals include only current readable media, image ordinals and valid document pages', async () => {
+  const s = setup();
+  try {
+    s.projects.get('public').attachments = [image('second', 3), document(), image('first', 1), { id: 'audio', kind: 'audio', position: 2 }];
+    const valid = [target(), target('public', 'pdf', 2), target('public', 'first', 0), target('public', 'second', 1)];
+    const invalid = [target('public', 'pdf', 0.5), target('public', 'pdf', 3), target('public', 'first', 1), target('public', 'second', 0), target('public', 'removed', 0), target('public', 'audio', 0)];
+    [...valid, ...invalid].forEach((value, index) => s.seedComment(`row-${index}`, 'alice', value));
+    assert.deepEqual(await (await s.countComments()).json(), { projectId: 'public', count: 4 });
+    s.projects.get('public').attachments = [];
+    s.clear();
+    assert.deepEqual(await (await s.countComments()).json(), { projectId: 'public', count: 0 });
+    assert.equal(s.executions.length, 0);
+    assert.equal(s.sqlite.prepare('SELECT count(*) AS count FROM media_comments').get().count, valid.length + invalid.length);
+    for (const count of [null, 0, undefined]) {
+      s.projects.get('public').attachments = [{ ...document('original'), page_count: count }];
+      if (count === null) for (const [index, position] of [0, 10_000, 10_001].entries()) s.seedComment(`original-${index}`, 'alice', target('public', 'original', position));
+      assert.deepEqual(await (await s.countComments()).json(), { projectId: 'public', count: 2 });
+    }
+  } finally { s.close(); }
+});
+
+test('project total access is rechecked through the existing policies before touching D1', async () => {
+  const s = setup();
+  try {
+    for (const projectId of ['private', 'hidden', 'hidden-portal']) {
+      s.seedComment(projectId, 'alice', target(projectId, projectId === 'private' ? 'private-pdf' : 'pdf'));
+      assert.deepEqual(await (await s.countComments(projectId, 'alice')).json(), { projectId, count: 1 });
+      for (const account of [null, 'bob']) {
+        s.clear();
+        assert.equal((await s.countComments(projectId, account)).status, 404);
+        assert.equal(s.executions.length, 0);
+      }
+    }
+    assert.equal((await s.countComments('private', 'carol')).status, 200);
+    s.projects.get('private').followers.delete('carol'); s.clear();
+    assert.equal((await s.countComments('private', 'carol')).status, 404);
+    assert.equal(s.executions.length, 0);
+    assert.equal(s.calls.at(-1).headers.get('authorization'), 'Bearer carol');
+    assert.equal((await s.countComments('missing')).status, 404);
+  } finally { s.close(); }
+});
+
+test('project count handles all 105 long-path files using two bound parameters', async () => {
+  const s = setup();
+  try {
+    const attachments = Array.from({ length: 105 }, (_, index) => document(`profile/draft/${'作品'.repeat(90)}/${index}.pdf`, 1, index));
+    s.projects.get('public').attachments = attachments;
+    attachments.forEach((file, index) => s.seedComment(`long-${index}`, 'alice', target('public', file.id)));
+    assert.deepEqual(await (await s.countComments()).json(), { projectId: 'public', count: 105 });
+    assert.equal(s.executions.length, 1); assert.equal(s.executions[0].values.length, 2);
+    assert.ok(s.executions.every(entry => entry.kind === 'read'));
+  } finally { s.close(); }
+});
+
+test('project count failures reveal no stale total and never bypass access or active-session checks', async () => {
+  const s = setup();
+  try {
+    for (const suffix of ['', '?projectId=', `?projectId=${'x'.repeat(161)}`]) {
+      assert.equal((await s.request(`${base}/project-comment-count${suffix}`)).status, 400);
+    }
+    assert.equal((await s.request(`${base}/project-comment-count?projectId=public`, { method: 'POST' })).status, 405);
+    assert.equal(s.calls.length, 0); assert.equal(s.executions.length, 0);
+    assert.equal((await s.countComments('public', 'expired')).status, 401);
+    s.failSession(() => new Response(null, { status: 403 }));
+    assert.equal((await s.countComments('public', 'alice')).status, 401);
+    assert.equal(s.executions.length, 0); s.failSession(null);
+    s.failAccess(() => Response.json({ error: 'secret upstream' }, { status: 500 }));
+    const denied = await s.countComments();
+    assert.equal(denied.status, 503); assert.doesNotMatch(JSON.stringify(await denied.json()), /secret/);
+    assert.equal(s.executions.length, 0); s.failAccess(null);
+    s.failCount(true);
+    const failed = await s.countComments();
+    assert.equal(failed.status, 503);
+    assert.deepEqual(await failed.json(), { error: 'The project comment count could not be loaded. Please try again.' });
+    assert.ok(s.executions.every(entry => entry.kind === 'read'));
+  } finally { s.close(); }
+});
 
 test('anonymous public reads use anonymous RLS and expose no account-specific state', async () => {
   const s = setup();

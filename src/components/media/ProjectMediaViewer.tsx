@@ -7,6 +7,9 @@ import { useCiteProject } from '../../features/citations/useCiteProject';
 import { useInternalContentShare } from '../../features/sharing/InternalContentShare';
 import { CreatorAvatar } from '../profile/CreatorAvatar';
 import { ProjectDetailsContent } from './ProjectDetailsContent';
+import { ProjectDetailsTabs } from './ProjectDetailsTabs';
+import { useProjectDetailsTabs } from './useProjectDetailsTabs';
+import { useProjectPageCommentCount } from '../../features/media-interactions/useProjectPageCommentCount';
 import { ProjectDetailsActions } from './ProjectDetailsActions';
 import { useProjectReach } from '../../features/reads/useProjectReach';
 import { useNavigate } from 'react-router-dom';
@@ -261,10 +264,14 @@ export function ProjectMediaViewer({
   // reading omits engagement controls and their reads.
   const showEngagement = !readOnlyShare;
   const engagement = useProjectEngagement(showEngagement ? projectId : null);
-  const projectCitation = useCiteProject(showEngagement && !isMobileViewer ? projectId : null);
+  const projectCitation = useCiteProject(showEngagement && screenActive && !isMobileViewer ? projectId : null);
   // Keyed to the project, so project A's thread, pending reply, or failure can
   // never appear on project B.
   const comments = useProjectComments(showEngagement ? projectId : null);
+  const pageComments = useProjectPageCommentCount(showEngagement && screenActive ? projectId : null);
+  const detailsTabs = useProjectDetailsTabs(projectId, screenActive);
+  const detailsCommentCount = comments.phase === 'ready' && pageComments.count !== null
+    ? comments.totalCount + pageComments.count : null;
   useEffect(() => {
     if (mobilePopup === 'engagement' && !engagement.resolveError && !engagement.failure) {
       setMobilePopup(null);
@@ -724,6 +731,12 @@ export function ProjectMediaViewer({
     onClick={() => { if (creator.id) journeyNavigate(buildPath('profile', { profileId: creator.id })); }} className="project-workspace-creator">
     <CreatorAvatar name={creator.name} avatar={creator.avatar} className="h-[30px] w-[30px]" />
   </button>;
+  const mobileOwnerOptions = ownerReader && (descriptionEditor || onDeleteProject || portalProject)
+    ? <ProjectPopupOwnerActions onEditTitle={descriptionEditor ? () => descriptionEditor.open(projectId) : undefined}
+        portalProject={portalProject} onDelete={onDeleteProject} onClose={closeMobilePopup} /> : undefined;
+  const commentCountFeedback = pageComments.error
+    ? { message: 'Comment total could not be loaded.', retry: pageComments.reload } : undefined;
+  const commentCountPending = comments.phase === 'loading' || pageComments.isLoading;
   const desktopDetailsToggle = <button ref={detailsToggleRef} type="button" data-workspace-details-toggle="" className="project-workspace-panel-toggle"
     aria-expanded={isRailOpen} aria-controls={isRailOpen ? railContentId : undefined}
     aria-label={isRailOpen ? 'Hide details' : 'Show details'} title={isRailOpen ? 'Hide details' : 'Show details'}
@@ -882,7 +895,7 @@ export function ProjectMediaViewer({
             <InterfaceIcon icon={isRailOpen ? PanelRightCloseIcon : PanelRightOpenIcon} size="lg" weight="medium" mirroredInRtl />
           </button>}
         </header>
-        {isRailOpen && <ProjectDetailsContent key={`${projectId}:${journeyAuth.user?.id ?? 'guest'}`} id={railContentId}
+        {isRailOpen && (readOnlyShare ? <ProjectDetailsContent key={`${projectId}:${journeyAuth.user?.id ?? 'guest'}`} id={railContentId}
           projectId={projectId} projectTitle={projectTitle} projectSummary={projectSummary ?? ''} pageCount={pageCount}
           publishedAt={publishedAt} contentTypefaceStack={contentTypefaceStack} credits={credits}
           comments={comments} engagement={showEngagement ? engagement : undefined} showComments={showEngagement}
@@ -891,11 +904,43 @@ export function ProjectMediaViewer({
               className="side-panel-header-control side-panel-header-icon" aria-label={readOnlyShare ? 'Back' : 'Back to Timeline'} title={readOnlyShare ? 'Back' : 'Back to Timeline'} onClick={readOnlyShare ? onClose : onTimelineBack}>
               <InterfaceIcon icon={ChevronLeftIcon} mirroredInRtl />
             </button>
-          </div> : undefined} />}
+          </div> : undefined} /> : <ProjectDetailsTabs key={`${projectId}:${journeyAuth.user?.id ?? 'guest'}`} id={railContentId}
+          projectId={projectId} projectTitle={projectTitle} projectSummary={projectSummary ?? ''} pageCount={pageCount}
+          publishedAt={publishedAt} contentTypefaceStack={contentTypefaceStack} credits={credits}
+          comments={comments} engagement={engagement} state={detailsTabs} commentCount={detailsCommentCount}
+          countPending={commentCountPending} countError={commentCountFeedback} />)}
         {isRailOpen && !readOnlyShare && !singlePanel && !desktopPanelsOverlay && <ResizablePanelHandle side="left" value={responseRailWidth.width} min={304} max={440} onResize={responseRailWidth.updateWidth} onResizeEnd={responseRailWidth.commitWidth} onReset={responseRailWidth.resetWidth} label="Resize engagement sidebar. Double-click to restore the default width." />}
       </aside>}
       {projectCitation.surface}
-      {isMobileViewer && mobilePopup === 'description' && !mobileNavigation?.isIndexOpen && !isImmersive && <FollowContentInfoPopup key={projectId} projectId={projectId} title={projectTitle} description={projectSummary} fileDetails={audioFileDetails} creatorHeader={creator && <button type="button" className="project-popup-creator" disabled={!creator.id} onClick={() => { if (creator.id) journeyNavigate(buildPath(readOnlyShare ? 'sharedProfile' : 'profile', { profileId: creator.id })); }}><CreatorAvatar name={creator.name} avatar={creator.avatar} shape="squircle" className="h-12 w-12" priority /><span>{creator.name}</span></button>} engagement={engagement} showEngagement={showEngagement} onRequireAccount={showEngagement ? requireSharedAccount : undefined} onComments={showEngagement ? () => { if (requireSharedAccount) requireSharedAccount(); else setMobilePopup('comments'); } : undefined} optionsContent={ownerReader && (descriptionEditor || onDeleteProject || portalProject) ? <ProjectPopupOwnerActions onEditTitle={descriptionEditor ? () => descriptionEditor.open(projectId) : undefined} portalProject={portalProject} onDelete={onDeleteProject} onClose={closeMobilePopup} /> : undefined} onClose={closeMobilePopup} />}
+      {isMobileViewer && mobilePopup === 'description' && !mobileNavigation?.isIndexOpen && !isImmersive && <FollowContentInfoPopup
+        key={projectId} projectId={projectId} title={projectTitle} description={projectSummary} fileDetails={audioFileDetails}
+        creatorHeader={creator && <button type="button" className="project-popup-creator" disabled={!creator.id}
+          onClick={() => { if (creator.id) journeyNavigate(buildPath(readOnlyShare ? 'sharedProfile' : 'profile', { profileId: creator.id })); }}>
+          <CreatorAvatar name={creator.name} avatar={creator.avatar} shape="squircle" className="h-12 w-12" priority /><span>{creator.name}</span>
+        </button>}
+        engagement={engagement} showEngagement={showEngagement} onRequireAccount={showEngagement ? requireSharedAccount : undefined}
+        onComments={showEngagement ? () => { if (requireSharedAccount) requireSharedAccount(); else setMobilePopup('comments'); } : undefined}
+        optionsContent={mobileOwnerOptions} onClose={closeMobilePopup}
+        detailsHeader={readOnlyShare ? undefined : dismiss => <header data-project-details-header="" data-project-control-header=""
+          className="follow-info-header project-details-popup-header">
+          {desktopCreator}
+          <div className="min-w-0 flex flex-1 justify-end"><ProjectDetailsActions engagement={engagement}
+            onShare={shareWholeProject} /></div>
+          <button type="button" className="project-workspace-panel-toggle" aria-expanded="true" aria-controls={railContentId}
+            aria-label="Hide details" title="Hide details" onClick={dismiss}>
+            <InterfaceIcon icon={PanelRightIcon} weight="medium" mirroredInRtl />
+          </button>
+        </header>}
+        detailsContent={readOnlyShare ? undefined : <ProjectDetailsTabs id={railContentId} projectId={projectId}
+          projectTitle={projectTitle} projectSummary={projectSummary ?? ''} pageCount={pageCount} publishedAt={publishedAt}
+          contentTypefaceStack={contentTypefaceStack} credits={credits} comments={comments} engagement={engagement}
+          state={detailsTabs} commentCount={detailsCommentCount} countPending={commentCountPending} countError={commentCountFeedback}
+          mobileComments={<div data-mobile-project-comment-thread=""><CommentThreadView comments={comments}
+            projectTitle={projectTitle} isOwner={isOwner && !readOnlyShare} mobileSheet /></div>}
+          afterAbout={<>{audioFileDetails}{mobileOwnerOptions && <details className="project-details-about-options">
+            <summary>Project options</summary>{mobileOwnerOptions}
+          </details>}</>} />}
+      />}
       {isMobileViewer && mobilePopup && mobilePopup !== 'description' && !mobileNavigation?.isIndexOpen && !isImmersive && <MediaCommentsPopover id="mobile-project-popup" label={mobilePopup === 'comments' ? 'Project comments' : 'Engagement update'} anchorRef={popupAnchorRef} triggerRef={mobilePopup === 'comments' ? commentsTriggerRef : feedbackTriggerRef} onClose={closeMobilePopup} mobileMotion={mobilePopup === 'comments'}>{dismiss => <>
         <header data-comments-header="" className="flex items-center justify-between gap-3">
           <h3 className="font-semibold text-[var(--text-primary)]">{mobilePopup === 'comments' ? 'Comments' : 'Engagement update'}</h3>

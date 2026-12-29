@@ -99,6 +99,8 @@ function densityHarness({ readOnly = false, mobile = false, controlled = true, p
     if (name.endsWith('/ProjectSharePathContext')) return { ProjectSharePathContext: React.createContext(undefined) };
     if (name.endsWith('/MobilePageContext')) return { MobilePageContext: React.createContext(null) };
     if (name.endsWith('/useProjectComments')) return { useProjectComments: () => ({}) };
+    if (name.endsWith('/useProjectPageCommentCount')) return { useProjectPageCommentCount: () => ({ count: null, isLoading: false, error: null, reload() {} }) };
+    if (name.endsWith('/useProjectDetailsTabs')) return { useProjectDetailsTabs: () => ({ tab: 'about', positions: { current: { about: 0, comments: 0 } }, select() {} }) };
     return new Proxy({}, { get: () => () => null });
   }, { URL, URLSearchParams, MutationObserver: class { observe() {} disconnect() {} },
     requestAnimationFrame: callback => { frames.set(++timerId, callback); return timerId; }, cancelAnimationFrame: id => frames.delete(id),

@@ -41,6 +41,7 @@ function fixture({ presentation = 'mobile', reduce = false } = {}) {
     useCallback(callback, dependencies) { return react.useMemo(() => callback, dependencies); }, useEffect(callback, dependencies) { effect('effects', callback, dependencies); }, useLayoutEffect(callback, dependencies) { effect('layout', callback, dependencies); } };
   const auth = { isAuthenticated: true, user: { id: 'alice' }, viewerProfileId: 'alice-profile', requestAuthenticatedDestination: (...args) => gates.push(args) };
   const { useMediaInteractions } = sourceModule('src/features/media-interactions/useMediaInteractions.ts', {
+    './projectPageCommentChanges': sourceModule('src/features/media-interactions/projectPageCommentChanges.ts'),
     react, '../../contexts/AuthContext': { useAuth: () => auth }, '../engagement/capabilities': { likesCapability: false }, '../sharing/InternalContentShare': { useInternalContentShare: () => () => assert.fail('Saving must not share content.') },
     '../reads/pageHeadings': { readPageHeading: () => undefined }, '../auth/registration': { readSharedReturnPath: () => undefined }, '../citations/publicOrigin': { PUBLIC_ORIGIN: 'https://portalinknetworks.com' },
     './mediaInteractionBatch': { readMediaInteraction(...args) { return new Promise((resolve, reject) => reads.push({ args, resolve, reject })); } },

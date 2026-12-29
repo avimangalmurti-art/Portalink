@@ -171,7 +171,7 @@ test('guest Save delegates the account gate to the canonical lifecycle', () => {
   assert.deepEqual(h.calls, [['canonical-account-gate', 'save']]);
 });
 
-test('scoped controls retain exact35px proportions, semantic pink, neutral hover and keyboard focus', () => {
+test('scoped controls keep35px targets with20px icons, semantic pink, neutral hover and keyboard focus', () => {
   const css = postcss.parse(readFileSync(new URL('../src/components/media/project-details-actions.css', import.meta.url), 'utf8'));
   const declarations = selector => {
     const result = {};
@@ -195,10 +195,10 @@ test('scoped controls retain exact35px proportions, semantic pink, neutral hover
   assert.equal(button.color, 'var(--text-primary)');
   assert.equal(declarations(".project-details-actions .project-details-action[aria-pressed='true']").background, 'transparent');
   const glyph = declarations('.project-details-actions .project-details-action [data-interface-icon-frame][data-icon-size]');
-  assert.equal(glyph['--interface-icon-size'], '16px');
+  assert.equal(glyph['--interface-icon-size'], '20px');
   assert.equal(glyph['--interface-icon-stroke'], 'var(--interface-icon-stroke-regular)');
   assert.equal(declarations(".project-details-actions .project-details-action[aria-pressed='true'] [data-interface-icon-frame]").color, 'var(--system-pink)');
-  assert.equal(declarations(".project-details-actions .project-details-action:hover:not([aria-disabled='true'])").background, 'var(--control-hover-surface)');
+  assert.equal(declarations(".project-details-actions .project-details-action:hover:not([aria-disabled='true'])").background, 'var(--surface-hover)');
   assert.equal(declarations('.project-details-actions .project-details-action:focus-visible').outline, '2px solid var(--focus-ring)');
   assert.equal(declarations(".project-details-actions .project-details-action[aria-disabled='true']").opacity, '1');
   const reduced = css.nodes.find(node => node.type === 'atrule' && node.params === '(prefers-reduced-motion: reduce)');

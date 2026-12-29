@@ -54,24 +54,50 @@ export function ProjectDetailsComposer({ comments, projectTitle, viewer, onSignI
     const input = field.current;
     if (!input) return;
     if (!open) {
-      input.style.height = '40px';
-      input.style.overflowY = 'hidden';
+      if (input.style.height !== '40px') input.style.height = '40px';
+      if (input.style.overflowY !== 'hidden') input.style.overflowY = 'hidden';
       return;
     }
+    let disposed = false;
+    let frame: number | null = null;
+    let measuredWidth: number | undefined;
+    const visible = () => input.isConnected && input.clientWidth > 0 && input.getClientRects().length > 0;
     const resize = () => {
+      if (disposed || !visible()) return false;
       input.style.height = '0px';
-      input.style.height = `${Math.max(40, Math.min(140, input.scrollHeight))}px`;
-      input.style.overflowY = input.scrollHeight > 140 ? 'auto' : 'hidden';
+      const contentHeight = input.scrollHeight;
+      input.style.height = `${Math.max(40, Math.min(140, contentHeight))}px`;
+      const overflow = contentHeight > 140 ? 'auto' : 'hidden';
+      if (input.style.overflowY !== overflow) input.style.overflowY = overflow;
+      measuredWidth = input.clientWidth;
+      return true;
     };
-    resize();
-    // Rail resizing can wrap the same draft onto more lines. Ignore height-only
-    // observations so setting the textarea height cannot retrigger the sizing.
+    let measured = resize();
+    // Width changes can wrap the draft. Keep their writes outside observer
+    // delivery, coalesce them, and preserve the last size while its tab is hidden.
     let width: number | undefined;
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(([entry]) => {
-      if (entry && entry.contentRect.width !== width) { width = entry.contentRect.width; resize(); }
+      if (disposed) return;
+      const next = entry?.contentRect.width;
+      if (next === undefined || !Number.isFinite(next) || next <= 0 || !visible()) {
+        width = undefined; measured = false;
+        if (frame !== null) cancelAnimationFrame(frame);
+        frame = null;
+        return;
+      }
+      if (next === width && measured) return;
+      const initial = width === undefined;
+      width = next;
+      if (initial && measured && measuredWidth === input.clientWidth) return;
+      if (frame === null) frame = requestAnimationFrame(() => { frame = null; measured = resize(); });
     });
     observer?.observe(input);
-    return () => observer?.disconnect();
+    return () => {
+      disposed = true;
+      observer?.disconnect();
+      if (frame !== null) cancelAnimationFrame(frame);
+      frame = null;
+    };
   }, [open, state.body, comments.replyingToId]);
 
   const cancel = () => {

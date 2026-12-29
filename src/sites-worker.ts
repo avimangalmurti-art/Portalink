@@ -149,10 +149,9 @@ type ReadableProject = { id: string; category: { id: string }; attachments: Read
  * touching activity. One bounded query covers the whole batch, with no access
  * cache that could survive a revoked follow or a privacy change.
  */
-async function requireReadableTargets(request: Request, targets: Target[], user: AuthenticatedUser | null, includeActionProject = false): Promise<ReadableProject[]> {
+async function requireReadableProjects(request: Request, ids: string[], user: AuthenticatedUser | null, includeActionProject = false): Promise<ReadableProject[]> {
   const unavailable = () => json({ error: 'Page access could not be verified. Please try again.' }, 503)
   if (!SUPABASE_URL || !SUPABASE_KEY) throw unavailable()
-  const ids = [...new Set(targets.map(target => target.projectId))]
   const quote = (value: string) => `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
   const endpoint = new URL(`${SUPABASE_URL}/rest/v1/projects`)
   endpoint.search = new URLSearchParams({
@@ -195,6 +194,11 @@ async function requireReadableTargets(request: Request, targets: Target[], user:
     // Never fall back to D1 or expose upstream error bodies/URLs on failure.
     throw unavailable()
   }
+  return projects
+}
+
+async function requireReadableTargets(request: Request, targets: Target[], user: AuthenticatedUser | null, includeActionProject = false): Promise<ReadableProject[]> {
+  const projects = await requireReadableProjects(request, [...new Set(targets.map(target => target.projectId))], user, includeActionProject)
   for (const target of targets) {
     const project = projects.find(item => item.id === target.projectId)
     const attachment = project?.attachments.find(item => item.id === target.attachmentId)
@@ -279,6 +283,47 @@ async function handleMediaInteractions(request: Request, db: D1Database): Promis
   // Schema is owned by drizzle migrations. Existing deployed D1 tables and
   // records are reused; page reads never perform DDL on a cold isolate.
   const url = new URL(request.url)
+
+  if (url.pathname === '/api/media-interactions/project-comment-count') {
+    if (request.method !== 'GET') return json({ error: 'Method not allowed.' }, 405)
+    const projectId = boundedText(url.searchParams.get('projectId'), 'project')
+    const user = await authenticatedUser(request, false)
+    const [project] = await requireReadableProjects(request, [projectId], user)
+    if (!project) return json({ error: 'This project is not available.' }, 404)
+    // Match page access, including the bounded original-PDF path while its
+    // persisted page count is unknown. Removed or unreadable files contribute
+    // nothing; counting never returns their bodies or author identities.
+    let imageIndex = 0
+    const ranges = project.attachments.flatMap(attachment => {
+      if (attachment.kind === 'image') {
+        const page = imageIndex++
+        return [[attachment.id, page, page]]
+      }
+      if (attachment.kind !== 'document') return []
+      const last = typeof attachment.page_count === 'number' && attachment.page_count > 0
+        ? Math.min(10_000, attachment.page_count - 1) : 10_000
+      return [[attachment.id, 0, last]]
+    })
+    if (ranges.length === 0) return json({ projectId, count: 0 })
+    try {
+      // One JSON parameter stays below D1's bind limit for all 105 attachments.
+      // EXISTS also avoids double-counting if an upstream relation repeats a row.
+      const result = await db.prepare(`WITH readable AS (
+        SELECT json_extract(value, '$[0]') AS attachment_id,
+          json_extract(value, '$[1]') AS first_page, json_extract(value, '$[2]') AS last_page
+        FROM json_each(?)
+      ) SELECT COUNT(*) AS count FROM media_comments c WHERE c.project_id = ?
+        AND c.page_index = CAST(c.page_index AS INTEGER)
+        AND EXISTS (SELECT 1 FROM readable r WHERE r.attachment_id = c.attachment_id
+          AND c.page_index BETWEEN r.first_page AND r.last_page)`)
+        .bind(JSON.stringify(ranges), projectId).first<{ count: number }>()
+      const count = result?.count
+      if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) throw new Error()
+      return json({ projectId, count })
+    } catch {
+      return json({ error: 'The project comment count could not be loaded. Please try again.' }, 503)
+    }
+  }
 
   if (request.method === 'POST' && url.pathname === '/api/media-interactions/batch') {
     const body = await requestBody(request);

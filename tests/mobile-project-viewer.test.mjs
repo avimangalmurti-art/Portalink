@@ -31,6 +31,7 @@ const DesktopProjectPageCounter = () => null;
 const ProjectOpeningLoader = () => null;
 const ProjectDetailsActions = () => null;
 const ProjectDetailsContent = () => null;
+const ProjectDetailsTabs = () => null;
 const FollowContentInfoPopup = () => null;
 const MobileVideoSequence = () => null;
 const MobileVideoFrame = () => null;
@@ -48,14 +49,18 @@ function nodes(node) {
 }
 const withProp = (tree, prop) => nodes(tree).find(node => prop in node.props);
 const button = (tree, label) => nodes(tree).find(node => node.type === 'button' && node.props['aria-label'] === label);
+const detailsContent = tree => nodes(tree).find(node => node.type === ProjectDetailsTabs || node.type === ProjectDetailsContent);
 function assertNoAiVerification(tree) {
   assert.equal(button(tree, 'Show AI verification services'), undefined);
   assert.equal(withProp(tree, 'data-ai-verification-visualization'), undefined);
   assert.equal(nodes(tree).some(node => node.type === MediaCommentsPopover && node.props.label === 'AI verification'), false);
 }
 
-function harness({ signedIn = true, auth = {}, mobile = true, readOnlyShare = false, empty = false, engagement = {}, comments = {}, mediaKind = 'video', search = '', hash = '', lifecycle = false, openingStage = null, sourceTransform = source => source, audioPlayback } = {}) {
-  engagement = { isPending: () => false, isEngaged: () => false, canEngage: true, isResolving: false, ...engagement };
+function harness({ signedIn = true, auth = {}, mobile = true, readOnlyShare = false, empty = false, engagement = {}, comments = {}, pageComments = {}, mediaKind = 'video', search = '', hash = '', lifecycle = false, openingStage = null, sourceTransform = source => source, audioPlayback } = {}) {
+  engagement = { isPending: () => false, isEngaged: () => false, canEngage: true, isResolving: false, resolveError: null, retryResolve() {}, toggle() {}, ...engagement };
+  const pageCommentReloads = [], pageCommentCalls = [], pageCommentStates = new Map();
+  pageComments = { count: 0, isLoading: false, error: null, reload: () => pageCommentReloads.push('reload'), ...pageComments };
+  const detailsTabCalls = [], citationOptions = [];
   const slots = [], transitionUpdates = []; let cursor = 0, panel = null, dirty = false, lastOverrides = {}, childEffect = null, deferring = false;
   const pending = { layout: [], passive: [] };
   const frames = new Map();
@@ -107,13 +112,14 @@ function harness({ signedIn = true, auth = {}, mobile = true, readOnlyShare = fa
       }];
     },
   };
+  const { useProjectDetailsTabs: actualDetailsTabs } = sourceModule('src/components/media/useProjectDetailsTabs.ts', { react });
   const exports = {};
   vm.runInNewContext(ts.transpileModule(sourceTransform(readFileSync(new URL('../src/components/media/ProjectMediaViewer.tsx', import.meta.url), 'utf8')), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true },
   }).outputText, { exports, URL, URLSearchParams, ...openingBrowser, window: { innerWidth: 420, innerHeight: 912, addEventListener() {}, removeEventListener() {}, setTimeout: () => 1, clearTimeout() {}, location: {pathname:readOnlyShare?'/share/creator/c/portal/project':'/p/creator/c/portal/project',origin:'https://portalink.test',href:'https://portalink.test/p/creator/c/portal/project'+search+hash,search,hash} }, require(name) {
     if (name.endsWith('/publicOrigin')) return { PUBLIC_ORIGIN: 'https://portalinknetworks.com' };
-    if (name.endsWith('/useCiteProject')) return { useCiteProject: projectId => {
-      citationIds.push(projectId); return { isOpen: false, surface: null, open: trigger => citationOpens.push({ projectId, trigger }) };
+    if (name.endsWith('/useCiteProject')) return { useCiteProject: (projectId, options) => {
+      citationIds.push(projectId); citationOptions.push(options); return { isOpen: false, surface: null, open: trigger => citationOpens.push({ projectId, trigger }) };
     } };
     if (name.endsWith('/InternalContentShare')) return { useInternalContentShare: () => target => sharedTargets.push(target) };
     if (name.endsWith('/copyPublicLink')) return { copyPublicLink: async value => copies.push(value) };
@@ -155,6 +161,9 @@ function harness({ signedIn = true, auth = {}, mobile = true, readOnlyShare = fa
     if (name.endsWith('/DesktopProjectPageBar')) return { DesktopProjectPageBar };
     if (name.endsWith('/ProjectDetailsActions')) return { ProjectDetailsActions };
     if (name.endsWith('/ProjectDetailsContent')) return { ProjectDetailsContent };
+    if (name.endsWith('/ProjectDetailsTabs')) return { ProjectDetailsTabs };
+    if (name.endsWith('/useProjectDetailsTabs')) return { useProjectDetailsTabs: (projectId, active) => { detailsTabCalls.push({projectId,active}); return actualDetailsTabs(projectId, active); } };
+    if (name.endsWith('/useProjectPageCommentCount')) return { useProjectPageCommentCount: id => { pageCommentCalls.push(id); return id === null ? { count: null, isLoading: false, error: null, reload() {} } : pageCommentStates.get(id) ?? pageComments; } };
     if (name.endsWith('/EngagementBar')) return { EngagementBar, EngagementFeedback };
     if (name.endsWith('/CommentThreadView')) return { CommentThreadView };
     if (name.endsWith('/FollowContentInfoPopup')) return { FollowContentInfoPopup };
@@ -183,7 +192,7 @@ function harness({ signedIn = true, auth = {}, mobile = true, readOnlyShare = fa
   const attachments = empty ? [] : ['first', 'second'].map(id => ({ id, kind: mediaKind, displayName: id, typeLabel: 'Video' }));
   const index = React.createElement('aside', { 'data-project-index-panel': '' }, React.createElement('button', { onClick: () => { panel = null; }, 'aria-label': 'Collapse document list' }));
   let unmounted = false;
-  return { auth, engagement, comments, gates, attachments, inAppGridCalls, inAppGridState, optionCalls, screenActions, sharedTargets, copies, serviceIds, citationIds, citationOpens, modalCalls, viewerMemory, memoryWrites, swipeCalls, swipeHandlers, navigationCalls, outsideCalls, readingScroll, onBack, audioInterruptions, openIndex() { panel = 'index'; }, setScreenActive(active) { screenActive = active; },
+  return { auth, engagement, comments, pageComments, pageCommentCalls, pageCommentStates, pageCommentReloads, detailsTabCalls, citationOptions, gates, attachments, inAppGridCalls, inAppGridState, optionCalls, screenActions, sharedTargets, copies, serviceIds, citationIds, citationOpens, modalCalls, viewerMemory, memoryWrites, swipeCalls, swipeHandlers, navigationCalls, outsideCalls, readingScroll, onBack, audioInterruptions, openIndex() { panel = 'index'; }, setScreenActive(active) { screenActive = active; },
     transition(callback) { deferring = true; try { callback(); } finally { deferring = false; } },
     flushTransitions() { transitionUpdates.splice(0).forEach(update => update()); },
     unmount() {
@@ -583,7 +592,7 @@ test('shared project details retain disclosure and content without a layout resi
   const tree = h.render({ isRailOpen: true, attachments: [h.attachments[0]], projectSummary: '' });
   assert.ok(button(tree, 'Collapse details'));
   const rail = withProp(tree, 'data-project-response-rail');
-  const content = nodes(rail).find(node => node.type === ProjectDetailsContent);
+  const content = detailsContent(rail);
   assert.ok(content);
   assert.equal(content.props.projectSummary, '', 'The content component receives the empty description and owns its empty state.');
   assert.equal(content.props.showComments, false);
@@ -1147,7 +1156,7 @@ test('shared readers hide project and media engagement for signed-in and guest v
       assert.equal(nodes(tree).find(node => node.type === 'mobile-page-context').props.value.pageIndex, 1,
         'The document has an active page, so its missing interaction bar is intentional');
     }
-    for (const component of [EngagementBar, EngagementFeedback, ProjectDetailsActions, CommentThreadView, MediaCommentsPopover, 'media-interaction-bar']) {
+    for (const component of [EngagementBar, EngagementFeedback, ProjectDetailsActions, ProjectDetailsTabs, CommentThreadView, MediaCommentsPopover, 'media-interaction-bar']) {
       assert.equal(nodes(tree).some(node => node.type === component), false, 'No shared engagement or comments surface is mounted');
     }
     for (const label of ['Show comments', 'Show project engagement', 'Hide project engagement', 'Review engagement error']) {
@@ -1163,7 +1172,7 @@ test('shared readers hide project and media engagement for signed-in and guest v
     assert.deepEqual(h.gates, []);
     assert.ok(withProp(tree, 'data-project-response-rail'), 'Public details and navigation retain their existing rail');
     if (!mobile) {
-      const content = nodes(tree).find(node => node.type === ProjectDetailsContent);
+      const content = detailsContent(tree);
       assert.equal(content.props.showComments, false);
       assert.equal(content.props.engagement, undefined);
     }
@@ -1264,7 +1273,7 @@ test('WEB keeps mobile controls separate and closes details to an expand-only 64
   assert.equal(nodes(withProp(tree, 'data-project-response-rail')).filter(node => node.type === 'button').length, 1);
   assert.equal(button(tree, 'Expand details').props.title, 'Expand details');
   assert.equal(nodes(tree).some(node => node.type === EngagementBar), false);
-  assert.equal(nodes(tree).some(node => node.type === ProjectDetailsActions || node.type === ProjectDetailsContent), false);
+  assert.equal(nodes(tree).some(node => node.type === ProjectDetailsActions || node.type === ProjectDetailsContent || node.type === ProjectDetailsTabs), false);
   assert.equal(nodes(tree).some(node => node.type === MobileProjectPageCounter), false);
 });
 
@@ -1288,9 +1297,10 @@ test('in-app workspace details consume no closed width and move the creator avat
     assert.equal(button(header, profileLabel).props.title, profileLabel);
     assert.equal(button(header, 'Hide details').props['aria-expanded'], true);
     assert.equal(nodes(tree).filter(node => 'data-workspace-details-toggle' in node.props).length, 1);
-    const content = nodes(rail).find(node => node.type === ProjectDetailsContent);
+    const content = detailsContent(rail);
     assert.equal(content.props.comments, h.comments); assert.equal(content.props.engagement, h.engagement);
-    assert.equal(content.props.showComments, true);
+    assert.equal(content.type, ProjectDetailsTabs);
+    assert.ok(content.props.state, 'The parent owns the private About/Comments state');
     button(header, 'Hide details').props.onClick(); tree = h.render(props);
     assert.equal(withProp(tree, 'data-project-response-rail'), undefined);
     assert.ok(button(withProp(tree, 'data-project-page-bar'), 'Show details'));
@@ -1310,7 +1320,7 @@ test('narrow in-app details use the shared modal dismissal policy and preserve t
   const tree = h.render(props), rail = withProp(tree, 'data-project-response-rail');
   assert.equal(rail.props.role, 'dialog'); assert.equal(rail.props['aria-modal'], true);
   assert.equal(h.modalCalls.at(-1).open, true); assert.equal(h.modalCalls.at(-1).preventScroll, true);
-  assert.equal(nodes(rail).find(node => node.type === ProjectDetailsContent).props.comments, h.comments);
+  assert.equal(detailsContent(rail).props.comments, h.comments);
   h.modalCalls.at(-1).close();
   assert.equal(withProp(h.render(props), 'data-project-response-rail'), undefined);
   assert.equal(h.modalCalls.at(-1).open, false);
@@ -1355,7 +1365,7 @@ test('desktop Details keeps canonical header actions and full information with t
     const rail = withProp(tree, 'data-desktop-details-rail');
     const header = withProp(rail, 'data-project-details-header');
     const actions = nodes(header).find(node => node.type === ProjectDetailsActions);
-    const content = nodes(rail).find(node => node.type === ProjectDetailsContent);
+    const content = detailsContent(rail);
     assert.equal(rail.props.style.width, '380px');
     assert.match(rail.props.className, /overflow-hidden/);
     assert.equal(header.props['data-project-control-header'], '');
@@ -1373,26 +1383,26 @@ test('desktop Details keeps canonical header actions and full information with t
     assert.equal(content.props.credits, credits);
     assert.equal(content.props.comments, h.comments);
     assert.equal(content.props.engagement, h.engagement);
-    assert.equal(content.props.showComments, true);
-    assert.equal(content.key, React.Children.toArray([React.createElement(ProjectDetailsContent, { key: 'project:viewer' })])[0].key);
+    assert.equal(content.type, ProjectDetailsTabs);
+    assert.ok(content.props.state, 'The parent owns the private About/Comments state');
+    assert.equal(content.key, React.Children.toArray([React.createElement(ProjectDetailsTabs, { key: 'project:viewer' })])[0].key);
     assert.equal(nodes(header).some(node => node.type === EngagementBar || node.type === EngagementFeedback || node.type === CommentThreadView), false);
     assert.equal(nodes(tree).some(node => node.type === 'button' && ['Info', 'Comments'].includes(node.props.children)), false,
-      'Information and comments are present together without the former disclosure buttons.');
+      'Private tabs are delegated to the actual tab component rather than legacy disclosure buttons.');
   }
   const collapsed = h.render({ ...expanded, isRailOpen: false });
   assert.equal(withProp(collapsed, 'data-project-response-rail').props.style.width, '64px');
-  assert.equal(nodes(collapsed).some(node => node.type === ProjectDetailsActions || node.type === ProjectDetailsContent), false);
+  assert.equal(nodes(collapsed).some(node => node.type === ProjectDetailsActions || node.type === ProjectDetailsContent || node.type === ProjectDetailsTabs), false);
   const mobile = harness({ mobile: true }).render(expanded);
-  assert.equal(nodes(mobile).some(node => node.type === ProjectDetailsActions || node.type === ProjectDetailsContent), false);
+  assert.equal(nodes(mobile).some(node => node.type === ProjectDetailsActions || node.type === ProjectDetailsContent || node.type === ProjectDetailsTabs), false);
 });
 
-test('Details content scope and narrow-panel Back remain tied to the active project and account', () => {
+test('Details content scope remains tied to the active project/account while public narrow-panel Back is preserved', () => {
   const h = harness({ mobile: false, auth: { user: { id: 'viewer' } } });
   const props = { isRailOpen: true, singlePanel: 'response', onTimelineBack: h.onBack };
-  const content = tree => nodes(tree).find(node => node.type === ProjectDetailsContent);
+  const content = tree => detailsContent(tree);
   const original = content(h.render(props));
-  button(original.props.beforeContent, 'Back to Timeline').props.onClick();
-  assert.deepEqual(h.navigationCalls, ['back']);
+  assert.equal(original.type, ProjectDetailsTabs);
   const nextProject = content(h.render({ ...props, projectId: 'another-project' }));
   assert.notEqual(nextProject.key, original.key);
   assert.equal(nextProject.props.projectId, 'another-project');
@@ -1471,8 +1481,8 @@ test('Details header Save, Cite and Share remain project-scoped in every one-pag
   }
 });
 
-test('project Cite remains absent from MOBILE and the existing read-only Public Catalogue boundary', () => {
-  for (const [mobile, readOnlyShare] of [[true, false], [false, true], [true, true]]) {
+test('project Cite stays outside the read-only Public Catalogue on both presentations', () => {
+  for (const [mobile, readOnlyShare] of [[false, true], [true, true]]) {
     const h = harness({ mobile, readOnlyShare }); const tree = h.render({ isRailOpen: true });
     assert.ok(h.citationIds.length > 0); assert.ok(h.citationIds.every(id => id === null));
     assert.equal(nodes(tree).some(node => node.type === ProjectDetailsActions), false);
@@ -2607,4 +2617,126 @@ test('individually switched PDFs keep distinct overview positions inside a proje
     assert.equal(selected(tree), 'report-a');
     assert.notEqual(h.readingScroll.at(-1)[2], first, 'The same attachment label in another project remains isolated');
   }
+});
+
+test('private Details receive exact aggregate comments only when project and page totals are resolved', () => {
+  const h = harness({ mobile: false, comments: { phase: 'ready', totalCount: 5 }, pageComments: { count: 3 } });
+  const props = { isRailOpen: true };
+  const content = () => detailsContent(h.render(props));
+  let tabs = content();
+  assert.equal(tabs.type, ProjectDetailsTabs); assert.equal(tabs.props.commentCount, 8);
+  assert.equal(tabs.props.comments, h.comments); assert.equal(tabs.props.countPending, false);
+  h.pageComments.count = null; h.pageComments.isLoading = true;
+  tabs = content(); assert.equal(tabs.props.commentCount, null); assert.equal(tabs.props.countPending, true);
+  h.pageComments.isLoading = false; h.pageComments.error = 'Fictional count failure';
+  tabs = content(); assert.equal(tabs.props.commentCount, null);
+  assert.equal(tabs.props.countError.message, 'Comment total could not be loaded.');
+  assert.equal(tabs.props.countError.retry, h.pageComments.reload);
+  tabs.props.countError.retry(); assert.deepEqual(h.pageCommentReloads, ['reload']);
+  h.pageComments.error = null; h.pageComments.count = 3; h.comments.phase = 'loading';
+  tabs = content(); assert.equal(tabs.props.commentCount, null); assert.equal(tabs.props.countPending, true);
+  h.comments.phase = 'error'; tabs = content(); assert.equal(tabs.props.commentCount, null);
+  h.comments.phase = 'ready'; h.comments.totalCount = 0; h.pageComments.count = 0;
+  assert.equal(content().props.commentCount, 0, 'Known zero is distinct from an unknown/error total');
+});
+
+test('private Details keep parent tab state while closed and discard it across project or inactive-screen scope', () => {
+  const h = harness({ mobile: false, lifecycle: true, mediaKind: 'image', comments: { phase: 'ready', totalCount: 2 } });
+  h.pageCommentStates.set('project', { count: 7, isLoading: false, error: null, reload() {} });
+  const props = { isRailOpen: true, desktopWorkspaceControls: { sidebarOpen: true, projectsOpen: true, onSidebarToggle() {}, onProjectsToggle() {} } };
+  let tree = h.commitFocusedPage(false, props), tabs = detailsContent(tree);
+  assert.equal(tabs.props.commentCount, 9); assert.equal(tabs.props.state.tab, 'about');
+  tabs.props.state.select('comments'); tabs.props.state.positions.current.comments = 320; tabs.props.state.positions.current.about = 95;
+  tree = h.commitFocusedPage(false, { ...props, isRailOpen: false });
+  assert.equal(detailsContent(tree), undefined);
+  tabs = detailsContent(h.commitFocusedPage(false, props));
+  assert.equal(tabs.props.state.tab, 'comments'); assert.equal(tabs.props.state.positions.current.comments, 320);
+  h.pageCommentStates.set('other-project', { count: null, isLoading: true, error: null, reload() {} });
+  tabs = detailsContent(h.commitFocusedPage(false, { ...props, projectId: 'other-project' }));
+  assert.equal(tabs.props.projectId, 'other-project'); assert.equal(tabs.props.commentCount, null);
+  assert.equal(tabs.props.state.tab, 'about');
+  assert.deepEqual(JSON.parse(JSON.stringify(tabs.props.state.positions.current)), { about: 0, comments: 0 });
+  assert.equal(h.pageCommentCalls.at(-1), 'other-project');
+  tabs.props.state.select('comments'); tabs.props.state.positions.current.comments = 90;
+  h.setScreenActive(false); tabs = detailsContent(h.commitFocusedPage(false, { ...props, projectId: 'other-project' }));
+  assert.equal(h.pageCommentCalls.at(-1), null, 'An outgoing screen must not keep the private page-count subscription');
+  assert.equal(h.detailsTabCalls.at(-1).active, false); assert.equal(tabs.props.state.tab, 'about');
+  assert.equal(tabs.props.state.positions.current.comments, 0);
+  h.unmount();
+});
+
+test('Public Catalogue retains legacy information and never subscribes to the private aggregate count', () => {
+  for (const mobile of [false, true]) {
+    const h = harness({ mobile, readOnlyShare: true, comments: { phase: 'ready', totalCount: 5 }, pageComments: { count: 9 } });
+    let tree = h.render({ isRailOpen: true });
+    assert.equal(h.pageCommentCalls.at(-1), null);
+    assert.ok(h.citationIds.every(id => id === null));
+    assert.equal(nodes(tree).some(node => node.type === ProjectDetailsTabs), false);
+    if (mobile) {
+      button(tree, 'Show project information').props.onClick(); tree = h.render();
+      const popup = nodes(tree).find(node => node.type === FollowContentInfoPopup);
+      assert.equal(popup.props.detailsHeader, undefined); assert.equal(popup.props.detailsContent, undefined);
+    } else assert.equal(detailsContent(tree).type, ProjectDetailsContent);
+  }
+});
+
+test('private phone information keeps project Save/Share and tabs while withholding phone Cite', () => {
+  const { ProjectDetailsActions: HeaderActions } = sourceModule('src/components/media/ProjectDetailsActions.tsx', {
+    react: React, 'lucide-react': new Proxy({}, { get: (_, key) => key }),
+    '../ui/InterfaceIcon': { InterfaceIcon: 'interface-icon' }, './project-details-actions.css': {},
+  });
+  const saves = [], dismissed = [];
+  const h = harness({ mobile: true, mediaKind: 'document', search: '?media=second&page=3&view=page', hash: '#page-3',
+    comments: { phase: 'ready', totalCount: 4 }, pageComments: { count: 2 }, engagement: { toggle: kind => saves.push(kind) } });
+  const props = { creator: { id: 'creator', name: 'Creator' }, primaryPortalId: 'primary portal', projectTitle: 'Whole phone project' };
+  button(h.render(props), 'Show project information').props.onClick();
+  const popup = nodes(h.render(props)).find(node => node.type === FollowContentInfoPopup);
+  const tabs = popup.props.detailsContent;
+  assert.equal(tabs.type, ProjectDetailsTabs); assert.equal(tabs.props.commentCount, 6);
+  assert.equal(tabs.props.comments, h.comments); assert.equal(tabs.props.engagement, h.engagement);
+  assert.equal(nodes(tabs.props.mobileComments).find(node => node.type === CommentThreadView).props.comments, h.comments,
+    'The existing phone conversation/composer implementation is retained');
+  const header = popup.props.detailsHeader(() => { dismissed.push('dismiss'); popup.props.onClose(); });
+  const actions = nodes(header).find(node => node.type === ProjectDetailsActions);
+  assert.equal(actions.props.engagement, h.engagement);
+  const controls = HeaderActions(actions.props);
+  assert.deepEqual(nodes(controls).filter(node => node.type === 'button').map(node => node.props['aria-label']), ['Save project', 'Share project']);
+  button(controls, 'Save project').props.onClick(); assert.deepEqual(saves, ['save']);
+  assert.equal(actions.props.onCite, undefined); assert.equal(button(controls, 'Cite project'), undefined);
+  assert.ok(h.citationIds.every(id => id === null), 'The phone cannot mount an undiscarded project citation sheet');
+  assert.deepEqual(h.citationOpens, []);
+  button(controls, 'Share project').props.onClick();
+  assert.equal(h.sharedTargets.at(-1).url, 'https://portalinknetworks.com/share/creator/c/primary%20portal/project');
+  button(header, 'Hide details').props.onClick();
+  assert.deepEqual(dismissed, ['dismiss']);
+  assert.equal(nodes(h.render(props)).some(node => node.type === FollowContentInfoPopup), false);
+});
+
+test('phone header Save uses the actual canonical guest gate without issuing a service mutation', () => {
+  const gates = [], kinds = sourceModule('src/types/engagement.ts');
+  const react = { ...React, useEffect() {}, useMemo: factory => factory(), useCallback: callback => callback,
+    useRef: initial => ({ current: initial }), useState: initial => [typeof initial === 'function' ? initial() : initial, () => {}] };
+  const { EngagementProvider } = sourceModule('src/contexts/EngagementContext.tsx', {
+    react, './ServicesContext': { useServices: () => ({ engagement: { setEngagement() { assert.fail('Guest cannot mutate engagement'); } } }) },
+    './AuthContext': { useAuth: () => ({ user: null, isAuthenticated: false, requestAuthenticatedDestination: intent => gates.push(intent) }) },
+    '../types/engagement': kinds, '../features/auth/interactionIntent': { interactionIntent: label => ({ kind: 'interaction', label }) },
+  });
+  const store = EngagementProvider({ children: null }).props.value;
+  const { useProjectEngagement } = sourceModule('src/features/engagement/useProjectEngagement.ts', {
+    react, '../../contexts/EngagementContext': { useEngagementStore: () => store }, '../../types/engagement': kinds,
+    './capabilities': { likesCapability: false },
+  });
+  const lifecycle = useProjectEngagement('project');
+  const { ProjectDetailsActions: HeaderActions } = sourceModule('src/components/media/ProjectDetailsActions.tsx', {
+    react: React, 'lucide-react': new Proxy({}, { get: (_, key) => key }),
+    '../ui/InterfaceIcon': { InterfaceIcon: 'interface-icon' }, './project-details-actions.css': {},
+  });
+  const h = harness({ mobile: true, signedIn: false, engagement: lifecycle });
+  button(h.render(), 'Show project information').props.onClick();
+  const popup = nodes(h.render()).find(node => node.type === FollowContentInfoPopup);
+  const header = popup.props.detailsHeader(() => {}), actions = nodes(header).find(node => node.type === ProjectDetailsActions);
+  assert.equal(actions.props.engagement.toggle, lifecycle.toggle);
+  button(HeaderActions(actions.props), 'Save project').props.onClick();
+  assert.equal(gates.length, 1); assert.equal(gates[0].label, 'save this project');
+  assert.equal(lifecycle.isEngaged('save'), false, 'Gating does not present a saved project');
 });

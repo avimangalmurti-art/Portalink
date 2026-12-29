@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import { mediaInteractionRequest as apiRequest } from './mediaInteractionRequest';
 import { readMediaInteraction } from './mediaInteractionBatch';
+import { notifyProjectPageCommentsChanged } from './projectPageCommentChanges';
 import { readSharedReturnPath } from '../auth/registration';
 import { PUBLIC_ORIGIN } from '../citations/publicOrigin';
 
@@ -239,6 +240,7 @@ export function useMediaInteractions(target: MediaInteractionTarget, enabled = t
       if (activeScopeRef.current !== actionScope) return false;
       setRecord(next);
       setHasLoaded(true);
+      notifyProjectPageCommentsChanged(target.projectId);
       return true;
     } catch (error) {
       if (activeScopeRef.current !== actionScope) return false;
@@ -262,6 +264,7 @@ export function useMediaInteractions(target: MediaInteractionTarget, enabled = t
       if (activeScopeRef.current !== actionScope) return false;
       setRecord(next);
       setHasLoaded(true);
+      notifyProjectPageCommentsChanged(target.projectId);
       return true;
     } catch (error) {
       if (activeScopeRef.current !== actionScope) return false;

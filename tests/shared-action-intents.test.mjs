@@ -58,6 +58,7 @@ function mediaSetup(window = browser()) {
   const hook = hookHarness(new URL('../src/features/media-interactions/useMediaInteractions.ts', import.meta.url),
     'useMediaInteractions', {}, auth, [target, true], undefined, {
       '../auth/registration': registration,
+      './projectPageCommentChanges': sourceModule('src/features/media-interactions/projectPageCommentChanges.ts'),
       '../sharing/InternalContentShare': { useInternalContentShare: () => value => shares.push(value) },
       './mediaInteractionBatch': { readMediaInteraction(value, account) { reads.push({ value, account }); return Promise.resolve(record()); } },
       '../reads/pageHeadings': sourceModule('src/features/reads/pageHeadings.ts'),

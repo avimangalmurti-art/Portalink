@@ -68,15 +68,22 @@ test('the Details empty message is identical for the owner and other viewers', (
   }
 });
 
-function composerFixture(patch = {}) {
+function composerFixture(patch = {}, { observeResize = false } = {}) {
   const h = lifecycle(patch), slots = []; let cursor = 0, dirty = false, tree, effects = [], fieldNode;
-  let scrollHeight = 40, focuses = 0;
-  const input = { style: {}, get scrollHeight() { return scrollHeight; },
+  let scrollHeight = 40, focuses = 0, visible = true, width = 260, delivering = false, writes = 0, frame = 0;
+  const frames = new Map(), observers = [];
+  const style = new Proxy({}, { set(target, property, value) {
+    assert.equal(delivering, false, 'Textarea geometry must not be written during ResizeObserver delivery');
+    writes++; target[property] = value; return true;
+  } });
+  const input = { style, isConnected: true, get clientWidth() { return width; }, get scrollHeight() { return scrollHeight; },
+    getClientRects: () => visible && width > 0 ? [{}] : [],
     focus() { focuses++; fieldNode?.props.onFocus(); } };
   const effect = (callback, deps) => {
     const index = cursor++, previous = slots[index];
     if (!previous || deps.some((value, i) => !Object.is(value, previous.deps[i]))) {
-      slots[index] = { deps }; effects.push(callback);
+      const slot = { deps }; slots[index] = slot;
+      effects.push(() => { previous?.cleanup?.(); slot.cleanup = callback(); });
     }
   };
   const react = { ...React,
@@ -87,8 +94,24 @@ function composerFixture(patch = {}) {
     useId() { const index = cursor++; return slots[index] ??= `details-field-${index}`; },
     useEffect: effect, useLayoutEffect: effect,
   };
-  const { ProjectDetailsComposer } = sourceModule('src/components/comments/ProjectDetailsComments.tsx', imports(react));
-  return { ...h, input, get focuses() { return focuses; }, setScrollHeight(value) { scrollHeight = value; },
+  const globals = {
+    requestAnimationFrame(callback) { frames.set(++frame, callback); return frame; },
+    cancelAnimationFrame(id) { frames.delete(id); },
+  };
+  if (observeResize) globals.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; observers.push(this); }
+    observe(target) { assert.equal(target, input); }
+    disconnect() { this.disconnected = true; }
+  };
+  const { ProjectDetailsComposer } = sourceModule('src/components/comments/ProjectDetailsComments.tsx', imports(react), globals);
+  return { ...h, input, frames, observers, get focuses() { return focuses; }, get writes() { return writes; }, resetWrites() { writes = 0; },
+    setScrollHeight(value) { scrollHeight = value; }, setVisible(value) { visible = value; },
+    deliverWidth(value, observer = observers.at(-1)) {
+      width = value; delivering = true;
+      try { observer.callback([{ contentRect: { width: value } }]); } finally { delivering = false; }
+    },
+    flushFrames() { const queued = [...frames.values()]; frames.clear(); queued.forEach(callback => callback()); },
+    unmount() { slots.forEach(slot => slot?.cleanup?.()); input.isConnected = false; },
     render() {
       for (let count = 0; count < 8; count++) {
         cursor = 0; dirty = false; effects = [];
@@ -188,6 +211,60 @@ test('the field grows to about six lines then scrolls internally and becomes com
   h.setScrollHeight(300); find(tree, 'textarea').props.onChange({ target: { value: 'Many\nlines\nof\na\nlong\ncomment\ncontinue' } }); tree = h.render();
   assert.equal(h.input.style.height, '140px'); assert.equal(h.input.style.overflowY, 'auto');
   button(tree, 'Cancel').props.onClick(); h.render(); assert.equal(h.input.style.height, '40px');
+});
+
+test('textarea observer delivery never writes geometry and coalesces changed widths into one frame', () => {
+  const h = composerFixture({}, { observeResize: true }); let tree = h.render();
+  h.setScrollHeight(90); find(tree, 'textarea').props.onFocus(); tree = h.render();
+  assert.equal(h.input.style.height, '90px'); h.resetWrites();
+  h.deliverWidth(260); assert.equal(h.writes, 0); assert.equal(h.frames.size, 0);
+  h.deliverWidth(250); h.deliverWidth(230); h.deliverWidth(210);
+  assert.equal(h.writes, 0); assert.equal(h.frames.size, 1);
+  h.setScrollHeight(300); h.flushFrames();
+  assert.equal(h.input.style.height, '140px'); assert.equal(h.input.style.overflowY, 'auto');
+  h.resetWrites();
+  for (let i = 0; i < 20; i++) h.deliverWidth(210);
+  assert.equal(h.writes, 0); assert.equal(h.frames.size, 0, 'Height-only observer feedback cannot restart sizing');
+  assert.deepEqual(h.calls, []); h.unmount();
+});
+
+test('a width changed before the first observer delivery still resizes outside delivery', () => {
+  const h = composerFixture({}, { observeResize: true }); let tree = h.render();
+  h.setScrollHeight(90); find(tree, 'textarea').props.onFocus(); h.render(); h.resetWrites();
+  h.setScrollHeight(120); h.deliverWidth(210);
+  assert.equal(h.writes, 0); assert.equal(h.frames.size, 1);
+  h.flushFrames(); assert.equal(h.input.style.height, '120px'); h.unmount();
+});
+
+test('hidden or zero-width tabs preserve textarea height and draft until a visible width can be measured', () => {
+  const h = composerFixture({ composer: { body: 'Keep the complete draft', isSubmitting: false, error: null } }, { observeResize: true });
+  let tree = h.render(); h.setScrollHeight(90); find(tree, 'textarea').props.onFocus(); h.render();
+  h.deliverWidth(260); h.deliverWidth(240); assert.equal(h.frames.size, 1);
+  h.setVisible(false); h.resetWrites(); h.flushFrames(); assert.equal(h.writes, 0);
+  h.setVisible(true); h.deliverWidth(240); assert.equal(h.frames.size, 1); h.flushFrames();
+  h.setVisible(false); h.deliverWidth(0); h.setScrollHeight(130);
+  h.comments.composer = { ...h.comments.composer, body: 'Keep the complete draft\nAnd the next line' }; tree = h.render();
+  assert.equal(h.input.style.height, '90px'); h.resetWrites();
+  h.deliverWidth(260); assert.equal(h.frames.size, 0); assert.equal(h.writes, 0);
+  h.setVisible(true); h.deliverWidth(260); assert.equal(h.frames.size, 1); h.flushFrames();
+  assert.equal(h.input.style.height, '130px'); assert.equal(find(tree, 'textarea').props.value, 'Keep the complete draft\nAnd the next line');
+  assert.deepEqual(h.calls, []); h.unmount();
+});
+
+test('post collapse and unmount disconnect the observer and cancel pending or stale resize callbacks', () => {
+  const h = composerFixture({ composer: { body: 'A post', isSubmitting: false, error: null } }, { observeResize: true });
+  let tree = h.render(); find(tree, 'textarea').props.onFocus(); tree = h.render();
+  h.deliverWidth(260); h.deliverWidth(230); const beforePost = h.observers.at(-1);
+  assert.equal(h.frames.size, 1);
+  h.comments.lastPosted = { projectId: 'project', commentId: 'posted', sequence: 1 };
+  h.comments.composer = { ...h.comments.composer, body: '' }; tree = h.render();
+  assert.equal(tree.props['data-project-comment-expanded'], undefined); assert.equal(h.input.style.height, '40px');
+  assert.equal(beforePost.disconnected, true); assert.equal(h.frames.size, 0);
+  h.resetWrites(); h.deliverWidth(200, beforePost); assert.equal(h.writes, 0); assert.equal(h.frames.size, 0);
+  find(tree, 'textarea').props.onClick(); h.render(); h.deliverWidth(260); h.deliverWidth(230);
+  const stale = [...h.frames.values()][0], observer = h.observers.at(-1);
+  h.unmount(); assert.equal(h.frames.size, 0); assert.ok(h.observers.every(value => value.disconnected));
+  h.resetWrites(); stale(); h.deliverWidth(180, observer); h.flushFrames(); assert.equal(h.writes, 0);
 });
 
 test('only a new confirmed post signal closes the composer', () => {

@@ -106,3 +106,35 @@ body:has([data-follow-info-layer]:not([data-closing])) #root .codex-shell[data-p
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+
+/* Private project tabs own scrolling inside the existing adaptive popup. */
+[data-follow-info-layer] .follow-info-panel[data-project-tabbed-popup] {
+  height: min(720px, 100%);
+  max-height: 100%;
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+}
+[data-follow-info-layer] [data-project-tabbed-popup] > #follow-info-title {
+  padding: 0;
+}
+[data-follow-info-layer] [data-project-tabbed-popup] > :is(header, [data-project-control-header]) {
+  flex: 0 0 64px;
+  height: 64px;
+  min-height: 64px;
+  max-height: 64px;
+  margin: 0;
+}
+[data-follow-info-layer] .follow-info-details-content {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+/* The reader's own headers stay hidden while its new popup header stays usable. */
+body:has([data-follow-info-layer]:not([data-closing])) #root .codex-shell[data-presentation='mobile']
+  [data-follow-info-layer]:not([data-closing]) [data-project-tabbed-popup] .global-control-header {
+  visibility: visible !important;
+  pointer-events: auto !important;
+}

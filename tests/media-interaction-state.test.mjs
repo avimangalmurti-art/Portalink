@@ -13,12 +13,13 @@ const record = (changes = {}) => ({
 });
 
 function setup({ enabled = true, window } = {}) {
-  const reads = [], writes = [];
+  const reads = [], writes = [], changes = [];
   const auth = { isAuthenticated: true, user: { id: 'alice' } };
   const hook = hookHarness(new URL('../src/features/media-interactions/useMediaInteractions.ts', import.meta.url),
     'useMediaInteractions', {}, auth, [target, enabled], undefined, {
       '../reads/pageHeadings': loadModule('src/features/reads/pageHeadings.ts'),
       '../auth/registration': { readSharedReturnPath: () => undefined },
+      './projectPageCommentChanges': { notifyProjectPageCommentsChanged: projectId => changes.push(projectId) },
       './mediaInteractionBatch': { readMediaInteraction(value, account) {
         const response = deferred(); reads.push({ value, account, ...response }); return response.promise;
       } },
@@ -26,7 +27,26 @@ function setup({ enabled = true, window } = {}) {
         const response = deferred(); writes.push({ path, init, required, account, ...response }); return response.promise;
       } },
     }, window ? { window } : {});
-  return { hook, reads, writes, auth };
+  return { hook, reads, writes, auth, changes };
+}
+
+for (const kind of ['post', 'delete']) for (const outcome of ['success', 'failure', 'stale']) {
+  test(`${kind} comments notify the project count only after a current confirmed ${outcome}`, async () => {
+    const s = setup();
+    try {
+      await s.hook.flush(); s.reads[0].resolve(record()); await s.hook.flush();
+      const mutation = kind === 'post' ? s.hook.value.postComment('A new comment') : s.hook.value.deleteComment(comment.id);
+      await s.hook.flush(); assert.deepEqual(s.changes, []);
+      if (outcome === 'stale') {
+        s.auth.user = { id: 'bob' }; s.hook.rerender(); await s.hook.flush();
+        s.reads.at(-1).resolve(record()); await s.hook.flush();
+      }
+      if (outcome === 'failure') s.writes[0].reject(new Error('Offline'));
+      else s.writes[0].resolve(record({ comments: kind === 'delete' ? [] : [comment] }));
+      await mutation; await s.hook.flush();
+      assert.deepEqual(s.changes, outcome === 'success' ? ['project'] : []);
+    } finally { s.hook.dispose(); }
+  });
 }
 
 for (const succeeds of [true, false]) {
