@@ -35,7 +35,9 @@ test('main, project and details headers all opt into the public alignment contra
   assert.equal(main.result[0].text, '');
   const details = attributes('../src/components/media/ProjectMediaViewer.tsx', 'data-shared-navigation-header');
   assert.equal(details.result.length, 1);
-  assert.equal(details.result[0].text, '');
+  const detailsExpression = details.result[0].expression.getText(details.file);
+  assert.equal(vm.runInNewContext(detailsExpression, { readOnlyShare: true }), '');
+  assert.equal(vm.runInNewContext(detailsExpression, { readOnlyShare: false }), undefined);
   // Includes both collapsed document-list branches and the expanded toolbar.
   const project = attributes('../src/components/profile/ProfileCategoryPage.tsx', 'data-shared-navigation-header');
   assert.equal(project.result.length, 3);
@@ -76,23 +78,34 @@ test('all public header controls share fixed geometry without pressed-state move
   assert.equal((parseInt(tokens['--shared-header-height']) - parseInt(tokens['--shared-header-control'])) / 2, 10);
 });
 
-test('project information uses the shared icon frame within the centered header control', () => {
+test('mobile information keeps its icon while desktop Details keeps an accessible heading and disclosure beside actions', () => {
   const source = read('../src/components/media/ProjectMediaViewer.tsx');
   assert.match(source, /<InterfaceIcon icon=\{InfoIcon\} size="lg" \/>/);
   assert.equal(source.includes('data-shared-info-glyph'), false);
+  assert.match(source, /data-project-details-title="" className="sr-only">Details<\/h2>/);
+  assert.match(source, /<ProjectDetailsActions engagement=\{engagement\} onShare=\{shareWholeProject\}/);
+  assert.match(source, /aria-label=\{isRailOpen \? 'Collapse details' : 'Expand details'\}/);
 });
 
-test('project header omits duplicate page totals but retains layout controls and project information', () => {
+test('page bar owns density and its value while project lists omit the old slider and avatar', () => {
   const path = '../src/components/profile/ProfileCategoryPage.tsx';
   const source = read(path);
   assert.equal(attributes(path, 'data-shared-page-count').result.length, 0);
   assert.ok(!source.includes('activePageLabel'));
-  assert.match(source, /<ProjectPagesPerRowControl value=\{pageLayoutDraft\}[\s\S]*?onCommit=\{showsOwnerTools \? commitPageLayout : undefined\}/);
+  assert.doesNotMatch(source, /<ProjectPagesPerRowControl/);
+  assert.doesNotMatch(source, /data-project-owner-profile/);
+  assert.match(source, /onPagesPerRowCommit=\{showsOwnerTools \? commitPageLayout : undefined\}/);
   const sharedReader = read('../src/visitor/VisitorProjectPage.tsx');
-  assert.match(sharedReader, /<ProjectPagesPerRowControl value=\{pagesPerRow\} onChange=\{setPagesPerRow\} \/>/);
+  assert.doesNotMatch(sharedReader, /<ProjectPagesPerRowControl|data-project-owner-profile/);
+  assert.match(sharedReader, /onPagesPerRowChange=\{setPagesPerRow\}/);
+  const bar = read('../src/components/media/DesktopProjectPageBar.tsx');
+  assert.match(bar, /data-project-page-bar=""/);
+  assert.match(bar, /<ProjectPagesPerRowControl \{\.\.\.density\} variant="header"/);
   const slider = read('../src/components/media/ProjectPagesPerRowControl.tsx');
   assert.match(slider, /\$\{value\} \$\{value === 1 \? 'page' : 'pages'\} per row/);
-  assert.match(slider, /<label className="[^"]*relative[^"]*h-full[^"]*items-center[^"]*"[^>]*>[\s\S]*data-pages-per-row-slider=""/);
+  assert.match(slider, /variant === 'header' \? 'header' : undefined/);
+  assert.match(slider, /data-pages-per-row-title=""[^>]*>Pages per row<\/span>/);
+  assert.match(slider, /data-pages-per-row-value=""[^>]*>\{value\}<\/span>/);
   assert.match(slider, /data-pages-per-row-slider=""[\s\S]*data-pages-per-row-label=""/);
   assert.match(slider, /data-pages-per-row-label=""[^>]*>\{densityLabel\}<\/span>/);
   assert.match(slider, /aria-label="Pages per row"/);
@@ -100,7 +113,8 @@ test('project header omits duplicate page totals but retains layout controls and
   assert.match(slider, /max=\{MAX_PAGES_PER_ROW\}/);
   assert.match(source, /pageCount=\{activePageCount\}/);
   const viewer = read('../src/components/media/ProjectMediaViewer.tsx');
-  assert.match(viewer, />Pages<\/dt><dd[^>]*>\{pageCount\}/);
+  assert.match(viewer, /<ProjectDetailsContent[\s\S]*?pageCount=\{pageCount\}/,
+    'Details receives the same page total for its metadata row.');
   assert.equal(Object.keys(declarations(`${scope} [data-shared-page-count]`)).length, 0);
 });
 
@@ -113,13 +127,14 @@ test('public sidebar aligns with the workspace inset and details header stays an
   assert.equal(details['z-index'], '10');
 });
 
-test('shared projects omit density callbacks and gesture hints while keeping document reading callbacks', () => {
+test('shared projects permit local WEB density while preserving MOBILE callback and gesture-hint boundaries', () => {
   const path = '../src/components/profile/ProfileCategoryPage.tsx';
   const change = attributes(path, 'onPagesPerRowChange');
   const densityExpression = change.result[0].expression.getText(change.file);
   const update = () => {};
-  assert.equal(vm.runInNewContext(densityExpression, { sharedReadOnly: true, setPageLayoutDraft: update }), undefined);
-  assert.equal(vm.runInNewContext(densityExpression, { sharedReadOnly: false, setPageLayoutDraft: update }), update);
+  assert.equal(vm.runInNewContext(densityExpression, { sharedReadOnly: true, isMobile: true, setPageLayoutDraft: update }), undefined);
+  assert.equal(vm.runInNewContext(densityExpression, { sharedReadOnly: true, isMobile: false, setPageLayoutDraft: update }), update);
+  for (const isMobile of [false, true]) assert.equal(vm.runInNewContext(densityExpression, { sharedReadOnly: false, isMobile, setPageLayoutDraft: update }), update);
   assert.equal(attributes(path, 'onPageFocusModeChange').result.length, 1);
   assert.equal(attributes(path, 'pageViewToggleRequest').result.length, 1);
 

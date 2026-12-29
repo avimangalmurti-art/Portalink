@@ -8,7 +8,7 @@ const publicOrigin = sourceModule('src/features/citations/publicOrigin.ts');
 const item = { id: 'source/page-30', creatorId: 'creator', projectId: 'project', creator: 'A. Creator', projectTitle: 'Existing work', kind: 'image', number: 30, madeOn: '2026-10-06' };
 const nodes = tree => React.isValidElement(tree) ? [tree, ...React.Children.toArray(tree.props.children).flatMap(nodes)] : [];
 
-function citationEntry(href, nativeShare) {
+function citationEntry(href, nativeShare, sourceItem=item) {
   const slots = [], shared = [], copied = [], reads = [];
   let cursor = 0, dirty = true, effects = [], component, tree;
   const same = (a, b) => a && b && a.length === b.length && a.every((value, index) => Object.is(value, b[index]));
@@ -39,12 +39,13 @@ function citationEntry(href, nativeShare) {
     '../components/ui/StateViews': { LoadingSkeleton: 'loading' },
     '../features/citations/publicOrigin': publicOrigin,
     './publicRead': {
-      readPublicCitation: async id => { reads.push(id); return item; },
+      readPublicCitation: async id => { reads.push(id); return sourceItem; },
       readCitationAppearance: async () => null,
       readCitedIn: async () => [],
     },
     '../features/citations/model': model,
     './CitationCards': { CitationCards: 'citation-cards' },
+    './CitationProjectPreview': { CitationProjectPreview: 'project-preview' },
     '../components/ui/RouteError': { RouteError: 'route-error', routeErrorKind: () => 'network' },
     '../features/citations/citations.css': {},
     './citation-entry.css': {},
@@ -95,3 +96,15 @@ for (const nativeShare of [true, false]) {
     }
   });
 }
+
+test('public project citation selects its whole-project preview and shares only its canonical citation identity',async()=>{
+ const projectItem={...item,id:'project:20000000-0000-4000-8000-000000000001',kind:'project',attachmentId:null,number:null,categoryId:'portal',storagePath:null};
+ for(const nativeShare of [true,false]){
+  const h=citationEntry('https://portalinknetworks.com/cite/'+encodeURIComponent(projectItem.id)+'?media=first&page=1&view=page#page-1',nativeShare,projectItem);
+  try{
+   const card=await h.flush();assert.equal(card.props.preview.type,'project-preview');assert.equal(card.props.preview.props.item,projectItem);
+   card.props.onShare();await h.flush();const expected='https://portalinknetworks.com/cite/'+encodeURIComponent(projectItem.id);
+   assert.equal(nativeShare?h.shared[0].url:h.copied[0],expected);
+  }finally{h.dispose();}
+ }
+});

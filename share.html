@@ -105,10 +105,14 @@
         try {
           const legacyMode = window.localStorage.getItem('portalinknetworks.deviceAppearanceMode');
           if (['light', 'dark', 'auto'].includes(legacyMode)) mode = legacyMode;
-          try {
-            const preferences = JSON.parse(window.localStorage.getItem(`portalinknetworks.interfaceAppearance.${presentation}`) || 'null');
-            if (['light', 'dark', 'auto'].includes(preferences?.mode)) mode = preferences.mode;
-          } catch { /* An invalid saved record falls back to the device setting. */ }
+          // The platform record is a first-visit snapshot only. A saved
+          // catalogue mode takes precedence without changing platform storage.
+          for (const namespace of ['interfaceAppearance', 'publicAppearance']) {
+            try {
+              const preferences = JSON.parse(window.localStorage.getItem(`portalinknetworks.${namespace}.${presentation}`) || 'null');
+              if (['light', 'dark', 'auto'].includes(preferences?.mode)) mode = preferences.mode;
+            } catch { /* Keep the previous fallback when this record is invalid. */ }
+          }
         } catch { /* Private browsing can restrict storage access. */ }
         const systemDark = window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
         const resolved = mode === 'auto' ? (systemDark ? 'dark' : 'light') : mode;

@@ -6,3 +6,8 @@
 .citation-entry > [data-loading-layout] { max-width:760px;margin-inline:auto; }
 
 .citation-preview-card:has(> img[data-motion-image]:not([data-motion-image-ready])) { background:var(--citation-card); }
+.citation-project-preview { min-width:0; overflow-wrap:anywhere; }
+.citation-project-preview > img { display:block; width:100%; height:auto; }
+.citation-project-preview .formatted-text { padding-inline:16px; }
+.citation-project-preview .formatted-text p { padding-inline:0; }
+.citation-project-preview > a { display:inline-block; margin:0 16px 16px; text-decoration:underline; }

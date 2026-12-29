@@ -206,6 +206,20 @@ test('expanded density has no empty toolbar row and reports when sticky navigati
   assert.equal(h.render(props), null);
 });
 
+test('compact leading Back precedes identity and tabs without replacing trailing actions or callbacks', () => {
+  const h=harness({markerTop:-10}),calls=[];
+  const back=React.createElement('button',{'aria-label':'Back',onClick:()=>calls.push('back')});
+  const actions=React.createElement('button',{'aria-label':'Options',onClick:()=>calls.push('options')});
+  const tree=h.render({leadingActions:back,actions,navigation:React.createElement('button',{},'Catalogue')});
+  assert.equal(compact(tree),true);
+  const row=withClass(tree,'desktop-profile-header-row');
+  assert.equal(React.Children.toArray(row.props.children)[0].props.className,'desktop-profile-header-leading-actions');
+  assert.equal(withClass(tree,'desktop-profile-header-leading-actions').props.children,back);
+  assert.equal(withClass(tree,'desktop-profile-header-actions').props.children,actions);
+  back.props.onClick(); actions.props.onClick(); assert.deepEqual(calls,['back','options']);
+  h.setPresentation('mobile'); assert.equal(h.render({leadingActions:back,actions}),null);
+});
+
 test('without an element scrollport, intersection observation uses the viewport boundary', () => {
   const h = harness({ scrollRoot: false, markerTop: -1 });
   assert.equal(compact(h.render()), true);

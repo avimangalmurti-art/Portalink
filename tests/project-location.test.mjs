@@ -10,6 +10,7 @@ function execute(source, globals = {}) {
   vm.runInNewContext(ts.transpileModule(source, {compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText, {exports, ...globals});
   return exports;
 }
+const {validateCardSummary} = execute(read('domain/projects/cardSummary.ts'));
 const ranking = execute(read('domain/discovery/ranking.ts'), {require(name) {
   if (name.endsWith('/cities')) return {cities:[{name:'San Francisco'}, {name:'Oakland'}]};
   if (name.endsWith('/countryCodes')) return {getCountryCode:()=> 'US'};
@@ -42,7 +43,7 @@ function serviceHarness(legacy = false) {
   const calls=[];
   const chain={select:()=>chain,eq:()=>chain,single:async()=>({data:{label:'Art'}})};
   const {service} = execute(`exports.service={${method}}`, {
-    withProjectLocation, projectRelevanceForPersistence:()=>inferred,
+    withProjectLocation, validateCardSummary, projectRelevanceForPersistence:()=>inferred,
     PublishServiceError: class extends Error {constructor(code,message){super(message);this.code=code;}},
     requireSupabase:()=>({from:()=>chain,rpc:async(name,payload)=>{
       calls.push(payload);

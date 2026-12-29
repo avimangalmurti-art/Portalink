@@ -18,7 +18,7 @@ import type { SetupDraft } from './setupDraft';
  * re-checked by the service — hiding this dialog is UX, not authorization.
  */
 type PublishProjectDialogProps = {
-  initialMetadata?: {title:string;summary:string;sourceSetup?:SetupDraft};
+  initialMetadata?: {title:string;summary:string;cardSummary?:string;sourceSetup?:SetupDraft};
   resumeDraft?: ProjectDraft;
   firstProject?: { madeIn?: string };
   deferPortalSelection?: boolean;

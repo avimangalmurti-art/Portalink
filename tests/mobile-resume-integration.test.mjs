@@ -33,7 +33,7 @@ function device() {
     requestAnimationFrame(callback) { frames.set(++frameId, callback); return frameId; }, cancelAnimationFrame(id) { frames.delete(id); },
   });
   return { window, document, values, session, frames, timers, writes,
-    globals: { window, document, Event, requestAnimationFrame: window.requestAnimationFrame, cancelAnimationFrame: window.cancelAnimationFrame },
+    globals: { window, document, performance: { now: () => 0 }, Event, requestAnimationFrame: window.requestAnimationFrame, cancelAnimationFrame: window.cancelAnimationFrame },
     frame() { const next = [...frames.values()]; frames.clear(); for (const callback of next) callback(); },
     settleTimers() { const next = [...timers.values()]; timers.clear(); for (const callback of next) callback(); },
     rawScroll(value) { top = value; }, maximum(value) { maximum = value; },

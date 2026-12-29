@@ -23,6 +23,7 @@ function find(file, predicate) {
   return result;
 }
 const longDescription = 'First paragraph — café 🌍\n\nSecond paragraph with details.\n'.repeat(2500);
+const cardSummary = execute(read('../src/domain/projects/cardSummary.ts'));
 
 test('publish validation accepts long prose and still enforces the title rules', () => {
   const file = parse('../src/features/publishing/usePublishProject.ts');
@@ -33,7 +34,7 @@ test('publish validation accepts long prose and still enforces the title rules',
     let errors;
     const { run } = execute(`exports.run = ${callback}`, {
       firstProject:false, metadata: { title: 'My project', summary }, validateTitle: validators.validateTitle,
-      FIELD_ORDER: ['title', 'summary'], setFieldErrors: (value) => { errors = value; }, setInvalidField() {},
+      ...cardSummary, FIELD_ORDER: ['title', 'cardSummary', 'summary'], setFieldErrors: (value) => { errors = value; }, setInvalidField() {},
     });
     assert.equal(run(), true);
     assert.equal(errors.summary, null);
@@ -69,7 +70,7 @@ test('draft, atomic publish, and edit preserve descriptions; missing citation RP
   };
   let useFallback = false, rpcError = null;
   const { service } = execute(`exports.service = {${methods}}`, {
-    ...projectPresentation,
+    ...projectPresentation, ...cardSummary,
     PublishServiceError: class extends Error { constructor(code, message) { super(message); this.code = code; } }, ProjectMutationError: class extends Error { constructor(code,message){super(message);this.code=code;} }, draftFromRow: (row) => row,
     withProjectLocation: (relevance) => relevance,
     removeStoredMedia: async () => undefined,
@@ -116,7 +117,7 @@ test('prototype edits accept an empty description with reordered cover and added
  const method=declaration.initializer.properties.find(node=>node.name?.getText(file)==='updateProject').getText(file);
  const original={id:'project',title:'Existing title',summary:'Existing description',attachments:[{id:'first',displayName:'First',order:0,isCover:true,sourceUrl:'blob:first',storagePath:null,kind:'image'},{id:'second',displayName:'Second',order:1,isCover:false,sourceUrl:'blob:second',storagePath:null,kind:'image'}]};
  const profile={id:'owner',projects:[original]},writes=[];
- const {service}=execute(`exports.service={${method}}`,{resolve:async()=>{},findProfileById:id=>id==='owner'?profile:null,PROTOTYPE_PUBLISH_FAILURE_TITLE:'synthetic failure',ProjectMutationError:class extends Error{constructor(code,message){super(message);this.code=code;}},updatePrototypeProject:(id,project)=>writes.push([id,project])});
+ const {service}=execute(`exports.service={${method}}`,{...cardSummary,resolve:async()=>{},findProfileById:id=>id==='owner'?profile:null,PROTOTYPE_PUBLISH_FAILURE_TITLE:'synthetic failure',ProjectMutationError:class extends Error{constructor(code,message){super(message);this.code=code;}},updatePrototypeProject:(id,project)=>writes.push([id,project])});
  const frame={x:.2,y:.8,zoom:2},input={profileId:'owner',projectId:'project',metadata:{title:'Title only',summary:'   '},attachments:[{id:'second',displayName:'Second renamed',order:0,isCover:true,coverFrame:frame},{id:'first',displayName:'First',order:1,isCover:false}],addedAttachments:[{id:'added',displayName:'Added',kind:'image',sourceUrl:'blob:added',storagePath:null,isCover:false}]};
  const result=await service.updateProject(input);
  assert.equal(result.project.summary,'');assert.deepEqual(Array.from(result.project.attachments,item=>item.id),['second','first','added']);
