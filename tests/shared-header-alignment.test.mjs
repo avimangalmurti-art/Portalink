@@ -85,6 +85,10 @@ test('mobile information keeps its icon while desktop Details keeps an accessibl
   assert.match(source, /data-project-details-title="" className="sr-only">Details<\/h2>/);
   assert.match(source, /<ProjectDetailsActions readOnly=\{publicLayout\} engagement=\{engagement\} onShare=\{publicLayout \? publicProjectShare\.share : shareWholeProject\}/);
   assert.match(source, /enabled: publicLayout && screenActive/);
+  assert.match(source, /openedPageTitle: showEngagement \|\| publicLayout \? projectTitle : undefined/);
+  assert.match(source, /publicRoute: publicLayout, validateTarget: publicLayout \? target => publicOpenedPageTargetStatus/);
+  assert.match(source, /renderActions: publicLayout \? \(target, current\) => <PublicOpenedPageActions/);
+  assert.match(source, /comments: publicLayout \? undefined : openedCommentsController/);
   assert.match(source, /aria-label=\{isRailOpen \? 'Collapse details' : 'Expand details'\}/);
 });
 

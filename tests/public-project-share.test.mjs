@@ -78,6 +78,14 @@ test('failed copy displays a selectable complete URL instead of a false success 
   assert.equal(selected, 2); assert.equal(h.shares.length, 0); h.unmount();
 });
 
+test('public page sharing can name its manual-copy field without changing the canonical copy lifecycle', async () => {
+  const h = fixture(); h.render({ linkLabel: 'Public page link', url: h.props.url + '?media=pdf&page=4&view=page' });
+  h.copy(async () => { throw new Error('Clipboard blocked'); }); await h.value.share(); await h.flush();
+  const input = nodes(h.value.feedback).find(node => node.type === 'input');
+  assert.equal(input.props['aria-label'], 'Public page link'); assert.equal(input.props.value, h.props.url);
+  assert.deepEqual(h.copies, [h.props.url]); h.unmount();
+});
+
 test('disabled or unavailable project scopes cannot issue clipboard or native operations', async () => {
   for (const patch of [{ enabled: false }, { projectId: null }, { url: '' }]) {
     const h = fixture({ mobile: true }); h.render(patch); await h.value.share(); await h.flush();

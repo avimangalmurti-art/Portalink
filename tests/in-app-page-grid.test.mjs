@@ -7,7 +7,7 @@ function fixture({ width = 1000, projectId = 'a', enabled = true, focused = fals
   const captures = [], restores = [], animations = [], motions = [], attributes = new Map();
   let cursor = 0, dirty = false, clock = 1000, frameId = 0;
   const props = { projectId, enabled, focused, active, screenActive };
-  let pages = [], focusedDOM = false, capturePage = 4;
+  let pages = [], focusedDOM = false, capturePage = 4, visiblePages = null;
   const equal = (a, b) => a && b && a.length === b.length && a.every((value, i) => Object.is(value, b[i]));
   const effect = queue => (callback, deps) => {
     const i = cursor++, previous = slots[i];
@@ -82,7 +82,11 @@ function fixture({ width = 1000, projectId = 'a', enabled = true, focused = fals
       },
       captureInAppGridSnapshot(target, point) {
         assert.equal(target, surface); captures.push(point);
-        return { anchor: { surface, attachmentId: 'pdf-b', partId: 'part-b', pageNumber: capturePage, point: point ?? { x: 100, y: 80 } }, pages: [] };
+        // The actual helper honors a retained visible page before comparing row areas.
+        const preferred = Number(attributes.get('data-in-app-anchor-page'));
+        const pageNumber = !point && Number.isSafeInteger(preferred) && preferred > 0
+          && (preferred === capturePage || visiblePages?.has(preferred)) ? preferred : capturePage;
+        return { anchor: { surface, attachmentId: 'pdf-b', partId: 'part-b', pageNumber, point: point ?? { x: 100, y: 80 } }, pages: [] };
       },
       restoreInAppGridAnchor(anchor) { restores.push(anchor); if (!focusedDOM) capturePage = anchor.pageNumber; return true; },
       animateInAppGridChange(snapshot) { animations.push(snapshot); return () => {}; },
@@ -118,6 +122,7 @@ function fixture({ width = 1000, projectId = 'a', enabled = true, focused = fals
     resizeHeight(next) { surface.clientHeight = next; observers.at(-1).callback([{ target: surface, contentRect: { width: surface.clientWidth, height: next } }]); return render(); },
     setPages(next) { pages = next; mutations.at(-1).callback([]); },
     setCapturePage(next) { capturePage = next; },
+    setVisiblePages(next) { visiblePages = new Set(next); },
     pageTarget(pageNumber) {
       const node = { inside: true, pageNumber, closest: selector => selector === '[data-project-page-number][data-project-page-total]' ? node : null };
       return node;
@@ -277,6 +282,38 @@ test('an explicitly returned reader page supersedes suspended overview anchors a
     assert.equal(h.restores.at(-1).pageNumber, 120, 'A subsequent focus cycle also starts from the adopted baseline');
     h.unmount();
   }
+});
+
+test('adopting an explicit second-column tile preserves page5 instead of the earlier visible page4 across reflow and resize', () => {
+  for (const order of ['before-parent-resume', 'after-parent-resume']) {
+    const h = fixture(); h.render(); h.flush();
+    h.setCapturePage(4); h.dispatch('wheel', { deltaY: 20 }); h.flush();
+    h.setFocusedDOM(true); h.render({ focused: true });
+    h.setFocusedDOM(false); h.setCapturePage(4); h.setVisiblePages([4, 5]);
+    if (order === 'after-parent-resume') h.render({ focused: false });
+    const adopted = h.pageTarget(5), before = h.restores.length;
+    h.render().adoptOverview(adopted); h.render({ focused: false }); h.flush();
+    assert.equal(h.restores.length, before, `${order}: suspended or queued page4 restoration cannot replay after adoption`);
+    assert.equal(h.attributes.get('data-in-app-anchor-page'), '5');
+    assert.equal(h.attributes.get('data-in-app-anchor-attachment'), 'pdf-b'); assert.equal(h.attributes.get('data-in-app-anchor-part'), 'part-b');
+    h.setCapturePage(4); h.resize(600); h.flush();
+    assert.equal(h.restores.at(-1).pageNumber, 5, 'Column reflow preserves the explicit tile even when page4 wins a raw visible-area tie');
+    h.setCapturePage(4); h.resizeHeight(500); h.flush();
+    assert.equal(h.restores.at(-1).pageNumber, 5); assert.equal(h.attributes.get('data-in-app-anchor-page'), '5');
+    assert.ok(h.restores.slice(before).every(anchor => anchor.pageNumber === 5));
+    h.setFocusedDOM(true); h.render({ focused: true }); h.setFocusedDOM(false); h.setCapturePage(4);
+    h.render({ focused: false }); h.flush(); assert.equal(h.restores.at(-1).pageNumber, 5);
+    h.unmount();
+  }
+});
+
+test('an explicit unavailable tile falls back to the measured overview while default adoption still clears the counter pin', () => {
+  const h = fixture(); h.render(); h.flush(); h.setCapturePage(4);
+  h.render().adoptOverview({ closest: () => null });
+  assert.equal(h.attributes.get('data-in-app-anchor-page'), '4');
+  h.setCapturePage(5); h.render().adoptOverview();
+  assert.equal(h.attributes.size, 0, 'No-argument private adoption retains its established unpinned behavior.');
+  h.resize(600); h.flush(); assert.equal(h.restores.at(-1).pageNumber, 5); h.unmount();
 });
 
 test('a temporary panel pause preserves choice while a retained screen leave resets it before POP reentry', () => {

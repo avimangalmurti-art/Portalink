@@ -25,7 +25,7 @@ function compile(path, require, globals = {}) {
 }
 
 /** Exercise the actual renderer effects; raster/image loading and DOM geometry remain browser checks. */
-function fixture(kind, { mobile = false, readyPdf = true, ...initial } = {}) {
+function fixture(kind, { mobile = false, readyPdf = true, audience, renderActions, ...initial } = {}) {
   const slots = [], effects = [], memory = new Map(), writes = [], handled = [], errors = [], timers = new Map(), zoomOptions = [];
   let cursor = 0, dirty = true, tree, timer = 0, loadedPdf;
   const pdfPromise = new Promise(resolve => { loadedPdf = resolve; });
@@ -39,7 +39,8 @@ function fixture(kind, { mobile = false, readyPdf = true, ...initial } = {}) {
       effects.push(() => { previous?.cleanup?.(); slot.cleanup = run(); });
     }
   };
-  const react = { ...React,
+  const openedContext = {};
+  const react = { ...React, useContext: context => context === openedContext ? { audience } : null,
     useRef(initialValue) { return slots[cursor++] ??= { current: initialValue }; },
     useState(initialValue) { const index = cursor++; if (!(index in slots)) slots[index] = { value: typeof initialValue === 'function' ? initialValue() : initialValue };
       return [slots[index].value, update => { const value = typeof update === 'function' ? update(slots[index].value) : update;
@@ -58,7 +59,9 @@ function fixture(kind, { mobile = false, readyPdf = true, ...initial } = {}) {
     if (name === './useSinglePageZoom') return { useSinglePageZoom: options => { zoomOptions.push(options); return 1; } };
     if (name === './useFocusedPageSwipe') return { useFocusedPageSwipe: () => ({ isMobile: mobile, swipeStyle: {}, swipeHandlers: {} }) };
     if (name === './MobileFocusedPageSequence') return { useMobileFocusedPageSequence: options => options };
-    if (name === './InAppOpenedPageContext') return { useInAppOpenedPage: (_title, _attachmentId, _page, onExit) => ({ close: onExit, target: undefined }) };
+    if (name === './InAppOpenedPageContext') return { InAppOpenedPageContext: openedContext,
+      useInAppOpenedPage: (_title, attachmentId, page, onExit) => ({ close: onExit, target: undefined,
+        renderActions: renderActions ? (current, total) => renderActions({ projectId: 'project', attachmentId, pageIndex: page - 1 }, current, total) : undefined }) };
     if (name === './useMobileMediaRecovery') return { useMobileMediaRecovery: () => () => {} };
     if (name === './useDocumentReadingScroll') return { useDocumentReadingScroll() {} };
     if (name === './useDesktopPagePacking') return { useDesktopPagePacking() {} };
@@ -241,6 +244,26 @@ for (const mobile of [false, true]) test(`${mobile ? 'MOBILE' : 'WEB'} private i
     assert.equal(frame.props.onNext, undefined); frame.props.onPrevious(); h.render(); await h.flush();
     frame = find(h.tree, 'InAppOpenedPageFrame'); assert.equal(frame.props.current, 2);
     assert.equal(frame.props.actions.props.target.pageIndex, 1);
+    frame.props.onClose(); h.render(); await h.flush(); assert.equal(find(h.tree, 'InAppOpenedPageFrame'), undefined);
+    assert.deepEqual(h.errors, []); h.dispose();
+  }
+});
+
+for (const mobile of [false, true]) test(`${mobile ? 'MOBILE' : 'WEB'} public image/rendered/live-PDF pages use the same frame with their supplied Share-only action slot`, async () => {
+  for (const kind of ['ImageAttachment', 'DocumentAttachment', 'PdfImageDocument']) {
+    const calls = [], renderActions = (target, current, total) => { calls.push({ target, current, total }); return React.createElement('public-page-actions', { target, pageNumber: current }); };
+    const h = fixture(kind, { mobile, audience: 'public', renderActions, openedPageTitle: 'Whole public project', showMediaInteractions: false });
+    h.render({ readerPageRequest: { page: 3, sequence: 80 } }); await h.flush();
+    let frame = find(h.tree, 'InAppOpenedPageFrame'); assert.ok(frame, kind);
+    assert.equal(frame.props.projectTitle, 'Whole public project'); assert.equal(frame.props.current, 3); assert.equal(frame.props.total, 3);
+    assert.equal(frame.props.actions.type, 'public-page-actions'); assert.equal(frame.props.actions.props.pageNumber, 3);
+    assert.equal(calls.at(-1).target.attachmentId, kind === 'ImageAttachment' ? 'c' : 'pdf');
+    assert.equal(calls.at(-1).target.pageIndex, 2); assert.equal(calls.at(-1).current, 3); assert.equal(calls.at(-1).total, 3);
+    assert.equal(nodes(h.tree).some(node => node.type === 'MediaInteractionBar'), false);
+    assert.equal(frame.props.commentsPanel, undefined);
+    assert.equal(h.zoomOptions.at(-1).openedPage, true); assert.equal(h.zoomOptions.at(-1).stayFocused, true);
+    frame.props.onPrevious(); h.render(); await h.flush(); frame = find(h.tree, 'InAppOpenedPageFrame');
+    assert.equal(frame.props.current, 2); assert.equal(frame.props.actions.props.pageNumber, 2); assert.equal(calls.at(-1).target.pageIndex, 1);
     frame.props.onClose(); h.render(); await h.flush(); assert.equal(find(h.tree, 'InAppOpenedPageFrame'), undefined);
     assert.deepEqual(h.errors, []); h.dispose();
   }

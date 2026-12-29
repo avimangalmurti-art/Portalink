@@ -21,7 +21,7 @@ test('private page-comment links adopt a page and strip only their transient int
   assert.equal(moved.searchParams.get('page'), '4');
 });
 
-function fixture(initial = `${project}?via=friend&filter=all#comments`) {
+function fixture(initial = `${project}?via=friend&filter=all#comments`, overrides = {}) {
   const usr = { fromTimeline: true, source: { scroll: 950 } };
   const entries = [{ href: 'https://external.test/start', state: null }, { href: new URL(initial, 'https://portalink.test').href, state: { usr, idx: 1, key: 'project-entry', custom: 'preserved' } }];
   const listeners = [], calls = [], requests = [];
@@ -50,7 +50,7 @@ function fixture(initial = `${project}?via=friend&filter=all#comments`) {
   const attach = () => { controller = new api.OpenedProjectPageHistoryController(browser); controller.attach(); };
   attach();
   options = { enabled: true, active: true, projectId: 'project', target: null, state: usr, navigator,
-    onRequestOpen: target => requests.push(['open', target]), onRequestClose: () => requests.push(['close']) };
+    onRequestOpen: target => requests.push(['open', target]), onRequestClose: () => requests.push(['close']), ...overrides };
   const update = changes => { options = { ...options, ...changes }; controller.update(options); };
   return { api, browser, navigator, calls, requests, entries, usr, update,
     get controller() { return controller; }, get index() { return index; }, get routerIndex() { return routerIndex; },
@@ -249,5 +249,124 @@ test('a close followed immediately by a new page open waits for the base before 
     assert.equal(h.requests.at(-1)[0], 'open'); assert.equal(h.requests.at(-1)[1].page, 7);
     assert.equal(h.index, 2); assert.equal(h.entries[1].href, base);
     assert.equal(h.calls.filter(call => call[0] === 'push').length, 2);
+  } finally { h.dispose(); }
+});
+
+const publicOptions = { publicRoute: true, validateTarget: () => 'valid' };
+const publicProjects = ['/share/creator/c/portal/project', '/creator.work/c/portal/project'];
+
+test('pending public Forward waits for validation and reuses its existing entry after catalog resolution', () => {
+  let status = 'valid'; const h = fixture(publicProjects[0], { publicRoute: true, validateTarget: () => status });
+  try {
+    h.update({}); h.controller.open(page('pdf', 80)); h.update({ target: page('pdf', 80) }); h.back(); h.update({ target: null });
+    status = 'pending'; const opens = h.requests.filter(item => item[0] === 'open').length; h.forward(); h.update({});
+    assert.equal(h.requests.filter(item => item[0] === 'open').length, opens); assert.equal(h.calls.filter(call => call[0] === 'push').length, 1);
+    status = 'valid'; h.update({}); assert.equal(h.requests.at(-1)[0], 'open'); assert.equal(h.requests.at(-1)[1].page, 80);
+    assert.equal(h.calls.filter(call => call[0] === 'push').length, 1);
+  } finally { h.dispose(); }
+});
+
+test('public opt-in leaves private/auth/unrelated/disabled routes untouched and private history ignores public validation', () => {
+  for (const path of [`${project}?media=pdf&page=2&view=page`, '/item/project?media=pdf&page=2&view=page', '/auth/callback?media=pdf&page=2&view=page', '/share/creator/c/portal/other?media=pdf&page=2&view=page']) {
+    const h = fixture(path, publicOptions);
+    try { const before = h.browser.location.href; h.update({}); h.controller.open(page()); h.controller.close(); assert.equal(h.calls.length, 0); assert.equal(h.browser.location.href, before); } finally { h.dispose(); }
+  }
+  const hidden = fixture(`${publicProjects[0]}?view=page`, { ...publicOptions, active: false });
+  try { hidden.update({}); assert.equal(hidden.calls.length, 0); assert.equal(hidden.requests.length, 0); } finally { hidden.dispose(); }
+  const privateReader = fixture(project, { validateTarget: () => { throw Error('Public-only validator must not run'); } });
+  try { privateReader.update({}); privateReader.controller.open(page()); assert.equal(privateReader.calls.filter(call => call[0] === 'push').length, 1); } finally { privateReader.dispose(); }
+});
+
+test('public malformed, missing and deleted page URLs normalize by replace without a push or private destination', () => {
+  for (const query of ['view=page', 'page=2', 'media=pdf&page=0&view=page', 'media=pdf&page=nope', 'media=pdf&page=1.5&view=page', 'media=removed&page=3&view=page', 'media=pdf&page=99&view=page']) {
+    const path = publicProjects[1], h = fixture(`${path}?${query}&keep=yes#reading`, { publicRoute: true,
+      validateTarget: target => target.attachmentId === 'pdf' && target.page <= 6 ? 'valid' : 'invalid' });
+    try {
+      h.update({}); assert.equal(h.browser.location.href, `https://portalink.test${path}?keep=yes#reading`, query);
+      assert.equal(h.calls.filter(call => call[0] === 'push').length, 0); assert.equal(h.index, 1);
+      assert.deepEqual(h.requests, [['close']]); assert.equal(h.browser.history.state.usr, h.usr);
+      assert.equal(api.isOpenedProjectPageEntry(h.browser.history.state, 'project'), false);
+      h.update({}); assert.deepEqual(h.requests, [['close']]);
+    } finally { h.dispose(); }
+  }
+});
+
+test('public validation waits for document bounds before history changes, then adopts or refuses the target', () => {
+  for (const result of ['valid', 'invalid']) {
+    let status = 'pending'; const h = fixture(`${publicProjects[0]}?media=pdf&page=80&view=page&keep=yes`, { publicRoute: true, validateTarget: () => status });
+    try {
+      h.update({}); h.update({}); assert.equal(h.calls.length, 0); assert.equal(h.requests.length, 0);
+      assert.equal(new URL(h.browser.location.href).searchParams.get('page'), '80');
+      status = result; h.update({});
+      assert.equal(h.calls.filter(call => call[0] === 'push').length, result === 'valid' ? 1 : 0);
+      assert.equal(h.requests.at(-1)[0], result === 'valid' ? 'open' : 'close');
+      assert.equal(new URL(h.browser.location.href).pathname, publicProjects[0]);
+    } finally { h.dispose(); }
+  }
+  const missing = fixture(`${publicProjects[0]}?media=pdf&page=2`, { publicRoute: true });
+  try { missing.update({}); assert.equal(missing.calls.length, 0); assert.equal(missing.requests.length, 0); } finally { missing.dispose(); }
+});
+
+test('a deleted active public page is normalized and cannot reopen through its outgoing renderer', () => {
+  let status = 'valid'; const path = publicProjects[0], h = fixture(path, { publicRoute: true, validateTarget: () => status });
+  try {
+    h.update({}); h.controller.open(page('pdf', 6)); h.update({ target: page('pdf', 6) }); status = 'invalid'; h.update({});
+    assert.equal(h.browser.location.href, `https://portalink.test${path}`); assert.equal(h.requests.at(-1)[0], 'close');
+    assert.equal(api.isOpenedProjectPageEntry(h.browser.history.state, 'project'), false);
+    const calls = h.calls.length; h.update({ target: page('pdf', 6) }); assert.equal(h.calls.length, calls);
+    h.update({ target: null }); assert.equal(h.calls.filter(call => call[0] === 'push').length, 1);
+  } finally { h.dispose(); }
+  const invalid = fixture(path, { publicRoute: true, validateTarget: () => 'invalid' });
+  try { invalid.update({ target: page('removed', 1) }); assert.equal(invalid.requests.at(-1)[0], 'close'); assert.equal(invalid.calls.length, 0); } finally { invalid.dispose(); }
+});
+
+test('media-only public audio/video/file selections stay untouched, while focused images get a clean Back predecessor', () => {
+  const path = publicProjects[0];
+  for (const id of ['audio', 'video', 'support-file', 'missing-image']) {
+    const h = fixture(`${path}?media=${id}&keep=yes`, publicOptions);
+    try { const before = h.browser.location.href; h.update({}); assert.equal(h.browser.location.href, before); assert.equal(h.calls.length, 0); assert.equal(h.requests.length, 0); } finally { h.dispose(); }
+  }
+  const h = fixture(`${path}?media=image&keep=yes`, publicOptions);
+  try {
+    h.update({}); assert.equal(h.calls.length, 0); h.update({ target: page('image', 2) });
+    assert.equal(h.calls.filter(call => call[0] === 'push').length, 1); assert.equal(h.entries[1].href, `https://portalink.test${path}?keep=yes`);
+    h.back(); h.update({ target: page('image', 2) }); h.update({ target: null }); h.update({ target: null });
+    assert.equal(h.browser.location.href, `https://portalink.test${path}?keep=yes`); assert.equal(h.calls.filter(call => call[0] === 'push').length, 1);
+  } finally { h.dispose(); }
+});
+
+test('public parsing accepts legacy media/page and public cleanup strips malformed page intent only', () => {
+  const value = 'https://portalink.test/creator/c/portal/project?media=pdf&page=3&via=friend#reading';
+  assert.equal(api.readOpenedProjectPageTarget(value), null, 'Private/default parsing remains unchanged');
+  assert.deepEqual(JSON.parse(JSON.stringify(api.readOpenedProjectPageTarget(value, true))), page('pdf', 3));
+  assert.equal(api.projectHrefWithoutOpenedPage(value, true), '/creator/c/portal/project?via=friend#reading');
+  assert.equal(api.readOpenedProjectPageTarget(value.replace('page=3', 'page=not-a-page'), true), null);
+  assert.equal(api.projectHrefWithoutOpenedPage('https://portalink.test/creator/c/portal/project?media=removed&page=bad&view=page&commentId=row&keep=yes#reading', true), '/creator/c/portal/project?keep=yes#reading');
+});
+
+for (const path of publicProjects) test(`public page turns keep one entry and Back returns to the same public project: ${path}`, async () => {
+  const h = fixture(`${path}?via=friend&keep=all#reading`, publicOptions);
+  try {
+    const base = h.browser.location.href; h.update({}); h.controller.open(page('first image', 1)); h.update({ target: page('first image', 1) });
+    h.update({ target: page('document', 80) }); h.update({ target: page('document', 79) });
+    assert.equal(h.calls.filter(call => call[0] === 'push').length, 1); assert.equal(h.index, 2);
+    assert.equal(h.browser.history.state.usr, h.usr); assert.equal(new URL(h.browser.location.href).pathname, path);
+    assert.equal(new URL(h.browser.location.href).searchParams.get('page'), '79');
+    h.back(); h.update({ target: null }); assert.equal(h.browser.location.href, base); assert.equal(h.index, 1);
+    assert.equal(h.requests.filter(item => item[0] === 'close').length, 1);
+    h.forward(); h.update({ target: page('document', 79) });
+    assert.equal(h.calls.filter(call => call[0] === 'push').length, 1); assert.equal(h.requests.at(-1)[1].page, 79);
+    h.controller.close(); await settle(); assert.equal(h.browser.location.href, base);
+  } finally { h.dispose(); }
+});
+
+for (const view of ['', '&view=page']) test(`a public direct link seeds a public predecessor before an external page (${view || 'legacy'})`, async () => {
+  const path = publicProjects[0], h = fixture(`${path}?media=document&page=3${view}&via=notice#reading`, publicOptions);
+  try {
+    h.update({}); assert.equal(h.calls.filter(call => call[0] === 'push').length, 1);
+    assert.equal(h.entries[1].href, `https://portalink.test${path}?via=notice#reading`);
+    h.update({ target: page('document', 3) }); const length = h.entries.length; h.reload();
+    assert.equal(h.entries.length, length); assert.equal(h.calls.filter(call => call[0] === 'push').length, 1);
+    h.controller.close(); await settle(); assert.equal(h.browser.location.href, h.entries[1].href); assert.equal(h.index, 1);
   } finally { h.dispose(); }
 });

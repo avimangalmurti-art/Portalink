@@ -6,8 +6,8 @@ type ShareScope = { projectId: string | null; title: string; url: string; enable
 type ShareFeedback = { scope: ShareScope; manual: boolean };
 
 /** Public project links use the system share sheet or the existing copy helper. */
-export function usePublicProjectShare({ projectId, title, url, enabled }: {
-  projectId: string | null; title: string; url: string; enabled: boolean;
+export function usePublicProjectShare({ projectId, title, url, enabled, linkLabel = 'Public project link' }: {
+  projectId: string | null; title: string; url: string; enabled: boolean; linkLabel?: string;
 }) {
   const presentation = usePresentation();
   const scope = useMemo<ShareScope>(() => ({ projectId, title, url, enabled, presentation }),
@@ -50,7 +50,7 @@ export function usePublicProjectShare({ projectId, title, url, enabled }: {
   const feedback = visible ? visible.manual
     ? <div className="public-project-share-feedback" role="status">
         <p>Copy this link:</p>
-        <input aria-label="Public project link" readOnly value={url} onFocus={event => event.currentTarget.select()}
+        <input aria-label={linkLabel} readOnly value={url} onFocus={event => event.currentTarget.select()}
           onClick={event => event.currentTarget.select()} />
       </div>
     : <p className="public-project-share-feedback" role="status">Link copied</p>

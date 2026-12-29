@@ -234,8 +234,10 @@ test('Save confirmation and context callbacks disappear when ownership becomes u
   assert.equal(h.calls.some(call => ['toggle', 'save'].includes(call[0])), false); assert.equal(h.activity.record.engaged.save, false); h.dispose();
 });
 
-test('public readers opt out of private owner context and the existing index/editor action boundaries remain', () => {
-  assert.match(source, /InAppOpenedPageContext\.Provider value=\{showEngagement \? openedController : null\}/);
+test('public readers share the frame context while excluding private owner/comment capabilities and retaining editor boundaries', () => {
+  assert.match(source, /InAppOpenedPageContext\.Provider value=\{showEngagement \|\| publicLayout \? openedController : null\}/);
+  assert.match(source, /ownership: publicLayout \? undefined : \{ ready: ownershipReady, owner: ownerReader \}/);
+  assert.match(source, /comments: publicLayout \? undefined : openedCommentsController/);
   const visitor = readFileSync(new URL('../src/visitor/VisitorProjectPage.tsx', import.meta.url), 'utf8'); assert.match(visitor, /isOwner=\{false\} readOnlyShare/);
   const workspace = readFileSync(new URL('../src/components/profile/ProfileCategoryPage.tsx', import.meta.url), 'utf8');
   assert.match(workspace, /onChangeCover=\{showsOwnerTools \?/); assert.match(workspace, /onEdit=\{showsOwnerTools \? management\.editor\.open/);

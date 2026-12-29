@@ -405,7 +405,7 @@ export function DocumentAttachment({
       onClose={openedPage.close} onPrevious={focusedSequence.current > 1 ? () => focusedSequence.onSelect(focusedSequence.current - 1) : undefined}
       onNext={focusedSequence.current < focusedSequence.total ? () => focusedSequence.onSelect(focusedSequence.current + 1) : undefined}
       surfaceRef={zoomSurfaceRef} surfaceProps={{ ...swipeHandlers, style: swipeStyle }}
-      actions={showMediaInteractions ? <MediaInteractionBar openedPage pageCount={focusedSequence.total} isOwner={isOwner}
+      actions={openedPage.renderActions ? openedPage.renderActions(focusedSequence.current, focusedSequence.total) : showMediaInteractions ? <MediaInteractionBar openedPage pageCount={focusedSequence.total} isOwner={isOwner}
         target={openedPage.target ?? { projectId, attachmentId: attachment.id, pageIndex: focusedPageIndex, label: `Page ${focusedSequence.current}` }} /> : undefined}>
       <OpenedOriginalPdfPage projectId={projectId} attachmentId={attachment.id} source={attachment.sourceUrl}
         openPdfRanges={openPdfRanges} page={focusedPageIndex + 1} label={attachment.displayName} zoom={zoom}

@@ -8,6 +8,8 @@ import { useInternalContentShare } from '../../features/sharing/InternalContentS
 import { CreatorAvatar } from '../profile/CreatorAvatar';
 import { ProjectDetailsContent } from './ProjectDetailsContent';
 import { usePublicProjectShare } from '../../features/sharing/usePublicProjectShare';
+import { PublicOpenedPageActions } from './PublicOpenedPageActions';
+import { publicOpenedPageUrl, publicOpenedPageTargetStatus } from './publicOpenedProjectPage';
 import { ProjectDetailsTabs } from './ProjectDetailsTabs';
 import { useProjectDetailsTabs } from './useProjectDetailsTabs';
 import { useProjectPageComments } from '../../features/media-interactions/useProjectPageComments';
@@ -157,12 +159,29 @@ export function ProjectMediaViewer({
    * desktop previews open at full width until a density is explicitly chosen.
   */
   const authoredPagesPerRow = normalizePagesPerRow(pagesPerRow);
+  const publicLayout = readOnlyShare && publicViewerLayout;
+  // A public deep link can mount with the application shell itself. Mount its
+  // media after that commit so the shared portal's focus and zoom refs exist
+  // when their first effects run.
+  const [publicReaderReady, setPublicReaderReady] = useState(() => !publicLayout
+    || typeof document === 'undefined' || Boolean(document.querySelector('.app-shell')));
+  useLayoutEffect(() => {
+    if (publicLayout && !publicReaderReady) setPublicReaderReady(true);
+  }, [publicLayout, publicReaderReady]);
   const presentationQuery = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search);
   const managedPageRoute = typeof window !== 'undefined' && isOpenedProjectPageEntry(window.history.state, projectId);
-  const directPage = !managedPageRoute && presentationQuery?.get('view') === 'page' && Number.isSafeInteger(Number(presentationQuery.get('page')))
+  const declaredPresentation = readProjectPresentation(allAttachments);
+  const linkedPublicFile = publicLayout ? allAttachments.find(file => file.id === presentationQuery?.get('media')) : undefined;
+  // Historical page links may address a still/PDF attached to an audio/video or
+  // package presentation. Keep that file reader until its public layer closes.
+  const legacyPublicFilePage = publicLayout && declaredPresentation && !['images', 'reader'].includes(declaredPresentation.type)
+    && (managedPageRoute || presentationQuery?.get('view') === 'page')
+    && Number.isSafeInteger(Number(presentationQuery?.get('page'))) && Number(presentationQuery?.get('page')) >= 1
+    && (linkedPublicFile?.kind === 'image' || linkedPublicFile?.kind === 'document');
+  const directPage = !publicLayout && !managedPageRoute && presentationQuery?.get('view') === 'page' && Number.isSafeInteger(Number(presentationQuery.get('page')))
     && Number(presentationQuery.get('page')) >= 1 && allAttachments.some(file => file.id === presentationQuery.get('media'));
   // Opt-in metadata is never inferred for existing projects; explicit citations retain their original target.
-  const projectPresentation = directPage ? null : readProjectPresentation(allAttachments);
+  const projectPresentation = directPage || legacyPublicFilePage ? null : declaredPresentation;
   const pagePresentation = projectPresentation?.type === 'images' || projectPresentation?.type === 'reader';
   const customPresentation = Boolean(projectPresentation && !pagePresentation);
   const attachments = projectPresentation ? allAttachments.filter(file => {
@@ -192,7 +211,6 @@ export function ProjectMediaViewer({
   const controlsTimerRef = useRef<number | null>(null);
   const viewerRootRef = useRef<HTMLDivElement>(null);
   const isMobileViewer = Boolean(mobileNavigation);
-  const publicLayout = readOnlyShare && publicViewerLayout;
   const workspaceControls = publicLayout || !isMobileViewer && !readOnlyShare ? desktopWorkspaceControls : undefined;
   const detailsOverlayRef = useRef<HTMLElement>(null);
   const detailsOverlayOpen = Boolean(workspaceControls && desktopPanelsOverlay && isRailOpen);
@@ -308,7 +326,7 @@ export function ProjectMediaViewer({
     url: new URL(wholeProjectPath, PUBLIC_ORIGIN).href, enabled: publicLayout && screenActive });
   const selected = attachments.find((item) => item.id === activeId) ?? attachments[0];
   const singlePageNumber = Number(mediaQuery?.get('page'));
-  const explicitPageLink = readOnlyShare && mediaQuery?.get('view') === 'page' && Number.isSafeInteger(singlePageNumber) && singlePageNumber >= 1
+  const explicitPageLink = readOnlyShare && !publicLayout && mediaQuery?.get('view') === 'page' && Number.isSafeInteger(singlePageNumber) && singlePageNumber >= 1
     && attachments.some(attachment => attachment.id === deepLinkedAttachmentId);
   const isSavedSinglePage = explicitPageLink && deepLinkedAttachmentId === selected?.id;
   const imagePages = attachments.filter((item) => item.kind === 'image');
@@ -726,11 +744,11 @@ export function ProjectMediaViewer({
   openedRuntime.current = { projectId, attachments, orderedReading, resolvedDocumentPageCounts };
   const adoptGridOverview = pageGrid.adoptOverview;
   const restoreOpenedGrid = useCallback((handle: OpenedPageHandle) => {
-    let attempts = 0;
+    let attempts = 0, settled = 0;
     const restore = () => {
       const surface = pageSurfaceRef.current;
       const runtime = openedRuntime.current;
-      if (!surface || runtime.projectId !== projectId || attempts++ > 10) return;
+      if (!surface || runtime.projectId !== projectId || attempts++ > 10 || publicLayout && openedHandle.current) return;
       const reference = resolveCommentPage({ attachmentId: handle.attachmentId, pageIndex: handle.page - 1 },
         runtime.attachments, runtime.resolvedDocumentPageCounts, runtime.orderedReading);
       const cells = Array.from(surface.querySelectorAll<HTMLElement>(projectPageSelector));
@@ -739,11 +757,16 @@ export function ProjectMediaViewer({
           || Number(element.dataset.projectPageNumber) === handle.page));
       if (!cell) { requestAnimationFrame(restore); return; }
       if (reference?.number) jumpToProjectPage(surface, reference.number);
-      adoptGridOverview();
+      if (publicLayout) {
+        adoptGridOverview(cell);
+        // The overview memory and renderer layout effects also resume on close.
+        // Let the explicit last page supersede those older positions before focus.
+        if (++settled < 3) { requestAnimationFrame(restore); return; }
+      } else adoptGridOverview();
       cell.focus({ preventScroll: true });
     };
     requestAnimationFrame(restore);
-  }, [pageSurfaceRef, projectId, adoptGridOverview]);
+  }, [pageSurfaceRef, projectId, adoptGridOverview, publicLayout]);
   const closeOpenedPage = useCallback(() => {
     pendingOpenedTarget.current = null;
     setCommentPageRequest(null);
@@ -764,7 +787,7 @@ export function ProjectMediaViewer({
       const canonicalPage = file?.kind === 'image' ? attachments.filter(item => item.kind === 'image').findIndex(item => item.id === file.id) + 1 : target.page;
       pendingOpenedTarget.current = { ...target, page: canonicalPage };
       if (canonicalPage !== target.page) pageHistoryRef.current?.replace(pendingOpenedTarget.current, true);
-      if (!preserveComments) {
+      if (!preserveComments && !publicLayout) {
         const commentId = query.get('comment') ?? query.get('commentId') ?? undefined;
         setOpenedComments({ projectId, open: query.get('comments') === '1' || Boolean(commentId), commentId,
           attachmentId: target.attachmentId, page: canonicalPage });
@@ -772,8 +795,9 @@ export function ProjectMediaViewer({
       if (orderedReading) handleSequenceFocusAttachment(target.attachmentId); else setActiveId(target.attachmentId);
       setCommentPageRequest({ projectId, attachmentId: target.attachmentId, page: page.requestPage,
         sequence: ++commentPageSequence.current });
-    }, [attachments, resolvedDocumentPageCounts, orderedReading, handleSequenceFocusAttachment, setActiveId, projectId]);
-  const pageHistory = useOpenedProjectPageHistory({ enabled: showEngagement && !customPresentation, projectId, active: screenActive,
+    }, [attachments, resolvedDocumentPageCounts, orderedReading, handleSequenceFocusAttachment, setActiveId, projectId, publicLayout]);
+  const pageHistory = useOpenedProjectPageHistory({ enabled: publicLayout || showEngagement && !customPresentation, projectId, active: screenActive,
+    publicRoute: publicLayout, validateTarget: publicLayout ? target => publicOpenedPageTargetStatus(target, attachments, resolvedDocumentPageCounts) : undefined,
     target: openedTarget?.projectId === projectId ? openedTarget.target : null,
     onRequestClose: closeOpenedPage, onRequestOpen: requestOpenedPage });
   pageHistoryRef.current = pageHistory;
@@ -804,7 +828,7 @@ export function ProjectMediaViewer({
     return { projectId: runtime.projectId, attachmentId, pageIndex, label: `Page ${resolved?.number ?? page}`,
       pageKind: file?.kind === 'image' || file?.kind === 'document' ? file.kind : undefined };
   }, []);
-  const openedCommentTarget = openedTarget?.projectId === projectId
+  const openedCommentTarget = showEngagement && openedTarget?.projectId === projectId
     ? openedInteractionTarget(openedTarget.target.attachmentId, openedTarget.target.page) : null;
   const pageConversation = useOpenedPageComments(showEngagement && screenActive ? projectId : null, openedCommentTarget,
     showEngagement && screenActive && !customPresentation && openedCommentTarget !== null);
@@ -838,8 +862,12 @@ export function ProjectMediaViewer({
   const openedController = useMemo<OpenedPageController>(() => ({ generation: openedGeneration, report: reportOpenedPage,
     // File transitions unmount the outgoing frame before the incoming one registers.
     release: () => { /* The project keeps its entry during file transitions. */ }, close: pageHistory.close, target: openedInteractionTarget,
-    ownership: { ready: ownershipReady, owner: ownerReader },
-    comments: openedCommentsController }), [openedGeneration, reportOpenedPage, pageHistory.close, openedInteractionTarget, openedCommentsController, ownershipReady, ownerReader]);
+    audience: publicLayout ? 'public' : undefined,
+    ownership: publicLayout ? undefined : { ready: ownershipReady, owner: ownerReader },
+    renderActions: publicLayout ? (target, current) => <PublicOpenedPageActions projectId={projectId} title={projectTitle}
+      pageNumber={current} url={publicOpenedPageUrl(new URL(wholeProjectPath, PUBLIC_ORIGIN).href,
+        { attachmentId: target.attachmentId, page: target.pageIndex + 1 })} /> : undefined,
+    comments: publicLayout ? undefined : openedCommentsController }), [openedGeneration, reportOpenedPage, pageHistory.close, openedInteractionTarget, openedCommentsController, ownershipReady, ownerReader, publicLayout, projectId, projectTitle, wholeProjectPath]);
   const emptyMedia = <div data-premium-project-viewer="" data-document-reading-view={isDocumentReading || undefined} data-mobile-page-reader={isMobileViewer && (active?.kind === 'document' || active?.kind === 'image') ? '' : undefined} data-project-continuity-surface="" data-project-continuity-id={projectId} style={projectContinuityStyle(projectId)} className="flex h-full min-h-0 w-full items-center justify-center p-6">
         <div className="premium-project-empty flex max-w-sm flex-col items-center text-center">
           <span className="mb-4 flex h-12 w-12 items-center justify-center rounded-[14px] bg-[var(--surface-sunken)] text-[var(--text-secondary)]">
@@ -886,7 +914,7 @@ export function ProjectMediaViewer({
     : previewPdf?.scope === previewScope && active?.id === id ? previewPdf.document : null;
   const rendererProps = (attachment: ProjectAttachment): React.ComponentProps<typeof AttachmentRenderer> => ({
     projectId, projectTitle, attachment, artwork, audioVisual: getAudioVisual(attachments), onClose, onDocumentPageCountResolved,
-    openedPageTitle: showEngagement ? projectTitle : undefined,
+    openedPageTitle: showEngagement || publicLayout ? projectTitle : undefined,
     audioInitialPosition: isMobileViewer && attachment.kind === 'audio'
       ? readViewerMemory(`${viewerMemoryKey}:audio:${attachment.id}`).playbackTimeSeconds : undefined,
     onAudioPositionChange: isMobileViewer && attachment.kind === 'audio'
@@ -906,7 +934,7 @@ export function ProjectMediaViewer({
   });
   const activeMedia = active ? <AttachmentRenderer {...rendererProps(active)} videoActive={screenActive} verticalReading={isVerticalReading}
     imagePages={imagePages} imageColumns={isVerticalReading ? mobilePagesPerRow : hasPageLayout ? normalizedPagesPerRow : 1}
-    onPreviewDocument={isMobileViewer || showEngagement ? handlePreviewDocument : undefined} onFocusModeChange={handlePageFocusModeChange}
+    onPreviewDocument={isMobileViewer || showEngagement || publicLayout ? handlePreviewDocument : undefined} onFocusModeChange={handlePageFocusModeChange}
     pageViewToggleRequest={pageViewToggleRequest} /> : emptyMedia;
   const desktopPreview = !isMobileViewer && active
     ? <div data-desktop-media-preview="" className="mx-auto h-full min-w-0"
@@ -922,7 +950,7 @@ export function ProjectMediaViewer({
     return <OrderedReadingPart key={attachment.id} count={count || undefined}
       previewWidth={!webOrderedPageGrid && Math.max(count, resolvedDocumentPageCounts?.[attachment.id] ?? 0) === 1 ? standaloneWidth : undefined}
       hidden={focusedReadingPart !== null && focusedReadingPart !== attachment.id} focused={focusedReadingPart === attachment.id}
-      onFocus={handleReadingPartFocus} onPreview={isMobileViewer || showEngagement ? handleReadingPreview : undefined} renderer={{
+      onFocus={handleReadingPartFocus} onPreview={isMobileViewer || showEngagement || publicLayout ? handleReadingPreview : undefined} renderer={{
         ...rendererProps(attachment), imageColumns: isImage || inAppPageGrid || webOrderedPageGrid || mobileOrderedPageGrid ? 1 : isMobileViewer ? mobilePagesPerRow : normalizedPagesPerRow,
         verticalReading: true, manageReadingScroll: false,
         memoryScope: isImage ? `${viewerMemoryScope}:part:${attachment.id}` : viewerMemoryScope,
@@ -948,7 +976,7 @@ export function ProjectMediaViewer({
   const desktopDetailsToggle = <ProjectPanelButton panel="details" buttonRef={detailsToggleRef} open={isRailOpen}
     controls={isRailOpen ? railContentId : undefined}
     onClick={() => { restoreDetailsToggleFocus.current = true; onRailOpenChange(!isRailOpen); }} />;
-  return <ProjectSharePathContext.Provider value={sharePath}><MobilePageContext.Provider value={pageTarget}><InAppOpenedPageContext.Provider value={showEngagement ? openedController : null}><div ref={viewerRootRef} data-premium-project-viewer="" data-public-viewer-layout={publicLayout ? '' : undefined} data-project-workspace-viewer={workspaceControls ? '' : undefined} data-mobile-page-wall={isVerticalReading || undefined} data-mobile-audio-project={mobileAudioProject || undefined} data-mobile-audio-view={isMobileViewer && active?.kind === 'audio' || undefined} data-project-opening={opening || undefined} aria-busy={opening || undefined} data-document-reading-view={isDocumentReading || undefined} data-mobile-page-reader={isMobileViewer && (active?.kind === 'document' || active?.kind === 'image') ? '' : undefined} data-mobile-combined-rail={mobileNavigation ? '' : undefined} data-read-only-share={readOnlyShare ? 'true' : 'false'} data-immersive={isImmersive ? 'true' : 'false'} data-controls-visible={areControlsVisible ? 'true' : 'false'} onPointerMove={revealControls} onPointerDown={revealControls} onFocusCapture={holdControls} onBlurCapture={revealControls} onPointerLeave={() => {
+  return <ProjectSharePathContext.Provider value={sharePath}><MobilePageContext.Provider value={pageTarget}><InAppOpenedPageContext.Provider value={showEngagement || publicLayout ? openedController : null}><div ref={viewerRootRef} data-premium-project-viewer="" data-public-viewer-layout={publicLayout ? '' : undefined} data-project-workspace-viewer={workspaceControls ? '' : undefined} data-mobile-page-wall={isVerticalReading || undefined} data-mobile-audio-project={mobileAudioProject || undefined} data-mobile-audio-view={isMobileViewer && active?.kind === 'audio' || undefined} data-project-opening={opening || undefined} aria-busy={opening || undefined} data-document-reading-view={isDocumentReading || undefined} data-mobile-page-reader={isMobileViewer && (active?.kind === 'document' || active?.kind === 'image') ? '' : undefined} data-mobile-combined-rail={mobileNavigation ? '' : undefined} data-read-only-share={readOnlyShare ? 'true' : 'false'} data-immersive={isImmersive ? 'true' : 'false'} data-controls-visible={areControlsVisible ? 'true' : 'false'} onPointerMove={revealControls} onPointerDown={revealControls} onFocusCapture={holdControls} onBlurCapture={revealControls} onPointerLeave={() => {
     if (isImmersive && !isMobileViewer) setAreControlsVisible(false);
   }} className="flex h-full min-h-0 w-full flex-row">
       {opening && <ProjectOpeningLoader />}
@@ -974,10 +1002,10 @@ export function ProjectMediaViewer({
           style={{ ...projectContinuityStyle(projectId), ...(webOrderedPageGrid || mobileOrderedPageGrid ? { '--ordered-page-columns': mobileOrderedPageGrid ? mobilePagesPerRow : normalizedPagesPerRow } : {}), ...(inAppGridOverview ? { '--in-app-page-columns': hasPageLayout ? pageGrid.columns : 1 } : {}) } as React.CSSProperties} className="min-h-0 flex-1">
           {inAppGridOverview && <span id={gridInstructionsId} className="sr-only">Use plus or minus to change pages per row. Control or Command with the mouse wheel, or pinch, changes the grid. Tab to a page and press Enter to open it.</span>}
           {inAppGridOverview && hasPageLayout && <span className="sr-only" aria-live="polite" aria-atomic="true">{pageGrid.columns} {pageGrid.columns === 1 ? 'page' : 'pages'} per row</span>}
-          {customPresentation && projectPresentation ? <UnifiedProjectContent key={projectId} projectId={projectId} attachments={allAttachments}
+          {publicLayout && !publicReaderReady ? null : customPresentation && projectPresentation ? <UnifiedProjectContent key={projectId} projectId={projectId} attachments={allAttachments}
             plan={projectPresentation} title={projectTitle} description={projectSummary} active={screenActive && !mobileNavigation?.isIndexOpen}
             isOwner={ownerReader} onClose={onClose} onDocumentPageCountResolved={onDocumentPageCountResolved} />
-            : orderedReading ? isMobileViewer || showEngagement ? <MobileFocusedPageSequenceProvider key={viewerMemoryKey} scope={viewerMemoryKey}
+            : orderedReading ? isMobileViewer || showEngagement || publicLayout ? <MobileFocusedPageSequenceProvider key={viewerMemoryKey} scope={viewerMemoryKey}
             attachments={attachments} resolvedDocumentPageCounts={resolvedDocumentPageCounts} readingPartPreviews={readingPartPreviews}
             onFocusAttachment={handleSequenceFocusAttachment}>{orderedPages}<MobileFocusedSequenceExitFallback /></MobileFocusedPageSequenceProvider> : orderedPages
             : !projectPresentation && isMobileViewer && active?.kind === 'video' && videoSequence && videoSequence.entries.length > 1 ? <MobileVideoSequence key={videoSequence.scope}

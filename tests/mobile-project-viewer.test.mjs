@@ -13,6 +13,7 @@ const pageLayout = sourceModule('src/features/projects/pageLayout.ts', {});
 const portalBrowsing = sourceModule('src/components/profile/portalProjectBrowsing.ts');
 const projectCommentPage = sourceModule('src/components/media/projectCommentPage.ts');
 const openedProjectPageHistory = sourceModule('src/components/media/openedProjectPageHistory.ts');
+const publicOpenedProjectPage = sourceModule('src/components/media/publicOpenedProjectPage.ts');
 const videoPlayback = sourceModule('src/features/media/videoPlayback.ts', { '../../../public/portalink-media-core.js': mediaCore });
 const audioVisual = sourceModule('src/features/media/audioVisual.ts', { './videoPlayback': videoPlayback });
 const coverSources = sourceModule('src/features/media/coverThumbnailSources.ts', { './publicMediaUrl': { publicMediaUrl: source => source } });
@@ -35,6 +36,7 @@ const ProjectDetailsActions = () => null;
 const ProjectDetailsContent = () => null;
 const ProjectDetailsTabs = () => null;
 const OpenedPageCommentsPanel = () => null;
+const PublicOpenedPageActions = () => null;
 const FollowContentInfoPopup = () => null;
 const MobileVideoSequence = () => null;
 const MobileVideoFrame = () => null;
@@ -59,7 +61,7 @@ function assertNoAiVerification(tree) {
   assert.equal(nodes(tree).some(node => node.type === MediaCommentsPopover && node.props.label === 'AI verification'), false);
 }
 
-function harness({ signedIn = true, auth = {}, mobile = true, readOnlyShare = false, empty = false, engagement = {}, comments = {}, pageComments = {}, mediaKind = 'video', search = '', hash = '', lifecycle = false, openingStage = null, sourceTransform = source => source, audioPlayback, historyInitialTarget = null } = {}) {
+function harness({ signedIn = true, auth = {}, mobile = true, readOnlyShare = false, empty = false, engagement = {}, comments = {}, pageComments = {}, mediaKind = 'video', search = '', hash = '', lifecycle = false, openingStage = null, appShell = null, sourceTransform = source => source, audioPlayback, historyInitialTarget = null } = {}) {
   engagement = { isPending: () => false, isEngaged: () => false, canEngage: true, isResolving: false, resolveError: null, retryResolve() {}, toggle() {}, ...engagement };
   const pageCommentReloads = [], pageCommentCalls = [], pageCommentStates = new Map();
   pageComments = { phase: 'ready', items: [], totalCount: 0, error: null, hasMore: false, isLoadingMore: false,
@@ -143,7 +145,7 @@ function harness({ signedIn = true, auth = {}, mobile = true, readOnlyShare = fa
       origin: 'https://portalink.test', href: 'https://portalink.test/p/creator/c/portal/project' + search + hash, search, hash } };
   vm.runInNewContext(ts.transpileModule(sourceTransform(readFileSync(new URL('../src/components/media/ProjectMediaViewer.tsx', import.meta.url), 'utf8')), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true },
-  }).outputText, { exports, URL, URLSearchParams, document: { querySelector: () => null },
+  }).outputText, { exports, URL, URLSearchParams, document: { querySelector: selector => selector === '.app-shell' ? appShell : null },
     requestAnimationFrame(callback) { frames.set(++nextFrame, callback); return nextFrame; }, cancelAnimationFrame: id => frames.delete(id),
     ...openingBrowser, window: browserWindow, require(name) {
     if (name.endsWith('/publicOrigin')) return { PUBLIC_ORIGIN: 'https://portalinknetworks.com' };
@@ -184,6 +186,8 @@ function harness({ signedIn = true, auth = {}, mobile = true, readOnlyShare = fa
       return pageHistory;
     } };
     if (name.endsWith('/openedProjectPageHistory')) return openedProjectPageHistory;
+    if (name.endsWith('/publicOpenedProjectPage')) return publicOpenedProjectPage;
+    if (name.endsWith('/PublicOpenedPageActions')) return { PublicOpenedPageActions };
     if (name.endsWith('/MobileContextActions')) return { MobileContextButton: 'context-button', useMobileActions: () => ({ open(model) { optionCalls.push(model); } }), useMobileScreenActions(model, priority, onOpen) { screenActions.push({model,priority,onOpen}); } };
     if (name.endsWith('/MobileBackNavigation')) return { useMobileScreenActive: () => screenActive };
     if (name.endsWith('/profileAudioPlayback')) return audioPlayback ?? {
@@ -1376,7 +1380,7 @@ test('in-app workspace details consume no closed width and move the creator avat
 test('public opt-in reuses the actual shared panel buttons and header while retaining public content and media identity', () => {
   const controls = { sidebarOpen: false, projectsOpen: false, onSidebarToggle() {}, onProjectsToggle() {} };
   for (const mobile of [false, true]) {
-    const h = harness({ mobile, readOnlyShare: true, mediaKind: 'image' });
+    const h = harness({ mobile, readOnlyShare: true, mediaKind: 'image', appShell: { isConnected: true } });
     const props = { publicViewerLayout: true, desktopWorkspaceControls: controls, projectSummary: 'Original public description' };
     let tree = h.render(props), bar = withProp(tree, 'data-project-page-bar');
     assert.ok(bar); assert.ok(button(bar, 'Show sidebar')); assert.ok(button(bar, 'Show projects'));
@@ -1386,12 +1390,15 @@ test('public opt-in reuses the actual shared panel buttons and header while reta
     assert.equal(withProp(tree, 'data-project-stage').props['data-in-app-page-grid'], '');
     assert.equal(h.inAppGridCalls.at(-1).enabled, true);
     const renderer = nodes(tree).find(node => node.type === AttachmentRenderer);
-    assert.equal(renderer.props.inAppPageGrid, true); assert.equal(renderer.props.openedPageTitle, undefined);
+    assert.equal(renderer.props.inAppPageGrid, true); assert.equal(renderer.props.openedPageTitle, 'Work');
     assert.equal(renderer.props.showMediaInteractions, false);
-    assert.equal(h.pageHistoryCalls.at(-1).enabled, false, 'Public grid entry cannot enable the private opened-page history controller.');
+    assert.equal(h.pageHistoryCalls.at(-1).enabled, true, 'Public pages now reuse the same opened-page history lifecycle.');
+    assert.equal(h.pageHistoryCalls.at(-1).publicRoute, true);
     assert.equal(h.pageHistoryCalls.at(-1).target, null); assert.deepEqual(h.pageHistoryActions, []);
-    assert.equal(nodes(tree).find(node => node.type === 'in-app-opened-page-context').props.value, null,
-      'Public pages keep their legacy open/close frame rather than the private interaction dialog.');
+    const controller = nodes(tree).find(node => node.type === 'in-app-opened-page-context').props.value;
+    assert.equal(controller.audience, 'public'); assert.equal(typeof controller.renderActions, 'function');
+    assert.equal(controller.comments, undefined); assert.equal(controller.ownership, undefined);
+    assert.equal(h.openedPageCommentCalls.at(-1).projectId, null); assert.equal(h.openedPageCommentCalls.at(-1).enabled, false);
     button(bar, 'Show details').props.onClick(); tree = h.render(props);
     const rail = withProp(tree, 'data-project-response-rail'), header = withProp(rail, 'data-project-details-header');
     assert.ok(button(header, 'Hide details')); assert.equal(button(header, 'Collapse details'), undefined);
@@ -1399,6 +1406,25 @@ test('public opt-in reuses the actual shared panel buttons and header while reta
     const content = detailsContent(rail); assert.equal(content.type, ProjectDetailsContent);
     assert.equal(content.props.projectSummary, 'Original public description'); assert.equal(content.props.showComments, false);
     assert.ok(h.serviceIds.every(id => id === null), 'A public header does not enable private comments or engagement reads.');
+  }
+});
+
+test('public opened-page actions use the canonical attachment URL and global number without enabling private comments or owner tools', () => {
+  for (const mobile of [false, true]) {
+    const h = harness({ mobile, readOnlyShare: true, mediaKind: 'image', search: '?via=friend' });
+    const attachments = [{ id: 'cover', kind: 'image', order: 0 }, { id: 'report', kind: 'document', order: 1, metadata: { pageCount: 3 } }];
+    const props = { publicViewerLayout: true, primaryPortalId: 'portal', attachments };
+    const tree = h.render(props), controller = nodes(tree).find(node => node.type === 'in-app-opened-page-context').props.value;
+    const target = controller.target('report', 2), action = controller.renderActions(target, 3, 4);
+    assert.equal(action.type, PublicOpenedPageActions); assert.equal(action.props.pageNumber, 3);
+    assert.equal(action.props.title, 'Work'); assert.equal(action.props.projectId, 'project');
+    assert.equal(action.props.url, 'https://portalinknetworks.com/share/creator/c/portal/project?media=report&page=2&view=page');
+    assert.equal(h.pageHistoryCalls.at(-1).validateTarget({ attachmentId: 'report', page: 2 }), 'valid');
+    assert.equal(h.pageHistoryCalls.at(-1).validateTarget({ attachmentId: 'missing', page: 1 }), 'invalid');
+    assert.equal(h.pageHistoryCalls.at(-1).validateTarget({ attachmentId: 'report', page: 4 }), 'invalid');
+    assert.equal(controller.comments, undefined); assert.equal(controller.ownership, undefined);
+    assert.ok(h.serviceIds.every(id => id === null)); assert.ok(h.citationIds.every(id => id === null));
+    assert.equal(h.openedPageCommentCalls.at(-1).projectId, null); assert.equal(h.openedPageCommentCalls.at(-1).enabled, false);
   }
 });
 
@@ -2890,7 +2916,7 @@ test('ordered comment page links show the combined ordinal but request the match
   assert.equal(part.props.renderer.readerPageRequest.projectId, 'project');
 });
 
-test('only private renderers receive the opened-page title and project history controller on WEB and phone', () => {
+test('private default renderers receive the shared frame while provider-free legacy public readers retain their existing opt-out', () => {
   for (const mobile of [false, true]) for (const readOnlyShare of [false, true]) {
     const h = harness({ mobile, readOnlyShare, mediaKind: 'image' });
     const tree = h.render({ projectTitle: 'Whole project' });

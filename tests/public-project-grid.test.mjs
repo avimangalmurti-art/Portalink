@@ -8,6 +8,7 @@ const pageLayout=sourceModule('src/features/projects/pageLayout.ts');
 const actions=sourceModule('src/presentation/mobile/contextActions.ts',{'lucide-react':new Proxy({},{get:(_,key)=>key})});
 const commentPage=sourceModule('src/components/media/projectCommentPage.ts');
 const history=sourceModule('src/components/media/openedProjectPageHistory.ts');
+const publicPages=sourceModule('src/components/media/publicOpenedProjectPage.ts');
 const nodes=value=>Array.isArray(value)?value.flatMap(nodes):React.isValidElement(value)?[value,...nodes(typeof value.props.children==='function'?value.props.children(value.props.onClose):value.props.children)]:[];
 const prop=(tree,name)=>nodes(tree).find(node=>name in node.props);
 const rendererProps=tree=>nodes(tree).flatMap(node=>node.type==='renderer'?[node.props]:node.props.renderer?[node.props.renderer]:[]);
@@ -42,7 +43,9 @@ function fixture({mobile=false,publicView=true,publicLayout=true,signedIn=false,
   '../../features/media-interactions/MobilePageContext':{MobilePageContext:{Provider:'page-context'}},
   './InAppOpenedPageContext':{InAppOpenedPageContext:{Provider:'opened-context'}},
   './useOpenedProjectPageHistory':{useOpenedProjectPageHistory:options=>{calls.history.push(options);return{open(){},replace(){},close(){}};}},
-  './openedProjectPageHistory':history,'./projectCommentPage':commentPage,
+  './openedProjectPageHistory':history,'./projectCommentPage':commentPage,'./publicOpenedProjectPage':publicPages,
+  './PublicOpenedPageActions':{PublicOpenedPageActions:'public-page-actions'},
+  './MobileFocusedPageSequence':{MobileFocusedPageSequenceProvider:'sequence-provider',MobileFocusedSequenceExitFallback:'sequence-exit'},
   './useProjectDetailsTabs':{useProjectDetailsTabs:()=>({tab:'about',positions:{current:{about:0,comments:0}},select(){}})},
   './AttachmentRenderer':{AttachmentRenderer:'renderer'},'./DesktopProjectPageBar':{DesktopProjectPageBar:'page-bar',ProjectPanelButton:'panel-button'},
   './MobileProjectPageCounter':{MobileProjectPageCounter:'phone-counter',DesktopProjectPageCounter:'web-counter'},
@@ -51,7 +54,7 @@ function fixture({mobile=false,publicView=true,publicLayout=true,signedIn=false,
   './useDocumentReadingScroll':{useDocumentReadingScroll:(...args)=>calls.scroll.push(args)},
  };
  const imports=new Proxy(dependencies,{has:()=>true,get:(target,key)=>key in target?target[key]:new Proxy({},{get:()=>()=>null})});
- const {ProjectMediaViewer}=sourceModule('src/components/media/ProjectMediaViewer.tsx',imports,{window:{location,history:{state:null},setTimeout(){return 1;},clearTimeout(){}},URL,URLSearchParams,document:{querySelector:()=>null},requestAnimationFrame:()=>1,cancelAnimationFrame(){}});
+ const {ProjectMediaViewer}=sourceModule('src/components/media/ProjectMediaViewer.tsx',imports,{window:{location,history:{state:null},setTimeout(){return 1;},clearTimeout(){}},URL,URLSearchParams,document:{querySelector:selector=>selector==='.app-shell'?{}:null},requestAnimationFrame:()=>1,cancelAnimationFrame(){}});
  const defaults={projectId:'project',projectTitle:'Whole project title',creator:{id:'creator',name:'Fictional creator'},primaryPortalId:'primary portal',projectSummary:'Original public description',pageCount:null,
   readOnlyShare:publicView,publicViewerLayout:publicLayout,responseRailWidth:{width:304},singlePanel:null,isRailOpen:true,
   desktopWorkspaceControls:{sidebarOpen:true,projectsOpen:true,onSidebarToggle(){},onProjectsToggle(){}},
@@ -70,19 +73,25 @@ for(const mobile of [false,true])for(const [kind,attachments]of Object.entries(p
  assert.equal(prop(tree,'data-project-stage').props['data-in-app-page-grid'],'');
  assert.equal(prop(tree,'data-project-stage').props['data-desktop-page-density'],undefined);
  const renderers=rendererProps(tree);assert.ok(renderers.length>0);
- for(const renderer of renderers){assert.equal(renderer.inAppPageGrid,true);assert.equal(renderer.openedPageTitle,undefined);assert.equal(renderer.showMediaInteractions,false);assert.equal(renderer.isOwner,false);assert.equal(renderer.memoryScope.startsWith('shared'),true);}
+ for(const renderer of renderers){assert.equal(renderer.inAppPageGrid,true);assert.equal(renderer.openedPageTitle,'Whole project title');assert.equal(renderer.showMediaInteractions,false);assert.equal(renderer.isOwner,false);assert.equal(renderer.memoryScope.startsWith('shared'),true);}
  const bar=nodes(tree).find(node=>node.type==='page-bar');assert.equal(bar.props.density,undefined);
  assert.ok(nodes(tree).filter(node=>node.type==='phone-counter').every(node=>node.props.density===undefined));
  h.grid.columns=2;tree=h.render({attachments});assert.equal(h.calls.grid.at(-1).enabled,true);
  assert.equal(JSON.stringify(attachments),original);assert.deepEqual(h.calls.mutations,[]);
 });
 
-for(const signedIn of [false,true])test(`public grid keeps comment/engagement/citation/history hooks disabled for ${signedIn?'signed-in visitors':'guests'}`,()=>{
+for(const signedIn of [false,true])test(`public grid enables anonymous page history while comment/engagement/citation hooks stay disabled for ${signedIn?'signed-in visitors':'guests'}`,()=>{
  const h=fixture({signedIn}),tree=h.render({attachments:projects.mixed,isOwner:true,descriptionEditor:{open(){assert.fail('Public readers cannot author.');}}});
  for(const key of ['comments','pageComments','engagement','citation'])assert.ok(h.calls[key].length>0&&h.calls[key].every(id=>id===null),key);
- assert.ok(h.calls.openedComments.every(([id,_target,enabled])=>id===null&&enabled===false));
- assert.ok(h.calls.history.every(options=>options.enabled===false));
- assert.equal(nodes(tree).find(node=>node.type==='opened-context').props.value,null);
+ assert.ok(h.calls.openedComments.every(([id,target,enabled])=>id===null&&target===null&&enabled===false));
+ assert.ok(h.calls.history.every(options=>options.enabled===true&&options.publicRoute===true));
+ const controller=nodes(tree).find(node=>node.type==='opened-context').props.value;
+ assert.equal(controller.audience,'public');assert.equal(controller.comments,undefined);assert.equal(controller.ownership,undefined);
+ const pageAction=controller.renderActions(controller.target('last-image',1),6);
+ assert.equal(pageAction.type,'public-page-actions');assert.equal(pageAction.props.pageNumber,6);
+ const sharedUrl=new URL(pageAction.props.url);
+ assert.equal(sharedUrl.pathname,'/share/creator/c/primary%20portal/project');
+ assert.equal(sharedUrl.searchParams.get('media'),'last-image');assert.equal(sharedUrl.searchParams.get('page'),'2');assert.equal(sharedUrl.searchParams.get('view'),'page');
  assert.equal(nodes(tree).some(node=>node.type==='details-tabs'),false);
  assert.equal(nodes(tree).find(node=>node.type==='details-content').props.publicAbout,true);
  assert.deepEqual(h.calls.internalShares,[]);
@@ -108,7 +117,38 @@ test('private grids and legacy public readers preserve their explicit opt-in bou
   if(mobile)assert.ok(nodes(tree).some(node=>node.type==='phone-counter'&&node.props.density));
   else assert.ok(nodes(tree).find(node=>node.type==='page-bar').props.density);
   const linked=fixture({mobile,search:'?media=pdf&page=3&view=page'}),focused=linked.render({attachments:projects.live});
-  assert.equal(linked.calls.grid.at(-1).enabled,false,'Existing explicit public page links retain their focused reader');
-  assert.equal(rendererProps(focused)[0].openedPageTitle,undefined);
+  assert.equal(linked.calls.grid.at(-1).enabled,true,'Opted-in public direct-page links retain the shared all-project grid beneath their opened frame');
+  assert.equal(rendererProps(focused)[0].openedPageTitle,'Whole project title');
+  assert.equal(rendererProps(focused)[0].singlePageNumber,undefined);
+  assert.equal(linked.calls.history.at(-1).publicRoute,true);
+  assert.equal(linked.calls.history.at(-1).validateTarget({attachmentId:'pdf',page:3}),'valid');
  }
+});
+
+
+for(const mobile of [false,true])test(`${mobile?'PHONE':'WEB'} public direct pages keep every ordered file and validate against current readable assets`,()=>{
+ const h=fixture({mobile,search:'?media=pdf&page=3&view=page&comments=1&comment=private-only'});
+ const tree=h.render({attachments:projects.mixed});
+ assert.equal(h.calls.grid.at(-1).enabled,true);
+ assert.equal(nodes(tree).filter(node=>node.type==='sequence-provider').length,1);
+ assert.deepEqual(rendererProps(tree).map(renderer=>renderer.attachment.id),['cover','pdf','last-image']);
+ const options=h.calls.history.at(-1);
+ assert.equal(options.validateTarget({attachmentId:'pdf',page:5}),'invalid');
+ assert.equal(options.validateTarget({attachmentId:'deleted',page:1}),'invalid');
+ assert.equal(options.validateTarget({attachmentId:'cover',page:0}),'invalid');
+ assert.equal(options.validateTarget({attachmentId:'pdf',page:3}),'valid');
+ h.render({attachments:projects.mixed.filter(attachment=>attachment.id!=='pdf')});
+ assert.equal(h.calls.history.at(-1).validateTarget({attachmentId:'pdf',page:3}),'invalid');
+ assert.ok(h.calls.openedComments.every(([projectId,target,enabled])=>projectId===null&&target===null&&enabled===false));
+ assert.deepEqual(h.calls.mutations,[]);
+});
+
+test('inactive public scenes disable opened-page history without enabling private lifecycle reads',()=>{
+ const h=fixture(),tree=h.render({attachments:projects.images});
+ assert.equal(h.calls.history.at(-1).active,true);
+ h.setActive(false);h.render({attachments:projects.images});
+ assert.equal(h.calls.history.at(-1).active,false);
+ assert.ok(h.calls.comments.every(id=>id===null));assert.ok(h.calls.pageComments.every(id=>id===null));
+ const publicController=nodes(tree).find(node=>node.type==='opened-context').props.value;
+ assert.equal(publicController.comments,undefined);assert.equal(publicController.ownership,undefined);
 });

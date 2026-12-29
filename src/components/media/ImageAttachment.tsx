@@ -367,7 +367,7 @@ export function ImageAttachment({
       onClose={openedPage.close} onPrevious={focusedSequence.current > 1 ? () => focusedSequence.onSelect(focusedSequence.current - 1) : undefined}
       onNext={focusedSequence.current < focusedSequence.total ? () => focusedSequence.onSelect(focusedSequence.current + 1) : undefined}
       surfaceRef={zoomSurfaceRef} surfaceProps={{ ...swipeHandlers, style: swipeStyle }}
-      actions={showMediaInteractions ? <MediaInteractionBar openedPage pageCount={focusedSequence.total} isOwner={isOwner}
+      actions={openedPage.renderActions ? openedPage.renderActions(focusedSequence.current, focusedSequence.total) : showMediaInteractions ? <MediaInteractionBar openedPage pageCount={focusedSequence.total} isOwner={isOwner}
         target={openedPage.target ?? { projectId, attachmentId: focusedPage.id, pageIndex: focusedPageIndex, label: `Page ${focusedSequence.current}` }} /> : undefined}>
       <ol className="m-0 h-full w-full list-none p-0"><ImagePage isMobile={isMobile} projectId={projectId} attachment={focusedPage}
         pageNumber={focusedPageIndex + 1} pageCount={pages.length} priorityCount={pages.length} isFocused zoom={zoom}

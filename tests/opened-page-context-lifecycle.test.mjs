@@ -3,11 +3,11 @@ import test from 'node:test';
 import React from 'react';
 import { sourceModule } from './helpers/source-module.mjs';
 
-function fixture() {
+function fixture(extra = {}) {
   const slots = [], effects = [], reports = [], releases = [], exits = [];
   let cursor = 0, page = 3, title = 'Project', attachment = 'document', exitName = 'initial';
   let controller = { generation: 0, report: (owner, handle) => reports.push({ owner, handle }),
-    release: owner => releases.push(owner), close() {}, target: (_id, number) => ({ pageIndex: number - 1 }) };
+    release: owner => releases.push(owner), close() {}, target: (id, number) => ({ projectId: 'project', attachmentId: id, pageIndex: number - 1 }), ...extra };
   const same = (a, b) => a && b && a.length === b.length && a.every((value, index) => Object.is(value, b[index]));
   const react = { ...React, useContext: () => controller,
     useRef(initial) { return slots[cursor++] ??= { current: initial }; },
@@ -52,4 +52,14 @@ test('registered handles use the latest renderer exit callback without reopening
   h.render({ title: 'Project', attachment: 'next-document', page: 1 });
   assert.equal(h.reports.length, 2); assert.equal(h.reports[1].owner, original.owner);
   assert.equal(h.reports[1].handle.attachmentId, 'next-document'); h.dispose();
+});
+
+test('an optional public action slot receives the controller canonical target and global counter without changing private defaults', () => {
+  const calls = [], h = fixture({ audience: 'public', renderActions: (target, current, total) => { calls.push({ target, current, total }); return 'public-actions'; } });
+  const first = h.render(); assert.equal(first.renderActions(8, 20), 'public-actions');
+  assert.equal(calls[0].target.projectId, 'project'); assert.equal(calls[0].target.attachmentId, 'document');
+  assert.equal(calls[0].target.pageIndex, 2); assert.equal(calls[0].current, 8); assert.equal(calls[0].total, 20);
+  const next = h.render({ attachment: 'image', page: 1 }); next.renderActions(9, 20);
+  assert.equal(calls[1].target.attachmentId, 'image'); assert.equal(calls[1].target.pageIndex, 0); assert.equal(calls[1].current, 9);
+  h.dispose(); const privateReader = fixture(); assert.equal(privateReader.render().renderActions, undefined); privateReader.dispose();
 });

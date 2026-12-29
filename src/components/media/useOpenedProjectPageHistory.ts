@@ -3,7 +3,7 @@ import { UNSAFE_NavigationContext, useLocation } from 'react-router-dom';
 import { ImmediateNavigationContext } from '../../presentation/motion/navigationContext';
 import { OpenedProjectPageHistoryController, type OpenedProjectPageHistoryOptions, type OpenedProjectPageTarget } from './openedProjectPageHistory';
 
-/** A single private-project owner spans all image and PDF renderer changes. */
+/** One explicitly scoped project owner spans image and PDF renderer changes. */
 export function useOpenedProjectPageHistory(options: OpenedProjectPageHistoryOptions): {
   open: (target: OpenedProjectPageTarget) => void; replace: (target: OpenedProjectPageTarget, preserveComment?: boolean) => void; close: () => void;
 } {

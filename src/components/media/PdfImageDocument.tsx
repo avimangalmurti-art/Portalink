@@ -2,7 +2,7 @@ import {createPageRenderQueue, queuePageRender, type PageRenderTask} from './pag
 import { rememberPageHeading } from '../../features/reads/pageHeadings';
 import { useDocumentReadingScroll } from './useDocumentReadingScroll';
 import { useDesktopPagePacking } from './useDesktopPagePacking';
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronLeftIcon, ChevronRightIcon, RotateCcwIcon } from 'lucide-react';
 import { loadPdfJs, pdfSourceOptions } from './PdfPage';
 import { pdfRangeOptions } from './pdfRangeTransport';
@@ -22,7 +22,7 @@ import { MobileFocusedPageViewer } from './MobileFocusedPageViewer';
 import { useMobileFocusedPageSequence } from './MobileFocusedPageSequence';
 import { installInAppPageEntry, restoreInAppPageFocus } from './inAppPageEntry';
 import { InAppOpenedPageFrame } from './InAppOpenedPageFrame';
-import { useInAppOpenedPage } from './InAppOpenedPageContext';
+import { InAppOpenedPageContext, useInAppOpenedPage } from './InAppOpenedPageContext';
 import { usePresentation } from '../../presentation/usePresentation';
 
 const MAX_RENDER_DIMENSION = 2048;
@@ -431,7 +431,8 @@ export function PdfImageDocument({ projectId, attachmentId, source, openPdfRange
   const mobilePresentation = usePresentation() === 'mobile';
   // Private pages receive their opened-page title; public grids retain the
   // existing reader and scroll inside the public workspace's stage.
-  const mobilePublicGrid = inAppPageGrid && mobilePresentation && openedPageTitle === undefined;
+  const publicAudience = useContext(InAppOpenedPageContext)?.audience === 'public';
+  const mobilePublicGrid = inAppPageGrid && mobilePresentation && (publicAudience || openedPageTitle === undefined);
   const scrollRootRef = useRef<HTMLDivElement>(null);
   const pageGridRef = useRef<HTMLOListElement>(null);
   const onErrorRef = useRef(onError);
@@ -717,7 +718,7 @@ export function PdfImageDocument({ projectId, attachmentId, source, openPdfRange
       onClose={openedPage.close} onPrevious={focusedSequence.current > 1 ? () => focusedSequence.onSelect(focusedSequence.current - 1) : undefined}
       onNext={focusedSequence.current < focusedSequence.total ? () => focusedSequence.onSelect(focusedSequence.current + 1) : undefined}
       surfaceRef={scrollRootRef} surfaceProps={{ ...swipeHandlers, style: swipeStyle }}
-      actions={showMediaInteractions ? <MediaInteractionBar openedPage pageCount={focusedSequence.total} isOwner={isOwner}
+      actions={openedPage.renderActions ? openedPage.renderActions(focusedSequence.current, focusedSequence.total) : showMediaInteractions ? <MediaInteractionBar openedPage pageCount={focusedSequence.total} isOwner={isOwner}
         target={openedPage.target ?? { projectId, attachmentId, pageIndex: focusedPageNumber - 1, label: `Page ${focusedSequence.current}` }} /> : undefined}>
       {pdfPageGrid}
     </InAppOpenedPageFrame>;

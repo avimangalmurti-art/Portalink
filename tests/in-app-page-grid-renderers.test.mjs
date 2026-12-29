@@ -65,7 +65,7 @@ const nodes = tree => React.isValidElement(tree) ? [tree, ...React.Children.toAr
 function rendererFixture(name, mobile = false) {
   const slots = [], zoom = [], packing = [], reading = [], writes = [];
   let cursor = 0;
-  const react = { ...React, useEffect() {}, useLayoutEffect() {}, useCallback: callback => callback,
+  const react = { ...React, useContext: () => null, useEffect() {}, useLayoutEffect() {}, useCallback: callback => callback,
     useRef(initial) { return slots[cursor++] ??= { current: initial }; },
     useState(initial) { const index = cursor++; if (!(index in slots)) slots[index] = typeof initial === 'function' ? initial() : initial;
       return [slots[index], next => { slots[index] = typeof next === 'function' ? next(slots[index]) : next; }]; } };
@@ -171,10 +171,10 @@ test('PDF overview laziness observes the public PHONE stage while private PHONE 
     ts.forEachChild(node, visit);
   };
   visit(file); assert.ok(callback); assert.ok(publicGrid); assert.ok(observerProp);
-  for (const inAppPageGrid of [false, true]) for (const mobilePresentation of [false, true]) for (const manageReadingScroll of [false, true]) for (const openedPageTitle of [undefined, 'Private opened page']) {
+  for (const inAppPageGrid of [false, true]) for (const mobilePresentation of [false, true]) for (const manageReadingScroll of [false, true]) for (const openedPageTitle of [undefined, 'Opened page']) for (const publicAudience of [false, true]) {
     const stage = {}, legacy = {}, shared = {}, roots = [], values = [];
-    const mobilePublicGrid = vm.runInNewContext(publicGrid, { inAppPageGrid, mobilePresentation, openedPageTitle });
-    assert.equal(mobilePublicGrid, inAppPageGrid && mobilePresentation && openedPageTitle === undefined);
+    const mobilePublicGrid = vm.runInNewContext(publicGrid, { inAppPageGrid, mobilePresentation, openedPageTitle, publicAudience });
+    assert.equal(mobilePublicGrid, inAppPageGrid && mobilePresentation && (publicAudience || openedPageTitle === undefined));
     const observe = vm.runInNewContext(ts.transpileModule(`const observe = ${callback}; observe;`, {
       compilerOptions: { target: ts.ScriptTarget.ES2022 },
     }).outputText, { inAppPageGrid, mobilePresentation, mobilePublicGrid, manageReadingScroll, scrollRootRef: { current: legacy },

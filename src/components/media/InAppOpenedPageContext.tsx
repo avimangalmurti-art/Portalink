@@ -4,6 +4,8 @@ import type { MediaInteractionTarget } from '../../features/media-interactions/u
 
 export type OpenedPageHandle = { attachmentId: string; page: number; onExit: () => void };
 export type OpenedPageController = {
+  audience?: 'public' | 'private';
+  renderActions?: (target: MediaInteractionTarget, current: number, total: number) => ReactNode;
   ownership?: { ready: boolean; owner: boolean };
   generation: number;
   report: (owner: object, handle: OpenedPageHandle) => void;
@@ -41,5 +43,7 @@ export function useInAppOpenedPage(title: string | undefined, attachmentId: stri
     commentsPanel: title !== undefined && controller?.comments?.open && target ? controller.comments.render(target) : undefined,
     closeComments: controller?.comments?.close,
     commentsWidth: controller?.comments?.width,
+    renderActions: controller?.renderActions && target
+      ? (current: number, total: number) => controller.renderActions?.(target, current, total) : undefined,
   };
 }

@@ -101,12 +101,20 @@ export function useInAppPageGrid({ surfaceRef, projectId, enabled, focused, acti
     remember(saved.snapshot);
     return true;
   }, [remember]);
-  const adoptOverview = useCallback(() => {
+  const adoptOverview = useCallback((page?: HTMLElement) => {
     // An explicitly returned reader page supersedes the pre-entry grid anchor.
     cancelRestore();
     overviewReturn.current = null;
     pausedForFocus.current = false;
-    baseline.current = captureInAppGridSnapshot(surfaceRef.current);
+    if (page && baselineFrame.current !== null) {
+      cancelAnimationFrame(baselineFrame.current);
+      baselineFrame.current = null;
+    }
+    const snapshot = page
+      ? captureActivatedInAppGridSnapshot(surfaceRef.current, page) ?? captureInAppGridSnapshot(surfaceRef.current)
+      : captureInAppGridSnapshot(surfaceRef.current);
+    baseline.current = snapshot;
+    if (page && snapshot) preferPage(snapshot);
   }, [cancelRestore, surfaceRef]);
   const change = useCallback((value: number, point?: GridPoint, snapshot?: InAppGridSnapshot | null) => {
     const state = current.current;

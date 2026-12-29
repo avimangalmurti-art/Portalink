@@ -4,6 +4,9 @@ export const OPENED_PROJECT_PAGE_HISTORY_MARKER = 'portalinkOpenedProjectPage';
 export type OpenedProjectPageTarget = { attachmentId: string; page: number };
 export type OpenedProjectPageHistoryOptions = {
   enabled: boolean; projectId: string; active?: boolean; target: OpenedProjectPageTarget | null;
+  /** Only a confirmed public project reader may opt into its existing route. */
+  publicRoute?: boolean;
+  validateTarget?: (target: OpenedProjectPageTarget) => 'valid' | 'pending' | 'invalid';
   onRequestOpen: (target: OpenedProjectPageTarget) => void; onRequestClose: () => void;
 };
 export type OpenedProjectPageHistoryNavigator = Pick<Navigator, 'push' | 'replace' | 'go'>;
@@ -28,15 +31,24 @@ const validTarget = (target: OpenedProjectPageTarget): boolean => typeof target.
 const sameTarget = (a: OpenedProjectPageTarget, b: OpenedProjectPageTarget): boolean => a.attachmentId === b.attachmentId && a.page === b.page;
 const href = (url: URL): string => `${url.pathname}${url.search}${url.hash}`;
 
-/** Only existing private project routes may opt into this transient layer. */
+/** Existing private routes retain their original opt-in boundary. */
 function privateProject(url: URL, projectId: string): boolean {
   const match = /^(?:\/p\/[^/]+\/c\/[^/]+\/|\/item\/)([^/]+)\/?$/.exec(url.pathname);
   try { return Boolean(match && decodeURIComponent(match[1]) === projectId); } catch { return false; }
 }
-export function readOpenedProjectPageTarget(value: string): OpenedProjectPageTarget | null {
+function publicProject(url: URL, projectId: string): boolean {
+  // The caller has already resolved a public UUID route or creator handle.
+  const match = /^\/(?:share\/[^/]+|[a-z0-9][a-z0-9.]{2,29})\/c\/[^/]+\/([^/]+)\/?$/i.exec(url.pathname);
+  try { return Boolean(match && decodeURIComponent(match[1]) === projectId); } catch { return false; }
+}
+const hasPublicPageIntent = (url: URL) => url.searchParams.get('view') === 'page'
+  || url.searchParams.has('page');
+export function readOpenedProjectPageTarget(value: string, publicRoute = false): OpenedProjectPageTarget | null {
   const url = new URL(value);
+  const legacyPublic = publicRoute && url.searchParams.has('media') && url.searchParams.has('page')
+    && (!url.searchParams.has('view') || url.searchParams.get('view') === 'page');
   if (url.searchParams.get('view') !== 'page' && url.searchParams.get('comments') !== '1'
-    && !url.searchParams.has('comment') && !url.searchParams.has('commentId')) return null;
+    && !url.searchParams.has('comment') && !url.searchParams.has('commentId') && !legacyPublic) return null;
   const target = { attachmentId: url.searchParams.get('media') ?? '', page: Number(url.searchParams.get('page')) };
   return validTarget(target) ? target : null;
 }
@@ -47,9 +59,9 @@ export function openedProjectPageHref(value: string, target: OpenedProjectPageTa
   url.searchParams.set('media', target.attachmentId); url.searchParams.set('page', String(target.page)); url.searchParams.set('view', 'page');
   return href(url);
 }
-export function projectHrefWithoutOpenedPage(value: string): string {
+export function projectHrefWithoutOpenedPage(value: string, publicRoute = false): string {
   const url = new URL(value);
-  if (readOpenedProjectPageTarget(value)) {
+  if (publicRoute || readOpenedProjectPageTarget(value)) {
     url.searchParams.delete('media'); url.searchParams.delete('page'); url.searchParams.delete('view');
     url.searchParams.delete('comments'); url.searchParams.delete('comment'); url.searchParams.delete('commentId');
   }
@@ -76,7 +88,7 @@ export class OpenedProjectPageHistoryController {
     this.attached = false; this.browser.removeEventListener('popstate', this.onPop, true);
   }
   update(options: Options): void {
-    const changed = this.options?.projectId !== options.projectId;
+    const changed = this.options?.projectId !== options.projectId || Boolean(this.options?.publicRoute) !== Boolean(options.publicRoute);
     this.options = options;
     if (changed) { this.entry = null; this.initialized = null; this.suppressReopen = false; this.queuedOpen = null; }
     if (!options.enabled || options.active === false) {
@@ -84,7 +96,15 @@ export class OpenedProjectPageHistoryController {
       return;
     }
     if (!this.enabled() || this.writing) return;
-    const linked = readOpenedProjectPageTarget(this.browser.location.href);
+    const linked = this.linkedTarget();
+    if (options.publicRoute) {
+      if (!linked && hasPublicPageIntent(new URL(this.browser.location.href))) { this.normalizePublicProject(); return; }
+      if (linked) {
+        const status = this.targetStatus(linked);
+        if (status === 'pending') return;
+        if (status === 'invalid') { this.normalizePublicProject(); return; }
+      }
+    }
     if (linked && this.entry?.phase !== 'closing' && (!this.entry || !this.ownsCurrent(this.entry))) {
       this.initialized = options.projectId;
       this.adoptDirect(linked);
@@ -92,14 +112,18 @@ export class OpenedProjectPageHistoryController {
     }
     if (this.initialized !== options.projectId) {
       this.initialized = options.projectId;
-      const target = readOpenedProjectPageTarget(this.browser.location.href);
+      const target = this.linkedTarget();
       if (target) { this.adoptDirect(target); return; }
     }
     if (this.suppressReopen) {
       if (!options.target) this.suppressReopen = false;
       else return;
     }
+    if (options.publicRoute && options.target && !validTarget(options.target)) { this.normalizePublicProject(); return; }
     if (options.target && validTarget(options.target)) {
+      const status = this.targetStatus(options.target);
+      if (status === 'pending') return;
+      if (status === 'invalid') { this.normalizePublicProject(); return; }
       if (!this.entry || this.entry.phase === 'closed') this.open(options.target, false);
       else if (this.entry.phase === 'open') {
         // The outgoing file can remain registered while the requested file
@@ -113,12 +137,25 @@ export class OpenedProjectPageHistoryController {
   }
   open(target: OpenedProjectPageTarget, request = true, sourceHref?: string): void {
     if (!this.enabled() || !validTarget(target) || this.writing) return;
+    const status = this.targetStatus(target);
+    if (status === 'pending') return;
+    if (status === 'invalid') { this.normalizePublicProject(); return; }
     if (this.entry?.phase === 'closing') { this.queuedOpen = target; return; }
     if (this.entry?.phase === 'open' && this.ownsCurrent(this.entry)) {
       if (!sameTarget(this.entry.target, target)) this.replace(target, request);
       return;
     }
     const options = this.options as Options;
+    const pageSource = sourceHref ?? this.browser.location.href;
+    if (options.publicRoute) {
+      // Media-only image links can open through the existing renderer. Their
+      // predecessor must be the project, so Back cannot reopen the same image.
+      const base = projectHrefWithoutOpenedPage(this.browser.location.href, true);
+      if (base !== href(new URL(this.browser.location.href))) {
+        this.writing = true;
+        try { options.navigator?.replace(base, options.state); } finally { this.writing = false; }
+      }
+    }
     const baseHref = href(new URL(this.browser.location.href));
     const base = this.browser.history.state;
     const baseIndex = object(base) && Number.isInteger(base.idx) && (base.idx as number) >= 0 ? base.idx as number : 0;
@@ -127,13 +164,16 @@ export class OpenedProjectPageHistoryController {
     this.entry = entry; this.suppressReopen = false;
     this.writing = true;
     try {
-      options.navigator?.push(openedProjectPageHref(sourceHref ?? this.browser.location.href, target), options.state);
+      options.navigator?.push(openedProjectPageHref(pageSource, target), options.state);
       this.mark(entry);
     } finally { this.writing = false; }
     if (request) this.options?.onRequestOpen(target);
   }
   replace(target: OpenedProjectPageTarget, request = true, preserveComment = false): void {
     if (!this.enabled() || !validTarget(target) || this.writing) return;
+    const status = this.targetStatus(target);
+    if (status === 'pending') return;
+    if (status === 'invalid') { this.normalizePublicProject(); return; }
     const entry = this.entry;
     if (!entry || entry.phase !== 'open' || !this.ownsCurrent(entry)) { this.open(target, request); return; }
     if (sameTarget(entry.target, target) && openedProjectPageHref(this.browser.location.href, target, preserveComment) === href(new URL(this.browser.location.href))) return;
@@ -164,7 +204,29 @@ export class OpenedProjectPageHistoryController {
     return Boolean(this.attached && this.options?.enabled && this.options.active !== false && this.options.navigator && this.sameProjectLocation());
   }
   private sameProjectLocation(): boolean {
-    return Boolean(this.options && privateProject(new URL(this.browser.location.href), this.options.projectId));
+    return Boolean(this.options && (this.options.publicRoute ? publicProject : privateProject)(new URL(this.browser.location.href), this.options.projectId));
+  }
+  private linkedTarget(): OpenedProjectPageTarget | null {
+    return readOpenedProjectPageTarget(this.browser.location.href, this.options?.publicRoute);
+  }
+  private targetStatus(target: OpenedProjectPageTarget): 'valid' | 'pending' | 'invalid' {
+    if (!this.options?.publicRoute) return 'valid';
+    try { return this.options.validateTarget?.(target) ?? 'pending'; } catch { return 'invalid'; }
+  }
+  private normalizePublicProject(): void {
+    if (!this.options?.publicRoute || !this.enabled() || this.writing) return;
+    const next = projectHrefWithoutOpenedPage(this.browser.location.href, true);
+    this.entry = null; this.queuedOpen = null; this.suppressReopen = true; this.initialized = this.options.projectId;
+    this.writing = true;
+    const outer = this.browser.history.state;
+    try {
+      if (next !== href(new URL(this.browser.location.href))) this.options.navigator?.replace(next, this.options.state);
+      const native = this.browser.history.state;
+      const cleaned = { ...(object(outer) ? outer : {}), ...(object(native) ? native : {}) };
+      delete cleaned[OPENED_PROJECT_PAGE_HISTORY_MARKER];
+      this.browser.history.replaceState(cleaned, '', this.browser.location.href);
+    } finally { this.writing = false; }
+    this.options.onRequestClose();
   }
   private mark(entry: Entry, previous?: unknown): void {
     const native = this.browser.history.state;
@@ -181,13 +243,14 @@ export class OpenedProjectPageHistoryController {
     let reusable = false;
     if (marker?.projectId === options.projectId && object(native) && native.idx === marker.baseIndex + 1) {
       const base = new URL(marker.baseHref, this.browser.location.href), current = new URL(this.browser.location.href);
-      reusable = base.origin === current.origin && base.pathname === current.pathname && !readOpenedProjectPageTarget(base.href);
+      reusable = base.origin === current.origin && base.pathname === current.pathname && !readOpenedProjectPageTarget(base.href, options.publicRoute)
+        && !(options.publicRoute && hasPublicPageIntent(base));
     }
     if (marker && reusable) this.entry = { marker, target, phase: 'open', awaitingOpen: true };
     else {
       // Seed a safe project stop beneath a pasted page; Back must stay in-app.
       const sourceHref = this.browser.location.href;
-      const base = projectHrefWithoutOpenedPage(sourceHref);
+      const base = projectHrefWithoutOpenedPage(sourceHref, options.publicRoute);
       this.writing = true;
       try { options.navigator?.replace(base, options.state); } finally { this.writing = false; }
       this.open(target, false, sourceHref);
@@ -198,9 +261,22 @@ export class OpenedProjectPageHistoryController {
   private onPop = (): void => {
     if (!this.attached || !this.options?.enabled || this.options.active === false) return;
     const entry = this.entry;
-    const target = this.sameProjectLocation() ? readOpenedProjectPageTarget(this.browser.location.href) : null;
+    const target = this.sameProjectLocation() ? this.linkedTarget() : null;
+    if (this.options.publicRoute && this.sameProjectLocation()) {
+      if (!target && hasPublicPageIntent(new URL(this.browser.location.href))) { this.normalizePublicProject(); return; }
+      if (target) {
+        const status = this.targetStatus(target);
+        if (status === 'invalid') { this.normalizePublicProject(); return; }
+        if (status === 'pending') {
+          this.entry = null; this.initialized = null; this.suppressReopen = false;
+          if (entry?.phase === 'open') this.options.onRequestClose();
+          return;
+        }
+      }
+    }
     const marker = markerFrom(this.browser.history.state);
     if (target && marker?.projectId === this.options.projectId) {
+      if (this.options.publicRoute) { this.adoptDirect(target); return; }
       this.entry = { marker, target, phase: 'open', awaitingOpen: true }; this.suppressReopen = false;
       this.options.onRequestOpen(target); return;
     }
