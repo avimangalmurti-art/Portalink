@@ -11,6 +11,7 @@ import * as mediaCore from '../public/portalink-media-core.js';
 const actionMap = sourceModule('src/presentation/mobile/contextActions.ts', { 'lucide-react': new Proxy({}, { get: (_, key) => key }) });
 const pageLayout = sourceModule('src/features/projects/pageLayout.ts', {});
 const portalBrowsing = sourceModule('src/components/profile/portalProjectBrowsing.ts');
+const projectCommentPage = sourceModule('src/components/media/projectCommentPage.ts');
 const videoPlayback = sourceModule('src/features/media/videoPlayback.ts', { '../../../public/portalink-media-core.js': mediaCore });
 const audioVisual = sourceModule('src/features/media/audioVisual.ts', { './videoPlayback': videoPlayback });
 const coverSources = sourceModule('src/features/media/coverThumbnailSources.ts', { './publicMediaUrl': { publicMediaUrl: source => source } });
@@ -59,7 +60,8 @@ function assertNoAiVerification(tree) {
 function harness({ signedIn = true, auth = {}, mobile = true, readOnlyShare = false, empty = false, engagement = {}, comments = {}, pageComments = {}, mediaKind = 'video', search = '', hash = '', lifecycle = false, openingStage = null, sourceTransform = source => source, audioPlayback } = {}) {
   engagement = { isPending: () => false, isEngaged: () => false, canEngage: true, isResolving: false, resolveError: null, retryResolve() {}, toggle() {}, ...engagement };
   const pageCommentReloads = [], pageCommentCalls = [], pageCommentStates = new Map();
-  pageComments = { count: 0, isLoading: false, error: null, reload: () => pageCommentReloads.push('reload'), ...pageComments };
+  pageComments = { phase: 'ready', items: [], totalCount: 0, error: null, hasMore: false, isLoadingMore: false,
+    loadMore() {}, reload: () => pageCommentReloads.push('reload'), ...pageComments };
   const detailsTabCalls = [], citationOptions = [];
   const slots = [], transitionUpdates = []; let cursor = 0, panel = null, dirty = false, lastOverrides = {}, childEffect = null, deferring = false;
   const pending = { layout: [], passive: [] };
@@ -163,7 +165,8 @@ function harness({ signedIn = true, auth = {}, mobile = true, readOnlyShare = fa
     if (name.endsWith('/ProjectDetailsContent')) return { ProjectDetailsContent };
     if (name.endsWith('/ProjectDetailsTabs')) return { ProjectDetailsTabs };
     if (name.endsWith('/useProjectDetailsTabs')) return { useProjectDetailsTabs: (projectId, active) => { detailsTabCalls.push({projectId,active}); return actualDetailsTabs(projectId, active); } };
-    if (name.endsWith('/useProjectPageCommentCount')) return { useProjectPageCommentCount: id => { pageCommentCalls.push(id); return id === null ? { count: null, isLoading: false, error: null, reload() {} } : pageCommentStates.get(id) ?? pageComments; } };
+    if (name.endsWith('/useProjectPageComments')) return { useProjectPageComments: id => { pageCommentCalls.push(id); return id === null ? { ...pageComments, items: [], totalCount: null, phase: 'ready' } : pageCommentStates.get(id) ?? pageComments; } };
+    if (name.endsWith('/projectCommentPage')) return projectCommentPage;
     if (name.endsWith('/EngagementBar')) return { EngagementBar, EngagementFeedback };
     if (name.endsWith('/CommentThreadView')) return { CommentThreadView };
     if (name.endsWith('/FollowContentInfoPopup')) return { FollowContentInfoPopup };
@@ -1505,7 +1508,7 @@ test('mobile overview uses the reading rail and real-page counter, while focused
   assert.equal(nodes(tree).some(node => node.type === EngagementBar), false);
 });
 
-test('mobile page previews use image order, available rendered pages, or the loaded PDF; WEB does not register previews', () => {
+test('mobile previews retain image/rendered/PDF sources and private WEB exposes its real PDF only for comment thumbnails', () => {
   const images = harness({ mediaKind: 'image' });
   images.attachments.forEach((page, index) => { page.sourceUrl = `image-${index + 1}`; });
   const preview = tree => nodes(tree).find(node => node.type === MobileProjectPageCounter);
@@ -1519,7 +1522,13 @@ test('mobile page previews use image order, available rendered pages, or the loa
   assert.equal(preview(documents.render()).props.pdfDocument, pdf);
   nodes(documents.render()).find(node => node.type === AttachmentRenderer).props.onPreviewDocument(null);
   assert.equal(preview(documents.render()).props.pdfDocument, null);
-  assert.equal(nodes(harness({ mobile: false }).render()).find(node => node.type === AttachmentRenderer).props.onPreviewDocument, undefined);
+  const web = harness({ mobile: false, mediaKind: 'document' }); web.attachments.splice(1);
+  const webProps = { isRailOpen: true };
+  nodes(web.render(webProps)).find(node => node.type === AttachmentRenderer).props.onPreviewDocument(pdf);
+  assert.equal(detailsContent(web.render(webProps)).props.documentFor('first'), pdf);
+  assert.equal(detailsContent(web.render(webProps)).props.documentFor('second'), null, 'A different attachment cannot borrow the loaded handle');
+  assert.equal(nodes(harness({ mobile: false, readOnlyShare: true }).render()).find(node => node.type === AttachmentRenderer).props.onPreviewDocument, undefined,
+    'Public WEB retains its original preview contract');
 });
 
 test('main and public mobile documents use the same progress contract and preserve WEB and focused controls', () => {
@@ -2620,29 +2629,29 @@ test('individually switched PDFs keep distinct overview positions inside a proje
 });
 
 test('private Details receive exact aggregate comments only when project and page totals are resolved', () => {
-  const h = harness({ mobile: false, comments: { phase: 'ready', totalCount: 5 }, pageComments: { count: 3 } });
+  const h = harness({ mobile: false, comments: { phase: 'ready', totalCount: 5 }, pageComments: { totalCount: 3 } });
   const props = { isRailOpen: true };
   const content = () => detailsContent(h.render(props));
   let tabs = content();
   assert.equal(tabs.type, ProjectDetailsTabs); assert.equal(tabs.props.commentCount, 8);
   assert.equal(tabs.props.comments, h.comments); assert.equal(tabs.props.countPending, false);
-  h.pageComments.count = null; h.pageComments.isLoading = true;
+  h.pageComments.totalCount = null; h.pageComments.phase = 'loading';
   tabs = content(); assert.equal(tabs.props.commentCount, null); assert.equal(tabs.props.countPending, true);
-  h.pageComments.isLoading = false; h.pageComments.error = 'Fictional count failure';
+  h.pageComments.phase = 'error'; h.pageComments.error = 'Fictional page conversation failure';
   tabs = content(); assert.equal(tabs.props.commentCount, null);
-  assert.equal(tabs.props.countError.message, 'Comment total could not be loaded.');
-  assert.equal(tabs.props.countError.retry, h.pageComments.reload);
-  tabs.props.countError.retry(); assert.deepEqual(h.pageCommentReloads, ['reload']);
-  h.pageComments.error = null; h.pageComments.count = 3; h.comments.phase = 'loading';
+  assert.equal(tabs.props.pageComments, h.pageComments);
+  assert.equal(tabs.props.pageComments.error, 'Fictional page conversation failure');
+  tabs.props.pageComments.reload(); assert.deepEqual(h.pageCommentReloads, ['reload']);
+  h.pageComments.error = null; h.pageComments.phase = 'ready'; h.pageComments.totalCount = 3; h.comments.phase = 'loading';
   tabs = content(); assert.equal(tabs.props.commentCount, null); assert.equal(tabs.props.countPending, true);
   h.comments.phase = 'error'; tabs = content(); assert.equal(tabs.props.commentCount, null);
-  h.comments.phase = 'ready'; h.comments.totalCount = 0; h.pageComments.count = 0;
+  h.comments.phase = 'ready'; h.comments.totalCount = 0; h.pageComments.totalCount = 0;
   assert.equal(content().props.commentCount, 0, 'Known zero is distinct from an unknown/error total');
 });
 
 test('private Details keep parent tab state while closed and discard it across project or inactive-screen scope', () => {
   const h = harness({ mobile: false, lifecycle: true, mediaKind: 'image', comments: { phase: 'ready', totalCount: 2 } });
-  h.pageCommentStates.set('project', { count: 7, isLoading: false, error: null, reload() {} });
+  h.pageCommentStates.set('project', { ...h.pageComments, totalCount: 7 });
   const props = { isRailOpen: true, desktopWorkspaceControls: { sidebarOpen: true, projectsOpen: true, onSidebarToggle() {}, onProjectsToggle() {} } };
   let tree = h.commitFocusedPage(false, props), tabs = detailsContent(tree);
   assert.equal(tabs.props.commentCount, 9); assert.equal(tabs.props.state.tab, 'about');
@@ -2651,7 +2660,7 @@ test('private Details keep parent tab state while closed and discard it across p
   assert.equal(detailsContent(tree), undefined);
   tabs = detailsContent(h.commitFocusedPage(false, props));
   assert.equal(tabs.props.state.tab, 'comments'); assert.equal(tabs.props.state.positions.current.comments, 320);
-  h.pageCommentStates.set('other-project', { count: null, isLoading: true, error: null, reload() {} });
+  h.pageCommentStates.set('other-project', { ...h.pageComments, totalCount: null, phase: 'loading' });
   tabs = detailsContent(h.commitFocusedPage(false, { ...props, projectId: 'other-project' }));
   assert.equal(tabs.props.projectId, 'other-project'); assert.equal(tabs.props.commentCount, null);
   assert.equal(tabs.props.state.tab, 'about');
@@ -2659,15 +2668,15 @@ test('private Details keep parent tab state while closed and discard it across p
   assert.equal(h.pageCommentCalls.at(-1), 'other-project');
   tabs.props.state.select('comments'); tabs.props.state.positions.current.comments = 90;
   h.setScreenActive(false); tabs = detailsContent(h.commitFocusedPage(false, { ...props, projectId: 'other-project' }));
-  assert.equal(h.pageCommentCalls.at(-1), null, 'An outgoing screen must not keep the private page-count subscription');
+  assert.equal(h.pageCommentCalls.at(-1), null, 'An outgoing screen must not keep the private page-conversation subscription');
   assert.equal(h.detailsTabCalls.at(-1).active, false); assert.equal(tabs.props.state.tab, 'about');
   assert.equal(tabs.props.state.positions.current.comments, 0);
   h.unmount();
 });
 
-test('Public Catalogue retains legacy information and never subscribes to the private aggregate count', () => {
+test('Public Catalogue retains legacy information and never subscribes to the private page conversation', () => {
   for (const mobile of [false, true]) {
-    const h = harness({ mobile, readOnlyShare: true, comments: { phase: 'ready', totalCount: 5 }, pageComments: { count: 9 } });
+    const h = harness({ mobile, readOnlyShare: true, comments: { phase: 'ready', totalCount: 5 }, pageComments: { totalCount: 9 } });
     let tree = h.render({ isRailOpen: true });
     assert.equal(h.pageCommentCalls.at(-1), null);
     assert.ok(h.citationIds.every(id => id === null));
@@ -2680,6 +2689,48 @@ test('Public Catalogue retains legacy information and never subscribes to the pr
   }
 });
 
+test('private WEB and phone comment links target the saved image identity and consume only their own page request', () => {
+  for (const mobile of [false, true]) {
+    const h = harness({ mobile, mediaKind: 'image', comments: { phase: 'ready', totalCount: 0,
+      composer: { body: 'Keep my unsent draft', isSubmitting: false } } });
+    const attachments = h.attachments.map((attachment, order) => ({ ...attachment, order, sourceUrl: `/${attachment.id}.png` }));
+    const props = { attachments, isRailOpen: true };
+    if (mobile) button(h.render(props), 'Show project information').props.onClick();
+    let tree = h.render(props);
+    const tabs = mobile ? nodes(tree).find(node => node.type === FollowContentInfoPopup).props.detailsContent : detailsContent(tree);
+    const reference = { attachmentId: 'second', pageIndex: 0 };
+    assert.equal(tabs.props.resolvePage(reference).number, 2);
+    tabs.props.onOpenPage({ attachmentId: 'deleted-file', pageIndex: 0 });
+    assert.equal(nodes(h.render(props)).find(node => node.type === AttachmentRenderer).props.readerPageRequest, null);
+    tabs.props.onOpenPage(reference); tree = h.render(props);
+    let renderer = nodes(tree).find(node => node.type === AttachmentRenderer);
+    assert.equal(renderer.props.attachment.id, 'second');
+    assert.deepEqual(JSON.parse(JSON.stringify(renderer.props.readerPageRequest)), { projectId: 'project', attachmentId: 'second', page: 2, sequence: 1 });
+    if (mobile) assert.equal(nodes(tree).some(node => node.type === FollowContentInfoPopup), false, 'A phone page link dismisses its Details sheet');
+    renderer.props.onReaderRequestHandled(999); tree = h.render(props);
+    renderer = nodes(tree).find(node => node.type === AttachmentRenderer);
+    assert.equal(renderer.props.readerPageRequest.sequence, 1, 'An older renderer cannot consume a different request');
+    renderer.props.onReaderRequestHandled(1);
+    assert.equal(nodes(h.render(props)).find(node => node.type === AttachmentRenderer).props.readerPageRequest, null);
+    assert.equal(h.comments.composer.body, 'Keep my unsent draft');
+  }
+});
+
+test('ordered comment page links show the combined ordinal but request the matching document-local page', () => {
+  const h = harness({ mobile: false, mediaKind: 'image' });
+  const attachments = mixedCoverPdf(h.attachments).map((attachment, order) => ({ ...attachment, order,
+    metadata: attachment.kind === 'document' ? { pageCount: 5 } : undefined }));
+  const props = { attachments, isRailOpen: true };
+  const tabs = detailsContent(h.render(props)), reference = { attachmentId: 'second', pageIndex: 2 };
+  assert.equal(tabs.props.resolvePage(reference).number, 4, 'The preceding cover participates in the visible page number');
+  assert.equal(tabs.props.resolvePage(reference).requestPage, 3);
+  assert.equal(tabs.props.documentFor('second'), null, 'No PDF handle is invented before its real preview reports readiness');
+  tabs.props.onOpenPage(reference);
+  const part = nodes(h.render(props)).find(node => node.props.renderer?.attachment.id === 'second');
+  assert.equal(part.props.renderer.readerPageRequest.page, 3); assert.equal(part.props.renderer.readerPageRequest.attachmentId, 'second');
+  assert.equal(part.props.renderer.readerPageRequest.projectId, 'project');
+});
+
 test('private phone information keeps project Save/Share and tabs while withholding phone Cite', () => {
   const { ProjectDetailsActions: HeaderActions } = sourceModule('src/components/media/ProjectDetailsActions.tsx', {
     react: React, 'lucide-react': new Proxy({}, { get: (_, key) => key }),
@@ -2687,15 +2738,16 @@ test('private phone information keeps project Save/Share and tabs while withhold
   });
   const saves = [], dismissed = [];
   const h = harness({ mobile: true, mediaKind: 'document', search: '?media=second&page=3&view=page', hash: '#page-3',
-    comments: { phase: 'ready', totalCount: 4 }, pageComments: { count: 2 }, engagement: { toggle: kind => saves.push(kind) } });
+    comments: { phase: 'ready', totalCount: 4 }, pageComments: { totalCount: 2 }, engagement: { toggle: kind => saves.push(kind) } });
   const props = { creator: { id: 'creator', name: 'Creator' }, primaryPortalId: 'primary portal', projectTitle: 'Whole phone project' };
   button(h.render(props), 'Show project information').props.onClick();
   const popup = nodes(h.render(props)).find(node => node.type === FollowContentInfoPopup);
   const tabs = popup.props.detailsContent;
   assert.equal(tabs.type, ProjectDetailsTabs); assert.equal(tabs.props.commentCount, 6);
   assert.equal(tabs.props.comments, h.comments); assert.equal(tabs.props.engagement, h.engagement);
-  assert.equal(nodes(tabs.props.mobileComments).find(node => node.type === CommentThreadView).props.comments, h.comments,
-    'The existing phone conversation/composer implementation is retained');
+  assert.equal(tabs.props.mobileComments, undefined, 'Phone Details uses the shared conversation and composer');
+  assert.equal(tabs.props.pageComments, h.pageComments);
+  for (const key of ['resolvePage', 'onOpenPage', 'documentFor']) assert.equal(typeof tabs.props[key], 'function');
   const header = popup.props.detailsHeader(() => { dismissed.push('dismiss'); popup.props.onClose(); });
   const actions = nodes(header).find(node => node.type === ProjectDetailsActions);
   assert.equal(actions.props.engagement, h.engagement);

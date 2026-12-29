@@ -8,6 +8,10 @@ import type { ProjectEngagementLifecycle } from '../../features/engagement/usePr
 import type { ProjectCommentsLifecycle } from '../../features/comments/useProjectComments';
 import type { ProjectCredit } from '../../types/domain';
 import { ProjectDetailsComposer, ProjectDetailsThread } from '../comments/ProjectDetailsComments';
+import { ProjectCommentsConversation } from '../comments/ProjectCommentsConversation';
+import type { useProjectPageComments } from '../../features/media-interactions/useProjectPageComments';
+import type { CommentPageReference, ResolvedCommentPage } from './projectCommentPage';
+import type { PdfDocument } from './PdfPage';
 import { FormattedText } from '../text/FormattedText';
 import { InterfaceIcon } from '../ui/InterfaceIcon';
 import { projectDetailsMetadata, scrollProjectDetailsTo } from './projectDetailsLayout';
@@ -17,12 +21,17 @@ import './project-details-tabs.css';
 
 /** In-app presentation only; public readers retain ProjectDetailsContent. */
 export function ProjectDetailsTabs({ id, projectId, projectTitle, projectSummary, pageCount, publishedAt,
-  contentTypefaceStack, credits = [], comments, engagement, state, commentCount, countPending = false, countError, afterAbout, mobileComments }: {
+  contentTypefaceStack, credits = [], comments, engagement, state, commentCount, countPending = false, countError, afterAbout, mobileComments,
+  pageComments, resolvePage, onOpenPage, documentFor }: {
   id: string; projectId: string; projectTitle: string; projectSummary: string; pageCount: number | null;
   publishedAt?: string; contentTypefaceStack?: string; credits?: ProjectCredit[];
   comments: ProjectCommentsLifecycle; engagement?: ProjectEngagementLifecycle; state: ProjectDetailsTabState;
   commentCount: number | null; afterAbout?: React.ReactNode; mobileComments?: React.ReactNode;
   countPending?: boolean; countError?: { message: string; retry: () => void };
+  pageComments?: ReturnType<typeof useProjectPageComments>;
+  resolvePage?: (reference: CommentPageReference) => ResolvedCommentPage | null;
+  onOpenPage?: (reference: CommentPageReference) => void;
+  documentFor?: (attachmentId: string) => PdfDocument | null;
 }) {
   const auth = useAuth();
   const viewer = useProfileQuery(!mobileComments && auth.isAuthenticated ? auth.viewerProfileId : null, 'overview').profile;
@@ -118,9 +127,12 @@ export function ProjectDetailsTabs({ id, projectId, projectTitle, projectSummary
         {countError && <p className="project-details-count-error" role="status">{countError.message}{' '}
           <button type="button" onClick={countError.retry}>Try again</button>
         </p>}
-        {mobileComments ?? <ProjectDetailsThread comments={comments} projectTitle={projectTitle} />}
+        {pageComments && resolvePage && onOpenPage && documentFor
+          ? <ProjectCommentsConversation key={`${projectId}:${auth.user?.id ?? 'guest'}`} projectId={projectId} projectTitle={projectTitle}
+              comments={comments} pages={pageComments} resolvePage={resolvePage} onOpenPage={onOpenPage} documentFor={documentFor} />
+          : mobileComments ?? <ProjectDetailsThread unified comments={comments} projectTitle={projectTitle} />}
       </div>
-      {!mobileComments && <ProjectDetailsComposer comments={comments} projectTitle={projectTitle}
+      {!mobileComments && <ProjectDetailsComposer unified comments={comments} projectTitle={projectTitle}
         viewer={{ name: viewer?.name ?? auth.user?.displayName ?? 'You', avatar: viewer?.avatar ?? undefined }}
         onSignIn={() => auth.requestAuthenticatedDestination(interactionIntent('comment on this project'))} />}
     </section>

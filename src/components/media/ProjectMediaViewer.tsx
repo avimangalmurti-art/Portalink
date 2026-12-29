@@ -9,7 +9,8 @@ import { CreatorAvatar } from '../profile/CreatorAvatar';
 import { ProjectDetailsContent } from './ProjectDetailsContent';
 import { ProjectDetailsTabs } from './ProjectDetailsTabs';
 import { useProjectDetailsTabs } from './useProjectDetailsTabs';
-import { useProjectPageCommentCount } from '../../features/media-interactions/useProjectPageCommentCount';
+import { useProjectPageComments } from '../../features/media-interactions/useProjectPageComments';
+import { resolveCommentPage, type CommentPageReference } from './projectCommentPage';
 import { ProjectDetailsActions } from './ProjectDetailsActions';
 import { useProjectReach } from '../../features/reads/useProjectReach';
 import { useNavigate } from 'react-router-dom';
@@ -268,10 +269,10 @@ export function ProjectMediaViewer({
   // Keyed to the project, so project A's thread, pending reply, or failure can
   // never appear on project B.
   const comments = useProjectComments(showEngagement ? projectId : null);
-  const pageComments = useProjectPageCommentCount(showEngagement && screenActive ? projectId : null);
+  const pageComments = useProjectPageComments(showEngagement && screenActive ? projectId : null);
   const detailsTabs = useProjectDetailsTabs(projectId, screenActive);
-  const detailsCommentCount = comments.phase === 'ready' && pageComments.count !== null
-    ? comments.totalCount + pageComments.count : null;
+  const detailsCommentCount = comments.phase === 'ready' && pageComments.totalCount !== null
+    ? comments.totalCount + pageComments.totalCount : null;
   useEffect(() => {
     if (mobilePopup === 'engagement' && !engagement.resolveError && !engagement.failure) {
       setMobilePopup(null);
@@ -655,6 +656,14 @@ export function ProjectMediaViewer({
       surface.removeEventListener('touchcancel', handleTouchCancel);
     };
   }, [hasPageLayout, normalizedPagesPerRow, onPagesPerRowChange, isImmersive, isMobileViewer, isVerticalReading, inAppPageGrid]);
+  const commentPageSequence = useRef(0);
+  const [commentPageRequest, setCommentPageRequest] = useState<{
+    projectId: string; attachmentId: string; page: number; sequence: number;
+  } | null>(null);
+  useEffect(() => { setCommentPageRequest(null); }, [projectId, screenActive]);
+  const handleCommentPageRequest = useCallback((sequence: number) => {
+    setCommentPageRequest(previous => previous?.sequence === sequence ? null : previous);
+  }, []);
   const emptyMedia = <div data-premium-project-viewer="" data-document-reading-view={isDocumentReading || undefined} data-mobile-page-reader={isMobileViewer && (active?.kind === 'document' || active?.kind === 'image') ? '' : undefined} data-project-continuity-surface="" data-project-continuity-id={projectId} style={projectContinuityStyle(projectId)} className="flex h-full min-h-0 w-full items-center justify-center p-6">
         <div className="premium-project-empty flex max-w-sm flex-col items-center text-center">
           <span className="mb-4 flex h-12 w-12 items-center justify-center rounded-[14px] bg-[var(--surface-sunken)] text-[var(--text-secondary)]">
@@ -685,6 +694,21 @@ export function ProjectMediaViewer({
     <dt>File</dt><dd>{active.fileName || active.displayName}</dd>
     <dt>Type</dt><dd>{active.typeLabel}</dd>
   </dl> : undefined;
+  const resolveCommentReference = (reference: CommentPageReference) => resolveCommentPage(reference, attachments,
+    resolvedDocumentPageCounts, orderedReading);
+  const handleCommentPage = (reference: CommentPageReference) => {
+    const page = resolveCommentReference(reference);
+    if (!page || readOnlyShare) return;
+    if (orderedReading) handleSequenceFocusAttachment(reference.attachmentId);
+    else setActiveId(reference.attachmentId);
+    setCommentPageRequest({ projectId, attachmentId: reference.attachmentId, page: page.requestPage,
+      sequence: ++commentPageSequence.current });
+    if (isMobileViewer) setMobilePopup(null);
+    if (detailsOverlayOpen) onRailOpenChange(false);
+  };
+  const commentDocument = (id: string) => orderedReading
+    ? readingDocuments?.scope === previewScope ? readingDocuments.documents[id] ?? null : null
+    : previewPdf?.scope === previewScope && active?.id === id ? previewPdf.document : null;
   const rendererProps = (attachment: ProjectAttachment): React.ComponentProps<typeof AttachmentRenderer> => ({
     projectId, projectTitle, attachment, artwork, audioVisual: getAudioVisual(attachments), onClose, onDocumentPageCountResolved,
     audioInitialPosition: isMobileViewer && attachment.kind === 'audio'
@@ -700,10 +724,13 @@ export function ProjectMediaViewer({
     },
     inAppPageGrid, controlsVisible: areControlsVisible, showMediaInteractions: showEngagement, isOwner: ownerReader,
     memoryScope: viewerMemoryScope, usePdfRanges: isMobileViewer && readOnlyShare, mobileProjectReader: isMobileViewer,
+    readerPageRequest: commentPageRequest?.projectId === projectId && commentPageRequest.attachmentId === attachment.id
+      ? commentPageRequest : null,
+    onReaderRequestHandled: handleCommentPageRequest,
   });
   const activeMedia = active ? <AttachmentRenderer {...rendererProps(active)} videoActive={screenActive} verticalReading={isVerticalReading}
     imagePages={imagePages} imageColumns={isVerticalReading ? mobilePagesPerRow : hasPageLayout ? normalizedPagesPerRow : 1}
-    onPreviewDocument={isMobileViewer ? handlePreviewDocument : undefined} onFocusModeChange={handlePageFocusModeChange}
+    onPreviewDocument={isMobileViewer || showEngagement ? handlePreviewDocument : undefined} onFocusModeChange={handlePageFocusModeChange}
     pageViewToggleRequest={pageViewToggleRequest} /> : emptyMedia;
   const desktopPreview = !isMobileViewer && active
     ? <div data-desktop-media-preview="" className="mx-auto h-full min-w-0"
@@ -719,7 +746,7 @@ export function ProjectMediaViewer({
     return <OrderedReadingPart key={attachment.id} count={count || undefined}
       previewWidth={!webOrderedPageGrid && Math.max(count, resolvedDocumentPageCounts?.[attachment.id] ?? 0) === 1 ? standaloneWidth : undefined}
       hidden={focusedReadingPart !== null && focusedReadingPart !== attachment.id} focused={focusedReadingPart === attachment.id}
-      onFocus={handleReadingPartFocus} onPreview={isMobileViewer ? handleReadingPreview : undefined} renderer={{
+      onFocus={handleReadingPartFocus} onPreview={isMobileViewer || showEngagement ? handleReadingPreview : undefined} renderer={{
         ...rendererProps(attachment), imageColumns: isImage || inAppPageGrid || webOrderedPageGrid || mobileOrderedPageGrid ? 1 : isMobileViewer ? mobilePagesPerRow : normalizedPagesPerRow,
         verticalReading: true, manageReadingScroll: false,
         memoryScope: isImage ? `${viewerMemoryScope}:part:${attachment.id}` : viewerMemoryScope,
@@ -734,9 +761,7 @@ export function ProjectMediaViewer({
   const mobileOwnerOptions = ownerReader && (descriptionEditor || onDeleteProject || portalProject)
     ? <ProjectPopupOwnerActions onEditTitle={descriptionEditor ? () => descriptionEditor.open(projectId) : undefined}
         portalProject={portalProject} onDelete={onDeleteProject} onClose={closeMobilePopup} /> : undefined;
-  const commentCountFeedback = pageComments.error
-    ? { message: 'Comment total could not be loaded.', retry: pageComments.reload } : undefined;
-  const commentCountPending = comments.phase === 'loading' || pageComments.isLoading;
+  const commentCountPending = comments.phase === 'loading' || pageComments.phase === 'loading';
   const desktopDetailsToggle = <button ref={detailsToggleRef} type="button" data-workspace-details-toggle="" className="project-workspace-panel-toggle"
     aria-expanded={isRailOpen} aria-controls={isRailOpen ? railContentId : undefined}
     aria-label={isRailOpen ? 'Hide details' : 'Show details'} title={isRailOpen ? 'Hide details' : 'Show details'}
@@ -908,7 +933,8 @@ export function ProjectMediaViewer({
           projectId={projectId} projectTitle={projectTitle} projectSummary={projectSummary ?? ''} pageCount={pageCount}
           publishedAt={publishedAt} contentTypefaceStack={contentTypefaceStack} credits={credits}
           comments={comments} engagement={engagement} state={detailsTabs} commentCount={detailsCommentCount}
-          countPending={commentCountPending} countError={commentCountFeedback} />)}
+          countPending={commentCountPending} pageComments={pageComments} resolvePage={resolveCommentReference}
+          onOpenPage={handleCommentPage} documentFor={commentDocument} />)}
         {isRailOpen && !readOnlyShare && !singlePanel && !desktopPanelsOverlay && <ResizablePanelHandle side="left" value={responseRailWidth.width} min={304} max={440} onResize={responseRailWidth.updateWidth} onResizeEnd={responseRailWidth.commitWidth} onReset={responseRailWidth.resetWidth} label="Resize engagement sidebar. Double-click to restore the default width." />}
       </aside>}
       {projectCitation.surface}
@@ -934,9 +960,8 @@ export function ProjectMediaViewer({
         detailsContent={readOnlyShare ? undefined : <ProjectDetailsTabs id={railContentId} projectId={projectId}
           projectTitle={projectTitle} projectSummary={projectSummary ?? ''} pageCount={pageCount} publishedAt={publishedAt}
           contentTypefaceStack={contentTypefaceStack} credits={credits} comments={comments} engagement={engagement}
-          state={detailsTabs} commentCount={detailsCommentCount} countPending={commentCountPending} countError={commentCountFeedback}
-          mobileComments={<div data-mobile-project-comment-thread=""><CommentThreadView comments={comments}
-            projectTitle={projectTitle} isOwner={isOwner && !readOnlyShare} mobileSheet /></div>}
+          state={detailsTabs} commentCount={detailsCommentCount} countPending={commentCountPending}
+          pageComments={pageComments} resolvePage={resolveCommentReference} onOpenPage={handleCommentPage} documentFor={commentDocument}
           afterAbout={<>{audioFileDetails}{mobileOwnerOptions && <details className="project-details-about-options">
             <summary>Project options</summary>{mobileOwnerOptions}
           </details>}</>} />}

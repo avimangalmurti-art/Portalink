@@ -114,7 +114,7 @@ export function AttachmentRenderer({
       </Suspense>;
     case 'image':
       return <MediaFrame>
-        <ImageAttachment verticalReading={verticalReading} manageReadingScroll={manageReadingScroll} projectId={projectId} pages={imagePages && imagePages.length > 0 ? imagePages : [attachment]}
+        <ImageAttachment readerPageRequest={readerPageRequest} onReaderRequestHandled={onReaderRequestHandled} verticalReading={verticalReading} manageReadingScroll={manageReadingScroll} projectId={projectId} pages={imagePages && imagePages.length > 0 ? imagePages : [attachment]}
           columns={imageColumns} onFocusModeChange={onFocusModeChange} controlsVisible={controlsVisible}
           inAppPageGrid={inAppPageGrid} showMediaInteractions={showMediaInteractions} isOwner={isOwner} memoryScope={memoryScope}
           pageViewToggleRequest={pageViewToggleRequest} />

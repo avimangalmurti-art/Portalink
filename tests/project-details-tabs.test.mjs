@@ -59,6 +59,7 @@ function fixture({ scrollPaddingTop = '0px', legacy = false } = {}) {
     '../../features/auth/interactionIntent': { interactionIntent(label) { const value = { path: '/p/creator/c/portal/project?media=image&page=2', label }; intents.push(value); return value; } },
     '../../features/engagement/EngagementBar': { EngagementFeedback: 'engagement-feedback' },
     '../comments/ProjectDetailsComments': { ProjectDetailsThread: 'details-thread', ProjectDetailsComposer: 'details-composer' },
+    '../comments/ProjectCommentsConversation': { ProjectCommentsConversation: 'details-conversation' },
     '../text/FormattedText': { FormattedText: 'formatted-text' }, '../ui/InterfaceIcon': { InterfaceIcon: 'icon' },
     './projectDetailsLayout': layout, './project-details-content.css': {}, './project-details-tabs.css': {},
   };
@@ -231,6 +232,27 @@ test('mobile Comments remains the supplied existing view and does not add a dupl
   assert.equal(nodes(h.panel('comments')).find(node => node.type === 'existing-mobile-comments').props.comments, h.comments);
   assert.equal(nodes(h.tree).some(node => node.type === 'details-thread' || node.type === 'details-composer'), false);
   assert.ok(h.profileReads.every(([id]) => id === null));
+});
+
+test('private unified Comments forwards both canonical lifecycles and page navigation while keeping one shared composer', () => {
+  const h = fixture();
+  const pageComments = { phase: 'ready', items: [{ id: 'page-row', attachmentId: 'pdf', pageIndex: 2 }], totalCount: 1,
+    error: null, hasMore: false, isLoadingMore: false, reload() {}, loadMore() {} };
+  const opens = [], resolvePage = reference => ({ number: reference.pageIndex + 1, requestPage: reference.pageIndex + 1, source: null });
+  const onOpenPage = reference => opens.push(reference), documentFor = () => null;
+  h.render({ pageComments, resolvePage, onOpenPage, documentFor }); h.select('comments');
+  const conversation = nodes(h.panel('comments')).find(node => node.type === 'details-conversation');
+  assert.equal(conversation.props.projectId, 'project-a'); assert.equal(conversation.props.projectTitle, 'Complete project title');
+  assert.equal(conversation.props.comments, h.comments); assert.equal(conversation.props.pages, pageComments);
+  assert.equal(conversation.props.resolvePage, resolvePage); assert.equal(conversation.props.documentFor, documentFor);
+  conversation.props.onOpenPage(pageComments.items[0]); assert.deepEqual(opens, [pageComments.items[0]]);
+  assert.equal(nodes(h.panel('comments')).filter(node => node.type === 'details-composer').length, 1);
+  assert.equal(nodes(h.tree).some(node => node.type === 'details-thread' || node.type === 'existing-mobile-comments'), false);
+  const composer = nodes(h.panel('comments')).find(node => node.type === 'details-composer');
+  assert.equal(composer.props.comments, h.comments); assert.equal(composer.props.unified, true);
+  h.select('about'); h.select('comments');
+  assert.equal(nodes(h.panel('comments')).find(node => node.type === 'details-conversation').props.pages, pageComments);
+  assert.equal(h.comments.composer.body, 'Unsubmitted project draft'); assert.equal(h.comments.replyComposer.body, 'Unsubmitted reply draft');
 });
 
 test('viewer identity and sign-in use the existing canonical account/profile and current interaction intent', () => {

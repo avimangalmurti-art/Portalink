@@ -17,8 +17,9 @@ const imports = react => ({ react, ...leaves,
   '../ui/InterfaceIcon': { InterfaceIcon: 'InterfaceIcon' },
   './CommentThreadView': threadModule,
   './project-details-comments.css': {},
+  './project-details-comments-unified.css': {},
 });
-const { ProjectDetailsThread } = sourceModule('src/components/comments/ProjectDetailsComments.tsx', imports(React));
+const { ProjectDetailsThread, ProjectDetailsCommentRow } = sourceModule('src/components/comments/ProjectDetailsComments.tsx', imports(React));
 const nodes = node => Array.isArray(node) ? node.flatMap(nodes) : React.isValidElement(node)
   ? [node, ...React.Children.toArray(node.props.children).flatMap(nodes)] : [];
 const text = node => Array.isArray(node) ? node.map(text).join('') : React.isValidElement(node)
@@ -68,7 +69,7 @@ test('the Details empty message is identical for the owner and other viewers', (
   }
 });
 
-function composerFixture(patch = {}, { observeResize = false } = {}) {
+function composerFixture(patch = {}, { observeResize = false, unified = false, replyTargetName } = {}) {
   const h = lifecycle(patch), slots = []; let cursor = 0, dirty = false, tree, effects = [], fieldNode;
   let scrollHeight = 40, focuses = 0, visible = true, width = 260, delivering = false, writes = 0, frame = 0;
   const frames = new Map(), observers = [];
@@ -115,7 +116,8 @@ function composerFixture(patch = {}, { observeResize = false } = {}) {
     render() {
       for (let count = 0; count < 8; count++) {
         cursor = 0; dirty = false; effects = [];
-        tree = ProjectDetailsComposer({ comments: h.comments, projectTitle: 'Project', viewer: { name: 'Viewer', avatar: 'viewer.png' }, onSignIn: () => h.calls.push(['signIn']) });
+        tree = ProjectDetailsComposer({ comments: h.comments, projectTitle: 'Project', viewer: { name: 'Viewer', avatar: 'viewer.png' },
+          unified, replyTargetName, onSignIn: () => h.calls.push(['signIn']) });
         fieldNode = find(tree, 'textarea'); if (fieldNode) fieldNode.ref.current = input;
         effects.forEach(callback => callback()); if (!dirty) return tree;
       }
@@ -288,4 +290,109 @@ test('Details CSS scopes 14px comment text, pink Post and inner field scrolling 
   assert.match(css, /\.project-details-composer \.project-details-comment-post\s*\{[^}]*var\(--system-pink\)[^}]*#fff/);
   assert.doesNotMatch(css, /(?:^|\})\s*(?:body|aside|textarea|button|\[data-presentation)/m);
   assert.doesNotMatch(css, /\.project-details-comments\s*\{[^}]*(?:overflow|height:)/);
+});
+
+test('the unified conversation merges page roots chronologically while retaining whole project threads and replies', () => {
+  const h = lifecycle();
+  const entries = [
+    { key: 'page:newer', createdAt: '2026-10-02T12:00:00Z', content: React.createElement(ProjectDetailsCommentRow, { comment: comment('newer') }) },
+    { key: 'page:older', createdAt: '2026-09-30T12:00:00Z', content: React.createElement(ProjectDetailsCommentRow, { comment: comment('older') }) },
+  ];
+  const tree = expand(ProjectDetailsThread({ comments: h.comments, projectTitle: 'Project', unified: true, entries }));
+  assert.equal(tree.props['data-project-comments-unified'], true);
+  assert.equal(find(tree, 'h3'), undefined, 'The existing Comments tab is the only heading/count');
+  assert.deepEqual(nodes(tree).filter(node => node.props['data-comment-id']).map(node => node.props['data-comment-id']), ['older', 'top', 'reply', 'newer']);
+  button(tree, 'Reply').props.onClick(); assert.deepEqual(h.calls, [['resumeReply', 'top']]);
+  assert.equal(find(tree, 'form'), undefined); assert.equal(find(tree, 'textarea'), undefined);
+  assert.equal(h.comments.threads[0].comment.id, 'top'); assert.equal(entries[0].key, 'page:newer', 'Inputs are not reordered or mutated');
+});
+
+test('unified comment rows preserve full text and accessible dates, with first-letter canonical avatar fallback and page/action slots', () => {
+  const fullBody = 'First paragraph\n\nThe entire long comment remains visible without a read-more button. '.repeat(8);
+  const row = { ...comment('page-comment'), author: { name: 'Ada Lovelace', initials: 'AL', avatarUrl: 'canonical.png', profileId: 'ada' }, body: fullBody };
+  const actionCalls = [];
+  const tree = expand(ProjectDetailsCommentRow({ comment: row,
+    pageTag: React.createElement('button', { type: 'button', onClick: () => actionCalls.push('page') }, 'Page 7'),
+    actions: React.createElement('button', { type: 'button', onClick: () => actionCalls.push('delete') }, 'Delete'),
+    children: React.createElement('p', null, 'Existing options remain'),
+  }));
+  assert.equal(tree.props['data-comment-id'], 'page-comment');
+  assert.equal(text(find(tree, 'time')), 'Oct 1, 2026'); assert.equal(find(tree, 'time').props.dateTime, row.createdAt);
+  assert.ok(nodes(tree).some(node => node.type === 'p' && text(node) === fullBody));
+  const avatar = find(tree, 'CreatorAvatar');
+  assert.equal(avatar.props.name, 'A'); assert.equal(avatar.props.avatar, 'canonical.png');
+  assert.match(avatar.props.className, /project-details-unified-avatar/);
+  assert.match(avatar.props.fallbackClassName, /project-details-unified-avatar-color-\d/);
+  assert.ok(text(tree).includes('Ada Lovelace')); assert.ok(text(tree).includes('Existing options remain'));
+  button(tree, 'Page 7').props.onClick(); button(tree, 'Delete').props.onClick(); assert.deepEqual(actionCalls, ['page', 'delete']);
+  const noImage = expand(ProjectDetailsCommentRow({ comment: { ...row, author: { ...row.author, avatarUrl: undefined } } }));
+  assert.equal(find(noImage, 'CreatorAvatar').props.name, 'A');
+  assert.equal(find(noImage, 'CreatorAvatar').props.fallbackClassName, avatar.props.fallbackClassName);
+});
+
+test('unified empty-state logic distinguishes unavailable page reads from a confirmed empty conversation', () => {
+  const h = lifecycle({ threads: [], totalCount: 0, isEmpty: true });
+  const render = patch => expand(ProjectDetailsThread({ comments: h.comments, projectTitle: 'Project', unified: true, ...patch }));
+  assert.ok(text(render()).includes('No comments yet. Be the first to share a thought.'));
+  assert.equal(text(render({ suppressEmpty: true })).includes('No comments yet.'), false);
+  assert.equal(text(render({ entries: [{ key: 'page:one', createdAt: '2026-10-01', content: 'Existing page comment' }] })).includes('No comments yet.'), false);
+  h.comments.pending = [{ localId: 'pending', parentId: null, body: 'Awaiting confirmation' }];
+  let tree = render(); assert.equal(text(tree).includes('No comments yet.'), false);
+  const pending = nodes(tree).find(node => node.type === 'article' && node.props['aria-busy']);
+  assert.ok(text(pending).includes('Posting…Awaiting confirmation')); assert.equal(pending.props['data-comment-id'], undefined);
+  h.comments.phase = 'loading'; tree = render({ entries: [{ key: 'page:existing', createdAt: '2026-10-01', content: 'Existing page comment' }] });
+  assert.ok(text(tree).includes('Loading comments…')); assert.ok(text(tree).includes('Existing page comment'));
+  h.comments.phase = 'error'; h.comments.loadError = 'Read failed'; tree = render();
+  assert.equal(text(tree).includes('No comments yet.'), false); button(tree, 'Try again').props.onClick();
+  assert.deepEqual(h.calls, [['reload']]);
+});
+
+test('unified project rows retain service delete permissions, confirmation failures and reply draft lifecycle', () => {
+  const h = lifecycle({ pending: [{ localId: 'pending-reply', body: 'Reply awaiting confirmation', parentId: 'reply' }] });
+  const render = () => expand(ProjectDetailsThread({ comments: h.comments, projectTitle: 'Project', unified: true }));
+  let tree = render(); assert.equal(nodes(tree).filter(node => node.type === 'button' && text(node) === 'Delete').length, 1);
+  assert.ok(text(tree).includes('Reply awaiting confirmation'));
+  button(tree, 'Delete').props.onClick(); assert.deepEqual(h.calls, [['requestDelete', 'top']]);
+  h.comments.deletionRequestId = 'top'; h.comments.deletion = { commentId: 'top', isDeleting: true, error: 'Still visible until confirmed' };
+  tree = render(); const confirmation = find(tree, 'ConfirmationDialog');
+  assert.equal(confirmation.props.pending, true); assert.equal(confirmation.props.error, 'Still visible until confirmed');
+  assert.equal(confirmation.props.title, 'Delete this comment?');
+  confirmation.props.onCancel(); confirmation.props.onConfirm(); assert.deepEqual(h.calls.slice(-2), [['cancelDelete'], ['confirmDelete']]);
+  h.comments.composer.isSubmitting = true; tree = render(); assert.ok(nodes(tree).filter(node => node.type === 'button' && text(node) === 'Reply').every(node => node.props.disabled));
+});
+
+test('unified composer keeps the current field, draft, reply target and real retry with exact failure copy', () => {
+  const retry = [], h = composerFixture({ replyingToId: 'top',
+    replyComposer: { body: 'Keep my complete reply\nOn two lines', isSubmitting: false, error: 'Connection interrupted', errorCode: 'unknown', retry: () => retry.push('retry') },
+  }, { unified: true });
+  let tree = h.render(); assert.equal(tree.props['data-project-comments-unified'], true);
+  assert.ok(text(tree).includes('Replying to Author top')); assert.equal(find(tree, 'textarea').props.value, 'Keep my complete reply\nOn two lines');
+  const alert = nodes(tree).find(node => node.props.role === 'alert');
+  assert.equal(text(alert), 'Your comment was not posted. Try again.');
+  assert.ok(find(tree, 'textarea').props['aria-describedby'].includes(alert.props.id));
+  button(tree, 'Try again.').props.onClick(); assert.deepEqual(retry, ['retry']);
+  button(tree, 'Cancel').props.onClick(); assert.deepEqual(h.calls, [['suspendReply']]);
+  assert.equal(h.comments.replyComposer.body, 'Keep my complete reply\nOn two lines');
+  h.comments.replyingToId = null; tree = h.render(); assert.equal(tree.props['data-project-comment-expanded'], undefined);
+  const named = composerFixture({ replyingToId: 'outside-project-thread' }, { unified: true, replyTargetName: 'Page author' });
+  assert.ok(text(named.render()).includes('Replying to Page author'));
+});
+
+test('unified composer retains validation guidance and signed-out sign-in instead of creating a write path', () => {
+  const validation = composerFixture({ composer: { body: 'Draft', isSubmitting: false, error: 'Keep it under the limit.', errorCode: 'validation', retry: null } }, { unified: true });
+  const tree = validation.render(); assert.equal(text(nodes(tree).find(node => node.props.role === 'alert')), 'Keep it under the limit.');
+  const guest = composerFixture({ canWrite: false }, { unified: true }); const signedOut = guest.render();
+  assert.equal(signedOut.props['data-project-comments-unified'], true); assert.equal(find(signedOut, 'textarea'), undefined);
+  button(signedOut, 'Sign in to comment').props.onClick(); assert.deepEqual(guest.calls, [['signIn']]);
+});
+
+test('unified styles isolate29px square avatars, complete14px comments, pink focus and fixed composer without changing legacy scopes', () => {
+  const css = readFileSync(new URL('../src/components/comments/project-details-comments-unified.css', import.meta.url), 'utf8');
+  assert.match(css, /\.project-details-unified-avatar,[\s\S]*?width:\s*29px;\s*height:\s*29px/);
+  assert.match(css, /unified-avatar-fallback\s*\{[^}]*mask-image:\s*none/);
+  assert.match(css, /unified-comment-body\s*\{[^}]*font-size:\s*14px[^}]*white-space:\s*pre-wrap[^}]*overflow-wrap:\s*anywhere/);
+  assert.match(css, /\[data-project-comments-unified\]\s+\.project-details-comment-field:focus\s*\{[^}]*var\(--system-pink\)/);
+  assert.match(css, /\[data-project-comments-unified\]\s+\.project-details-comment-post\s*\{[^}]*var\(--system-pink\)[^}]*#fff/);
+  assert.doesNotMatch(css, /(?:^|\})\s*(?:body|aside|textarea|button|\.project-details-comment-field)\b/m);
+  assert.doesNotMatch(css, /(?:line-clamp|text-overflow:\s*ellipsis|position:\s*fixed|overflow-y:\s*(?:auto|scroll))/);
 });

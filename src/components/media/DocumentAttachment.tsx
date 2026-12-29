@@ -214,11 +214,12 @@ export function DocumentAttachment({
     return installInAppPageEntry(surface, number => { if (number <= renderedPages.length) focusPage(number - 1); });
   }, [inAppPageGrid, focusedPageIndex, renderedPages.length, focusPage]);
   useEffect(() => {
-    if (readingMode && readerPageRequest && renderedPages.length) {
+    if (readerPageRequest && renderedPages.length
+      && (readingMode && !inAppPageGrid || Number.isSafeInteger(readerPageRequest.page) && readerPageRequest.page >= 1 && readerPageRequest.page <= renderedPages.length)) {
       focusPage(Math.min(renderedPages.length,readerPageRequest.page)-1);
       onReaderRequestHandled?.(readerPageRequest.sequence);
     }
-  }, [readingMode, readerPageRequest, renderedPages.length, focusPage, onReaderRequestHandled]);
+  }, [readingMode, inAppPageGrid, readerPageRequest, renderedPages.length, focusPage, onReaderRequestHandled]);
   const exitFocus = useCallback(() => {
     if (readingMode) return;
     setFocusedPageIndex((current) => {

@@ -604,11 +604,12 @@ export function PdfImageDocument({ projectId, attachmentId, source, openPdfRange
     return installInAppPageEntry(surface, number => { if (number <= pageCount) focusPage(number); });
   }, [inAppPageGrid, focusedPageNumber, pageCount, focusPage]);
   useEffect(() => {
-    if (readingMode && readerPageRequest && pageCount) {
+    if (readerPageRequest && pageCount
+      && (readingMode && !inAppPageGrid || Number.isSafeInteger(readerPageRequest.page) && readerPageRequest.page >= 1 && readerPageRequest.page <= pageCount)) {
       focusPage(Math.min(pageCount,readerPageRequest.page));
       onReaderRequestHandled?.(readerPageRequest.sequence);
     }
-  }, [readingMode, readerPageRequest, pageCount, focusPage, onReaderRequestHandled]);
+  }, [readingMode, inAppPageGrid, readerPageRequest, pageCount, focusPage, onReaderRequestHandled]);
   useEffect(() => {
     if (readingMode || pageViewToggleRequest <= handledViewToggleRequestRef.current) return;
     handledViewToggleRequestRef.current = pageViewToggleRequest;

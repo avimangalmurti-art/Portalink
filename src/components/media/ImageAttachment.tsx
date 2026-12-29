@@ -201,7 +201,9 @@ export function ImageAttachment({
   pageViewToggleRequest = 0,
   verticalReading = false,
   manageReadingScroll = true,
-  inAppPageGrid = false
+  inAppPageGrid = false,
+  readerPageRequest = null,
+  onReaderRequestHandled
 
 
 
@@ -213,7 +215,8 @@ export function ImageAttachment({
 }: {projectId: string; verticalReading?: boolean; manageReadingScroll?: boolean; inAppPageGrid?: boolean; /** Ordered image pages. A single-image project simply has one. */pages: ProjectAttachment[]; /**
    * How many pages sit side by side. Presentation only — it changes how much
    * width a page is given, never the page's own proportions or its order.
-   */columns?: number;onFocusModeChange?: (focused: boolean) => void;controlsVisible?: boolean;showMediaInteractions?: boolean;isOwner?: boolean;memoryScope?: string;pageViewToggleRequest?: number;}) {
+   */columns?: number;onFocusModeChange?: (focused: boolean) => void;controlsVisible?: boolean;showMediaInteractions?: boolean;isOwner?: boolean;memoryScope?: string;pageViewToggleRequest?: number;
+   readerPageRequest?: {page:number;sequence:number} | null;onReaderRequestHandled?: (sequence:number) => void;}) {
   const memoryKey = `${memoryScope}:images:${projectId}`;
   const pageIdsKey = pages.map((page) => page.id).join('|');
   const linkedImageId = deepLinkedImageId(pages);
@@ -263,6 +266,12 @@ export function ImageAttachment({
     setFocusedPageId(attachmentId);
     updateViewerMemory(memoryKey, { focusedPageId: attachmentId, lastFocusedPageId: attachmentId });
   }, [memoryKey]);
+  useEffect(() => {
+    const page = readerPageRequest && pages[readerPageRequest.page - 1];
+    if (!readerPageRequest || !page) return;
+    focusPage(page.id);
+    onReaderRequestHandled?.(readerPageRequest.sequence);
+  }, [readerPageRequest, pages, focusPage, onReaderRequestHandled]);
   useEffect(() => {
     const surface = zoomSurfaceRef.current;
     if (!inAppPageGrid || focusedPage || !surface) return;
