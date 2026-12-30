@@ -225,18 +225,19 @@ test('the actual reader derives the visual from its own attachment set without c
     { readOnlyShare: false, publicLayout: false },
     { readOnlyShare: true, publicLayout: false },
     { readOnlyShare: true, publicLayout: true },
-  ]) {
+  ]) for (const showTextTooltips of publicLayout ? [true, false] : [true]) {
     const render = evaluate(expression, { projectId: 'project', projectTitle: 'Work', artwork: undefined, attachments: [audio, visual], getAudioVisual,
       inAppPageGrid: !readOnlyShare || publicLayout, publicLayout, commentPageRequest: null, handleCommentPageRequest() {},
       onClose() {}, onDocumentPageCountResolved() {}, processing: { resolveState: () => 'ready', resolveMessage: () => null, canRetry: () => true, retrying: [], retry: id => retries.push(id) },
       areControlsVisible: true, showEngagement: !readOnlyShare, ownerReader: false, viewerMemoryScope: readOnlyShare ? 'shared' : 'workspace',
-      viewerMemoryKey: `${readOnlyShare ? 'shared' : 'workspace'}:project:project`, readViewerMemory: () => ({}), updateViewerMemory() {}, isMobileViewer, readOnlyShare });
+      viewerMemoryKey: `${readOnlyShare ? 'shared' : 'workspace'}:project:project`, readViewerMemory: () => ({}), updateViewerMemory() {}, isMobileViewer, readOnlyShare, showTextTooltips });
     const props = render(audio);
     assert.equal(props.attachment, audio); assert.equal(props.audioVisual, visual);
     assert.equal(props.projectId, 'project'); assert.equal(props.projectTitle, 'Work');
     assert.equal(props.processing.state, 'ready'); assert.equal(props.processing.canRetry, true);
     assert.equal(props.usePdfRanges, isMobileViewer && readOnlyShare); assert.equal(props.mobileProjectReader, isMobileViewer);
     assert.equal(props.showMediaInteractions, !readOnlyShare);
+    assert.equal(props.showTextTooltips, isMobileViewer || showTextTooltips);
     assert.equal(props.openedPageTitle, !readOnlyShare || publicLayout ? 'Work' : undefined);
     props.processing.onRetry(); assert.equal(retries.at(-1), audio.id);
   }
