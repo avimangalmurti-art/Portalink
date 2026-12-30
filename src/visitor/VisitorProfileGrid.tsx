@@ -72,7 +72,7 @@ export function VisitorProfileGrid({ profile, categoryId, onOpen, onMessage, onB
   const density = useProjectGridDensity(profile, false, 'public-catalogue');
   const projects = useMemo(() => categoryId ? profile.projects.filter(project => projectBelongsToPortal(project, categoryId)) : profile.projects, [profile.projects, categoryId]);
   const contentGutter = !isMobile && imageCatalogue && projects.length > 0 ? 'px-[12px]' : 'px-[var(--content-gutter)]';
-  const links = resolveProfileLinks(profile.links, profile.socialLinks);
+  const links = resolveProfileLinks(profile.links, profile.socialLinks).map(link => link.action === 'bio' ? { ...link, label: 'About' } : link);
   const appearance = !isMobile && appearanceControls && <div className="public-profile-appearance-controls flex shrink-0 flex-col" role="group" aria-label="Catalogue appearance">
     <AppearanceSwitch label="High Contrast" showLabel isOn={appearanceControls.highContrast}
       onToggle={() => appearanceControls.onHighContrastChange(!appearanceControls.highContrast)} />
@@ -136,7 +136,7 @@ export function VisitorProfileGrid({ profile, categoryId, onOpen, onMessage, onB
     {!isMobile && <DesktopProfileHeader profile={profile} active={active} navigationWhenCompact navigation={desktopNavigation}>
       {imageCatalogue && <DensitySeparator columns={density.columns} onChange={density.setColumns} onPreview={density.previewColumns} label="Projects per row" />}
     </DesktopProfileHeader>}
-    {active && bioOpen && <Suspense fallback={null}><ProfileBioSheet profileId={profile.id} bio={profile.headline} canEdit={false} onClose={() => setBioOpen(false)} /></Suspense>}
+    {active && bioOpen && <Suspense fallback={null}><ProfileBioSheet profileId={profile.id} bio={profile.headline} canEdit={false} contentLabel="About" onClose={() => setBioOpen(false)} /></Suspense>}
     {!categoryId && !portalsView && <EmployerOverview profile={profile} onOpen={project => onOpen(project.categoryId,project.id)} />}
     <div id="profile-content" className={`min-w-0 w-full pb-4 ${contentGutter}`}>
       {category && <header className="side-panel-control-row my-3"><button type="button" onClick={onBack} data-ui-control="button" data-control-size="md" data-control-variant="secondary">Back to profile</button><h2 className="min-w-0 truncate px-2 font-semibold">{category.label}</h2></header>}

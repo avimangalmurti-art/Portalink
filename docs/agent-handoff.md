@@ -1,3 +1,13 @@
+## 2026-12-30 - Shared catalogue About label completed locally
+
+User authorizes only renaming Bio to About in the public shared catalogue, preserving the main platform and existing biography text. Implementation is isolated in `logs/shared-catalogue-about-20261230`, branch `codex/shared-catalogue-about-20261230`, based on freshly fetched `github/main` commit `809272c4f5ac202983d57c254b3ea37193fda86f`. Changes remain uncommitted; no push, PR, merge, SQL, or publication occurred. The desktop checkout's source and prior uncommitted work remain preserved.
+
+Changed only `src/features/profile/ProfileBioSheet.tsx` (optional contentLabel override; existing platform defaults retained) and `src/visitor/VisitorProfileGrid.tsx` (public About heading plus local info-icon tooltip/accessibility label). Main `UserProfilePage` and global link defaults are unchanged. Biography content, editing permissions, data and dismissal behavior remain unchanged.
+
+Passing checks: typecheck; ESLint on both changed files; 85 existing profile-collections/project-description-sheet tests; diff whitespace check; independent read-only source review. Actual-source local public /avi opens About with the existing text in Chrome desktop and 420x912 mobile emulation. No signed-in candidate browser or physical-phone test was performed. Owned QA tab closed, viewport reset, and isolated port5313 server stopped. Existing dependencies and ignored environment were linked without copying/printing values.
+
+No further point in the user's list was addressed. Publication remains separate and unauthorized. This worktree starts from current main, which differs from the later published source recorded below; reconcile current reviewed/live source before any future release. Root releases source/browser ownership after this note.
+
 ## 2026-12-24 UTC - Desktop profile controls publication authorized
 
 User explicitly authorized deploying/publishing the verified desktop options/spacing/slider changes, preserving MOBILE. Root owns release writes in `logs/desktop-profile-controls-20261223` / `codex/desktop-profile-controls-20261223`, based on current published Sites16/source1be6fa31 above github/main2d741020. Exactly three runtime files and one focused test change; latest mobile upload, backend/services/dependencies, worker/D1/assets/SQL remain. Existing ignored production environment and dependencies are linked without overwriting values.
