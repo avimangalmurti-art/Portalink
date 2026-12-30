@@ -1208,10 +1208,12 @@ test('explicit public WEB policy suppresses labeled page-bar tooltips while defa
     if (!mobile) {
       const heading = withProp(tree, 'data-project-page-title'), control = withProp(tree, 'data-pages-per-row-control');
       assert.equal(heading.props.children, 'Work'); assert.equal(heading.props.title, suppressed ? undefined : 'Work');
-      assert.equal(control.props.title, suppressed ? undefined : 'Set the number of pages per row in your view');
-      const slider = withProp(control, 'data-pages-per-row-slider');
-      assert.equal(slider.props['aria-label'], 'Pages per row'); assert.equal(slider.props['aria-valuetext'], '4 pages per row');
-      slider.props.onChange({ currentTarget: { value: '6' } }); assert.deepEqual(changes, [6]);
+      if (readOnlyShare) {
+        assert.equal(control.props.title, suppressed ? undefined : 'Set the number of pages per row in your view');
+        const slider = withProp(control, 'data-pages-per-row-slider');
+        assert.equal(slider.props['aria-label'], 'Pages per row'); assert.equal(slider.props['aria-valuetext'], '4 pages per row');
+        slider.props.onChange({ currentTarget: { value: '6' } }); assert.deepEqual(changes, [6]);
+      } else assert.equal(control, undefined, 'Main reader density remains owned by the published page grid');
       const collapse = button(tree, 'Expand details');
       assert.equal(collapse.props.title, 'Expand details', 'The icon-only details toggle keeps its tooltip and accessible label');
     }

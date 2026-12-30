@@ -64,7 +64,10 @@ function fixture(presentation='web',{enabled=true,overlay=false}={}){
 for(const presentation of ['web','mobile'])test(`${presentation} opted-in public workspace keeps the portal header/search and unchanged read-only media without a density slider`,()=>{
  const h=fixture(presentation),tree=h.render(),index=one(tree,'index'),viewer=one(tree,'viewer'),header=one(tree,'header');
  assert.equal(tree.props['data-public-project-workspace'],'');assert.equal(text(header),'Structural Design');
- assert.equal(one(header,'h2').props.title,'Structural Design');assert.equal(nodes(header).filter(node=>node.type==='button').length,0);
+ const portalHeading=one(header,'h2');
+ assert.equal(portalHeading.props.title,presentation==='web'?undefined:'Structural Design');
+ assert.equal(text(portalHeading),'Structural Design');assert.equal(portalHeading.props['aria-label']??text(portalHeading),'Structural Design');assert.equal(portalHeading.props['aria-hidden'],undefined);
+ assert.equal(nodes(header).filter(node=>node.type==='button').length,0);
  assert.equal(button(tree,'Back'),undefined);assert.equal(button(tree,'Go back'),undefined);assert.equal(one(tree,'portal-toolbar'),undefined);
  assert.equal(one(tree,'input').props.type,'search');
  assert.equal(one(tree,'density'),undefined,'The public grid owns temporary density without a header or index slider');
@@ -110,7 +113,8 @@ for(const presentation of ['web','mobile'])test(`${presentation} public index us
 test('public pending header uses trusted WEB metadata and canonical header controls without mounting prior media',()=>{
  const h=fixture();h.beta.pageCount=9;h.state.project=null;h.state.categoryId='work';h.state.pendingProjectId='beta';h.state.loading=true;
  let tree=h.render();assert.equal(one(tree,'viewer'),undefined);assert.equal(one(tree,'loading').props.label,'Opening shared project…');
- const title=nodes(tree).find(node=>node.props['data-project-page-title']!==undefined);assert.equal(text(title),'Beta project');assert.equal(title.props.title,'Beta project');
+ const title=nodes(tree).find(node=>node.props['data-project-page-title']!==undefined);assert.equal(text(title),'Beta project');assert.equal(title.props.title,undefined);
+ assert.equal(title.type,'h2');assert.equal(title.props['aria-label']??text(title),'Beta project');assert.equal(title.props['aria-hidden'],undefined);
  assert.equal(title.props.tabIndex,0);assert.ok(button(tree,'Hide sidebar'));assert.ok(button(tree,'Hide projects'));
  assert.equal(button(tree,'Show details').props.disabled,true);assert.equal(text(nodes(tree).find(node=>node.props['data-desktop-project-page-count']!==undefined)),'— / 9');
  assert.equal(nodes(tree).filter(node=>node.type==='density').length,0,'Pending public navigation does not recreate the removed density slider');
