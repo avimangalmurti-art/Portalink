@@ -48,6 +48,24 @@ test('legacy version-one drafts keep their original shape while optional icon ID
   }
 });
 
+test('optional Card summary round-trips with setup recovery and legacy records stay compatible', () => {
+  const { api, entries } = storageFixture();
+  const authored = { ...setup, cardSummary: 'A short note for the card.' };
+  api.saveSetupDraft('account', 'profile', authored);
+  const restored = api.readSetupDraft('account', 'profile');
+  assert.equal(restored.cardSummary, authored.cardSummary);
+  assert.equal(restored.summary, setup.summary);
+  assert.equal(api.readSetupDraft('other', 'profile'), null);
+  const key = [...entries.keys()][0];
+  for (const invalid of [null, 7, {}, []]) {
+    entries.set(key, JSON.stringify({ ...setup, cardSummary: invalid, version: 1 }));
+    const recovered = api.readSetupDraft('account', 'profile');
+    assert.equal(recovered.title, setup.title);
+    assert.equal(recovered.summary, setup.summary);
+    assert.equal(Object.hasOwn(recovered, 'cardSummary'), false);
+  }
+});
+
 test('malformed optional icons never discard valid authored version-one details', () => {
   const { api, entries } = storageFixture();
   api.saveSetupDraft('account', 'profile', setup);
@@ -101,12 +119,14 @@ function harness(storage, extraProps = {}) {
     '../../hooks/useDialogViewport': { useDialogViewport: () => ({ current: null }) },
     '../../hooks/useModalFocus': { useModalFocus() {} },
     '../../components/publishing/useAuthoringFocus': { useAuthoringFocus() {} },
+    '../../components/publishing/CardSummaryField': { CardSummaryField: 'card-summary-field' },
+    '../../domain/projects/cardSummary': sourceModule('src/domain/projects/cardSummary.ts'),
     '../../presentation/usePresentation': { usePresentation: () => presentation },
     './validation': { validateTitle: value => value.trim() ? null : 'Add a title.', TITLE_MAX_LENGTH: 80 },
     '../profile/useCategoryManagement': { validateCategoryLabel: () => null, MAX_CATEGORY_LABEL: 80 },
     './setupDraft': storage.api,
     './projectSetup.css': {},
-  });
+  }, { document: { getElementById: id => ({ focus: () => calls.push(['focus', id]) }) } });
   const props = {
     accountId: 'account', profileId: 'profile', categories: [{ id: 'design', label: 'Design' }],
     onCreatePortal: async (name, iconName) => { calls.push(['create', name, iconName]); return { id: 'created', label: name, iconName }; },
@@ -115,6 +135,10 @@ function harness(storage, extraProps = {}) {
   };
   const render = () => { cursor = 0; const tree = ProjectSetupScreen(props); effects.splice(0).forEach(effect => effect()); return nodes(tree); };
   const change = (name, value) => {
+    if (name === 'cardSummary') {
+      const field = render().find(node => node.type === 'card-summary-field');
+      assert.ok(field, name); field.props.onChange(value); return;
+    }
     const field = render().find(node => node.props.name === name || node.props['aria-label'] === name || name === 'summary' && node.type === 'textarea');
     assert.ok(field, name); field.props.onChange({ target: { value } });
   };
@@ -141,6 +165,39 @@ test('a fresh setup is saved as fields change and restores on same-device reopen
   assert.equal(all.some(node => node.type === 'button' && node.props.children === 'Start fresh'), false);
   assert.equal(all.some(node => ['project-setup-recovered', 'project-setup-save-status', 'project-setup-hint'].includes(node.props.className)), false);
   assert.equal(reopened.calls.length, 0);
+});
+
+test('create setup saves a Card-summary-only draft and carries it through reopen and Continue', async () => {
+  for (const presentation of ['web', 'mobile']) {
+    const storage = storageFixture(), first = harness(storage, { presentation });
+    first.render(); assert.equal(storage.entries.size, 0);
+    first.change('cardSummary', '  A compact card introduction.  ');
+    first.render();
+    assert.equal(storage.api.readSetupDraft('account', 'profile').cardSummary, '  A compact card introduction.  ');
+    first.click('Cancel new project');
+    assert.deepEqual(first.calls, [['close']]);
+    const reopened = harness(storage, { presentation });
+    assert.equal(reopened.render().find(node => node.type === 'card-summary-field').props.value, '  A compact card introduction.  ');
+    reopened.change('title', 'Project title'); reopened.change('summary', 'The full description stays separate.');
+    reopened.submit(); await new Promise(setImmediate);
+    const continued = reopened.calls.find(call => call[0] === 'continue')[1];
+    assert.equal(continued.cardSummary, 'A compact card introduction.');
+    assert.equal(continued.summary, 'The full description stays separate.');
+    assert.equal(storage.api.readSetupDraft('account', 'profile').cardSummary, '  A compact card introduction.  ');
+  }
+});
+
+test('invalid recovered Card summary remains editable and cannot Continue until repaired', () => {
+  for (const cardSummary of ['x'.repeat(81), 'An invalid\nsecond line']) {
+    const storage = storageFixture();
+    storage.api.saveSetupDraft('account', 'profile', { ...setup, portal: 'design', cardSummary });
+    const h = harness(storage);
+    assert.ok(h.render().find(node => node.type === 'card-summary-field').props.error);
+    h.submit();
+    assert.equal(h.calls.some(call => call[0] === 'continue'), false);
+    assert.ok(h.calls.some(call => call[0] === 'focus' && call[1] === 'project-setup-cardSummary'));
+    assert.equal(storage.api.readSetupDraft('account', 'profile').cardSummary, cardSummary);
+  }
 });
 
 test('an interrupted canonical Portal draft restores its name and icon when manually reopened', () => {

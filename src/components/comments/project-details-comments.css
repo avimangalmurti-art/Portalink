@@ -1,0 +1,74 @@
+.project-details-comments {
+  border-top: 1px solid var(--hairline);
+  padding-top: 20px;
+  min-width: 0;
+}
+.project-details-comments-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0 0 18px;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+.project-details-comments-count { color: var(--text-secondary); font-weight: 400; }
+.project-details-comment-list,
+.project-details-comment-replies {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.project-details-comment-thread { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.project-details-comment-replies { margin-inline-start: 16px; padding-inline-start: 12px; border-inline-start: 1px solid var(--hairline); }
+.project-details-comment-row { display: flex; gap: 10px; min-width: 0; }
+.project-details-comment-avatar,
+.project-details-composer-avatar { width: 28px; height: 28px; font-size: 14px; }
+.project-details-comment-meta { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; margin: 0; font-size: 12px; }
+.project-details-comment-meta time { white-space: nowrap; }
+.project-details-comment-body { margin: 4px 0 0; color: var(--text-primary); font-size: 14px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.project-details-comment-empty { color: var(--text-secondary); font-size: 14px; line-height: 1.5; }
+.project-details-comments button:focus-visible,
+.project-details-composer button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.project-details-composer { display: flex; flex: none; align-items: flex-start; gap: 10px; min-width: 0; margin: 0; border-top: 1px solid var(--hairline); padding: 14px 24px 16px; }
+.project-details-composer-avatar { margin-top: 6px; }
+.project-details-composer-content { flex: 1; min-width: 0; }
+.project-details-comment-field {
+  display: block;
+  width: 100%;
+  min-height: 40px;
+  max-height: 140px;
+  box-sizing: border-box;
+  margin: 0;
+  border: 1px solid var(--hairline);
+  border-radius: 18px;
+  padding: 9px 12px;
+  background: var(--surface-raised);
+  color: var(--text-primary);
+  font-size: 14px;
+  line-height: 20px;
+  resize: none;
+  overflow-x: hidden;
+  overflow-y: hidden;
+}
+.project-details-comment-field::placeholder { color: var(--text-tertiary); }
+.project-details-comment-field:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.project-details-comment-field:disabled { opacity: .65; }
+.project-details-comment-compose-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+.project-details-comment-cancel,
+.project-details-comment-post,
+.project-details-comment-sign-in { min-height: 32px; border: 0; border-radius: 999px; padding: 6px 14px; font-size: 12px; font-weight: 600; }
+.project-details-comment-cancel { background: transparent; color: var(--text-secondary); }
+.project-details-comment-post,
+.project-details-comment-sign-in { background: var(--accent-primary); color: var(--accent-foreground); }
+.project-details-composer .project-details-comment-post { background: var(--system-pink); color: #fff; }
+.project-details-composer button:disabled { cursor: default; opacity: .5; }
+.project-details-comment-reply-target { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; color: var(--text-secondary); font-size: 12px; }
+.project-details-comment-reply-target span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-details-comment-reply-target button { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--text-secondary); }
+.project-details-comment-error { display: flex; align-items: flex-start; gap: 6px; margin: 10px 0 0; color: var(--text-primary); font-size: 12px; line-height: 1.5; }
+.project-details-comment-error button { margin-inline-start: 6px; color: var(--accent-text); text-decoration: underline; }
+.project-details-composer-guest { justify-content: flex-start; }

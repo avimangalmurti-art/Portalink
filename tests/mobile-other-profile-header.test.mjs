@@ -10,6 +10,13 @@ const contextActions = sourceModule('src/presentation/mobile/contextActions.ts',
 const viewer = sourceModule('src/types/viewer.ts');
 const journeyHelpers = sourceModule('src/features/journey/journey.ts');
 const { JourneyToggle } = sourceModule('src/features/journey/JourneyToggle.tsx', { react: React, './journey.css': {} });
+const { CatalogueProfileHeader } = sourceModule('src/components/profile/CatalogueProfileHeader.tsx', {
+  react: { ...React, useCallback: callback => callback, useLayoutEffect() {}, useRef: current => ({ current }), useState: value => [value, () => {}] },
+  'lucide-react': icons, './ProfileAvatar': { ProfileAvatar: 'ProfileAvatar' },
+  './DesktopProfileHeader': { DesktopProfileHeader: 'DesktopProfileHeader' },
+  './catalogue-profile-header.css': {}, '../../utils/imageCrop': sourceModule('src/utils/imageCrop.ts'),
+});
+function CatalogueProfileLinks(props) { return React.createElement('PlatformGrid', props); }
 const text = node => Array.isArray(node) ? node.map(text).join('') : React.isValidElement(node) ? text(node.props.children) : typeof node === 'string' || typeof node === 'number' ? String(node) : '';
 const plainNodes = node => React.isValidElement(node) ? [node, ...React.Children.toArray(node.props.children).flatMap(plainNodes)] : [];
 const hasClass = (node, name) => node.props.className?.split(' ').includes(name);
@@ -65,7 +72,10 @@ function fixture(options = {}) {
     '../features/profile/useProfileVisibility': { useProfileVisibility: () => ({ isPrivate: profile.isPrivate }) },
     '../features/follows/useFollowRequests': { useFollowRequests: () => ({ count: 0, requests: [] }) },
     '../features/follows/useProfileConnections': { useProfileConnections: () => ({ items: [], counts: options.connectionCounts ?? { followers: 1, following: 1 }, loading: false, error: null, nextOffset: null }) },
+    './profile/useCatalogueHeaderScroll': { useCatalogueHeaderScroll: () => ({ prepareViewChange() {}, onScrollToTop() {} }) },
     '../features/profile/useProjectGridDensity': { useProjectGridDensity: () => density },
+    './profile/CatalogueProfileHeader': { CatalogueProfileHeader },
+    './profile/CatalogueProfileLinks': { CatalogueProfileLinks },
     '../features/profile/useProfileProjectOrder': { useProfileProjectOrder: () => ({ order: [], isSaving: false }) },
     '../features/projects/useProjectManagement': { useProjectManagement: () => management },
     '../features/profile/useReorderOutsideTap': { useReorderOutsideTap() {} },
@@ -83,7 +93,7 @@ function fixture(options = {}) {
     mobilePortalsView: React.createElement('portals'), onBack: () => calls.push('back'), onOpenProject() {}, onMessage: () => calls.push('message'), onSignInRequest: () => calls.push('sign-in'), ...options.props };
   const nodes = node => {
     if (!React.isValidElement(node)) return [];
-    const expand = ['ProfileIdentityAndLinks', 'ProfileStats', 'MobileContextButton'].includes(node.type?.name);
+    const expand = ['ProfileIdentityAndLinks', 'ProfileStats', 'MobileContextButton', 'CatalogueProfileHeader', 'CatalogueProfileSurface', 'CatalogueProfileLinks'].includes(node.type?.name);
     return [node, ...(expand ? nodes(node.type(node.props)) : React.Children.toArray(node.props.children).flatMap(nodes))];
   };
   return { calls, registrations, densityCalls, profile, follow, journey, nodes, moderationOptions, serviceBoundary,
@@ -315,7 +325,7 @@ test('owner, visitor and guest use the same identity tab slot and preserve real 
     if (options.viewerRole === 'owner') assert.equal(all.some(node => hasClass(node, 'mobile-profile-action-bar')), false);
     const rendered = JourneyToggle(toggle.props), buttons = plainNodes(rendered).filter(node => node.type === 'button');
     assert.equal(rendered.props.role, 'group'); assert.equal(rendered.props['aria-label'], 'Profile view');
-    assert.deepEqual(buttons.map(text), toggle.props.showTimeline ? ['Catalogue', 'Portals', 'Timeline'] : ['Catalogue', 'Portals']);
+    assert.deepEqual(buttons.map(text), ['Catalogue', 'Portals', 'Timeline']);
     const catalogue = buttons.find(node => text(node) === 'Catalogue');
     assert.equal(catalogue.props['aria-pressed'], toggle.props.view === 'portfolio' && !toggle.props.portalsOpen);
     assert.equal(buttons.find(node => text(node) === 'Portals').props['aria-haspopup'], 'dialog');
@@ -441,9 +451,14 @@ test('owner, public catalogue and desktop do not acquire the new visitor toolbar
     assert.equal(all.some(node => hasClass(node, 'mobile-profile-action-bar')), false);
     assert.equal(all.some(node => hasClass(node, 'mobile-profile-relationship-row')), false);
     assert.equal(all.some(node => node.props['data-inline-screen-actions'] !== undefined), false);
-    const identity = all.find(node => node.type?.name === 'ProfileIdentityAndLinks');
+    const identity = all.find(node => node.type?.name === 'ProfileIdentityAndLinks' || node.type === CatalogueProfileHeader);
+    assert.ok(identity);
     assert.equal(identity.props.nameActions, undefined);
-    assert.equal(identity.props.collapseControls, false);
+    if (identity.type === CatalogueProfileHeader) {
+      assert.equal(options.presentation, 'web');
+      assert.equal(identity.props.leadingActions !== undefined, options.viewerRole === 'visitor');
+      assert.equal(all.some(node => node.type?.name === 'ProfileIdentityAndLinks'), false, 'The reusable WEB header replaces the former identity instead of duplicating it.');
+    } else assert.equal(identity.props.collapseControls, false);
     assert.equal(all.some(node => node.props['data-mobile-profile-leading-controls'] !== undefined), false);
     assert.equal(all.some(node => node.props['data-mobile-profile-tabs-viewport'] !== undefined), false);
     assert.equal(all.some(node => node.props['data-mobile-profile-tabs-content'] !== undefined), false);

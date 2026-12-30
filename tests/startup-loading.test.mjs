@@ -91,6 +91,7 @@ test('profile data starts alongside the local session hint and server-readable r
     });
     const run = serviceFunction('loadProfiles', {
       ...sourceModule('src/features/employer/employer.ts'), ...sourceModule('src/features/journey/journey.ts'),
+      ...sourceModule('src/features/profile/bannerFraming.ts'),
       ...sourceModule('src/services/supabase/portalHierarchy.ts', { './client': { requireSupabase } }),
       requireSupabase,
       hydrateProjects: async projects => new Map(projects.map(p => [p.id, p])),

@@ -3,6 +3,7 @@ import { ArrowDownIcon, ArrowLeftIcon, ArrowRightIcon, ArrowUpIcon, CheckIcon, F
 import { MediaPicker } from '../../components/publishing/MediaPicker';
 import { CoverFilmstrip } from '../../components/publishing/CoverFilmstrip';
 import { ProfileField } from '../../components/profile/ProfileField';
+import { CardSummaryField } from '../../components/publishing/CardSummaryField';
 import { Button } from '../../components/ui/Button';
 import { ModalPortal } from '../../components/ui/ModalPortal';
 import { UnifiedProjectContent } from '../../components/media/UnifiedProjectContent';
@@ -149,6 +150,7 @@ export function UnifiedPublishFlow({ flow, categoryLabel, notices, portalField, 
       {stage === 'details' && <>
         <section className="project-form-details" aria-label="Project details">
           <ProfileField id="publish-title" label="Title" required value={flow.metadata.title} maxLength={TITLE_MAX_LENGTH} placeholder="Project title" error={flow.fieldErrors.title} disabled={busy || flow.hasCommittedProject} onChange={value => flow.setField('title', value)} />
+          <CardSummaryField id="publish-cardSummary" value={flow.metadata.cardSummary} optionalParentheses error={flow.fieldErrors.cardSummary} disabled={busy || flow.hasCommittedProject} onChange={value => flow.setField('cardSummary', value)} />
           <ProfileField id="publish-summary" label="Description" formatting optional optionalParentheses multiline value={flow.metadata.summary} placeholder="Describe the work" error={flow.fieldErrors.summary} disabled={busy || flow.hasCommittedProject} onChange={value => flow.setField('summary', value)} />
           {portalField ?? <label className="unified-upload-field">Portal<input readOnly value={categoryLabel} /></label>}
           <ProjectCitationFields metadata={flow.metadata} disabled={busy || flow.hasCommittedProject} onChange={flow.setCitationFields} fields={mobileDetails ? 'access' : 'all'} accessLabel={mobileDetails ? 'Visibility' : 'Access'} />

@@ -319,6 +319,8 @@ export type DraftMetadata = {
   creationDetails?: import('./domain').ProjectCreationDetails;
   title: string;
   summary: string;
+  /** Optional on older drafts and mode-specific updates. Empty uses the description preview. */
+  cardSummary?: string;
 };
 export type DraftState = 'editing' | 'ready' | 'publishing' | 'published' | 'failed';
 

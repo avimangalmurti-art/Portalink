@@ -16,7 +16,7 @@ const assertPreloads = (fixture, theme, expected) => {
     : []);
 };
 
-test('main startup retains the approved WEB and explicit-account static artwork while audience media stays unselected', () => {
+test('main startup retains explicit-account static artwork while ordinary WEB and MOBILE select no branded heading', () => {
   const preboot = html.slice(html.indexOf('id="portalink-preboot"'), html.indexOf('<script type="module" src="/src/index.tsx"'));
   assert.ok(preboot.includes(`src="${poster}"`));
   assert.doesNotMatch(preboot, /<video[^>]*\ssrc=/, 'No old video request is issued while parsing startup');
@@ -31,7 +31,7 @@ test('main startup retains the approved WEB and explicit-account static artwork 
   }
   assert.doesNotMatch(html, /<link\b[^>]*href="\/desktop-splash\/atlas-[^"]+"/, 'The head must not preload a speculative PN atlas');
   assert.doesNotMatch(preboot, /class="portalink-mobile-preboot-wordmark"/);
-  assert.match(preboot, /class="portalink-desktop-preboot-wordmark"><span>Portalink<\/span><span>Networks<\/span>/);
+  assert.doesNotMatch(preboot, /class="portalink-desktop-preboot-wordmark"|<h1/);
   assert.match(preboot, /id="portalink-desktop-preboot-poster"/);
   const bytes = Buffer.from(poster.split(',')[1], 'base64');
   assert.deepEqual(bytes, readFileSync(new URL('../public/portalink-splash-first-frame.webp', import.meta.url)));
@@ -129,11 +129,11 @@ function firstPaint({ shared = false, mobile = true, appearance = 'light', insta
   };
 }
 
-test('ordinary MOBILE warms only the common figure animation images while WEB retains its owner', () => {
+test('ordinary WEB and MOBILE warm only the common figure animation images without starting audience media', () => {
   for (const mobile of [true, false]) for (const appearance of ['light', 'dark']) {
     const f = firstPaint({ mobile, appearance });
     assert.equal(f.mobilePoster.src, undefined); assert.equal(f.desktopPoster.src, undefined);
-    assertPreloads(f, appearance, mobile);
+    assertPreloads(f, appearance, true);
     assert.equal(f.mobilePoster.handlers.size, 0);
     assert.equal(f.video.dataset.portalinkPresentation, mobile ? 'mobile' : 'web');
     assert.equal(f.picture.dataset.portalinkPresentation, mobile ? 'mobile' : 'web');
@@ -222,10 +222,10 @@ test('explicit invitation, public, Settings and authentication entries retain th
   }
 });
 
-test('first paint remains safe without matchMedia and its phone geometry matches the responsive runtime stage', () => {
+test('first paint remains safe without matchMedia and its phone geometry matches the unchanged responsive stage', () => {
   const f = firstPaint({ mediaQueryAvailable: false });
   assert.equal(f.desktopPoster.src, undefined); assert.equal(f.mobilePoster.src, undefined); assert.equal(f.video.src, undefined);
-  assertPreloads(f, 'light', false);
+  assertPreloads(f, 'light', true);
   assert.equal(f.video.width, 512); assert.equal(f.video.height, 720); assert.equal(f.plays, 0);
   const compact = text => text.replace(/\s+/g, '');
   const width = 'width:min(calc(100vw-76px),344px,calc(86svh*.676))';
@@ -242,7 +242,7 @@ test('MOBILE first paint centers the visible person and shares its exact transla
   assert.ok(mobileRule); assert.ok(placeholderRule); assert.ok(desktopRule);
   assert.equal(mobileRule.match(/transform:\s*([^;]+);/)?.[1], transform);
   assert.equal(placeholderRule.match(/transform:\s*([^;]+);/)?.[1], transform);
-  assert.doesNotMatch(desktopRule, /transform:/, 'The heading-based WEB stage keeps its original geometry');
+  assert.doesNotMatch(desktopRule, /transform:/, 'The retained obsolete desktop container cannot change MOBILE geometry');
   const genericRule = html.match(/(?:^|\n)\s*\.portalink-startup-artwork\s*\{([^}]*)\}/)?.[1];
   assert.ok(genericRule); assert.doesNotMatch(genericRule, /transform:/, 'Default HQ guest/public artwork is not shifted');
   const [dx, dy] = transform.match(/-?\d+(?:\.\d+)?/g).map(Number);
@@ -289,4 +289,38 @@ test('real entry readiness hands recovery ownership to CSS without changing publ
   assert.equal(f.status, undefined); assert.equal(f.preboot.children[0], f.art); assert.equal(f.timers.size, 0); assert.equal(f.windowEvents.size, 0);
   const publicEntry = bootFixture({ shared: true }); publicEntry.timers.get(1).callback(); assert.equal(publicEntry.status, undefined);
   const external = bootFixture(); external.windowEvents.get('error')({ target: { tagName: 'SCRIPT', type: 'module', src: 'https://external.example/script.js' } }); assert.equal(external.status, undefined);
+});
+
+
+test('ordinary WEB first paint uses the inline person immediately and matches the runtime desktop stage', () => {
+  const hidden = html.match(/html:root\[data-web-platform-launch\] #portalink-preboot\[data-startup-selecting\] > \.portalink-startup-artwork\s*\{([^}]*)\}/)?.[1];
+  const visible = html.match(/html:root\[data-web-platform-launch\] #portalink-preboot\[data-startup-selecting\] \.portalink-mobile-preboot\s*\{([^}]*)\}/)?.[1];
+  const placeholder = html.match(/\.portalink-startup-poster\[data-web-startup-pending\] > \.portalink-startup-artwork\s*\{([^}]*)\}/)?.[1];
+  assert.match(hidden, /display:\s*none/);
+  assert.match(visible, /display:\s*block/);
+  assert.ok(placeholder);
+  const transform = 'translate(1.4756944444%, -22.4765258216%)';
+  const runtime = readFileSync(new URL('../src/components/ui/desktop-startup-splash.css', import.meta.url), 'utf8');
+  for (const css of [visible, placeholder, runtime]) {
+    assert.ok(css.replace(/\s+/g, '').includes(transform.replace(/\s+/g, '')), 'HTML, React placeholder and desktop motion share the visible-person center');
+  }
+  for (const appearance of ['light', 'dark']) {
+    const f = firstPaint({ mobile: false, appearance });
+    assert.equal(f.attributes.has('data-web-platform-launch'), true);
+    assert.equal(f.attributes.has('data-mobile-platform-launch'), false);
+    assert.equal(f.mobilePoster.src, undefined); assert.equal(f.desktopPoster.src, undefined);
+    assertPreloads(f, appearance, true);
+    assert.equal(f.plays, 0); assert.equal(f.loads, 0);
+  }
+});
+
+test('WEB public, Settings and authentication entries keep their own first-paint owner', () => {
+  for (const options of [{ shared: true }, { path: '/settings' }, { path: '/appearance' },
+    { search: '?code=callback' }, { hash: '#type=recovery' }, { hash: '#access_token=callback' }]) {
+    const f = firstPaint({ mobile: false, ...options });
+    assert.equal(f.attributes.has('data-web-platform-launch'), false, JSON.stringify(options));
+    assert.equal(f.attributes.has('data-mobile-platform-launch'), false);
+    assertPreloads(f, 'light', false);
+    assert.equal(f.video.src, undefined); assert.equal(f.plays, 0);
+  }
 });

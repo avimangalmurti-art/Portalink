@@ -79,6 +79,14 @@ test('the shared image editor keeps default Save and desktop instructions for un
  editor.dispose();
 });
 
+test('position-only GIF framing preserves animation and omits the bitmap-export notice', async () => {
+  const source = new Blob(['animated source'], { type: 'image/gif' });
+  const positioned = editorHarness({ source, onSave: undefined, onSavePosition() {} }); await positioned.flush();
+  assert.equal(positioned.find(node => node.type === 'p' && node.props.children === 'Saving this crop creates a still image.'), null); positioned.dispose();
+  const bitmap = editorHarness({ source }); await bitmap.flush();
+  assert.ok(bitmap.find(node => node.type === 'p' && node.props.children === 'Saving this crop creates a still image.')); bitmap.dispose();
+});
+
 test('Save exports the current crop once and keeps it when Reposition opens again', async () => {
   const saves=[];const editor=editorHarness({onSave:(result)=>saves.push(result)});
   await editor.flush();editor.zoom(2);await editor.flush();

@@ -13,6 +13,7 @@ import { ProjectFormDialog, ProjectDiscardConfirmation } from '../../components/
 import { useAuthoringFocus } from '../../components/publishing/useAuthoringFocus';
 import { ProjectPreviewFrame } from '../../components/publishing/ProjectPreviewFrame';
 import { ProfileField } from '../../components/profile/ProfileField';
+import { CardSummaryField } from '../../components/publishing/CardSummaryField';
 import { Button } from '../../components/ui/Button';
 import { InterfaceIcon } from '../../components/ui/InterfaceIcon';
 import { ResponsiveImage } from '../../components/ui/ResponsiveImage';
@@ -128,6 +129,7 @@ export function ProjectEditorDialog({
       return <ProjectCoverRepositionDialog key={`${editor.projectId}:${coverSource.id}`} source={coverSource.sourceUrl} kind={coverSource.kind === 'document' ? 'document' : coverSource.kind === 'video' ? 'video' : 'image'} pageNumber={coverSource.metadata?.coverPageNumber} alt={editor.metadata.title} aspectRatio={editor.previewAspectRatio} frame={coverEdit.coverFrame} onClose={() => { void editor.close(); }} onChooseCover={chooseCover} onSave={async ({ frame }) => {
         const outcome = await editor.save({ attachmentId: coverSource.id, frame });
         if (outcome === 'failed') throw new Error('The preview could not be saved. Your adjustments are still here; try Save again.');
+        if (outcome === 'cardSummary') throw new Error('Check the card summary in Edit project before saving this preview.');
         if (outcome) throw new Error(`Add a project ${outcome === 'summary' ? 'description' : 'title'} in Edit project before saving this preview.`);
         await editor.close();
       }} />;
@@ -217,6 +219,7 @@ export function ProjectEditorDialog({
           </nav>}
           {editor.phase === 'loading' ? <LoadingState label="Loading this project…" /> : editor.phase === 'load-failed' ? <ErrorState title="This project could not be opened" description={editor.loadError ?? undefined} onRetry={editor.retryLoad} /> : <>
               {!isMobile && editor.mode === 'cover-choice' ? <PublishedCoverFilmstrip attachments={editor.originalAttachments} selectedId={coverEdit?.id} disabled={isLocked} onSelect={editor.setCover} onAddFiles={() => { if (editor.projectId) editor.open(editor.projectId, 'files'); }} /> : editor.mode === 'story' ? <div className="project-form-details">
+                <CardSummaryField id="project-cardSummary" value={editor.metadata.cardSummary} optionalParentheses={isMobile} error={editor.fieldErrors.cardSummary} disabled={isLocked} onChange={value => editor.setField('cardSummary', value)} />
                 <ProfileField id="project-summary" label="Description" formatting={isMobile} optional multiline value={editor.metadata.summary} placeholder="Describe the work" error={editor.fieldErrors.summary} disabled={isLocked} onChange={value => editor.setField('summary', value)} />
 
               </div> : editor.mode === 'journey' ? <div className="project-form-details">
@@ -407,6 +410,7 @@ export function ProjectEditorDialog({
                   <p>{projectAccessNote}</p>
                 </>}
                 <ProfileField ref={titleRef} id="project-title" label="Title" required requiredIndicator={isMobile ? 'parenthesized' : undefined} value={editor.metadata.title} error={editor.fieldErrors.title} maxLength={TITLE_MAX_LENGTH} placeholder="Project title" disabled={isLocked} onChange={(value) => editor.setField('title', value)} />
+                <CardSummaryField id="project-cardSummary" value={editor.metadata.cardSummary} optionalParentheses={isMobile} error={editor.fieldErrors.cardSummary} disabled={isLocked} onChange={value => editor.setField('cardSummary', value)} />
                 <ProfileField id="project-summary" label="Description" formatting={isMobile} optional optionalParentheses={isMobile} multiline autoGrow={isMobile} value={editor.metadata.summary} placeholder="Describe the work" error={editor.fieldErrors.summary} disabled={isLocked} onChange={(value) => editor.setField('summary', value)} />
                 {isMobile && <div className="project-editor-access-footer">
                   {accessControls}
