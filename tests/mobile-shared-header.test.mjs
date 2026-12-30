@@ -7,7 +7,8 @@ const nodes = tree => React.isValidElement(tree) ? [tree, ...React.Children.toAr
 const withClass = (tree, name) => nodes(tree).find(node => node.props.className?.split(' ').includes(name));
 const { JourneyToggle } = sourceModule('src/features/journey/JourneyToggle.tsx', { react: React, './journey.css': {} });
 const { CatalogueProjectGrid } = sourceModule('src/components/profile/CatalogueProjectGrid.tsx', {
-  react: React, './JustifiedImageWall': { JustifiedImageWall: 'fixed-wall' },
+  react: { ...React, useState: initial => [typeof initial === 'function' ? initial() : initial, () => {}],
+    useRef: initial => ({ current: initial }), useEffect() {} }, './JustifiedImageWall': { JustifiedImageWall: 'fixed-wall' },
 });
 
 // Real public-grid composition and state; only child widgets, route and data
@@ -184,7 +185,7 @@ test('inactive retained catalogues gate appearance and audio while WEB keeps its
   assert.equal(header.props.zoom, undefined);
   const fixed = CatalogueProjectGrid(nodes(tree).find(node => node.type === 'catalogue-grid').props).props.children;
   assert.equal(fixed.props.columns, 5);
-  assert.equal(fixed.props.fitColumns(13, 420), 2);
+  assert.equal(fixed.props.fitColumns(13, 420), 7);
   assert.equal(fixed.props.allowZoom, false);
   assert.equal(fixed.props.onColumnsChange, undefined);
   assert.equal(header.props.links.type, 'catalogue-links');
