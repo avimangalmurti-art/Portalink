@@ -697,6 +697,8 @@ function readerHarness(presentation = 'mobile', width = 390) {
   const state = { profile, project: { ...profile.projects[0], attachments: [] }, width, presentation };
   const openProfile = () => selected.push('profile');
   const { VisitorProjectPage } = load('visitor/VisitorProjectPage.tsx', name => {
+    if (name === '../components/profile/PublicProjectPanels') return { usePublicProjectPanels: () => null };
+    if (name === '../hooks/useModalFocus') return { useModalFocus: () => undefined };
     if (name === '../features/projects/projectPresentationPages') return projectPresentationPages;
     if (name.endsWith('/projectPortals')) return projectPortals;
     if (name.endsWith('/portalHierarchy')) return portalHierarchy;
@@ -713,7 +715,7 @@ function readerHarness(presentation = 'mobile', width = 390) {
     if (name === '../hooks/useElementSize') return { useElementSize: () => ({ width: state.width, ref: null }) };
     if (name === '../utils/projectPanelLayout') return panels;
     if (name === '../components/media/ProjectMediaViewer') return named('ProjectMediaViewer');
-    if (name === '../components/media/DesktopProjectPageBar') return named('DesktopProjectPageBar');
+    if (name === '../components/media/DesktopProjectPageBar') return { ...named('DesktopProjectPageBar'), ...named('ProjectPanelButton') };
     if (name === '../components/media/ProjectPagesPerRowControl') return named('ProjectPagesPerRowControl');
     if (name === '../components/ui/InterfaceIcon') return named('InterfaceIcon');
     if (name === '../components/profile/ProjectIndexList') return named('ProjectIndexList');

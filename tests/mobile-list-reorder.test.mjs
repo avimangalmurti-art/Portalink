@@ -250,8 +250,20 @@ test('project writes are gated during unavailable arrangements, partial search, 
   assert.equal(evaluate({ isMobile: false, indexQuery: 'filtered' }), true);
   assert.equal(evaluate({ sharedReadOnly: true }), true);
   const indexQuery = source.match(/const indexQuery = ([^;]+);/)?.[1];
-  assert.ok(indexQuery);
-  assert.equal(vm.runInNewContext(indexQuery, { isMobile: true, query: 'filtered' }), '', 'MOBILE has no index search filter');
+  const publicWorkspace = source.match(/const publicWorkspace = ([^;]+);/)?.[1];
+  assert.ok(indexQuery && publicWorkspace);
+  const filteredQuery = (overrides = {}) => vm.runInNewContext(`const publicWorkspace = ${publicWorkspace}; ${indexQuery}`, {
+    isMobile: true, query: 'filtered', sharedReadOnly: false, publicPanels: null, activeProjectId: 'project', ...overrides,
+  });
+  assert.equal(filteredQuery(), '', 'Legacy MOBILE has no index search filter');
+  assert.equal(filteredQuery({ isMobile: false }), 'filtered', 'WEB keeps its index search');
+  for (const isMobile of [true, false]) {
+    const indexQuery = filteredQuery({ isMobile, sharedReadOnly: true, publicPanels: { enabled: true } });
+    assert.equal(indexQuery, 'filtered', 'The opt-in public workspace keeps search on both presentations');
+    assert.equal(evaluate({ isMobile, sharedReadOnly: true, indexQuery }), true, 'Public search cannot enable arrangement writes');
+  }
+  assert.equal(filteredQuery({ sharedReadOnly: true, publicPanels: { enabled: false } }), '', 'Legacy public MOBILE keeps its existing filter behavior');
+  assert.equal(filteredQuery({ sharedReadOnly: true, publicPanels: { enabled: true }, activeProjectId: null }), '', 'Public workspace search is scoped to an active project');
 });
 
 // Exercise the installed sensor's gesture lifecycle as well as our component
@@ -441,4 +453,28 @@ test('visible move actions respect the same group boundaries and disabled state 
   actions.moveDown();assert.deepEqual(h.saves,[['b','a','hidden']]);
   assert.deepEqual(h.moves, [[0, 1]]);
   h.props.disabled=true;firstRow(h.render());assert.equal(actions.moveDown,undefined);
+});
+
+
+test('WEB project rows share bounded Move actions with Alt-arrow keyboard reordering and busy guards', () => {
+  const h = projectHarness(); h.setPresentation('web');
+  const rows = () => all(h.render()).filter(node => node.props.project && 'isDraggable' in node.props);
+  const rowFor = id => rows().find(node => node.props.project.id === id);
+  const first = rowFor('a'); assert.equal(first.props.reorderActions.moveUp, undefined);
+  const target = all(h.renderRow(first)).find(node => node.type === 'button' && node.props.title === 'a');
+  assert.match(target.props['aria-keyshortcuts'], /Alt\+ArrowDown/);
+  const event = { key: 'ArrowDown', altKey: true, preventDefault() { this.prevented = true; }, stopPropagation() { this.stopped = true; } };
+  target.props.onKeyDown(event); assert.equal(event.prevented, true); assert.equal(event.stopped, true);
+  assert.deepEqual(h.saves.at(-1), ['b', 'a', 'p1', 'p2', 'h1', 'h2']);
+  rowFor('p2').props.reorderActions.moveUp(); assert.deepEqual(h.saves.at(-1), ['a', 'b', 'p2', 'p1', 'h1', 'h2']);
+  rowFor('h1').props.reorderActions.moveDown(); assert.deepEqual(h.saves.at(-1), ['a', 'b', 'p1', 'p2', 'h2', 'h1']);
+  assert.deepEqual(h.props.pinnedIds, ['p1', 'p2']); assert.deepEqual(h.props.hiddenIds, ['h1', 'h2']);
+  for (const busy of ['arrangementWriteDisabled', 'mobileReorderDisabled', 'isSavingArrangement']) {
+    h.props[busy] = true; assert.equal(rowFor('a').props.reorderActions, undefined); h.props[busy] = false;
+  }
+  Object.assign(h.props, { projects: [{ id: 'a', title: 'a', categoryId: 'portal' }, { id: 'featured', title: 'featured', categoryId: 'other' }, { id: 'b', title: 'b', categoryId: 'portal' }], primaryPortalId: 'portal', pinnedIds: [], hiddenIds: [] });
+  assert.equal(rowFor('a').props.reorderActions.moveDown, undefined, 'Unwritable featured slots remain barriers');
+  h.props.supportsFeaturedOrder = true; rowFor('a').props.reorderActions.moveDown();
+  assert.deepEqual(h.saves.at(-1), ['featured', 'a', 'b']);
+  h.props.isOwner = false; assert.equal(rows().length, 0, 'Visitor links never receive reorder handlers');
 });

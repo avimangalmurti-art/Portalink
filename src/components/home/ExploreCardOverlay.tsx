@@ -25,7 +25,7 @@ export function ExploreCardOverlay({ project, active = true, showSave = true, sh
   const previewSource = exploreCardPreviewSource(project);
 
   useLayoutEffect(() => {
-    // Hidden catalogue descriptions wait for mouse or keyboard interest.
+    // Hidden Home and catalogue descriptions wait for mouse or keyboard interest.
     if (!measureText) { setText(current => current === '' ? current : ''); return; }
     const row = rowRef.current;
     const measure = measureRef.current;

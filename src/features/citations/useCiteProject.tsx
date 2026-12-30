@@ -32,7 +32,7 @@ export function useCiteProject(projectId: string | null) {
   }, [scope, lifecycle]);
 
   const open = useCallback(async (trigger?: HTMLElement) => {
-    if (!lifecycle.mounted || currentScope.current !== scope || !projectId || presentation !== 'web') return;
+    if (!lifecycle.mounted || currentScope.current !== scope || !projectId) return;
     const token = ++lifecycle.request;
     const current = () => lifecycle.mounted && currentScope.current === scope && lifecycle.request === token;
     // The existing sheet captures this opener and restores focus on dismissal.
@@ -56,7 +56,7 @@ export function useCiteProject(projectId: string | null) {
       if (current()) setOpening({ scope, request: token, item: null,
         error: 'Project citation could not be loaded. Check your connection and try again.' });
     }
-  }, [scope, projectId, presentation, lifecycle]);
+  }, [scope, projectId, lifecycle]);
 
   const visible = opening?.scope === scope ? opening : null;
   const close = useCallback(() => {
@@ -64,12 +64,21 @@ export function useCiteProject(projectId: string | null) {
     lifecycle.request++;
     setOpening(null);
   }, [scope, visible, lifecycle]);
+  const mobileVisible = presentation === 'mobile' && Boolean(visible);
+  useEffect(() => {
+    if (!mobileVisible) return;
+    // Match the managed page-citation sheet: Back invalidates pending reads.
+    window.addEventListener('popstate', close, true);
+    return () => window.removeEventListener('popstate', close, true);
+  }, [mobileVisible, close]);
   return {
     open,
     close,
     isOpen: Boolean(visible),
     isLoading: Boolean(visible && !visible.item && !visible.error),
-    surface: visible ? <CiteSheet key={projectId} item={visible.item}
+    // The neighboring project-info popup is keyed by the bare project ID.
+    // A distinct key keeps portal reconciliation stable while metadata loads.
+    surface: visible ? <CiteSheet key={`project-citation:${projectId}`} item={visible.item}
       opening={{ error: visible.error, onRetry: () => {
         if (currentScope.current === scope && lifecycle.request === visible.request) void open();
       } }} onClose={close} /> : null,

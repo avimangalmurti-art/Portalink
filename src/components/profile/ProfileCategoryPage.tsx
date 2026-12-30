@@ -1,14 +1,16 @@
+import { useAuth } from '../../contexts/AuthContext';
 import { RouteError } from '../ui/RouteError';
 import { useMobileScreenActions } from '../../presentation/mobile/MobileContextActions';
 import { contextActions, type ContextAction, type ContextActions } from '../../presentation/mobile/contextActions';
 import { SavedChangeNotice } from '../ui/SavedChangeNotice';
-import { ScreenBack } from '../../presentation/mobile/MobileBackNavigation';
+import { ScreenBack, useMobileScreenActive } from '../../presentation/mobile/MobileBackNavigation';
 import { MobileProjectGestureHint } from '../../presentation/mobile/MobileProjectGestureHint';
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AlertCircleIcon, ChevronLeftIcon, FilePlusIcon, FolderPlusIcon, Grid2X2Icon, ImagePlusIcon, Maximize2Icon, Minimize2Icon, PanelLeftCloseIcon, PanelLeftOpenIcon, PlusIcon, SearchIcon, SquareIcon, XIcon } from 'lucide-react';
 // Canonical domain models, not the seed module's parallel copies.
 import type { Profile, PortfolioCategory as ProfileCategory, Project } from '../../types/domain';
 import { ProjectIndexList } from './ProjectIndexList';
+import { CreatorAvatar } from './CreatorAvatar';
 import { MobilePortalProjectToolbar, type MobileProjectSort } from './MobilePortalProjectToolbar';
 import { PortalChildren } from './PortalChildren';
 import { NewCategoryDialog } from './NewCategoryDialog';
@@ -22,7 +24,11 @@ import { getTypefaceStack } from '../../data/typefaces';
 import { useElementSize } from '../../hooks/useElementSize';
 import { allocateProjectPanels, projectPanelGeometry, type ProjectPanel } from '../../utils/projectPanelLayout';
 import { ProjectMediaViewer } from '../media/ProjectMediaViewer';
-import { DesktopProjectPageBar } from '../media/DesktopProjectPageBar';
+import { DesktopProjectPageBar, ProjectPanelButton } from '../media/DesktopProjectPageBar';
+import { usePublicProjectPanels } from './PublicProjectPanels';
+import type { DesktopProjectPanels } from './useDesktopProjectPanels';
+import { useModalFocus } from '../../hooks/useModalFocus';
+import './project-workspace-layout.css';
 import { projectPresentationPageCount } from '../../features/projects/projectPresentationPages';
 import { MobileProjectIndexPortal } from '../media/MobileProjectIndexPortal';
 import { resolveProjectAttachments } from '../../features/media/projectAttachments';
@@ -46,6 +52,7 @@ import { EmptyState, ErrorState, LoadingState, ProjectOpeningLoader } from '../u
 import './web-reader-spacing.css';
 import './mobile-profile-popup.css';
 type ProfileCategoryPageProps = {
+  desktopPanels?: DesktopProjectPanels;
   profile: Profile;
   category: ProfileCategory;
   /**
@@ -95,6 +102,7 @@ type ProfileCategoryPageProps = {
   onReturnToTimeline?: () => void;
 };
 export function ProfileCategoryPage({
+  desktopPanels,
   profile,
   category,
   viewerRole,
@@ -102,6 +110,7 @@ export function ProfileCategoryPage({
   readerLoading = false,
   onBack,
   onBackToPortals,
+  onOpenOwnerProfile,
   onMobileIndexOpenChange,
   onSelectProject: selectProject,
   onCreateProject,
@@ -120,7 +129,15 @@ export function ProfileCategoryPage({
 }: ProfileCategoryPageProps) {
   // Mobile panels are local to the portal and independent of WEB preferences.
   const isMobile = usePresentation() === 'mobile';
-  const isReaderLoading = !isMobile && readerLoading;
+  const screenActive = useMobileScreenActive();
+  const publicPanels = usePublicProjectPanels();
+  const publicWorkspace = sharedReadOnly && Boolean(publicPanels?.enabled) && activeProjectId !== null;
+  const desktopWorkspace = !isMobile && !sharedReadOnly && activeProjectId !== null && Boolean(desktopPanels);
+  const desktopOverlay = desktopWorkspace && Boolean(desktopPanels?.overlay);
+  const publicOverlay = publicWorkspace && Boolean(publicPanels?.overlay);
+  const workspaceChrome = desktopWorkspace || publicWorkspace;
+  const panelOverlay = desktopOverlay || publicOverlay;
+  const isReaderLoading = (!isMobile || publicWorkspace) && readerLoading;
   const mobileIndexOnly = isMobile && activeProjectId === null;
   const [createMenuScope, setCreateMenuScope] = useState<string | null>(null);
   const createTriggerRef = useRef<HTMLButtonElement>(null);
@@ -132,7 +149,7 @@ export function ProfileCategoryPage({
   const projectIndexWidth = useResizablePanelWidth({
     // Public copies keep a separate preference from the signed-in workspace.
     id: sharedReadOnly ? 'shared-project-index-standard' : 'project-index',
-    defaultWidth: panelLayoutDefaults.projectIndex,
+    defaultWidth: sharedReadOnly ? 240 : panelLayoutDefaults.projectIndex,
     minWidth: 220,
     maxWidth: 420,
     viewportReserve: 360
@@ -145,6 +162,7 @@ export function ProfileCategoryPage({
   const workspace = useElementSize<HTMLDivElement>();
   const projectPresentationRef = workspace.ref;
   const projectIndexRef = useRef<HTMLDivElement>(null);
+  const mobileIndexWasOpen = useRef(false);
   const [lastOpened, setLastOpened] = useState<ProjectPanel | null>(null);
   const [compactPanel, setCompactPanel] = useState<ProjectPanel | null>(null);
   useEffect(() => {
@@ -158,8 +176,10 @@ export function ProfileCategoryPage({
   const onSelectProject = useCallback((id: string | null, replace?: boolean) => {
     setCompactPanel(null);
     selectProject(id, replace);
+    if (publicWorkspace && publicPanels?.overlay) publicPanels.onIndexChange(false);
+    if (desktopOverlay) desktopPanels?.onPanelChange(null);
     if (compactPanel) requestAnimationFrame(() => projectPresentationRef.current?.querySelector<HTMLButtonElement>('[data-project-index-toggle]')?.focus());
-  }, [selectProject, compactPanel, projectPresentationRef]);
+  }, [selectProject, compactPanel, projectPresentationRef, desktopOverlay, desktopPanels, publicWorkspace, publicPanels]);
   const openPanel = useCallback((panel: ProjectPanel) => {
     setLastOpened(panel);
     const minimum = panel === 'index' ? 220 : sharedReadOnly ? 240 : 304;
@@ -172,7 +192,7 @@ export function ProfileCategoryPage({
   }, [compactPanel, workspace.width, sharedReadOnly, isMobile]);
   const [query, setQuery] = useState('');
   // WEB search stays intact, but cannot invisibly filter the mobile popup.
-  const indexQuery = isMobile ? '' : query;
+  const indexQuery = isMobile && !publicWorkspace ? '' : query;
   /*
    * Arriving from discovery, the index starts closed: the viewer chose one piece
    * of work, not a portal to browse, so the work opens with the full width and
@@ -190,7 +210,10 @@ export function ProfileCategoryPage({
    * here is not access control — the service must refuse an unauthorised write on
    * its own, because nothing in this component can be trusted by a backend.
    */
-  const showsOwnerTools = canAuthor(viewerRole);
+  const auth = useAuth();
+  const showsOwnerTools = !sharedReadOnly && canAuthor(viewerRole) && auth.phase === 'authenticated'
+    && !auth.isInitializing && auth.isAuthenticated && auth.viewerProfileId === profile.id;
+  const showsCategoryShare = canShareCategory && (sharedReadOnly || showsOwnerTools);
   const mobileDefaultSort: MobileProjectSort = showsOwnerTools && !sharedReadOnly ? 'saved' : 'recent';
   const [mobileSort, setMobileSort] = useState<MobileProjectSort>(mobileDefaultSort);
   const [mobileLayout, setMobileLayout] = useState<'list' | 'grid'>('list');
@@ -239,17 +262,28 @@ export function ProfileCategoryPage({
     if (management.editor.mode === 'description' && management.editor.projectId && management.editor.projectId !== activeProjectId && !management.editor.isSaving) void management.editor.close();
   }, [activeProjectId, management.editor]);
   const onIndexCollapsedChange = useCallback((collapsed: boolean) => {
+    if (publicWorkspace && publicPanels) {
+      publicPanels.onIndexChange(!collapsed);
+      if (collapsed) requestAnimationFrame(() => projectPresentationRef.current?.querySelector<HTMLButtonElement>('[data-project-index-toggle]')?.focus({ preventScroll: true }));
+      return;
+    }
+    if (desktopOverlay) {
+      desktopPanels?.onPanelChange(collapsed ? null : 'index');
+      return;
+    }
     if (mobileProjectView) {
       setMobilePanel(collapsed ? null : 'index');
-      requestAnimationFrame(() => (collapsed ? projectPresentationRef.current : projectIndexRef.current)?.querySelector<HTMLButtonElement>('[data-project-index-toggle]')?.focus());
+      requestAnimationFrame(() => (collapsed ? projectPresentationRef.current : projectIndexRef.current)?.querySelector<HTMLButtonElement>(collapsed && !sharedReadOnly ? '.mobile-content-action-bar button' : '[data-project-index-toggle]')?.focus());
       return;
     }
     if (!collapsed) openPanel('index');
     else setCompactPanel(null);
     changeIndexPreference(collapsed);
     requestAnimationFrame(() => projectPresentationRef.current?.querySelector<HTMLButtonElement>('[data-project-index-toggle]')?.focus());
-  }, [changeIndexPreference, openPanel, projectPresentationRef, mobileProjectView]);
+  }, [changeIndexPreference, openPanel, projectPresentationRef, mobileProjectView, desktopOverlay, desktopPanels, sharedReadOnly, publicWorkspace, publicPanels]);
   const onEngagementOpenChange = (open: boolean) => {
+    if (publicWorkspace && publicPanels) { publicPanels.onDetailsChange(open); return; }
+    if (desktopOverlay) { desktopPanels?.onPanelChange(open ? 'response' : null); return; }
     if (mobileProjectView) { setMobilePanel(open ? 'response' : null); return; }
     if (open) openPanel('response');
     else setCompactPanel(null);
@@ -454,18 +488,46 @@ export function ProfileCategoryPage({
   // immediately reopened another one and a deleted or wrong-category id silently
   // presented different work under the requested one. The category shows what
   // happened and the viewer chooses.
-  const panelLayout = mobileProjectView ? {
+  const panelLayout = publicWorkspace && publicPanels ? publicOverlay ? {
+    indexWidth: publicPanels.indexOpen ? Math.min(projectIndexWidth.preferredWidth, Math.max(0, workspace.width - 16)) : 0,
+    responseWidth: publicPanels.detailsOpen ? Math.min(responseRailWidth.preferredWidth, Math.max(0, workspace.width - 16)) : 0,
+    indexOpen: publicPanels.indexOpen, responseOpen: publicPanels.detailsOpen, singlePanel: null,
+  } : allocateProjectPanels(workspace.width, publicPanels.indexOpen, publicPanels.detailsOpen,
+    projectIndexWidth.preferredWidth, responseRailWidth.preferredWidth, 240,
+    lastOpened, null, Boolean(activeProject), false, 0) : desktopOverlay ? {
+    indexWidth: desktopPanels?.activePanel === 'index' ? Math.min(projectIndexWidth.preferredWidth, Math.max(0, workspace.width - 16)) : 0,
+    responseWidth: desktopPanels?.activePanel === 'response' ? Math.min(responseRailWidth.preferredWidth, Math.max(0, workspace.width - 16)) : 0,
+    indexOpen: desktopPanels?.activePanel === 'index', responseOpen: desktopPanels?.activePanel === 'response', singlePanel: null,
+  } : mobileProjectView ? {
     indexWidth: 320, responseWidth: mobilePanel === 'response' ? 320 : 52,
     indexOpen: mobilePanel === 'index', responseOpen: mobilePanel === 'response', singlePanel: null,
   } : allocateProjectPanels(workspace.width, !preferredIndexCollapsed, responseWanted,
     projectIndexWidth.preferredWidth, responseRailWidth.preferredWidth, sharedReadOnly ? 240 : 304,
-    lastOpened, compactPanel, Boolean(activeProject), mobileIndexOnly, isMobile ? 52 : 64);
+    lastOpened, compactPanel, Boolean(activeProject), mobileIndexOnly, desktopWorkspace ? 0 : isMobile ? 52 : 64);
   const isIndexCollapsed = !panelLayout.indexOpen;
   useEffect(() => {
     onMobileIndexOpenChange?.(mobileProjectView && !isIndexCollapsed);
     return () => onMobileIndexOpenChange?.(false);
   }, [mobileProjectView, isIndexCollapsed, onMobileIndexOpenChange]);
   const isEngagementOpen = panelLayout.responseOpen;
+  const desktopWorkspaceControls = publicWorkspace && publicPanels ? {
+    sidebarOpen: publicPanels.sidebarOpen, onSidebarToggle: publicPanels.onSidebarToggle,
+    projectsOpen: !isIndexCollapsed, onProjectsToggle: () => onIndexCollapsedChange(!isIndexCollapsed),
+  } : desktopWorkspace && desktopPanels ? {
+    sidebarOpen: desktopPanels.sidebarOpen, onSidebarToggle: desktopPanels.onSidebarToggle,
+    projectsOpen: !isIndexCollapsed, onProjectsToggle: () => onIndexCollapsedChange(!isIndexCollapsed),
+  } : undefined;
+  useModalFocus((publicOverlay && screenActive || !sharedReadOnly && (desktopOverlay || mobileProjectView && screenActive)) && !isIndexCollapsed, projectIndexRef,
+    () => publicOverlay ? publicPanels?.onIndexChange(false) : desktopOverlay ? desktopPanels?.onPanelChange(null) : onIndexCollapsedChange(true), true);
+  useEffect(() => {
+    const open = !sharedReadOnly && mobileProjectView && !isIndexCollapsed;
+    // The opener is recreated when the portalled list closes. Restore focus
+    // after the modal lifecycle has released the removed panel.
+    if (mobileIndexWasOpen.current && !open && screenActive) {
+      projectPresentationRef.current?.querySelector<HTMLButtonElement>('.mobile-content-action-bar button')?.focus({ preventScroll: true });
+    }
+    mobileIndexWasOpen.current = open;
+  }, [mobileProjectView, isIndexCollapsed, screenActive, sharedReadOnly, projectPresentationRef]);
   const isMissingSelection = activeProjectId !== null && activeProject === null;
   const childPortals = portalChildren(profile.categories, category.id);
   const hasChildPortals = childPortals.length > 0 && Boolean(onSelectSubPortal);
@@ -512,9 +574,21 @@ export function ProfileCategoryPage({
   /> : undefined;
   const returnToSource = isMobile ? onReturnToDiscovery : onReturnToTimeline ?? onReturnToDiscovery;
   const returnToSourceLabel = !isMobile && onReturnToTimeline ? 'Back to Timeline' : 'Back to home';
-  const projectIndexPanel = <div ref={projectIndexRef} data-resizable-panel="" data-project-index-panel="" data-mobile-profile-popup={mobileIndexOnly ? '' : undefined} data-collapsed={isIndexCollapsed} data-shared-navigation-panel={sharedReadOnly ? '' : undefined} style={{ width: `${panelLayout.indexWidth}px`, display: panelLayout.indexWidth === 0 ? 'none' : undefined }} className={`ps-panel relative flex h-full shrink-0 flex-col border-r border-[var(--hairline)] bg-transparent ${isMobile ? 'transition-[width] duration-[var(--m-base)] ease-[var(--m-enter)]' : ''} ${isIndexCollapsed ? 'w-[52px]' : ''}`}>
+  const projectIndexPanel = <div ref={projectIndexRef} data-resizable-panel="" data-project-index-panel=""
+        data-public-project-index={publicWorkspace ? '' : undefined} data-private-project-navigation={!sharedReadOnly ? '' : undefined}
+        data-workspace-index={desktopWorkspace ? '' : undefined} data-panel-overlay={panelOverlay && !isIndexCollapsed ? '' : undefined}
+        data-material={publicOverlay || !sharedReadOnly && (desktopOverlay || mobileProjectView) ? 'content' : undefined}
+        role={(publicOverlay || !sharedReadOnly && (desktopOverlay || mobileProjectView)) && !isIndexCollapsed ? 'dialog' : undefined}
+        aria-modal={(publicOverlay || !sharedReadOnly && (desktopOverlay || mobileProjectView)) && !isIndexCollapsed ? true : undefined}
+        aria-label={(publicOverlay || !sharedReadOnly && (desktopOverlay || mobileProjectView)) && !isIndexCollapsed ? 'Projects' : undefined}
+        tabIndex={panelOverlay || mobileProjectView ? -1 : undefined} data-mobile-profile-popup={mobileIndexOnly ? '' : undefined}
+        data-collapsed={isIndexCollapsed} data-shared-navigation-panel={sharedReadOnly ? '' : undefined}
+        style={{ width: `${panelLayout.indexWidth}px`, display: panelLayout.indexWidth === 0 ? 'none' : undefined }}
+        className={`ps-panel relative flex h-full shrink-0 flex-col border-r border-[var(--hairline)] bg-transparent ${isMobile ? 'transition-[width] duration-[var(--m-base)] ease-[var(--m-enter)]' : ''} ${isIndexCollapsed ? 'w-[52px]' : ''}`}>
         {mobileIndexOnly && <button type="button" data-ui-control="icon" data-control-size="md" data-control-variant="secondary" className="mobile-profile-popup-close" aria-label="Close portal" onClick={onBack}><InterfaceIcon icon={XIcon} size="lg" weight="semibold" /></button>}
-        {!isMobile ? <>
+        {workspaceChrome ? <header data-project-control-header="" className="global-control-header workspace-index-header shrink-0">
+          <h2 title={category.label} className="min-w-0 truncate text-[14px] font-semibold">{category.label}</h2>
+        </header> : !isMobile ? <>
           <header data-project-control-header="" data-shared-navigation-header={sharedReadOnly ? '' : undefined} className="ps-panel-toolbar global-control-header shrink-0">
             <div data-project-index-toolbar="" className={`side-panel-control-row h-full min-w-0 flex-1 ${isIndexCollapsed ? 'justify-center' : 'side-panel-content-inset'}`}>
               <button data-project-list-back="" type="button" data-ui-control="icon" data-control-size="md" data-control-variant="ghost" className="side-panel-header-control side-panel-header-icon" onClick={returnToSource ?? onBackToPortals} aria-label={returnToSource ? returnToSourceLabel : sharedReadOnly ? 'Back to profile' : 'Back to portals'} title={returnToSource ? returnToSourceLabel : sharedReadOnly ? 'Back to profile' : 'Back to portals'}>
@@ -544,8 +618,12 @@ export function ProfileCategoryPage({
               <PanelLeftOpenIcon className="h-[18px] w-[18px]" aria-hidden="true" />
             </button>
           </div> : <MobilePortalProjectToolbar category={category} onBack={onBackToPortals} backLabel={portalBackLabel} onCreate={showsOwnerTools ? createAction : undefined} createChoices={Boolean(authoring)} createExpanded={createMenuOpen} sharedReadOnly={sharedReadOnly} browsingControls
-            layout={mobileLayout} onLayout={setMobileLayout} sort={mobileSort} onSort={setMobileSort} publicProfileId={canShareCategory ? profile.id : undefined} />}
+            layout={mobileLayout} onLayout={setMobileLayout} sort={mobileSort} onSort={setMobileSort} publicProfileId={showsCategoryShare ? profile.id : undefined} />}
         </>}
+
+        {desktopWorkspace && !isIndexCollapsed && returnToSource && <div className="workspace-index-controls side-panel-content-inset">
+          {returnToSource && <button type="button" onClick={returnToSource} className="workspace-return-source">{returnToSourceLabel}</button>}
+        </div>}
 
         {/* The notice surface is gone with the controls that fed it: every owner
            action here now reports its own real outcome. */}
@@ -612,7 +690,7 @@ export function ProfileCategoryPage({
 
         {/* Filters the index that is already loaded. It reaches no service, so it
            cannot disagree with what the rows show. */}
-        {!isIndexCollapsed && !isMobile && <div className="project-index-search side-panel-control-stack side-panel-content-inset shrink-0">
+        {!isIndexCollapsed && (!isMobile || publicWorkspace) && <div className="project-index-search side-panel-control-stack side-panel-content-inset shrink-0">
             <div className="flex min-w-0 items-center gap-2">
               <div data-ui-shape="field" className="text-control-shell side-panel-primary-control group flex min-w-0 flex-1 items-center gap-2.5 px-3">
                 <InterfaceIcon icon={SearchIcon} size="sm" weight="medium" className="text-[var(--text-tertiary)]" />
@@ -630,7 +708,7 @@ export function ProfileCategoryPage({
                 aria-haspopup={authoring ? 'menu' : undefined} aria-controls={desktopCreateMenuOpen ? createMenuId : undefined} aria-expanded={authoring ? desktopCreateMenuOpen : undefined} className="side-panel-header-control side-panel-header-icon flex shrink-0 items-center justify-center rounded-[8px] text-[var(--text-secondary)] transition-colors duration-[var(--m-fast)] hover:bg-[var(--control-hover-surface)] hover:text-[var(--control-hover-text)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">
                   <InterfaceIcon icon={authoring ? PlusIcon : FilePlusIcon} size="lg" />
                 </button>}
-              {canShareCategory && <PortalLinkCopyButton key={`${profile.id}:${category.id}`} profileId={profile.id} categoryId={category.id} compact />}
+              {showsCategoryShare && <PortalLinkCopyButton key={`${profile.id}:${category.id}`} profileId={profile.id} categoryId={category.id} compact />}
             </div>
           </div>}
 
@@ -651,10 +729,16 @@ export function ProfileCategoryPage({
             {!arrangement.isLoading && !arrangement.loadError && indexQuery.trim() && visibleProjects.length === 0 && <p className="px-2.5 py-6 text-[13px] leading-relaxed text-[var(--text-secondary)]">No work in {category.label} matches “{query.trim()}”.</p>}
 
           </nav>}
-        {!sharedReadOnly && !mobileProjectView && !isIndexCollapsed && !panelLayout.singlePanel && <ResizablePanelHandle side="right" value={panelLayout.indexWidth} min={220} max={420} onResize={(width) => { setLastOpened('index'); projectIndexWidth.updateWidth(width); }} onResizeEnd={projectIndexWidth.commitWidth} onReset={projectIndexWidth.resetWidth} label="Resize project navigation. Double-click to restore the default width." />}
+        {!sharedReadOnly && !mobileProjectView && !isIndexCollapsed && !panelLayout.singlePanel && !desktopOverlay && <ResizablePanelHandle side="right" value={panelLayout.indexWidth} min={220} max={420} onResize={(width) => { setLastOpened('index'); projectIndexWidth.updateWidth(width); }} onResizeEnd={projectIndexWidth.commitWidth} onReset={projectIndexWidth.resetWidth} label="Resize project navigation. Double-click to restore the default width." />}
       </div>;
 
-  return <div ref={projectPresentationRef} data-saved-change-scope="" data-project-presentation="" data-web-reader-spacing={!isMobile && !sharedReadOnly ? '' : undefined} data-mobile-project-view={mobileProjectView ? '' : undefined} className="relative flex h-full w-full bg-transparent">
+  return <div ref={projectPresentationRef} data-saved-change-scope="" data-project-presentation="" data-public-project-workspace={publicWorkspace ? '' : undefined} data-project-workspace={desktopWorkspace ? '' : undefined} data-workspace-overlay={panelOverlay ? '' : undefined} data-web-reader-spacing={!isMobile && !sharedReadOnly ? '' : undefined} data-mobile-project-view={mobileProjectView ? '' : undefined} className="relative flex h-full w-full bg-transparent">
+      {publicOverlay && publicPanels?.activePanel && publicPanels.activePanel !== 'sidebar' && <button
+        type="button" data-workspace-panel-backdrop="" aria-label="Close panel" tabIndex={-1}
+        onClick={() => publicPanels.onPanelChange(null)} />}
+      {desktopOverlay && desktopPanels?.activePanel && desktopPanels.activePanel !== 'sidebar' && <button
+        type="button" data-workspace-panel-backdrop="" aria-label="Close panel" tabIndex={-1}
+        onClick={() => desktopPanels.onPanelChange(null)} />}
       {isMobile && createMenuModel && <MobileActionSheet model={createMenuModel} onClose={closePortalCreateMenu} onAction={runCreateAction} />}
       {desktopCreateMenuOpen && createMenuModel && <ProfileActionsMenu compact id={createMenuId} model={createMenuModel}
         triggerRef={createTriggerRef} menuRef={createMenuRef} onClose={closePortalCreateMenu} onAction={runCreateAction} />}
@@ -668,13 +752,13 @@ export function ProfileCategoryPage({
           if (saved) setSubPortalEditor(current => current === editor ? null : current);
         }} />}
       {!sharedReadOnly && mobileProjectView && isIndexCollapsed && !isPageFocused && activeAttachments.some(attachment => attachment.kind === 'image' || attachment.kind === 'document') && <MobileProjectGestureHint />}
-      {mobileProjectView && isIndexCollapsed && !isPageFocused && <>
+      {!publicWorkspace && mobileProjectView && isIndexCollapsed && !isPageFocused && <>
         <button type="button" onClick={onBack} aria-label="Go back" title="Go back" className="mobile-project-back">
           <InterfaceIcon icon={ChevronLeftIcon} weight="medium" mirroredInRtl />
         </button>
 
       </>}
-      {mobileIndexOnly ? <MobileProjectIndexPortal anchorRef={projectPresentationRef}>
+      {publicWorkspace ? projectIndexPanel : mobileIndexOnly ? <MobileProjectIndexPortal anchorRef={projectPresentationRef}>
         <button type="button" aria-label="Close project list" className="mobile-project-index-dismiss" onClick={onBackToPortals} />
         {projectIndexPanel}
       </MobileProjectIndexPortal> : (!mobileProjectView || !activeProject) && projectIndexPanel}
@@ -682,18 +766,23 @@ export function ProfileCategoryPage({
             {/* Owner-only surfaces. They act on the canonical record through the
              management boundary; the service refuses an unauthorised write on
              its own, because nothing offered here can be trusted by a backend. */}
-            {showsOwnerTools && !(isMobile && management.editor.mode === 'description') && <ProjectEditorDialog management={management} />}
+            {showsOwnerTools && !(isMobile && management.editor.mode === 'description') && <ProjectEditorDialog management={management} viewerLayer={Boolean(activeProject)} />}
             {showsOwnerTools && deletingProject && <DeleteProjectDialog management={management} projectTitle={deletingProject.title} onDeleted={() => {
           // The record is gone, so this leaves the deleted project's URL and
           // returns to its category rather than rendering stale work.
           management.deletion.cancel();
           onSelectProject(null);
         }} />}
-      {isReaderLoading ? <section data-project-reader-loading="" style={{ display: panelLayout.singlePanel === 'index' ? 'none' : undefined }} className={`flex min-w-0 flex-1 bg-transparent ${isMobile ? 'items-center justify-center px-4' : 'flex-col'}`} role="status" aria-live="polite" aria-label="Loading project">
-        {!isMobile && activeProject && <DesktopProjectPageBar title={activeProject.title}
+      {isReaderLoading ? <section data-project-reader-loading="" style={{ display: panelLayout.singlePanel === 'index' ? 'none' : undefined }} className={`flex min-w-0 flex-1 bg-transparent ${isMobile && !publicWorkspace ? 'items-center justify-center px-4' : 'flex-col'}`} role="status" aria-live="polite" aria-label="Loading project">
+        {(!isMobile || publicWorkspace) && activeProject && <DesktopProjectPageBar title={activeProject.title} workspaceControls={desktopWorkspaceControls}
+          creator={desktopWorkspaceControls && <button type="button" className="project-workspace-creator"
+            title={showsOwnerTools ? 'View my profile' : `View ${profile.name}'s profile`} aria-label={showsOwnerTools ? 'View my profile' : `View ${profile.name}'s profile`}
+            onClick={onOpenOwnerProfile ?? onBackToPortals}><CreatorAvatar name={profile.name} avatar={profile.avatar} className="h-[30px] w-[30px]" /></button>}
+          detailsControl={desktopWorkspaceControls && <ProjectPanelButton panel="details" open={isEngagementOpen} disabled
+            onClick={() => onEngagementOpenChange(!isEngagementOpen)} />}
           counter={activePageCount ? <span data-desktop-project-page-count="" aria-label={`${activePageCount} pages`}>— / {activePageCount}</span> : undefined}
           density={{ value: pageLayoutDraft, onChange: setPageLayoutDraft }} />}
-        {isMobile ? <span className="premium-media-loading-mark" aria-hidden="true" /> : <div className="flex min-h-0 flex-1 items-center justify-center"><span className="premium-media-loading-mark" aria-hidden="true" /></div>}
+        {isMobile && !publicWorkspace ? <span className="premium-media-loading-mark" aria-hidden="true" /> : <div className="flex min-h-0 flex-1 items-center justify-center"><span className="premium-media-loading-mark" aria-hidden="true" /></div>}
       </section> : !mobileIndexOnly && !showsOwnerTools && (arrangement.isLoading || arrangement.loadError) ? <section className="flex min-w-0 flex-1 items-center justify-center px-4" aria-label="Loading project">
         {arrangement.isLoading ? (isMobile ? <ProjectOpeningLoader /> : <LoadingState label="Loading projects…" />) : <RouteError kind="network" creatorHandle={profile.handle} onBack={onBack} onHome={() => window.location.assign('/')} onCreator={() => window.location.assign(`${sharedReadOnly ? '/share' : '/p'}/${encodeURIComponent(profile.id)}`)} />}
       </section> : activeProject ? <section style={{ display: panelLayout.singlePanel === 'index' ? 'none' : undefined }} className="flex min-w-0 flex-1 flex-col overflow-hidden bg-transparent" aria-label={`${activeProject.title} files`}>
@@ -702,7 +791,7 @@ export function ProfileCategoryPage({
           {/* Closing clears the selection, which the entry rule immediately
            resolves back to the portal's first project — the main area always
            shows work, and the index is what changes which. */}
-          <ProjectMediaViewer creator={profile} videoSequence={mobileProjectView ? { scope: `${sharedReadOnly ? 'shared' : 'workspace'}:${profile.id}:${category.id}`, entries: portalVideos, onSelectProject: id => onSelectProject(id, true) } : undefined} mobileNavigation={mobileProjectView ? { index: projectIndexPanel, isIndexOpen: !isIndexCollapsed, onOpenIndex: () => onIndexCollapsedChange(false), onCloseIndex: () => onIndexCollapsedChange(true), onBack } : undefined} responseRailWidth={{ ...responseRailWidth, width: panelLayout.responseWidth, updateWidth: (width) => { setLastOpened('response'); responseRailWidth.updateWidth(width); } }} singlePanel={panelLayout.singlePanel} projectId={activeProject.id} primaryPortalId={activeProject.categoryId} projectTitle={activeProject.title} projectCover={activeProject} projectSummary={activeProject.summary} onDeleteProject={showsOwnerTools && !sharedReadOnly ? () => management.deletion.request(activeProject.id) : undefined} descriptionEditor={showsOwnerTools && !sharedReadOnly ? management.editor : undefined} publishedAt={activeProject.publishedAt} credits={activeProject.credits} pageCount={activePageCount} attachments={activeAttachments} contentTypefaceStack={projectTypefaceStack} pagesPerRow={pageLayoutDraft} desktopMediaColumns={draftPageLayout ?? authoredPagesPerRow} resolvedDocumentPageCounts={resolvedDocumentPageCounts} savingPageLayout={showsOwnerTools && typography.savingProjectId === activeProject.id} onPagesPerRowChange={sharedReadOnly && isMobile ? undefined : setPageLayoutDraft} onPagesPerRowCommit={showsOwnerTools ? commitPageLayout : undefined} pageViewToggleRequest={pageViewToggleRequest} onPageFocusModeChange={setIsPageFocused} processing={processing} onDocumentPageCountResolved={handleDocumentPageCountResolved} isRailOpen={isEngagementOpen} onRailOpenChange={onEngagementOpenChange} isOwner={showsOwnerTools} readOnlyShare={sharedReadOnly} onTimelineBack={onReturnToTimeline} onClose={onReturnToTimeline ?? (() => onSelectProject(null))} />
+          <ProjectMediaViewer publicViewerLayout={publicWorkspace} desktopWorkspaceControls={desktopWorkspaceControls} desktopPanelsOverlay={panelOverlay} creator={profile} videoSequence={mobileProjectView ? { scope: `${sharedReadOnly ? 'shared' : 'workspace'}:${profile.id}:${category.id}`, entries: portalVideos, onSelectProject: id => onSelectProject(id, true) } : undefined} mobileNavigation={mobileProjectView ? { index: projectIndexPanel, isIndexOpen: !isIndexCollapsed, onOpenIndex: () => onIndexCollapsedChange(false), onCloseIndex: () => onIndexCollapsedChange(true), onBack } : undefined} responseRailWidth={{ ...responseRailWidth, width: panelLayout.responseWidth || responseRailWidth.width, updateWidth: (width) => { setLastOpened('response'); responseRailWidth.updateWidth(width); } }} singlePanel={panelLayout.singlePanel} projectId={activeProject.id} primaryPortalId={activeProject.categoryId} projectTitle={activeProject.title} projectCover={activeProject} projectSummary={activeProject.summary} onDeleteProject={showsOwnerTools && !sharedReadOnly ? () => management.deletion.request(activeProject.id) : undefined} descriptionEditor={showsOwnerTools && !sharedReadOnly ? management.editor : undefined} publishedAt={activeProject.publishedAt} credits={activeProject.credits} pageCount={activePageCount} attachments={activeAttachments} contentTypefaceStack={projectTypefaceStack} pagesPerRow={pageLayoutDraft} desktopMediaColumns={draftPageLayout ?? authoredPagesPerRow} resolvedDocumentPageCounts={resolvedDocumentPageCounts} savingPageLayout={showsOwnerTools && typography.savingProjectId === activeProject.id} onPagesPerRowChange={sharedReadOnly && isMobile ? undefined : setPageLayoutDraft} onPagesPerRowCommit={showsOwnerTools ? commitPageLayout : undefined} pageViewToggleRequest={pageViewToggleRequest} onPageFocusModeChange={setIsPageFocused} processing={processing} onDocumentPageCountResolved={handleDocumentPageCountResolved} isRailOpen={isEngagementOpen} onRailOpenChange={onEngagementOpenChange} isOwner={showsOwnerTools} readOnlyShare={sharedReadOnly} onTimelineBack={onReturnToTimeline} onClose={onReturnToTimeline ?? (() => onSelectProject(null))} />
         </section> : isMissingSelection ? <section style={{ display: panelLayout.singlePanel === 'index' ? 'none' : undefined }} className="flex min-w-0 flex-1 items-center justify-center bg-transparent px-6" aria-label="Project not found">
           <RouteError kind="not-found" creatorHandle={profile.handle} onBack={onBack} onHome={() => window.location.assign('/')} onCreator={() => window.location.assign(`${sharedReadOnly ? '/share' : '/p'}/${encodeURIComponent(profile.id)}`)} />
         </section> : <section style={{ display: panelLayout.singlePanel === 'index' ? 'none' : undefined }} className="flex min-w-0 flex-1 items-center justify-center bg-transparent px-6" aria-label={`${category.label} work`}>

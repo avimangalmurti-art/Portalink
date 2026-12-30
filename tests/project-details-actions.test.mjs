@@ -7,7 +7,7 @@ import { sourceModule } from './helpers/source-module.mjs';
 
 const { ProjectDetailsActions } = sourceModule('src/components/media/ProjectDetailsActions.tsx', {
   react: React,
-  'lucide-react': { BookmarkIcon: 'bookmark', QuoteIcon: 'quote', SendIcon: 'send' },
+  'lucide-react': { BookmarkIcon: 'bookmark', PencilIcon: 'pencil', QuoteIcon: 'quote', SendIcon: 'send' },
   '../ui/InterfaceIcon': { InterfaceIcon: 'icon' },
   './project-details-actions.css': {},
 });
@@ -86,6 +86,41 @@ test('working project Cite is between Save and Share and keeps the page Quote gl
   assert.equal(icon(cite).props.weight, 'regular'); assert.equal(cite.props.onKeyDown, undefined);
   cite.props.onClick({ currentTarget: trigger }); assert.deepEqual(cites, [trigger]);
   assert.equal(buttons(h.render(() => {}, () => {}))[1].props['aria-expanded'], false);
+});
+
+test('a confirmed owner receives working Edit instead of Save, followed by unchanged Cite and Share', () => {
+  const h = fixture(), calls = [], trigger = {};
+  const tree = ProjectDetailsActions({ engagement: h.engagement, owner: true,
+    onEdit: () => calls.push('edit'), onCite: button => calls.push(button), onShare: () => calls.push('share') });
+  const [edit, cite, share] = buttons(tree);
+  assert.deepEqual(buttons(tree).map(button => button.props['aria-label']), ['Edit project', 'Cite project', 'Share project']);
+  assert.equal(edit.props.title, 'Edit project'); assert.equal(edit.props.type, 'button');
+  assert.equal(edit.props['aria-pressed'], undefined); assert.equal(edit.props.onKeyDown, undefined);
+  assert.equal(icon(edit).props.icon, 'pencil'); assert.equal(icon(edit).props.size, 'sm');
+  assert.equal(icon(edit).props.weight, 'regular'); assert.equal(icon(edit).props.keepColor, true);
+  assert.equal(icon(edit).props.fill, 'none'); assert.equal(icon(edit).props.stroke, 'currentColor');
+  edit.props.onClick(); cite.props.onClick({ currentTarget: trigger }); share.props.onClick();
+  assert.deepEqual(calls, ['edit', trigger, 'share']); assert.deepEqual(h.calls, []);
+});
+
+test('ownership resolution hides Save and Edit without removing working Cite or Share', () => {
+  const h = fixture();
+  for (const owner of [false, true]) {
+    const tree = ProjectDetailsActions({ engagement: h.engagement, ownershipReady: false, owner,
+      onEdit: () => assert.fail('Unresolved ownership cannot edit.'), onCite() {}, onShare() {} });
+    assert.deepEqual(buttons(tree).map(button => button.props['aria-label']), ['Cite project', 'Share project']);
+  }
+  assert.deepEqual(h.calls, []);
+});
+
+test('an owner without an editor omits the first control, while visitors retain canonical Save', () => {
+  const h = fixture();
+  assert.deepEqual(buttons(ProjectDetailsActions({ engagement: h.engagement, owner: true, onCite() {}, onShare() {} }))
+    .map(button => button.props['aria-label']), ['Cite project', 'Share project']);
+  const visitor = ProjectDetailsActions({ engagement: h.engagement, owner: false,
+    onEdit: () => assert.fail('Visitors cannot use the owner editor.') });
+  assert.equal(buttons(visitor)[0].props['aria-label'], 'Save project');
+  buttons(visitor)[0].props.onClick(); assert.deepEqual(h.calls, ['save']);
 });
 
 test('Save reflects canonical optimism, guards a pending write and restores the rolled-back state', () => {
@@ -171,7 +206,7 @@ test('guest Save delegates the account gate to the canonical lifecycle', () => {
   assert.deepEqual(h.calls, [['canonical-account-gate', 'save']]);
 });
 
-test('scoped controls retain exact35px proportions, semantic pink, neutral hover and keyboard focus', () => {
+test('scoped controls keep35px targets with20px icons, semantic pink, neutral hover and keyboard focus', () => {
   const css = postcss.parse(readFileSync(new URL('../src/components/media/project-details-actions.css', import.meta.url), 'utf8'));
   const declarations = selector => {
     const result = {};
@@ -195,10 +230,10 @@ test('scoped controls retain exact35px proportions, semantic pink, neutral hover
   assert.equal(button.color, 'var(--text-primary)');
   assert.equal(declarations(".project-details-actions .project-details-action[aria-pressed='true']").background, 'transparent');
   const glyph = declarations('.project-details-actions .project-details-action [data-interface-icon-frame][data-icon-size]');
-  assert.equal(glyph['--interface-icon-size'], '16px');
+  assert.equal(glyph['--interface-icon-size'], '20px');
   assert.equal(glyph['--interface-icon-stroke'], 'var(--interface-icon-stroke-regular)');
   assert.equal(declarations(".project-details-actions .project-details-action[aria-pressed='true'] [data-interface-icon-frame]").color, 'var(--system-pink)');
-  assert.equal(declarations(".project-details-actions .project-details-action:hover:not([aria-disabled='true'])").background, 'var(--control-hover-surface)');
+  assert.equal(declarations(".project-details-actions .project-details-action:hover:not([aria-disabled='true'])").background, 'var(--surface-hover)');
   assert.equal(declarations('.project-details-actions .project-details-action:focus-visible').outline, '2px solid var(--focus-ring)');
   assert.equal(declarations(".project-details-actions .project-details-action[aria-disabled='true']").opacity, '1');
   const reduced = css.nodes.find(node => node.type === 'atrule' && node.params === '(prefers-reduced-motion: reduce)');

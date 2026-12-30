@@ -29,7 +29,7 @@ function nodes(node) {
 }
 
 /** Run the actual editor and its MOBILE frame; only management/services are synthetic. */
-function harness(presentation='mobile'){
+function harness(presentation='mobile',viewerLayer=false){
  const instances=new Map(),calls=[],focus=[];let current,dirty=true,tree,frame,modalClose;
  const surface={focus(){focus.push('dialog');},querySelector:()=>({focus(){focus.push('cover');}})};
  const react={...React,
@@ -54,7 +54,7 @@ function harness(presentation='mobile'){
    ...imports,'../../presentation/mobile/MobileReorderList':{MobileReorderList},
  },{document:{getElementById:id=>({focus(){focus.push(id);}})},requestAnimationFrame:callback=>{callback();return 1;},cancelAnimationFrame(){}});
  const run=(id,callback)=>{if(!instances.has(id))instances.set(id,{slots:[],cursor:0});current=instances.get(id);current.cursor=0;const result=callback();for(const slot of current.slots)if(slot?.pending){slot.pending=false;slot.cleanup?.();slot.cleanup=slot.callback();}return result;};
- const render=()=>{for(let pass=0;dirty;pass++){assert.ok(pass<15);dirty=false;frame=run('editor',()=>ProjectEditorDialog({management:{editor}}));tree=typeof frame.type==='function'?run('frame',()=>frame.type(frame.props)):frame;}return tree;};
+ const render=()=>{for(let pass=0;dirty;pass++){assert.ok(pass<15);dirty=false;frame=run('editor',()=>ProjectEditorDialog({management:{editor},viewerLayer}));tree=typeof frame.type==='function'?run('frame',()=>frame.type(frame.props)):frame;}return tree;};
  return {editor,calls,focus,render,frame:()=>{render();return frame;},find:predicate=>nodes(render()).find(predicate),escape(){render();modalClose();},update(values){Object.assign(editor,values);dirty=true;},async submit(){const form=nodes(render()).find(node=>node.type==='form');form.props.onSubmit({preventDefault(){}});for(let index=0;index<4;index++)await Promise.resolve();render();}};
 }
 
@@ -191,4 +191,24 @@ test('mobile modal Escape shares guarded close/discard behavior while WEB retain
  web.update({mode:'cover-choice'});
  assert.ok(web.find(node=>node.type==='published-covers'));
  assert.equal(web.find(node=>node.props.className==='project-editor-file-grid'),undefined);
+});
+
+test('viewer editing opts its frame and cover controls into their layers without changing ordinary callers or guarded close',()=>{
+ for(const presentation of ['mobile','web']) for(const viewerLayer of [false,true]) {
+  const h=harness(presentation,viewerLayer);
+  assert.equal(h.frame().props.viewerLayer,viewerLayer);
+  if(presentation==='mobile') {
+   const dialog=h.find(node=>node.props.role==='dialog');
+   assert.equal(dialog.props['data-project-viewer-layer'],viewerLayer?'':undefined);
+   assert.equal(h.find(node=>node.props.className==='mobile-upload-surface-backdrop').props['data-project-viewer-layer'],viewerLayer?'':undefined);
+   h.find(node=>node.type==='button'&&node.props.children==='Edit cover').props.onClick();
+   assert.equal(h.find(node=>node.type==='cover-crop').props.viewerLayer,viewerLayer);
+   h.find(node=>node.type==='cover-crop').props.onClose();
+   h.escape();assert.ok(h.find(node=>node.type==='discard'));
+   h.find(node=>node.type==='discard').props.onKeep();
+   assert.equal(h.find(node=>node.props.role==='dialog').props['data-project-viewer-layer'],viewerLayer?'':undefined);
+  }
+  h.update({mode:'cover'});assert.equal(h.render().props.viewerLayer,viewerLayer);
+  h.update({phase:'loading'});assert.equal(h.render().props.viewerLayer,viewerLayer);
+ }
 });

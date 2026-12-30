@@ -49,7 +49,7 @@ test('main, project and details headers all opt into the public alignment contra
   }
 });
 
-test('all public header controls share fixed geometry without pressed-state movement', () => {
+test('legacy public header controls retain fixed geometry without pressed-state movement', () => {
   const tokens = declarations(scope);
   assert.equal(tokens['--shared-header-height'], '64px');
   assert.equal(tokens['--shared-header-control'], '44px');
@@ -83,11 +83,16 @@ test('mobile information keeps its icon while desktop Details keeps an accessibl
   assert.match(source, /<InterfaceIcon icon=\{InfoIcon\} size="lg" \/>/);
   assert.equal(source.includes('data-shared-info-glyph'), false);
   assert.match(source, /data-project-details-title="" className="sr-only">Details<\/h2>/);
-  assert.match(source, /<ProjectDetailsActions engagement=\{engagement\} onShare=\{shareWholeProject\}/);
+  assert.match(source, /<ProjectDetailsActions readOnly=\{publicLayout\} engagement=\{engagement\} onShare=\{publicLayout \? publicProjectShare\.share : shareWholeProject\}/);
+  assert.match(source, /enabled: publicLayout && screenActive/);
+  assert.match(source, /openedPageTitle: showEngagement \|\| publicLayout \? projectTitle : undefined/);
+  assert.match(source, /publicRoute: publicLayout, validateTarget: publicLayout \? target => publicOpenedPageTargetStatus/);
+  assert.match(source, /renderActions: publicLayout \? \(target, current\) => <PublicOpenedPageActions/);
+  assert.match(source, /comments: publicLayout \? undefined : openedCommentsController/);
   assert.match(source, /aria-label=\{isRailOpen \? 'Collapse details' : 'Expand details'\}/);
 });
 
-test('page bar owns density and its value while project lists omit the old slider and avatar', () => {
+test('public and private grids use shared density while legacy bars retain their original control and About uses one body leaf', () => {
   const path = '../src/components/profile/ProfileCategoryPage.tsx';
   const source = read(path);
   assert.equal(attributes(path, 'data-shared-page-count').result.length, 0);
@@ -96,11 +101,13 @@ test('page bar owns density and its value while project lists omit the old slide
   assert.doesNotMatch(source, /data-project-owner-profile/);
   assert.match(source, /onPagesPerRowCommit=\{showsOwnerTools \? commitPageLayout : undefined\}/);
   const sharedReader = read('../src/visitor/VisitorProjectPage.tsx');
-  assert.doesNotMatch(sharedReader, /<ProjectPagesPerRowControl|data-project-owner-profile/);
+  assert.doesNotMatch(sharedReader, /<ProjectPagesPerRowControl/);
+  assert.doesNotMatch(sharedReader, /data-project-owner-profile/);
   assert.match(sharedReader, /onPagesPerRowChange=\{setPagesPerRow\}/);
   const bar = read('../src/components/media/DesktopProjectPageBar.tsx');
   assert.match(bar, /data-project-page-bar=""/);
   assert.match(bar, /<ProjectPagesPerRowControl \{\.\.\.density\} variant="header"/);
+  assert.match(bar, /!workspaceControls && density && <ProjectPagesPerRowControl/);
   const slider = read('../src/components/media/ProjectPagesPerRowControl.tsx');
   assert.match(slider, /\$\{value\} \$\{value === 1 \? 'page' : 'pages'\} per row/);
   assert.match(slider, /variant === 'header' \? 'header' : undefined/);
@@ -113,8 +120,18 @@ test('page bar owns density and its value while project lists omit the old slide
   assert.match(slider, /max=\{MAX_PAGES_PER_ROW\}/);
   assert.match(source, /pageCount=\{activePageCount\}/);
   const viewer = read('../src/components/media/ProjectMediaViewer.tsx');
+  assert.match(viewer, /const inAppPageGrid = \(!readOnlyShare \|\| publicLayout\)/);
+  assert.match(viewer, /enabled: inAppPageGrid && hasPageLayout/);
   assert.match(viewer, /<ProjectDetailsContent[\s\S]*?pageCount=\{pageCount\}/,
     'Details receives the same page total for its metadata row.');
+  const publicAbout = read('../src/components/media/ProjectDetailsContent.tsx');
+  const privateAbout = read('../src/components/media/ProjectDetailsTabs.tsx');
+  for (const about of [publicAbout, privateAbout]) assert.match(about, /<ProjectAboutContent pageCount=\{pageCount\} publishedAt=\{publishedAt\} projectSummary=\{projectSummary\}/);
+  const common = read('../src/components/media/ProjectAboutContent.tsx');
+  assert.match(common, /projectDetailsMetadata\(pageCount, publishedAt\)/);
+  assert.match(common, /className="project-details-about-metadata"/);
+  assert.match(common, /<FormattedText text=\{projectSummary\} className="project-details-description"/);
+  assert.match(common, /marginTop: metadata \? undefined : 0/);
   assert.equal(Object.keys(declarations(`${scope} [data-shared-page-count]`)).length, 0);
 });
 

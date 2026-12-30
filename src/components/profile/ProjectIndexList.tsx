@@ -190,9 +190,26 @@ export function ProjectIndexList({
    * independently. A drop includes the complete order, preserving the other
    * groups and their visibility.
    */
+  const desktopMoveActions = (project: ProjectEntry): MobileReorderActions | undefined => {
+    if (isMobile || arrangementWriteDisabled || mobileReorderDisabled || isSavingArrangement) return undefined;
+    const group = [pinned, rest, hidden].find(items => items.some(item => item.id === project.id)) ?? [];
+    const index = group.findIndex(item => item.id === project.id);
+    const movable = (item: ProjectEntry | undefined) => Boolean(item && (supportsFeaturedOrder || isPrimary(item)));
+    const move = (direction: -1 | 1) => {
+      const destination = index + direction;
+      if (!movable(project) || !movable(group[destination])) return undefined;
+      return () => {
+        const next = [...group];
+        [next[index], next[destination]] = [next[destination], next[index]];
+        onReorder(replaceProjectOrderSlots(projects, next).filter(item => supportsFeaturedOrder || isPrimary(item)));
+      };
+    };
+    return { moveUp: move(-1), moveDown: move(1) };
+  };
   const rowProps = (project: ProjectEntry) => ({
     profileId,
     mobileGrid,
+    ...(isMobile ? {} : { reorderActions: desktopMoveActions(project) }),
     contextDisabled: arrangementWriteDisabled,
     project,
     typefaceStack: typefaceStacks[project.id],
@@ -356,6 +373,7 @@ function ProjectLink({
 }
 function ProjectRow({
   profileId,
+  contextDisabled = false,
   mobileGrid,
   project,
   typefaceStack,
@@ -423,7 +441,13 @@ function ProjectRow({
         {isDraggable && <span aria-hidden="true" data-project-drag-handle="" onPointerDown={(event) => { if (!dragDisabled) dragControls.start(event); }} className="ml-1 flex h-full w-3 shrink-0 touch-none cursor-grab items-center justify-center text-[var(--text-tertiary)] active:cursor-grabbing">
             <GripVerticalIcon className="h-3 w-3" />
           </span>}
-        <button {...reorderActivator} data-preview-open="" type="button" onClick={onSelect} aria-current={isActive ? 'true' : undefined} title={project.title} className={`flex h-full min-w-0 flex-1 cursor-pointer items-center rounded-[8px] py-1 pl-1.5 ${isMobile ? 'pr-14' : 'pr-10'} text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--focus-ring)] ${isHidden ? 'opacity-45' : ''}`}>
+        <button {...reorderActivator} data-preview-open="" type="button" onClick={onSelect}
+          aria-keyshortcuts={!isMobile && (reorderActions?.moveUp || reorderActions?.moveDown) ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
+          onKeyDown={isMobile ? reorderActivator?.onKeyDown : event => {
+            if (isMobile || contextDisabled || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+            const action = event.key === 'ArrowUp' ? reorderActions?.moveUp : event.key === 'ArrowDown' ? reorderActions?.moveDown : undefined;
+            if (action) { event.preventDefault(); event.stopPropagation(); action(); }
+          }} aria-current={isActive ? 'true' : undefined} title={project.title} className={`flex h-full min-w-0 flex-1 cursor-pointer items-center rounded-[8px] py-1 pl-1.5 ${isMobile ? 'pr-14' : 'pr-10'} text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--focus-ring)] ${isHidden ? 'opacity-45' : ''}`}>
           {isMobile ? <MobileProjectLabel project={project} isActive={isActive} profileId={profileId} mobileGrid={mobileGrid} /> : <span data-font-preview="" style={{
           fontFamily: typefaceStack
         }} className={`cdx-dense-label min-w-0 flex-1 ${isActive ? 'font-semibold text-[var(--accent-text)]' : 'font-medium text-[var(--text-secondary)]'}`} title={project.title}><CatalogueRowName name={project.title} className="block" /></span>}
@@ -432,7 +456,7 @@ function ProjectRow({
         {/* Matches the portal-row control: hidden until hover/focus, round hit
             surface, and held visible while its menu is open. */}
         <div data-project-row-actions="" className={`absolute inset-y-0 right-2 flex items-center transition-opacity duration-[var(--m-fast)] ease-[var(--m-enter)] motion-reduce:transition-none ${isMobile || isMenuOpen ? 'opacity-100' : 'opacity-0 focus-within:opacity-100 group-hover/row:opacity-100'}`}>
-          <button data-ui-shape="icon" data-control-size="sm" ref={triggerRef} onKeyDown={menuFocus.onTriggerKeyDown} type="button" data-static-icon="" data-row-menu="" onClick={() => isMobile ? setPopupOpen(true) : setIsMenuOpen((open) => !open)} aria-haspopup={isMobile ? "dialog" : "menu"} aria-expanded={isMobile ? popupOpen : isMenuOpen} aria-label={`Options for ${project.title}`} className="flex items-center justify-center rounded-full text-[var(--text-tertiary)] transition-colors hover:bg-[var(--surface-sunken)] hover:text-[var(--text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">
+          <button data-ui-shape="icon" data-control-size="sm" ref={triggerRef} onKeyDown={menuFocus.onTriggerKeyDown} type="button" disabled={contextDisabled} data-static-icon="" data-row-menu="" onClick={() => isMobile ? setPopupOpen(true) : setIsMenuOpen((open) => !open)} aria-haspopup={isMobile ? "dialog" : "menu"} aria-expanded={isMobile ? popupOpen : isMenuOpen} aria-label={`Options for ${project.title}`} className="flex items-center justify-center rounded-full text-[var(--text-tertiary)] transition-colors hover:bg-[var(--surface-sunken)] hover:text-[var(--text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">
             <InterfaceIcon icon={MoreHorizontalIcon} size={isMobile ? "lg" : "md"} style={{'--interface-icon-size': isMobile ? '20px' : '16px'} as React.CSSProperties} weight="medium" />
           </button>
         </div>
@@ -454,7 +478,7 @@ function ProjectRow({
       }} transition={{
         duration: motionSeconds('fast')
       }} className="fixed z-[45] w-48 max-w-[calc(100vw-16px)] overflow-y-auto rounded-[10px] border border-[var(--hairline)] bg-[var(--surface-raised)] p-1 shadow-[0_10px_26px_rgba(0,0,0,0.22)]">
-            {[[reorderActions?.moveUp, 'Move up'], [reorderActions?.moveDown, 'Move down']].map(([action, label]) => typeof action === 'function' && <button key={String(label)} type="button" role="menuitem" onClick={() => { setIsMenuOpen(false); action(); }} className="flex min-h-11 w-full items-center rounded-lg px-2 text-left text-sm hover:bg-[var(--surface-hover)] focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">{String(label)}</button>)}
+            {[[reorderActions?.moveUp, 'Move up'], [reorderActions?.moveDown, 'Move down']].map(([action, label]) => typeof action === 'function' && <button key={String(label)} type="button" role="menuitem" disabled={contextDisabled} onClick={() => { if (contextDisabled) return; setIsMenuOpen(false); action(); }} className="flex min-h-11 w-full items-center rounded-lg px-2 text-left text-sm hover:bg-[var(--surface-hover)] focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">{String(label)}</button>)}
             {onEdit && <button type="button" role="menuitem" onClick={() => {
           triggerRef.current?.focus();
           onEdit();

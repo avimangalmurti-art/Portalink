@@ -23,6 +23,7 @@ function harness() {
   deferredPaths.set('../profile/AudioPlayer', 'AudioPlayer');
   deferredPaths.set('../profile/PdfViewer', 'PdfViewer');
   const { AttachmentRenderer } = execute('media/AttachmentRenderer.tsx', name => {
+    if (name.endsWith('.css')) return {};
     if (name === 'react') return { ...React, lazy: load => Object.assign(() => null, { load }) };
     if (name === '../ui/StateViews') return { LoadingSkeleton };
     if (deferredPaths.has(name)) {
@@ -50,7 +51,8 @@ test('text tooltip policy defaults to on and passes only an explicit opt-out to 
     const processing = h.render({ ...props, attachment: { kind: 'audio', status: 'processing' } }).props.children;
     const audio = boundary(h.render({ ...props, attachment: { kind: 'audio' } })).props.children;
     const document = boundary(h.render({ ...props, attachment: { kind: 'document' } })).props.children;
-    for (const renderer of [generic, processing, audio, document]) assert.equal(renderer.props.showTextTooltips, expected);
+    const image = h.render({ ...props, attachment: { kind: 'image' } }).props.children;
+    for (const renderer of [generic, processing, audio, document, image]) assert.equal(renderer.props.showTextTooltips, expected);
     assert.deepEqual(h.loaded, [], 'Changing tooltip policy must not eagerly initialize media renderers');
   }
 });
@@ -234,4 +236,28 @@ test('document processing, page reporting and focused-reader controls survive th
   assert.equal(renderer.props.memoryScope, 'shared');
   assert.equal(renderer.props.pageViewToggleRequest, 3);
   assert.equal(renderer.props.showMediaInteractions, false);
+});
+
+test('private opened-page readers admit authorized range-only and stored-page PDFs while public defaults remain unchanged', async () => {
+  const openPdfRanges = async () => ({ length: 1024, read: async () => new Uint8Array() });
+  const variants = [
+    { openPdfRanges },
+    { metadata: { pageCount: 3, renderedPages: [{ sourceUrl: '/page-1.png', withinDocumentIndex: 1 }] } },
+  ];
+  for (const variant of variants) {
+    const h = harness(), attachment = { kind: 'document', sourceUrl: null, ...variant };
+    const privateTree = h.render({ attachment, openedPageTitle: 'Full project title' });
+    const privateRenderer = boundary(privateTree).props.children;
+    assert.equal((await privateRenderer.type.load()).default, h.components.DocumentAttachment);
+    assert.equal(privateRenderer.props.openedPageTitle, 'Full project title');
+    assert.equal(privateRenderer.props.openPdfRanges, variant.openPdfRanges);
+    const publicDefault = h.render({ attachment });
+    assert.equal(publicDefault.type, React.Suspense);
+    assert.equal((await publicDefault.props.children.type.load()).default, h.components.PdfViewer,
+      'The private opt-in does not change existing public/default renderer selection');
+    const publicRanges = boundary(h.render({ attachment, usePdfRanges: true })).props.children;
+    assert.equal((await publicRanges.type.load()).default, h.components.DocumentAttachment,
+      'Existing explicit public range/stored-page support remains available');
+    assert.equal(publicRanges.props.openedPageTitle, undefined);
+  }
 });

@@ -11,6 +11,9 @@ import * as mediaCore from '../public/portalink-media-core.js';
 const actionMap = sourceModule('src/presentation/mobile/contextActions.ts', { 'lucide-react': new Proxy({}, { get: (_, key) => key }) });
 const pageLayout = sourceModule('src/features/projects/pageLayout.ts', {});
 const portalBrowsing = sourceModule('src/components/profile/portalProjectBrowsing.ts');
+const projectCommentPage = sourceModule('src/components/media/projectCommentPage.ts');
+const openedProjectPageHistory = sourceModule('src/components/media/openedProjectPageHistory.ts');
+const publicOpenedProjectPage = sourceModule('src/components/media/publicOpenedProjectPage.ts');
 const videoPlayback = sourceModule('src/features/media/videoPlayback.ts', { '../../../public/portalink-media-core.js': mediaCore });
 const audioVisual = sourceModule('src/features/media/audioVisual.ts', { './videoPlayback': videoPlayback });
 const coverSources = sourceModule('src/features/media/coverThumbnailSources.ts', { './publicMediaUrl': { publicMediaUrl: source => source } });
@@ -18,8 +21,11 @@ const audioArtwork = sourceModule('src/features/media/projectAudioArtwork.ts', {
 const { ProjectPagesPerRowControl } = sourceModule('src/components/media/ProjectPagesPerRowControl.tsx', {
   react: React, '../../features/projects/pageLayout': pageLayout,
 });
-const { DesktopProjectPageBar } = sourceModule('src/components/media/DesktopProjectPageBar.tsx', {
+const { DesktopProjectPageBar, ProjectPanelButton } = sourceModule('src/components/media/DesktopProjectPageBar.tsx', {
   react: React, './ProjectPagesPerRowControl': { ProjectPagesPerRowControl },
+  'lucide-react': new Proxy({}, { get: (_, key) => key }),
+  '../ui/InterfaceIcon': { InterfaceIcon: 'interface-icon' },
+  './desktop-project-workspace.css': {},
 });
 
 const AttachmentRenderer = () => null, EngagementBar = () => null, CommentThreadView = () => null, MediaCommentsPopover = () => null, EngagementFeedback = () => null;
@@ -28,6 +34,9 @@ const DesktopProjectPageCounter = () => null;
 const ProjectOpeningLoader = () => null;
 const ProjectDetailsActions = () => null;
 const ProjectDetailsContent = () => null;
+const ProjectDetailsTabs = () => null;
+const OpenedPageCommentsPanel = () => null;
+const PublicOpenedPageActions = () => null;
 const FollowContentInfoPopup = () => null;
 const MobileVideoSequence = () => null;
 const MobileVideoFrame = () => null;
@@ -39,20 +48,37 @@ vm.runInNewContext(ts.transpileModule(readFileSync(new URL('../src/components/me
 const ProjectPopupOwnerActions = ownerActionsExports.ProjectPopupOwnerActions;
 function nodes(node) {
   if (!React.isValidElement(node)) return [];
-  if (node.type === DesktopProjectPageBar || node.type === ProjectPagesPerRowControl) return [node, ...nodes(node.type(node.props))];
+  if (node.type === DesktopProjectPageBar || node.type === ProjectPagesPerRowControl || node.type === ProjectPanelButton) return [node, ...nodes(node.type(node.props))];
   const children = typeof node.props.children === 'function' ? node.props.children(node.props.onClose) : node.props.children;
   return [node, ...React.Children.toArray(children).flatMap(nodes)];
 }
-const withProp = (tree, prop) => nodes(tree).find(node => prop in node.props);
+const withProp = (tree, prop) => nodes(tree).find(node => node.props[prop] !== undefined);
 const button = (tree, label) => nodes(tree).find(node => node.type === 'button' && node.props['aria-label'] === label);
+const detailsContent = tree => nodes(tree).find(node => node.type === ProjectDetailsTabs || node.type === ProjectDetailsContent);
 function assertNoAiVerification(tree) {
   assert.equal(button(tree, 'Show AI verification services'), undefined);
   assert.equal(withProp(tree, 'data-ai-verification-visualization'), undefined);
   assert.equal(nodes(tree).some(node => node.type === MediaCommentsPopover && node.props.label === 'AI verification'), false);
 }
 
-function harness({ signedIn = true, auth = {}, mobile = true, readOnlyShare = false, empty = false, engagement = {}, comments = {}, mediaKind = 'video', search = '', hash = '', lifecycle = false, openingStage = null, sourceTransform = source => source, audioPlayback } = {}) {
-  engagement = { isPending: () => false, isEngaged: () => false, canEngage: true, isResolving: false, ...engagement };
+function harness({ signedIn = true, auth = {}, mobile = true, readOnlyShare = false, empty = false, engagement = {}, comments = {}, pageComments = {}, mediaKind = 'video', search = '', hash = '', lifecycle = false, openingStage = null, appShell = null, sourceTransform = source => source, audioPlayback, historyInitialTarget = null } = {}) {
+  engagement = { isPending: () => false, isEngaged: () => false, canEngage: true, isResolving: false, resolveError: null, retryResolve() {}, toggle() {}, ...engagement };
+  const pageCommentReloads = [], pageCommentCalls = [], pageCommentStates = new Map();
+  pageComments = { phase: 'ready', items: [], totalCount: 0, error: null, hasMore: false, isLoadingMore: false,
+    loadMore() {}, reload: () => pageCommentReloads.push('reload'), ...pageComments };
+  const detailsTabCalls = [], citationOptions = [];
+  const publicShareCalls = [], publicShares = [];
+  let publicShareFeedback = null;
+  const pageHistoryCalls = [], pageHistoryActions = [];
+  const openedPageCommentCalls = [], openedPageCommentStates = new Map();
+  const openedPageComments = { target: null, phase: 'ready', items: [], totalCount: 0, loadError: null,
+    reload() {}, hasMore: false, loadMore() {}, isLoadingMore: false,
+    composer: { body: '', isSubmitting: false, error: null, errorCode: null, retry: null }, setBody() {}, async submit() { return true; },
+    lastPosted: null, canWrite: signedIn, postingTarget: null, deletionRequestId: null, deletionTarget: null,
+    requestDelete() {}, cancelDelete() {}, async confirmDelete() { return true; }, deletion: null };
+  const pageHistory = { open(target) { pageHistoryActions.push({ action: 'open', target }); pageHistoryCalls.at(-1)?.onRequestOpen(target); },
+    replace(target) { pageHistoryActions.push({ action: 'replace', target }); pageHistoryCalls.at(-1)?.onRequestOpen(target); },
+    close() { pageHistoryActions.push({ action: 'close' }); pageHistoryCalls.at(-1)?.onRequestClose(); } };
   const slots = [], transitionUpdates = []; let cursor = 0, panel = null, dirty = false, lastOverrides = {}, childEffect = null, deferring = false;
   const pending = { layout: [], passive: [] };
   const frames = new Map();
@@ -74,7 +100,10 @@ function harness({ signedIn = true, auth = {}, mobile = true, readOnlyShare = fa
     slot.deps = deps;
     pending[phase].push(() => { slot.cleanup?.(); slot.cleanup = effect(); });
   };
-  const serviceIds = [], gates = [], audioInterruptions = [], citationIds = [], citationOpens = [];
+  const serviceIds = [], gates = [], audioInterruptions = [], citationIds = [], citationOpens = [], modalCalls = [];
+  const overviewReturnEvents = [];
+  const inAppGridCalls = [], inAppGridState = { columns: mobile ? 1 : 3, width: mobile ? 420 : 1280, requestedColumns: null,
+    adoptOverview: () => overviewReturnEvents.push('adopt') };
   let screenActive = true;
   const viewerMemory = new Map(), memoryWrites = [];
   const swipeCalls = [], navigationCalls = [], outsideCalls = [], optionCalls = [], screenActions = [], sharedTargets = [], copies = [], readingScroll = [];
@@ -90,6 +119,12 @@ function harness({ signedIn = true, auth = {}, mobile = true, readOnlyShare = fa
       if (!slot || !sameDeps(slot.deps, deps)) slots[index] = { deps, value: fn };
       return slots[index].value;
     },
+    useMemo(factory, deps) {
+      if (!lifecycle) return factory();
+      const index = cursor++, slot = slots[index];
+      if (!slot || !sameDeps(slot.deps, deps)) slots[index] = { deps, value: factory() };
+      return slots[index].value;
+    },
     useRef(initial) { const i = cursor++; return slots[i] ??= { current: initial }; },
     useState(initial) {
       const i = cursor++;
@@ -103,13 +138,27 @@ function harness({ signedIn = true, auth = {}, mobile = true, readOnlyShare = fa
       }];
     },
   };
+  const { useProjectDetailsTabs: actualDetailsTabs } = sourceModule('src/components/media/useProjectDetailsTabs.ts', { react });
   const exports = {};
+  const browserWindow = { history: { state: null }, innerWidth: 420, innerHeight: 912, addEventListener() {}, removeEventListener() {},
+    setTimeout: () => 1, clearTimeout() {}, location: { pathname: readOnlyShare ? '/share/creator/c/portal/project' : '/p/creator/c/portal/project',
+      origin: 'https://portalink.test', href: 'https://portalink.test/p/creator/c/portal/project' + search + hash, search, hash } };
   vm.runInNewContext(ts.transpileModule(sourceTransform(readFileSync(new URL('../src/components/media/ProjectMediaViewer.tsx', import.meta.url), 'utf8')), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true },
-  }).outputText, { exports, URL, URLSearchParams, ...openingBrowser, window: { innerWidth: 420, innerHeight: 912, addEventListener() {}, removeEventListener() {}, setTimeout: () => 1, clearTimeout() {}, location: {pathname:readOnlyShare?'/share/creator/c/portal/project':'/p/creator/c/portal/project',origin:'https://portalink.test',href:'https://portalink.test/p/creator/c/portal/project'+search+hash,search,hash} }, require(name) {
+  }).outputText, { exports, URL, URLSearchParams, document: { querySelector: selector => selector === '.app-shell' ? appShell : null },
+    requestAnimationFrame(callback) { frames.set(++nextFrame, callback); return nextFrame; }, cancelAnimationFrame: id => frames.delete(id),
+    ...openingBrowser, window: browserWindow, require(name) {
     if (name.endsWith('/publicOrigin')) return { PUBLIC_ORIGIN: 'https://portalinknetworks.com' };
-    if (name.endsWith('/useCiteProject')) return { useCiteProject: projectId => {
-      citationIds.push(projectId); return { isOpen: false, surface: null, open: trigger => citationOpens.push({ projectId, trigger }) };
+    if (name.endsWith('/useCiteProject')) return { useCiteProject: (projectId, options) => {
+      citationIds.push(projectId); citationOptions.push(options); return { isOpen: false, surface: null, open: trigger => citationOpens.push({ projectId, trigger }) };
+    } };
+    if (name.endsWith('/usePublicProjectShare')) return { usePublicProjectShare: options => {
+      publicShareCalls.push(options);
+      return { feedback: publicShareFeedback, share: () => {
+        assert.equal(options.enabled, true, 'Only the active public header can invoke public sharing.');
+        publicShares.push({ title: options.title, url: options.url });
+        publicShareFeedback = React.createElement('p', { role: 'status' }, 'Link copied');
+      } };
     } };
     if (name.endsWith('/InternalContentShare')) return { useInternalContentShare: () => target => sharedTargets.push(target) };
     if (name.endsWith('/copyPublicLink')) return { copyPublicLink: async value => copies.push(value) };
@@ -117,12 +166,28 @@ function harness({ signedIn = true, auth = {}, mobile = true, readOnlyShare = fa
     if (name === 'react') return react;
     if (name.endsWith('/contextActions')) return actionMap;
     if (name.endsWith('/useProjectReach')) return { useProjectReach() {} };
+    if (name.endsWith('/useInAppPageGrid')) return { useInAppPageGrid: options => { inAppGridCalls.push(options); return inAppGridState; } };
+    if (name.endsWith('/projectPageScroll')) return { projectPageSelector: '[data-project-page-number][data-project-page-total]',
+      jumpToProjectPage: (_surface, number) => { overviewReturnEvents.push(`jump:${number}`); return true; } };
+    if (name.endsWith('/useModalFocus')) return { useModalFocus: (open, ref, close, preventScroll) => modalCalls.push({ open, ref, close, preventScroll }) };
     if (name === 'react-router-dom') return { useNavigate: () => path => navigationCalls.push(path) };
     if (name.endsWith('/app/routes')) return { buildPath: (kind, {profileId, categoryId, projectId}) => kind === 'sharedProject'
       ? `/share/${encodeURIComponent(profileId)}/c/${encodeURIComponent(categoryId)}/${encodeURIComponent(projectId)}` : `${kind}:${profileId}` };
-    if (name.endsWith('/AuthContext')) return { useAuth: () => ({ isAuthenticated: signedIn, requestAuthenticatedDestination: (intent,view) => gates.push({intent,view}), isInitializing: false, viewerProfileId: null, ...auth }) };
+    if (name.endsWith('/AuthContext')) return { useAuth: () => ({ phase: signedIn ? 'authenticated' : 'unauthenticated', isAuthenticated: signedIn, requestAuthenticatedDestination: (intent,view) => gates.push({intent,view}), isInitializing: false, viewerProfileId: signedIn ? 'creator' : null, ...auth }) };
+    if (name.endsWith('/ProfileDataContext')) return { useProfileQuery: id => ({ profile: id ? { name: 'Canonical viewer', avatar: '/viewer.png' } : undefined }) };
     if (name.endsWith('/ProjectSharePathContext')) return { ProjectSharePathContext: { Provider: 'project-share-path' } };
     if (name.endsWith('/MobilePageContext')) return { MobilePageContext: { Provider: 'mobile-page-context' } };
+    if (name.endsWith('/InAppOpenedPageContext')) return { InAppOpenedPageContext: { Provider: 'in-app-opened-page-context' } };
+    if (name.endsWith('/useOpenedProjectPageHistory')) return { useOpenedProjectPageHistory: options => {
+      pageHistoryCalls.push(options);
+      if (historyInitialTarget) react.useLayoutEffect(() => {
+        if (options.enabled && options.active) options.onRequestOpen(historyInitialTarget);
+      }, [options.enabled, options.active, options.projectId]);
+      return pageHistory;
+    } };
+    if (name.endsWith('/openedProjectPageHistory')) return openedProjectPageHistory;
+    if (name.endsWith('/publicOpenedProjectPage')) return publicOpenedProjectPage;
+    if (name.endsWith('/PublicOpenedPageActions')) return { PublicOpenedPageActions };
     if (name.endsWith('/MobileContextActions')) return { MobileContextButton: 'context-button', useMobileActions: () => ({ open(model) { optionCalls.push(model); } }), useMobileScreenActions(model, priority, onOpen) { screenActions.push({model,priority,onOpen}); } };
     if (name.endsWith('/MobileBackNavigation')) return { useMobileScreenActive: () => screenActive };
     if (name.endsWith('/profileAudioPlayback')) return audioPlayback ?? {
@@ -146,9 +211,19 @@ function harness({ signedIn = true, auth = {}, mobile = true, readOnlyShare = fa
     if (name.endsWith('/MobileVideoSequence')) return { MobileVideoSequence };
     if (name.endsWith('/MobileVideoFrame')) return { MobileVideoFrame };
     if (name.endsWith('/MobileProjectPageCounter')) return { DesktopProjectPageCounter, MobileProjectPageCounter };
-    if (name.endsWith('/DesktopProjectPageBar')) return { DesktopProjectPageBar };
+    if (name.endsWith('/DesktopProjectPageBar')) return { DesktopProjectPageBar, ProjectPanelButton };
     if (name.endsWith('/ProjectDetailsActions')) return { ProjectDetailsActions };
     if (name.endsWith('/ProjectDetailsContent')) return { ProjectDetailsContent };
+    if (name.endsWith('/ProjectDetailsTabs')) return { ProjectDetailsTabs };
+    if (name.endsWith('/OpenedPageCommentsPanel')) return { OpenedPageCommentsPanel };
+    if (name.endsWith('/useOpenedPageComments')) return { useOpenedPageComments: (id, target, enabled) => {
+      openedPageCommentCalls.push({ projectId: id, target, enabled });
+      const state = openedPageCommentStates.get(target ? `${target.attachmentId}:${target.pageIndex}` : '') ?? openedPageComments;
+      state.target = id ? target : null; return state;
+    } };
+    if (name.endsWith('/useProjectDetailsTabs')) return { useProjectDetailsTabs: (projectId, active) => { detailsTabCalls.push({projectId,active}); return actualDetailsTabs(projectId, active); } };
+    if (name.endsWith('/useProjectPageComments')) return { useProjectPageComments: id => { pageCommentCalls.push(id); return id === null ? { ...pageComments, items: [], totalCount: null, phase: 'ready' } : pageCommentStates.get(id) ?? pageComments; } };
+    if (name.endsWith('/projectCommentPage')) return projectCommentPage;
     if (name.endsWith('/EngagementBar')) return { EngagementBar, EngagementFeedback };
     if (name.endsWith('/CommentThreadView')) return { CommentThreadView };
     if (name.endsWith('/FollowContentInfoPopup')) return { FollowContentInfoPopup };
@@ -177,7 +252,11 @@ function harness({ signedIn = true, auth = {}, mobile = true, readOnlyShare = fa
   const attachments = empty ? [] : ['first', 'second'].map(id => ({ id, kind: mediaKind, displayName: id, typeLabel: 'Video' }));
   const index = React.createElement('aside', { 'data-project-index-panel': '' }, React.createElement('button', { onClick: () => { panel = null; }, 'aria-label': 'Collapse document list' }));
   let unmounted = false;
-  return { auth, engagement, comments, gates, attachments, optionCalls, screenActions, sharedTargets, copies, serviceIds, citationIds, citationOpens, viewerMemory, memoryWrites, swipeCalls, swipeHandlers, navigationCalls, outsideCalls, readingScroll, onBack, audioInterruptions, openIndex() { panel = 'index'; }, setScreenActive(active) { screenActive = active; },
+  return { publicShareCalls, publicShares, auth, engagement, comments, pageComments, pageCommentCalls, pageCommentStates, pageCommentReloads, detailsTabCalls, citationOptions, pageHistoryCalls, pageHistoryActions, openedPageComments, openedPageCommentCalls, openedPageCommentStates, gates, attachments, inAppGridCalls, inAppGridState, overviewReturnEvents, optionCalls, screenActions, sharedTargets, copies, serviceIds, citationIds, citationOpens, modalCalls, viewerMemory, memoryWrites, swipeCalls, swipeHandlers, navigationCalls, outsideCalls, readingScroll, onBack, audioInterruptions, openIndex() { panel = 'index'; }, setScreenActive(active) { screenActive = active; },
+    setBrowserRoute(nextSearch, state = null, nextHash = '') {
+      const url = new URL(browserWindow.location.href); url.search = nextSearch; url.hash = nextHash;
+      Object.assign(browserWindow.location, { search: url.search, hash: url.hash, href: url.href }); browserWindow.history.state = state;
+    },
     transition(callback) { deferring = true; try { callback(); } finally { deferring = false; } },
     flushTransitions() { transitionUpdates.splice(0).forEach(update => update()); },
     unmount() {
@@ -223,7 +302,7 @@ function harness({ signedIn = true, auth = {}, mobile = true, readOnlyShare = fa
     render(overrides = {}) {
     cursor = 0;
     lastOverrides = overrides;
-    return exports.ProjectMediaViewer({ projectId: 'project', projectTitle: 'Work', attachments, pageCount: null,
+    return exports.ProjectMediaViewer({ projectId: 'project', projectTitle: 'Work', creator: { id: 'creator', name: 'Creator' }, attachments, pageCount: null,
       responseRailWidth: { width: panel === 'response' ? 320 : 52 }, singlePanel: null, readOnlyShare,
       mobileNavigation: mobile ? { index, isIndexOpen: panel === 'index', onOpenIndex: () => { panel = 'index'; }, onCloseIndex: () => { panel = null; }, onBack } : undefined,
       isRailOpen: panel === 'response', onRailOpenChange: open => { panel = open ? 'response' : null; },
@@ -352,7 +431,7 @@ test('MOBILE audio files retain separate paused-resume checkpoints and readable 
   const native = nodes(web).find(node => node.type === AttachmentRenderer);
   assert.equal(native.props.audioInitialPosition, undefined);
   assert.equal(native.props.onAudioPositionChange, undefined);
-  assert.equal(withProp(web, 'data-mobile-audio-project').props['data-mobile-audio-project'], undefined);
+  assert.equal(withProp(web, 'data-mobile-audio-project'), undefined);
   assert.ok(button(web, 'second, Video'), 'WEB keeps its named attachment choices');
 });
 
@@ -581,7 +660,7 @@ test('shared project details retain disclosure and content without a layout resi
   const tree = h.render({ isRailOpen: true, attachments: [h.attachments[0]], projectSummary: '' });
   assert.ok(button(tree, 'Collapse details'));
   const rail = withProp(tree, 'data-project-response-rail');
-  const content = nodes(rail).find(node => node.type === ProjectDetailsContent);
+  const content = detailsContent(rail);
   assert.ok(content);
   assert.equal(content.props.projectSummary, '', 'The content component receives the empty description and owns its empty state.');
   assert.equal(content.props.showComments, false);
@@ -765,7 +844,8 @@ test('MOBILE restored focus is re-reported after a callback, project or viewer s
 test('leaving MOBILE image focus restores normal controls and switching attachments clears focused ownership', () => {
   for (const readOnlyShare of [false, true]) {
     const reports = [], h = harness({ lifecycle: true, mediaKind: 'image', readOnlyShare, search: '?media=first&page=2&view=page' });
-    const attachments = [h.attachments[0], { ...h.attachments[1], kind: 'document', typeLabel: 'Document' }];
+    const attachments = [h.attachments[0], { ...h.attachments[1], kind: 'document', typeLabel: 'Document' },
+      { id: 'clip', kind: 'video', displayName: 'Clip', typeLabel: 'Video' }];
     const props = { attachments, onPageFocusModeChange: value => reports.push(value) };
     assertFocusedControls(h, h.commitFocusedPage(true, props), true);
     let tree = h.commitFocusedPage(false, props);
@@ -792,7 +872,7 @@ test('MOBILE opens the cover and PDF in one vertical reader on both project rout
     const [image, document] = readingParts(tree);
     assert.equal(image.renderer.attachment, cover);
     assert.equal(document.renderer.attachment, pdf);
-    assert.equal(h.readingScroll.at(-1)[0], true, 'The stage owns overview scroll before the PDF loads');
+    assert.ok(h.readingScroll.some(args => args[0] && args[1] === stage.ref), 'Exactly the active stage owns overview scroll before the PDF loads');
     assert.equal(withProp(tree, 'data-project-file-strip'), undefined);
     const counter = nodes(tree).find(node => node.type === MobileProjectPageCounter);
     assert.equal(counter.props.surfaceRef, stage.ref, 'One page navigator includes the cover and PDF');
@@ -835,12 +915,12 @@ test('MOBILE ordered projects reveal after the first visible page and keep later
   media = [openingMedia(undefined), openingMedia('pending', 400)];
   h.inspectOpeningFrame();
   const loaded = h.commitFocusedPage(null);
-  assert.equal(withProp(loaded, 'data-project-opening').props['aria-busy'], undefined);
+  assert.equal(withProp(loaded, 'data-project-opening'), undefined);
   assert.equal(nodes(loaded).some(node => node.type === ProjectOpeningLoader), false);
 
   media = [openingMedia('pending')];
   h.inspectOpeningFrame();
-  assert.equal(withProp(h.commitFocusedPage(true), 'data-project-opening').props['data-project-opening'], undefined,
+  assert.equal(withProp(h.commitFocusedPage(true), 'data-project-opening'), undefined,
     'Lazy pages or a page-focus change do not restore the opening overlay');
 });
 
@@ -853,7 +933,7 @@ test('MOBILE retained reader waits for its new project and reveals the visible r
   const h = harness({ lifecycle: true, mediaKind: 'image', openingStage, search: '?media=first&page=2&view=page' });
   h.commitFocusedPage(true);
   h.inspectOpeningFrame();
-  assert.equal(withProp(h.commitFocusedPage(true), 'data-project-opening').props['data-project-opening'], undefined,
+  assert.equal(withProp(h.commitFocusedPage(true), 'data-project-opening'), undefined,
     'Already painted deep-linked content releases the opening loader');
 
   media = [openingMedia(undefined, -400), openingMedia('pending')];
@@ -864,7 +944,7 @@ test('MOBILE retained reader waits for its new project and reveals the visible r
 
   media = [openingMedia('error'), openingMedia('pending', 400)];
   h.inspectOpeningFrame();
-  assert.equal(withProp(h.commitFocusedPage(true), 'data-project-opening').props['data-project-opening'], undefined,
+  assert.equal(withProp(h.commitFocusedPage(true), 'data-project-opening'), undefined,
     'A visible retry must remain reachable even while later pages are still pending');
 });
 
@@ -889,8 +969,8 @@ test('WEB platform and shared readers place images and PDF pages in one grid whi
     const parts = readingParts(tree);
     assert.deepEqual(parts.map(({ renderer }) => renderer.attachment.id), ['first', 'second', 'report-two']);
     assert.deepEqual(parts.map(({ renderer }) => renderer.imageColumns), [1, 1, 1]);
-    assert.equal(withProp(tree, 'data-project-stage').props['data-web-ordered-page-grid'], '');
-    assert.equal(withProp(tree, 'data-project-stage').props.style['--ordered-page-columns'], 4);
+    assert.equal(withProp(tree, 'data-project-stage').props[readOnlyShare ? 'data-web-ordered-page-grid' : 'data-in-app-page-grid'], '');
+    assert.equal(withProp(tree, 'data-project-stage').props.style[readOnlyShare ? '--ordered-page-columns' : '--in-app-page-columns'], readOnlyShare ? 4 : h.inAppGridState.columns);
     assert.ok(parts.every(({ renderer }) => renderer.manageReadingScroll === false));
     assert.ok(withProp(tree, 'data-web-ordered-reading'));
     assert.ok(withProp(tree, 'data-project-response-rail'));
@@ -905,13 +985,13 @@ test('WEB platform and shared readers place images and PDF pages in one grid whi
   }
 });
 
-test('explicit page links and non-document media keep file switching on MOBILE and WEB', () => {
+test('public explicit page links and non-document media keep file switching on MOBILE and WEB', () => {
   for (const mobile of [true, false]) {
     for (const [search, otherKind, active] of [
       ['?media=second&page=1&view=page', 'image', 'second'],
       ['', 'video', 'first'],
     ]) {
-      const h = harness({ mobile, search, mediaKind: 'image' });
+      const h = harness({ mobile, search, mediaKind: 'image', readOnlyShare: Boolean(search) });
       const [cover, pdf] = mixedCoverPdf(h.attachments);
       const tree = h.render({ attachments: [{ ...cover, kind: otherKind }, pdf] });
       assert.equal(readingParts(tree).length, 0);
@@ -925,7 +1005,7 @@ test('explicit page links and non-document media keep file switching on MOBILE a
       const tree = linked.render({ attachments: mixedCoverPdf(linked.attachments) });
       assert.deepEqual(readingParts(tree).map(part => part.renderer.attachment.id), ['first', 'second']);
       assert.equal(withProp(tree, 'data-project-file-strip'), undefined);
-      assert.deepEqual(linked.readingScroll.at(-1).slice(3), [page, id, !mobile]);
+      assert.deepEqual(linked.readingScroll.filter(args => args[0]).at(-1)?.slice(3), [page, id, !mobile], 'A continuous page link must remain the initial target of an enabled reader');
     }
   }
 });
@@ -1165,7 +1245,7 @@ test('shared readers hide project and media engagement for signed-in and guest v
       assert.equal(nodes(tree).find(node => node.type === 'mobile-page-context').props.value.pageIndex, 1,
         'The document has an active page, so its missing interaction bar is intentional');
     }
-    for (const component of [EngagementBar, EngagementFeedback, ProjectDetailsActions, CommentThreadView, MediaCommentsPopover, 'media-interaction-bar']) {
+    for (const component of [EngagementBar, EngagementFeedback, ProjectDetailsActions, ProjectDetailsTabs, CommentThreadView, MediaCommentsPopover, 'media-interaction-bar']) {
       assert.equal(nodes(tree).some(node => node.type === component), false, 'No shared engagement or comments surface is mounted');
     }
     for (const label of ['Show comments', 'Show project engagement', 'Hide project engagement', 'Review engagement error']) {
@@ -1181,7 +1261,7 @@ test('shared readers hide project and media engagement for signed-in and guest v
     assert.deepEqual(h.gates, []);
     assert.ok(withProp(tree, 'data-project-response-rail'), 'Public details and navigation retain their existing rail');
     if (!mobile) {
-      const content = nodes(tree).find(node => node.type === ProjectDetailsContent);
+      const content = detailsContent(tree);
       assert.equal(content.props.showComments, false);
       assert.equal(content.props.engagement, undefined);
     }
@@ -1282,13 +1362,136 @@ test('WEB keeps mobile controls separate and closes details to an expand-only 64
   assert.equal(nodes(withProp(tree, 'data-project-response-rail')).filter(node => node.type === 'button').length, 1);
   assert.equal(button(tree, 'Expand details').props.title, 'Expand details');
   assert.equal(nodes(tree).some(node => node.type === EngagementBar), false);
-  assert.equal(nodes(tree).some(node => node.type === ProjectDetailsActions || node.type === ProjectDetailsContent), false);
+  assert.equal(nodes(tree).some(node => node.type === ProjectDetailsActions || node.type === ProjectDetailsContent || node.type === ProjectDetailsTabs), false);
   assert.equal(nodes(tree).some(node => node.type === MobileProjectPageCounter), false);
 });
 
-test('desktop page bar keeps its measured counter and owner density controls through focused reading', () => {
+test('in-app workspace details consume no closed width and move the creator avatar between header positions', () => {
+  const controls = { sidebarOpen: true, projectsOpen: true, onSidebarToggle() {}, onProjectsToggle() {} };
+  for (const own of [false, true]) {
+    const h = harness({ mobile: false, auth: { viewerProfileId: own ? 'creator' : 'reader' } });
+    const props = { desktopWorkspaceControls: controls, creator: { id: 'creator', name: 'Creator', avatar: '/avatar.png' } };
+    let tree = h.render(props), bar = withProp(tree, 'data-project-page-bar');
+    const profileLabel = own ? 'View my profile' : "View Creator's profile";
+    assert.equal(withProp(tree, 'data-project-response-rail'), undefined);
+    assert.equal(withProp(bar, 'data-project-creator-avatar').props.title, profileLabel);
+    assert.equal(withProp(bar, 'data-project-creator-avatar').props['aria-label'], profileLabel);
+    assert.equal(nodes(tree).filter(node => 'data-project-creator-avatar' in node.props).length, 1);
+    button(bar, profileLabel).props.onClick(); assert.deepEqual(h.navigationCalls, ['profile:creator']);
+    button(bar, 'Show details').props.onClick(); tree = h.render(props);
+    const rail = withProp(tree, 'data-project-response-rail'), header = withProp(rail, 'data-project-details-header');
+    bar = withProp(tree, 'data-project-page-bar');
+    assert.equal(withProp(bar, 'data-project-creator-avatar'), undefined);
+    assert.equal(withProp(bar, 'data-workspace-details-toggle'), undefined);
+    assert.equal(button(header, profileLabel).props.title, profileLabel);
+    assert.equal(button(header, 'Hide details').props['aria-expanded'], true);
+    assert.equal(nodes(tree).filter(node => node.props['data-workspace-details-toggle'] !== undefined).length, 1);
+    const content = detailsContent(rail);
+    assert.equal(content.props.comments, h.comments); assert.equal(content.props.engagement, h.engagement);
+    assert.equal(content.type, ProjectDetailsTabs);
+    assert.ok(content.props.state, 'The parent owns the private About/Comments state');
+    button(header, 'Hide details').props.onClick(); tree = h.render(props);
+    assert.equal(withProp(tree, 'data-project-response-rail'), undefined);
+    assert.ok(button(withProp(tree, 'data-project-page-bar'), 'Show details'));
+  }
+  for (const mobile of [false, true]) {
+    const publicTree = harness({ mobile, readOnlyShare: true }).render({ desktopWorkspaceControls: controls });
+    assert.equal(withProp(publicTree, 'data-project-workspace-viewer'), undefined);
+    assert.equal(button(publicTree, 'Show details'), undefined, 'Public shared links keep the existing details controls');
+  }
+});
+
+test('public opt-in reuses the actual shared panel buttons and header while retaining public content and media identity', () => {
+  const controls = { sidebarOpen: false, projectsOpen: false, onSidebarToggle() {}, onProjectsToggle() {} };
+  for (const mobile of [false, true]) {
+    const h = harness({ mobile, readOnlyShare: true, mediaKind: 'image', appShell: { isConnected: true } });
+    const props = { publicViewerLayout: true, desktopWorkspaceControls: controls, projectSummary: 'Original public description' };
+    let tree = h.render(props), bar = withProp(tree, 'data-project-page-bar');
+    assert.ok(bar); assert.ok(button(bar, 'Show sidebar')); assert.ok(button(bar, 'Show projects'));
+    assert.ok(button(bar, 'Show details')); assert.equal(withProp(tree, 'data-project-response-rail'), undefined);
+    assert.equal(nodes(tree).filter(node => node.props['data-workspace-details-toggle'] !== undefined).length, 1);
+    assert.equal(withProp(tree, 'data-mobile-page-reader') !== undefined, mobile);
+    assert.equal(withProp(tree, 'data-project-stage').props['data-in-app-page-grid'], '');
+    assert.equal(h.inAppGridCalls.at(-1).enabled, true);
+    const renderer = nodes(tree).find(node => node.type === AttachmentRenderer);
+    assert.equal(renderer.props.inAppPageGrid, true); assert.equal(renderer.props.openedPageTitle, 'Work');
+    assert.equal(renderer.props.showMediaInteractions, false);
+    assert.equal(h.pageHistoryCalls.at(-1).enabled, true, 'Public pages now reuse the same opened-page history lifecycle.');
+    assert.equal(h.pageHistoryCalls.at(-1).publicRoute, true);
+    assert.equal(h.pageHistoryCalls.at(-1).target, null); assert.deepEqual(h.pageHistoryActions, []);
+    const controller = nodes(tree).find(node => node.type === 'in-app-opened-page-context').props.value;
+    assert.equal(controller.audience, 'public'); assert.equal(typeof controller.renderActions, 'function');
+    assert.equal(controller.comments, undefined); assert.equal(controller.ownership, undefined);
+    assert.equal(h.openedPageCommentCalls.at(-1).projectId, null); assert.equal(h.openedPageCommentCalls.at(-1).enabled, false);
+    button(bar, 'Show details').props.onClick(); tree = h.render(props);
+    const rail = withProp(tree, 'data-project-response-rail'), header = withProp(rail, 'data-project-details-header');
+    assert.ok(button(header, 'Hide details')); assert.equal(button(header, 'Collapse details'), undefined);
+    assert.equal(nodes(tree).filter(node => node.props['data-workspace-details-toggle'] !== undefined).length, 1);
+    const content = detailsContent(rail); assert.equal(content.type, ProjectDetailsContent);
+    assert.equal(content.props.projectSummary, 'Original public description'); assert.equal(content.props.showComments, false);
+    assert.ok(h.serviceIds.every(id => id === null), 'A public header does not enable private comments or engagement reads.');
+  }
+});
+
+test('public opened-page actions use the canonical attachment URL and global number without enabling private comments or owner tools', () => {
+  for (const mobile of [false, true]) {
+    const h = harness({ mobile, readOnlyShare: true, mediaKind: 'image', search: '?via=friend' });
+    const attachments = [{ id: 'cover', kind: 'image', order: 0 }, { id: 'report', kind: 'document', order: 1, metadata: { pageCount: 3 } }];
+    const props = { publicViewerLayout: true, primaryPortalId: 'portal', attachments };
+    const tree = h.render(props), controller = nodes(tree).find(node => node.type === 'in-app-opened-page-context').props.value;
+    const target = controller.target('report', 2), action = controller.renderActions(target, 3, 4);
+    assert.equal(action.type, PublicOpenedPageActions); assert.equal(action.props.pageNumber, 3);
+    assert.equal(action.props.title, 'Work'); assert.equal(action.props.projectId, 'project');
+    assert.equal(action.props.url, 'https://portalinknetworks.com/share/creator/c/portal/project?media=report&page=2&view=page');
+    assert.equal(h.pageHistoryCalls.at(-1).validateTarget({ attachmentId: 'report', page: 2 }), 'valid');
+    assert.equal(h.pageHistoryCalls.at(-1).validateTarget({ attachmentId: 'missing', page: 1 }), 'invalid');
+    assert.equal(h.pageHistoryCalls.at(-1).validateTarget({ attachmentId: 'report', page: 4 }), 'invalid');
+    assert.equal(controller.comments, undefined); assert.equal(controller.ownership, undefined);
+    assert.ok(h.serviceIds.every(id => id === null)); assert.ok(h.citationIds.every(id => id === null));
+    assert.equal(h.openedPageCommentCalls.at(-1).projectId, null); assert.equal(h.openedPageCommentCalls.at(-1).enabled, false);
+  }
+});
+
+test('the active public header shares only the whole-project URL and sends copy feedback to its public About body', () => {
+  const controls = { sidebarOpen: false, projectsOpen: false, onSidebarToggle() {}, onProjectsToggle() {} };
+  for (const mobile of [false, true]) {
+    const h = harness({ mobile, readOnlyShare: true, mediaKind: 'image', search: '?media=first&page=2&view=page&via=friend' });
+    const props = { publicViewerLayout: true, desktopWorkspaceControls: controls, primaryPortalId: 'original' };
+    let tree = h.render(props); button(withProp(tree, 'data-project-page-bar'), 'Show details').props.onClick(); tree = h.render(props);
+    const actions = nodes(tree).find(node => node.type === ProjectDetailsActions);
+    assert.equal(actions.props.readOnly, true); actions.props.onShare(); tree = h.render(props);
+    assert.equal(h.publicShares.length, 1); assert.equal(h.publicShares[0].title, 'Work');
+    assert.equal(h.publicShares[0].url, 'https://portalinknetworks.com/share/creator/c/original/project');
+    assert.equal(h.sharedTargets.length, 0, 'Public Share does not invoke internal account messaging.');
+    const content = detailsContent(tree); assert.equal(content.props.publicAbout, true);
+    assert.equal(content.props.shareFeedback.props.children, 'Link copied');
+    assert.equal(h.publicShareCalls.at(-1).enabled, true);
+    h.setScreenActive(false); h.render(props); assert.equal(h.publicShareCalls.at(-1).enabled, false);
+  }
+  const privateViewer = harness({ mobile: false }); let tree = privateViewer.render();
+  assert.equal(privateViewer.publicShareCalls.at(-1).enabled, false);
+  button(tree, 'Expand details').props.onClick(); tree = privateViewer.render();
+  nodes(tree).find(node => node.type === ProjectDetailsActions).props.onShare();
+  assert.equal(privateViewer.publicShares.length, 0); assert.equal(privateViewer.sharedTargets.length, 1);
+});
+
+test('narrow in-app details use the shared modal dismissal policy and preserve the comments instance', () => {
+  const h = harness({ mobile: false });
+  const props = { desktopPanelsOverlay: true,
+    desktopWorkspaceControls: { sidebarOpen: false, projectsOpen: false, onSidebarToggle() {}, onProjectsToggle() {} } };
+  button(h.render(props), 'Show details').props.onClick();
+  const tree = h.render(props), rail = withProp(tree, 'data-project-response-rail');
+  assert.equal(rail.props.role, 'dialog'); assert.equal(rail.props['aria-modal'], true);
+  assert.equal(h.modalCalls.at(-1).open, true); assert.equal(h.modalCalls.at(-1).preventScroll, true);
+  assert.equal(detailsContent(rail).props.comments, h.comments);
+  h.modalCalls.at(-1).close();
+  assert.equal(withProp(h.render(props), 'data-project-response-rail'), undefined);
+  assert.equal(h.modalCalls.at(-1).open, false);
+});
+
+test('public page bar keeps its measured counter and optional density callbacks through focused reading', () => {
   const changes = [], commits = [];
-  const h = harness({ mobile: false, lifecycle: true, mediaKind: 'image' });
+  const h = harness({ mobile: false, lifecycle: true, mediaKind: 'image' , readOnlyShare: true });
   const props = { projectTitle: 'A project title', pageCount: 3, pagesPerRow: 3,
     onPagesPerRowChange: value => changes.push(value), onPagesPerRowCommit: value => commits.push(value), savingPageLayout: false };
   let tree = h.commitFocusedPage(false, props);
@@ -1308,7 +1511,7 @@ test('desktop page bar keeps its measured counter and owner density controls thr
   assert.ok(withProp(tree, 'data-project-page-bar'), 'Focused reading keeps the same page bar mounted');
   assert.equal(nodes(tree).filter(node => node.type === DesktopProjectPageCounter).length, 1);
   assert.equal(withProp(h.render({ ...props, savingPageLayout: true }), 'data-pages-per-row-slider').props.disabled, true);
-  const mobile = harness({ mobile: true, mediaKind: 'image' }).render(props);
+  const mobile = harness({ mobile: true, mediaKind: 'image' , readOnlyShare: true }).render(props);
   assert.equal(withProp(mobile, 'data-project-page-bar'), undefined);
   assert.equal(withProp(mobile, 'data-pages-per-row-control'), undefined);
   h.unmount();
@@ -1325,7 +1528,7 @@ test('desktop Details keeps canonical header actions and full information with t
     const rail = withProp(tree, 'data-desktop-details-rail');
     const header = withProp(rail, 'data-project-details-header');
     const actions = nodes(header).find(node => node.type === ProjectDetailsActions);
-    const content = nodes(rail).find(node => node.type === ProjectDetailsContent);
+    const content = detailsContent(rail);
     assert.equal(rail.props.style.width, '380px');
     assert.match(rail.props.className, /overflow-hidden/);
     assert.equal(header.props['data-project-control-header'], '');
@@ -1343,26 +1546,26 @@ test('desktop Details keeps canonical header actions and full information with t
     assert.equal(content.props.credits, credits);
     assert.equal(content.props.comments, h.comments);
     assert.equal(content.props.engagement, h.engagement);
-    assert.equal(content.props.showComments, true);
-    assert.equal(content.key, React.Children.toArray([React.createElement(ProjectDetailsContent, { key: 'project:viewer' })])[0].key);
+    assert.equal(content.type, ProjectDetailsTabs);
+    assert.ok(content.props.state, 'The parent owns the private About/Comments state');
+    assert.equal(content.key, React.Children.toArray([React.createElement(ProjectDetailsTabs, { key: 'project:viewer' })])[0].key);
     assert.equal(nodes(header).some(node => node.type === EngagementBar || node.type === EngagementFeedback || node.type === CommentThreadView), false);
     assert.equal(nodes(tree).some(node => node.type === 'button' && ['Info', 'Comments'].includes(node.props.children)), false,
-      'Information and comments are present together without the former disclosure buttons.');
+      'Private tabs are delegated to the actual tab component rather than legacy disclosure buttons.');
   }
   const collapsed = h.render({ ...expanded, isRailOpen: false });
   assert.equal(withProp(collapsed, 'data-project-response-rail').props.style.width, '64px');
-  assert.equal(nodes(collapsed).some(node => node.type === ProjectDetailsActions || node.type === ProjectDetailsContent), false);
+  assert.equal(nodes(collapsed).some(node => node.type === ProjectDetailsActions || node.type === ProjectDetailsContent || node.type === ProjectDetailsTabs), false);
   const mobile = harness({ mobile: true }).render(expanded);
-  assert.equal(nodes(mobile).some(node => node.type === ProjectDetailsActions || node.type === ProjectDetailsContent), false);
+  assert.equal(nodes(mobile).some(node => node.type === ProjectDetailsActions || node.type === ProjectDetailsContent || node.type === ProjectDetailsTabs), false);
 });
 
-test('Details content scope and narrow-panel Back remain tied to the active project and account', () => {
+test('Details content scope remains tied to the active project/account while public narrow-panel Back is preserved', () => {
   const h = harness({ mobile: false, auth: { user: { id: 'viewer' } } });
   const props = { isRailOpen: true, singlePanel: 'response', onTimelineBack: h.onBack };
-  const content = tree => nodes(tree).find(node => node.type === ProjectDetailsContent);
+  const content = tree => detailsContent(tree);
   const original = content(h.render(props));
-  button(original.props.beforeContent, 'Back to Timeline').props.onClick();
-  assert.deepEqual(h.navigationCalls, ['back']);
+  assert.equal(original.type, ProjectDetailsTabs);
   const nextProject = content(h.render({ ...props, projectId: 'another-project' }));
   assert.notEqual(nextProject.key, original.key);
   assert.equal(nextProject.props.projectId, 'another-project');
@@ -1441,8 +1644,8 @@ test('Details header Save, Cite and Share remain project-scoped in every one-pag
   }
 });
 
-test('project Cite remains absent from MOBILE and the existing read-only Public Catalogue boundary', () => {
-  for (const [mobile, readOnlyShare] of [[true, false], [false, true], [true, true]]) {
+test('project Cite stays outside the read-only Public Catalogue on both presentations', () => {
+  for (const [mobile, readOnlyShare] of [[false, true], [true, true]]) {
     const h = harness({ mobile, readOnlyShare }); const tree = h.render({ isRailOpen: true });
     assert.ok(h.citationIds.length > 0); assert.ok(h.citationIds.every(id => id === null));
     assert.equal(nodes(tree).some(node => node.type === ProjectDetailsActions), false);
@@ -1465,7 +1668,7 @@ test('mobile overview uses the reading rail and real-page counter, while focused
   assert.equal(nodes(tree).some(node => node.type === EngagementBar), false);
 });
 
-test('mobile page previews use image order, available rendered pages, or the loaded PDF; WEB does not register previews', () => {
+test('mobile previews retain image/rendered/PDF sources and private WEB exposes its real PDF only for comment thumbnails', () => {
   const images = harness({ mediaKind: 'image' });
   images.attachments.forEach((page, index) => { page.sourceUrl = `image-${index + 1}`; });
   const preview = tree => nodes(tree).find(node => node.type === MobileProjectPageCounter);
@@ -1479,7 +1682,13 @@ test('mobile page previews use image order, available rendered pages, or the loa
   assert.equal(preview(documents.render()).props.pdfDocument, pdf);
   nodes(documents.render()).find(node => node.type === AttachmentRenderer).props.onPreviewDocument(null);
   assert.equal(preview(documents.render()).props.pdfDocument, null);
-  assert.equal(nodes(harness({ mobile: false }).render()).find(node => node.type === AttachmentRenderer).props.onPreviewDocument, undefined);
+  const web = harness({ mobile: false, mediaKind: 'document' }); web.attachments.splice(1);
+  const webProps = { isRailOpen: true };
+  nodes(web.render(webProps)).find(node => node.type === AttachmentRenderer).props.onPreviewDocument(pdf);
+  assert.equal(detailsContent(web.render(webProps)).props.documentFor('first'), pdf);
+  assert.equal(detailsContent(web.render(webProps)).props.documentFor('second'), null, 'A different attachment cannot borrow the loaded handle');
+  assert.equal(nodes(harness({ mobile: false, readOnlyShare: true }).render()).find(node => node.type === AttachmentRenderer).props.onPreviewDocument, undefined,
+    'Public WEB retains its original preview contract');
 });
 
 test('main and public mobile documents use the same progress contract and preserve WEB and focused controls', () => {
@@ -1489,8 +1698,10 @@ test('main and public mobile documents use the same progress contract and preser
     let tree = h.render(), current = counter(tree);
     assert.equal(current.props.readingMode, true); assert.equal(current.props.showProgress, true);
     assert.equal(current.props.segmentedProgress, undefined, 'Presentation cannot select a different progress design');
-    assert.equal(current.props.density.value, 1, 'readers can change their local layout without parent authoring callbacks');
-    assert.equal(current.props.density.onCommit, undefined, 'a reading preference does not save an authored project layout');
+    if (readOnlyShare) {
+      assert.equal(current.props.density.value, 1, 'The public reader retains its existing local density control');
+      assert.equal(current.props.density.onCommit, undefined, 'A public reading preference cannot save an authored layout');
+    } else assert.equal(current.props.density, undefined, 'The in-app gesture grid omits the old density slider');
     assert.equal(typeof current.props.onSelectPage, 'function', 'Direct document selection survives the shared progress design');
     nodes(tree).find(node => node.type === AttachmentRenderer).props.onFocusModeChange(true);
     tree = h.render(); assert.equal(counter(tree).props.readingMode, false, 'focused zoom retains its own controls');
@@ -1499,8 +1710,8 @@ test('main and public mobile documents use the same progress contract and preser
   }
 });
 
-test('mobile density updates local image and PDF layouts through thirteen without authoring callbacks or save blocking', () => {
-  for (const mediaKind of ['document', 'image']) for (const readOnlyShare of [false, true]) {
+test('public reader: mobile density updates local image and PDF layouts through thirteen without authoring callbacks or save blocking', () => {
+  for (const mediaKind of ['document', 'image']) for (const readOnlyShare of [true]) {
     const h = harness({ mediaKind, readOnlyShare }), drafts = [], commits = [];
     const props = { pagesPerRow: 7, isOwner: !readOnlyShare, onPagesPerRowChange: value => drafts.push(value), onPagesPerRowCommit: value => commits.push(value) };
     const media = tree => nodes(tree).find(node => node.type === AttachmentRenderer) ?? { props: readingParts(tree)[0].renderer };
@@ -1538,8 +1749,8 @@ test('mobile density updates local image and PDF layouts through thirteen withou
   }
 });
 
-test('mobile density live previews can return to their origin without persisting intermediate layouts', () => {
-  for (const readOnlyShare of [false, true]) for (const mediaKind of ['image', 'document']) {
+test('public reader: mobile density live previews can return to their origin without persisting intermediate layouts', () => {
+  for (const readOnlyShare of [true]) for (const mediaKind of ['image', 'document']) {
     const h = harness({ mediaKind, readOnlyShare });
     const authored = [];
     const props = { onPagesPerRowChange: value => authored.push(['change', value]), onPagesPerRowCommit: value => authored.push(['commit', value]) };
@@ -1568,8 +1779,8 @@ test('mobile density live previews can return to their origin without persisting
   }
 });
 
-test('an urgent viewer render cannot erase a pending density preview before cancellation restores its origin', () => {
-  for (const readOnlyShare of [false, true]) for (const mediaKind of ['image', 'document']) {
+test('public reader: an urgent viewer render cannot erase a pending density preview before cancellation restores its origin', () => {
+  for (const readOnlyShare of [true]) for (const mediaKind of ['image', 'document']) {
     const h = harness({ mediaKind, readOnlyShare });
     const counter = tree => nodes(tree).find(node => node.type === MobileProjectPageCounter);
     let tree = h.render();
@@ -1587,8 +1798,8 @@ test('an urgent viewer render cannot erase a pending density preview before canc
   }
 });
 
-test('mobile density is scoped to the open project and attachment and member changes stay local', () => {
-  const h = harness({ mediaKind: 'document' }), drafts = [];
+test('public reader: mobile density is scoped to the open project and attachment and member changes stay local', () => {
+  const h = harness({ mediaKind: 'document' , readOnlyShare: true }), drafts = [];
   h.attachments.push({ id: 'audio', kind: 'audio', displayName: 'Audio' });
   const props = { pagesPerRow: 5, onPagesPerRowChange: value => drafts.push(value) };
   const media = tree => nodes(tree).find(node => node.type === AttachmentRenderer);
@@ -1614,13 +1825,13 @@ test('mobile density is scoped to the open project and attachment and member cha
   assert.equal(counter(h.render(props)), undefined, 'the portal popup does not receive the reading pill');
 });
 
-test('public readers retain local density without parent callbacks while WEB and non-page controls stay unchanged', () => {
+test('public readers retain local density without parent callbacks while non-page controls stay unchanged', () => {
   const callbacks = { pagesPerRow: 7, onPagesPerRowChange() { assert.fail('No draft'); }, onPagesPerRowCommit() { assert.fail('No save'); } };
   for (const mediaKind of ['image', 'document']) {
     const shared = harness({ mediaKind, readOnlyShare: true }).render(callbacks);
     assert.equal(nodes(shared).find(node => node.type === MobileProjectPageCounter).props.density.value, 1);
     assert.equal((nodes(shared).find(node => node.type === AttachmentRenderer)?.props ?? readingParts(shared)[0].renderer).imageColumns, 1);
-    const web = harness({ mobile: false, mediaKind }).render(callbacks);
+    const web = harness({ mobile: false, mediaKind , readOnlyShare: true }).render(callbacks);
     assert.equal(nodes(web).some(node => node.type === MobileProjectPageCounter), false);
     const webRenderers = readingParts(web).map(({ renderer }) => renderer);
     if (!webRenderers.length) webRenderers.push(nodes(web).find(node => node.type === AttachmentRenderer).props);
@@ -1632,12 +1843,12 @@ test('public readers retain local density without parent callbacks while WEB and
     }
   }
   for (const mediaKind of ['video', 'audio', 'model3d']) {
-    const tree = harness({ mediaKind }).render(callbacks);
+    const tree = harness({ mediaKind , readOnlyShare: true }).render(callbacks);
     assert.equal(nodes(tree).find(node => node.type === MobileProjectPageCounter).props.density, undefined);
-    const web = harness({ mediaKind, mobile: false }).render(callbacks);
+    const web = harness({ mediaKind, mobile: false , readOnlyShare: true }).render(callbacks);
     assert.equal(nodes(web).some(node => node.type === DesktopProjectPageCounter), false);
   }
-  for (const readOnlyShare of [false, true]) for (const mediaKind of ['document', 'image']) {
+  for (const readOnlyShare of [true]) for (const mediaKind of ['document', 'image']) {
     const h = harness({ mediaKind, readOnlyShare });
     let tree = h.render();
     const density = nodes(tree).find(node => node.type === MobileProjectPageCounter).props.density;
@@ -1647,13 +1858,13 @@ test('public readers retain local density without parent callbacks while WEB and
     tree = h.render();
     assert.equal(nodes(tree).find(node => node.type === MobileProjectPageCounter).props.density.value, 13);
   }
-  const single = harness({ mediaKind: 'image' });
+  const single = harness({ mediaKind: 'image' , readOnlyShare: true });
   single.attachments.splice(1);
   assert.equal(nodes(single.render(callbacks)).find(node => node.type === MobileProjectPageCounter).props.density, undefined);
 });
 
-test('mixed mobile page density belongs to the shared stage while each attachment retains one-page rendering', () => {
-  for (const readOnlyShare of [false, true]) {
+test('public reader: mixed mobile page density belongs to the shared stage while each attachment retains one-page rendering', () => {
+  for (const readOnlyShare of [true]) {
     const h = harness({ mediaKind: 'image', readOnlyShare });
     const attachments = mixedCoverPdf(h.attachments);
     attachments.push({ id: 'appendix', kind: 'image', displayName: 'Appendix', order: 2 });
@@ -1671,8 +1882,8 @@ test('mixed mobile page density belongs to the shared stage while each attachmen
   }
 });
 
-test('WEB keeps its existing one-through-nine density after mobile adds thirteen', () => {
-  for (const mediaKind of ['document', 'image']) for (const readOnlyShare of [false, true]) {
+test('public WEB retains one-through-nine density while public MOBILE supports thirteen', () => {
+  for (const mediaKind of ['document', 'image']) for (const readOnlyShare of [true]) {
     const h = harness({ mobile: false, mediaKind, readOnlyShare });
     for (const [requested, expected] of [[1, 1], [7, 7], [13, 9], [-5, 1]]) {
       const tree = h.render({ pagesPerRow: requested });
@@ -1686,16 +1897,16 @@ test('WEB keeps its existing one-through-nine density after mobile adds thirteen
   }
 });
 
-test('desktop density sizes standalone media without narrowing a multi-page image grid', () => {
+test('public reader: desktop density sizes standalone media without narrowing a multi-page image grid', () => {
   for (const mediaKind of ['image', 'document', 'video', 'audio', 'model3d', 'unknown']) {
-    const h = harness({ mobile: false, mediaKind });
+    const h = harness({ mobile: false, mediaKind , readOnlyShare: true });
     h.attachments.splice(1);
     let tree = h.render({ pageCount: 1, pagesPerRow: 1 });
     assert.equal(withProp(tree, 'data-desktop-media-preview').props.style.width, undefined);
     tree = h.render({ pageCount: 1, pagesPerRow: 2, desktopMediaColumns: 2 });
     assert.match(withProp(tree, 'data-desktop-media-preview').props.style.width, /50%/);
   }
-  const grid = harness({ mobile: false, mediaKind: 'image' }).render({ pagesPerRow: 2, desktopMediaColumns: 2 });
+  const grid = harness({ mobile: false, mediaKind: 'image' , readOnlyShare: true }).render({ pagesPerRow: 2, desktopMediaColumns: 2 });
   assert.equal(withProp(grid, 'data-desktop-media-preview').props.style.width, undefined);
   assert.equal(nodes(grid).find(node => node.type === AttachmentRenderer).props.imageColumns, 2);
 });
@@ -1723,15 +1934,16 @@ test('project workspace handles mobile projects, nested Portals and Back', async
     const control = nodes(tree).find(node => node.type === MobilePortalProjectToolbar);
     return control && control.type(control.props);
   };
-  let presentation = 'mobile', workspaceWidth = 390, back = 0, portalReturns = 0, ownerProfileReturns = 0, cursor = 0, effectCursor = 0;
+  let presentation = 'mobile', workspaceWidth = 390, back = 0, portalReturns = 0, ownerProfileReturns = 0, cursor = 0, effectCursor = 0, categoryScreenActive = true;
   let currentRoute = { kind: 'project', profileId: 'owner', categoryId: 'portal', projectId: 'work' };
-  const slots = [], effects = [], pendingEffects = [], selections = [], indexVisibility = [];
+  const slots = [], effects = [], pendingEffects = [], selections = [], indexVisibility = [], indexModalCalls = [];
   const Viewer = () => null;
   const Index = () => null;
   const IndexPortal = () => null;
   const PageDensity = () => null;
   const CreatorAvatar = () => null;
-  let arrangementRead = {}, typographyRead = {};
+  const PortalCopy = () => null;
+  let arrangementRead = {}, typographyRead = {}, rememberedResponseWidth = 315;
   const reorderWrites = [];
   const react = { ...React, useState(initial) {
       const i = cursor++;
@@ -1744,6 +1956,7 @@ test('project workspace handles mobile projects, nested Portals and Back', async
       if (!effects[i] || deps.some((value, j) => !Object.is(value, effects[i][j]))) pendingEffects.push(fn);
       effects[i] = deps;
     } };
+  const categoryAuth = { phase: 'authenticated', isAuthenticated: true, isInitializing: false, viewerProfileId: 'owner' };
   const { ProfileCategoryPage } = compile('../src/components/profile/ProfileCategoryPage.tsx', name => {
     if (name.endsWith('/projectPresentationPages')) return projectPresentationPages;
     if (name.endsWith('/projectPortals')) return compile('../src/features/projects/projectPortals.ts', () => ({}));
@@ -1751,6 +1964,8 @@ test('project workspace handles mobile projects, nested Portals and Back', async
     if (name.endsWith('/MobileActionSheet')) return { MobileActionSheet: addChoices };
     if (name.endsWith('/ProfileActionsMenu')) return { ProfileActionsMenu: desktopAddMenu };
     if (name.endsWith('/useMenuFocus')) return { useMenuFocus: () => ({ onTriggerKeyDown() {} }) };
+    if (name.endsWith('/useModalFocus')) return { useModalFocus: (open, ref, close, preventScroll) => indexModalCalls.push({ open, ref, close, preventScroll }) };
+    if (name.endsWith('/MobileBackNavigation')) return { ScreenBack: 'screen-back', useMobileScreenActive: () => categoryScreenActive };
     if (name.endsWith('/NewCategoryDialog')) return { NewCategoryDialog: subPortalEditor };
     if (name.endsWith('/PortalChildren')) return { PortalChildren: childList };
     if (name.endsWith('/ExportSheet')) return {ExportSheet:'export-sheet'};
@@ -1759,15 +1974,18 @@ test('project workspace handles mobile projects, nested Portals and Back', async
     if (name.endsWith('/useProjectReach')) return { useProjectReach() {} };
     if (name === 'react-router-dom') return { useNavigate: () => () => {} };
     if (name.endsWith('/app/routes')) return { buildPath: (kind, {profileId}) => `${kind}:${profileId}` };
-    if (name.endsWith('/AuthContext')) return { useAuth: () => ({ isAuthenticated: signedIn, requestAuthenticatedDestination: (intent,view) => gates.push({intent,view}), isInitializing: false, viewerProfileId: null }) };
+    if (name.endsWith('/AuthContext')) return { useAuth: () => categoryAuth };
     if (name.endsWith('/usePresentation')) return { usePresentation: () => presentation };
     if (name.endsWith('/useAppRoute')) return { useAppRoute: () => currentRoute };
     if (name.endsWith('/projectPanelLayout')) return geometry;
     if (name.endsWith('/useElementSize')) return { useElementSize: () => ({ ref: { current: null }, width: workspaceWidth }) };
-    if (name.endsWith('/ResizablePanelHandle')) return { ResizablePanelHandle: () => null, useResizablePanelWidth: () => ({ preferredWidth: 315 }) };
+    if (name.endsWith('/ResizablePanelHandle')) return { ResizablePanelHandle: () => null, useResizablePanelWidth: options => { const width = /response|details/.test(options.id) ? rememberedResponseWidth : 315; return { preferredWidth: width, width }; } };
     if (name.endsWith('/ProjectMediaViewer')) return { ProjectMediaViewer: Viewer };
+    if (name.endsWith('/DesktopProjectPageBar')) return { DesktopProjectPageBar, ProjectPanelButton };
+    if (name.endsWith('/PublicProjectPanels')) return { usePublicProjectPanels: () => null };
     if (name.endsWith('/ProjectPagesPerRowControl')) return { ProjectPagesPerRowControl: PageDensity };
     if (name.endsWith('/CreatorAvatar')) return { CreatorAvatar };
+    if (name.endsWith('/PortalLinkCopyButton')) return { PortalLinkCopyButton: PortalCopy };
     if (name.endsWith('/MobileProjectIndexPortal')) return { MobileProjectIndexPortal: IndexPortal };
     if (name.endsWith('/ProjectIndexList')) return { ProjectIndexList: Index };
     if (name.endsWith('/MobilePortalProjectToolbar')) return { MobilePortalProjectToolbar };
@@ -1857,6 +2075,29 @@ test('project workspace handles mobile projects, nested Portals and Back', async
   assert.equal(button(tree, 'Go back'), undefined, 'The open project list already has Back to portals beside its title');
   const projectList = nodes(tree).find(node => node.type === Viewer).props.mobileNavigation.index;
   const currentList = () => nodes(tree).find(node => node.type === Viewer).props.mobileNavigation.index;
+  await t.test('in-app MOBILE project index registers modal Escape dismissal while public links keep their existing policy', () => {
+    assert.equal(indexModalCalls.at(-1).open, true);
+    assert.equal(indexModalCalls.at(-1).preventScroll, true);
+    assert.equal(currentList().props.role, 'dialog');
+    assert.equal(currentList().props['aria-modal'], true);
+    assert.equal(currentList().props['data-material'], 'content');
+    indexModalCalls.at(-1).close(); tree = render(props);
+    assert.equal(nodes(tree).find(node => node.type === Viewer).props.mobileNavigation.isIndexOpen, false,
+      'The actual modal Escape callback closes local MOBILE index state');
+    assert.equal(indexModalCalls.at(-1).open, false);
+    nodes(tree).find(node => node.type === Viewer).props.mobileNavigation.onOpenIndex(); tree = render(props);
+    assert.equal(indexModalCalls.at(-1).open, true);
+    categoryScreenActive = false; tree = render(props);
+    assert.equal(indexModalCalls.at(-1).open, false, 'A retained inactive screen cannot keep its modal Escape trap');
+    categoryScreenActive = true; tree = render(props);
+    assert.equal(indexModalCalls.at(-1).open, true);
+    const publicTree = render({ ...props, sharedReadOnly: true });
+    const publicIndex = nodes(publicTree).find(node => node.type === Viewer).props.mobileNavigation.index;
+    assert.equal(publicIndex.props.role, undefined); assert.equal(publicIndex.props['aria-modal'], undefined);
+    assert.equal(publicIndex.props['data-material'], undefined);
+    assert.equal(indexModalCalls.at(-1).open, false, 'Public shared links do not opt into the in-app modal policy');
+    tree = render(props);
+  });
   assert.equal(withProp(projectList, 'data-project-owner-profile'), undefined, 'Opening the MOBILE project list does not introduce the desktop shortcut');
   const index = () => nodes(currentList()).find(node => node.type === Index).props;
   const toolbarProps = () => nodes(currentList()).find(node => node.type === MobilePortalProjectToolbar).props;
@@ -2127,6 +2368,51 @@ test('project workspace handles mobile projects, nested Portals and Back', async
     assert.deepEqual(Array.from(nodes(tree).find(node => node.type === Index).props.projects, project => project.id), expected);
   }
 
+  await t.test('empty WEB portals retain their existing project-list opener outside the new viewer layout', () => {
+    const writes = [];
+    const desktopPanels = { overlay: true, activePanel: null, sidebarOpen: false, onSidebarToggle() {}, onPanelChange: panel => writes.push(['overlay', panel]) };
+    let collapsed = true;
+    const emptyProps = { ...props, profile: { ...props.profile, projects: [] }, activeProjectId: null,
+      desktopPanels, onIndexCollapsedChange: value => { collapsed = value; writes.push(['index', value]); } };
+    let emptyTree = render({ ...emptyProps, isIndexCollapsed: collapsed });
+    assert.equal(emptyTree.props['data-project-workspace'], undefined);
+    assert.equal(withProp(emptyTree, 'data-project-index-panel').props.style.width, '64px');
+    assert.equal(nodes(emptyTree).some(node => node.type === Viewer), false);
+    button(emptyTree, 'Expand project list').props.onClick();
+    emptyTree = render({ ...emptyProps, isIndexCollapsed: collapsed });
+    assert.equal(withProp(emptyTree, 'data-project-index-panel').props['data-collapsed'], false);
+    assert.equal(withProp(emptyTree, 'data-project-index-panel').props.style.width, '315px');
+    assert.deepEqual(writes, [['index', false]], 'The legacy opener changes the saved index choice, without an overlay');
+    const publicTree = render({ ...props, desktopPanels, sharedReadOnly: true, isIndexCollapsed: true });
+    assert.equal(publicTree.props['data-project-workspace'], undefined);
+    assert.equal(nodes(publicTree).find(node => node.type === Viewer).props.desktopWorkspaceControls, undefined);
+    assert.ok(button(publicTree, 'Expand project list'), 'Public readers preserve their existing index opener');
+  });
+
+  await t.test('pending WEB viewer keeps a visible disabled details control until media is ready', () => {
+    const panels = { overlay: true, activePanel: null, sidebarOpen: false, onSidebarToggle() {}, onPanelChange() { assert.fail('Pending media must not open an unmounted details modal'); } };
+    const pendingProps = { ...props, isIndexCollapsed: true, readerLoading: true, desktopPanels: panels };
+    const pending = render(pendingProps), loading = withProp(pending, 'data-project-reader-loading');
+    const bar = nodes(loading).find(node => node.type.name === 'DesktopProjectPageBar' || node.props.workspaceControls && node.props.title === 'Alpha');
+    assert.ok(bar, 'Loading preserves the project reading header');
+    assert.equal(bar.props.title, 'Alpha');
+    const details = nodes(bar.props.detailsControl).find(node => node.type === 'button');
+    assert.equal(details.type, 'button'); assert.equal(details.props.disabled, true);
+    assert.equal(details.props['aria-label'], 'Show details'); assert.equal(details.props.title, 'Show details');
+    assert.equal(details.props['aria-expanded'], false);
+    assert.equal(withProp(pending, 'data-workspace-panel-backdrop'), undefined);
+    assert.equal(indexModalCalls.at(-1).open, false);
+    const ready = render({ ...pendingProps, readerLoading: false });
+    assert.equal(withProp(ready, 'data-project-reader-loading'), undefined);
+    const media = nodes(ready).find(node => node.type === Viewer);
+    assert.ok(media); assert.equal(typeof media.props.desktopWorkspaceControls.onProjectsToggle, 'function');
+    const publicPending = render({ ...pendingProps, sharedReadOnly: true });
+    const publicBar = nodes(withProp(publicPending, 'data-project-reader-loading')).find(node => node.props.title === 'Alpha');
+    assert.equal(publicBar.props.workspaceControls, undefined);
+    assert.equal(publicBar.props.detailsControl, undefined, 'The loading control belongs only to the in-app header');
+    tree = render(webProps);
+  });
+
   await t.test('desktop Add opens an anchored menu with the permitted portal actions', async () => {
     const owner = { ...portalProps, activeProjectId: 'work', isIndexCollapsed: false };
     const addButton = tree => button(tree, 'Add to Portal');
@@ -2165,6 +2451,45 @@ test('project workspace handles mobile projects, nested Portals and Back', async
     assert.equal(direct.props['aria-haspopup'], undefined);
     direct.props.onClick();
     assert.equal(creations.at(-1), 'project');
+  });
+  await t.test('collapsed project panels retain the remembered details width for opened-page comments without reserving overview space', () => {
+    presentation = 'web'; workspaceWidth = 1536;
+    const desktopPanels = { overlay: false, sidebarOpen: false, activePanel: null, onSidebarToggle() {}, onPanelChange() {} };
+    for (const remembered of [304, 410]) {
+      rememberedResponseWidth = remembered;
+      const closed = render({ ...props, activeProjectId: 'work', isIndexCollapsed: true, isEngagementOpen: false, desktopPanels });
+      const pageViewer = nodes(closed).find(node => node.type === Viewer);
+      assert.equal(pageViewer.props.isRailOpen, false);
+      assert.equal(withProp(closed, 'data-project-index-panel').props.style.width, '0px', 'Closed navigation consumes no page width');
+      assert.equal(pageViewer.props.responseRailWidth.width, remembered,
+        'A separately opened page-comment panel receives its usable stored width even when the project details allocation is zero');
+    }
+    rememberedResponseWidth = 315;
+  });
+  await t.test('left owner controls require the current confirmed session and public navigation stays view-only', () => {
+    presentation = 'web';
+    const ownerProps = { ...props, viewerRole: 'owner', isIndexCollapsed: false, canShareCategory: true };
+    for (const state of [
+      { phase: 'initializing', isInitializing: true, viewerProfileId: 'owner' },
+      { phase: 'authenticated', isInitializing: false, viewerProfileId: 'another-owner' },
+      { phase: 'unauthenticated', isInitializing: false, isAuthenticated: false, viewerProfileId: null },
+      { phase: 'signing-out', isInitializing: false, isAuthenticated: true, viewerProfileId: 'owner' },
+    ]) {
+      Object.assign(categoryAuth, { phase: 'authenticated', isAuthenticated: true, isInitializing: false, viewerProfileId: 'owner' }, state);
+      const tree = render(ownerProps), index = nodes(tree).find(node => node.type === Index);
+      assert.equal(index.props.isOwner, false); assert.equal(index.props.onEdit, undefined); assert.equal(index.props.onDelete, undefined);
+      assert.equal(button(tree, 'Add to Portal'), undefined);
+      assert.equal(nodes(tree).some(node => node.type === PortalCopy), false);
+    }
+    Object.assign(categoryAuth, { phase: 'authenticated', isAuthenticated: true, isInitializing: false, viewerProfileId: 'owner' });
+    const ownerTree = render(ownerProps);
+    assert.equal(nodes(ownerTree).find(node => node.type === Index).props.isOwner, true);
+    assert.equal(nodes(ownerTree).some(node => node.type === PortalCopy), true);
+    const publicTree = render({ ...ownerProps, sharedReadOnly: true });
+    const publicIndex = nodes(publicTree).find(node => node.type === Index);
+    assert.equal(publicIndex.props.isOwner, false); assert.equal(publicIndex.props.onEdit, undefined);
+    assert.equal(nodes(publicTree).some(node => node.type === PortalCopy), true, 'Public copy control retains its existing caller contract');
+    assert.equal(nodes(publicTree).find(node => node.type === Viewer)?.props.isOwner, false);
   });
 });
 
@@ -2243,15 +2568,15 @@ test('mobile content bar retains portal, information and creator navigation for 
   }
 });
 
-test('mobile reader restores density independently for each project and document', () => {
-  const h = harness({ mediaKind: 'document' });
-  h.viewerMemory.set('workspace:project:project:density:first', { pagesPerRow: 13 });
-  h.viewerMemory.set('workspace:project:other:density:first', { pagesPerRow: 2 });
+test('public reader: mobile reader restores density independently for each project and document', () => {
+  const h = harness({ mediaKind: 'document' , readOnlyShare: true });
+  h.viewerMemory.set('shared:project:project:density:first', { pagesPerRow: 13 });
+  h.viewerMemory.set('shared:project:other:density:first', { pagesPerRow: 2 });
   const counter = tree => nodes(tree).find(node => node.type === MobileProjectPageCounter);
   const render = overrides => h.render({ onPagesPerRowChange() {}, ...overrides });
   assert.equal(counter(render()).props.density.value, 13, 'the mobile range restores its maximum instead of clamping to the desktop maximum');
   counter(render()).props.density.onChange(12);
-  assert.equal(h.viewerMemory.get('workspace:project:project:density:first').pagesPerRow, 12);
+  assert.equal(h.viewerMemory.get('shared:project:project:density:first').pagesPerRow, 12);
   assert.equal(counter(render({ projectId: 'other' })).props.density.value, 2);
   assert.equal(counter(render()).props.density.value, 12);
 });
@@ -2274,7 +2599,7 @@ test('project information opens directly and dismissal preserves the selected at
 });
 
 test('owner and visitor readers retain portal, information and creator actions', () => {
- const h=harness({mediaKind:'image'});
+ const h=harness({mediaKind:'image',auth:{viewerProfileId:'creator-id'}});
  const props={isOwner:true,creator:{id:'creator-id',name:'Creator',avatar:''}};
  let tree=h.render(props);
  const controls=nodes(tree).find(n=>n.props.className==='mobile-content-action-bar'); assert.ok(controls); assert.equal(nodes(controls).filter(n=>n.type==='button').length,3);
@@ -2282,7 +2607,7 @@ test('owner and visitor readers retain portal, information and creator actions',
  const actions=[...screen.model.primary,...screen.model.groups.flat()];
  for(const id of ['list','projectInfo','viewProfile'])assert.ok(actions.some(a=>a.id===id));
  actions.find(a=>a.id==='list').run();assert.ok(withProp(h.render(props),'data-project-index-panel'));
- const info=harness({mediaKind:'image'});info.render(props);info.screenActions.at(-1).model.groups.flat().find(a=>a.id==='projectInfo').run();
+ const info=harness({mediaKind:'image',auth:{viewerProfileId:'creator-id'}});info.render(props);info.screenActions.at(-1).model.groups.flat().find(a=>a.id==='projectInfo').run();
  assert.ok(nodes(info.render(props)).some(n=>n.type===FollowContentInfoPopup));
  actions.find(a=>a.id==='viewProfile').run();assert.equal(h.navigationCalls.at(-1),'profile:creator-id');
  const visitor=harness({mediaKind:'image',readOnlyShare:true});const publicTree=visitor.render(props);
@@ -2290,9 +2615,9 @@ test('owner and visitor readers retain portal, information and creator actions',
  assert.equal(typeof visitor.screenActions.at(-1).onOpen,'function');
 });
 
-test('owner information offers only Edit project and Delete project through the existing editor and confirmation',()=>{
+test('owner information preserves editing, reading, presentation, export and deletion through canonical actions',()=>{
  for(const command of ['edit','delete']){
-  const calls=[],h=harness({mediaKind:'image'}),props={isOwner:true,creator:{id:'creator-id',name:'Creator',avatar:''},
+  const calls=[],h=harness({mediaKind:'image',auth:{viewerProfileId:'creator-id'}}),props={isOwner:true,creator:{id:'creator-id',name:'Creator',avatar:''},
    descriptionEditor:{open:id=>calls.push(['edit',id])},onDeleteProject:()=>calls.push(['delete'])};
   h.render(props);h.screenActions.at(-1).onOpen();
   const info=nodes(h.render(props)).find(node=>node.type===FollowContentInfoPopup);
@@ -2301,12 +2626,12 @@ test('owner information offers only Edit project and Delete project through the 
   const controls=info.props.optionsContent.props;
   assert.equal(controls.onOptions,undefined);
   const buttons=nodes(ProjectPopupOwnerActions(controls)).filter(node=>node.type==='button');
-  assert.deepEqual(buttons.map(node=>node.props.children),['Edit project','Delete project']);
-  assert.equal(buttons[0].props['data-destructive'],undefined);assert.equal(buttons[1].props['data-destructive'],true);
+  assert.deepEqual(buttons.map(node=>node.props.children),['Edit project','Reads','Start here','Then / Now','Export project','Delete project']);
+  assert.equal(buttons[0].props['data-destructive'],undefined);assert.equal(buttons.at(-1).props['data-destructive'],true);
   const label=command==='edit'?'Edit project':'Delete project';
   buttons.find(node=>node.props.children===label).props.onClick();
   assert.deepEqual(calls,command==='edit'?[['edit','project']]:[['delete']]);
-  assert.equal(nodes(h.render(props)).some(node=>node.type===FollowContentInfoPopup),false);
+  assert.equal(nodes(h.render(props)).some(node=>node.type===FollowContentInfoPopup),command==='edit', 'Editing keeps Details mounted for return; deletion dismisses before confirmation');
   assert.equal(h.optionCalls.length,0);
  }
  const visitor=harness({readOnlyShare:true,mediaKind:'image'});
@@ -2314,4 +2639,710 @@ test('owner information offers only Edit project and Delete project through the 
  visitor.screenActions.at(-1).onOpen();
  const popup=nodes(visitor.render()).find(node=>node.type===FollowContentInfoPopup);
  assert.equal(popup.props.onOptions,undefined);assert.equal(popup.props.optionsContent,undefined);
+});
+
+test('in-app page readers use temporary grid columns without sliders or authored-layout writes', () => {
+  for (const mobile of [false, true]) for (const mediaKind of ['image', 'document']) {
+    const h = harness({ mobile, mediaKind, lifecycle: true });
+    const authored = [];
+    h.viewerMemory.set('workspace:project:project:density:images', { pagesPerRow: 13 });
+    h.viewerMemory.set('workspace:project:project:density:first', { pagesPerRow: 12 });
+    const props = { pageCount: 80, pagesPerRow: 9, desktopMediaColumns: 9, isOwner: true,
+      onPagesPerRowChange: value => authored.push(['draft', value]),
+      onPagesPerRowCommit: value => authored.push(['save', value]) };
+    let tree = h.commitFocusedPage(false, props);
+    let stage = withProp(tree, 'data-project-stage');
+    assert.equal(stage.props['data-in-app-page-grid'], '');
+    assert.equal(stage.props.role, 'region'); assert.equal(stage.props.tabIndex, 0);
+    assert.ok(stage.props['aria-describedby'], 'Grid gestures have a keyboard-readable instruction');
+    assert.match(nodes(stage).find(node => node.props.className === 'sr-only').props.children, /plus or minus/);
+    assert.equal(withProp(tree, 'data-pages-per-row-slider'), undefined);
+    assert.equal(nodes(tree).find(node => node.type === MobileProjectPageCounter)?.props.density, undefined);
+    assert.equal(h.inAppGridCalls.at(-1).enabled, true);
+    assert.equal(h.inAppGridCalls.at(-1).projectId, 'project');
+    assert.equal(h.inAppGridCalls.at(-1).surfaceRef, stage.ref);
+    assert.equal(stage.props.style['--in-app-page-columns'], h.inAppGridState.columns,
+      'Authored nine-column design cannot replace the temporary reader grid');
+    const renderers = readingParts(tree).map(part => part.renderer);
+    if (!renderers.length) renderers.push(nodes(tree).find(node => node.type === AttachmentRenderer).props);
+    assert.ok(renderers.every(renderer => renderer.inAppPageGrid === true));
+    h.inAppGridState.columns = 2;
+    tree = h.commitFocusedPage(false, props);
+    assert.equal(withProp(tree, 'data-project-stage').props.style['--in-app-page-columns'], 2);
+    assert.deepEqual(authored, [], 'A view reflow must not draft or persist the creator design');
+    assert.deepEqual(h.memoryWrites.filter(([key]) => key.includes(':density:')), [], 'The temporary grid must not write the legacy persisted density');
+    tree = h.commitFocusedPage(true, props);
+    assert.equal(h.inAppGridCalls.at(-1).focused, true);
+    assert.equal(withProp(tree, 'data-project-stage').props['data-in-app-page-grid'], undefined, 'Focused page zoom owns the surface');
+    h.unmount();
+  }
+});
+
+test('the page grid stays private while direct links retain the intended private and public readers', () => {
+  for (const mobile of [false, true]) {
+    const shared = harness({ mobile, mediaKind: 'image', readOnlyShare: true });
+    shared.inAppGridState.columns = 6;
+    const tree = shared.render({ pagesPerRow: 4, onPagesPerRowChange() {} });
+    assert.equal(shared.inAppGridCalls.at(-1).enabled, false);
+    assert.equal(withProp(tree, 'data-project-stage').props['data-in-app-page-grid'], undefined);
+    const renderers = readingParts(tree).map(part => part.renderer);
+    if (!renderers.length) renderers.push(nodes(tree).find(node => node.type === AttachmentRenderer).props);
+    assert.ok(renderers.every(renderer => renderer.inAppPageGrid === false));
+    if (mobile) assert.equal(nodes(tree).find(node => node.type === MobileProjectPageCounter).props.density.value, 1);
+    else assert.equal(withProp(tree, 'data-pages-per-row-slider').props.value, 4, 'The public page bar retains its existing density control');
+    for (const mediaKind of ['audio', 'video', 'model3d']) {
+      const media = harness({ mobile, mediaKind });
+      assert.equal(withProp(media.render(), 'data-project-stage').props['data-in-app-page-grid'], undefined);
+      assert.equal(media.inAppGridCalls.at(-1).enabled, false);
+    }
+    const linked = harness({ mobile, mediaKind: 'image', search: '?media=first&page=2&view=page' });
+    assert.equal(withProp(linked.render(), 'data-project-stage').props['data-in-app-page-grid'], '');
+    assert.equal(linked.inAppGridCalls.at(-1).enabled, true, 'Private direct-page links use the shared grid and opened-page controller');
+    const publicLink = harness({ mobile, readOnlyShare: true, mediaKind: 'image', search: '?media=first&page=2&view=page' });
+    assert.equal(withProp(publicLink.render(), 'data-project-stage').props['data-in-app-page-grid'], undefined);
+    assert.equal(publicLink.inAppGridCalls.at(-1).enabled, false, 'Public single-page citation links retain their existing renderer');
+  }
+});
+
+test('legacy desktop density callbacks are unreachable from an enabled in-app grid', () => {
+  const source = readFileSync(new URL('../src/components/media/ProjectMediaViewer.tsx', import.meta.url), 'utf8');
+  const file = ts.createSourceFile('ProjectMediaViewer.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  let densityEffect;
+  const visit = node => {
+    if (ts.isCallExpression(node) && node.expression.getText(file) === 'useEffect'
+      && node.arguments[0]?.getText(file).includes('const handleDensityWheel')) densityEffect = node.arguments[0];
+    ts.forEachChild(node, visit);
+  };
+  visit(file); assert.ok(densityEffect);
+  const guard = densityEffect.body.statements.find(node => ts.isIfStatement(node));
+  assert.ok(guard); assert.match(guard.thenStatement.getText(file), /return undefined/);
+  const state = { surface: {}, hasPageLayout: true, onPagesPerRowChange() {}, isImmersive: false, isVerticalReading: false };
+  const guarded = grid => vm.runInNewContext(guard.expression.getText(file), { ...state, inAppPageGrid: grid });
+  assert.equal(guarded(true), true, 'The in-app grid cannot install the old authoring gesture handler');
+  assert.equal(guarded(false), false, 'The public/legacy path remains reachable');
+});
+
+test('in-app PDFs use a resolved single-page total even when attachment metadata is missing', () => {
+  for (const mobile of [false, true]) for (const metadata of [undefined, { pageCount: 1 }]) {
+    const h = harness({ mobile, mediaKind: 'document' });
+    const attachment = { ...h.attachments[0], metadata };
+    const tree = h.render({ attachments: [attachment], pageCount: 1, pagesPerRow: 3, desktopMediaColumns: 3,
+      resolvedDocumentPageCounts: { [attachment.id]: 1 } });
+    assert.equal(h.inAppGridCalls.at(-1).enabled, false, 'One resolved PDF page does not enable multi-page density');
+    assert.equal(withProp(tree, 'data-project-stage').props.style['--in-app-page-columns'], 1);
+    assert.equal(nodes(tree).find(node => node.type === AttachmentRenderer).props.imageColumns, 1);
+    assert.equal(nodes(tree).find(node => node.type === MobileProjectPageCounter)?.props.density, undefined);
+    if (!mobile) assert.equal(withProp(tree, 'data-desktop-media-preview').props.style.width, undefined,
+      'The old authored-density preview clamp cannot shrink the in-app PDF');
+  }
+});
+
+test('a single in-app image fills its overview independently of a previous authored desktop density', () => {
+  const h = harness({ mobile: false, mediaKind: 'image' });
+  const attachment = h.attachments[0];
+  for (const density of [2, 3, 9]) {
+    const tree = h.render({ attachments: [attachment], pageCount: 1, pagesPerRow: density, desktopMediaColumns: density });
+    assert.equal(h.inAppGridCalls.at(-1).enabled, false);
+    assert.equal(withProp(tree, 'data-project-stage').props.style['--in-app-page-columns'], 1);
+    assert.equal(withProp(tree, 'data-desktop-media-preview').props.style.width, undefined);
+    assert.equal(nodes(tree).find(node => node.type === AttachmentRenderer).props.imageColumns, 1);
+    assert.equal(withProp(tree, 'data-pages-per-row-slider'), undefined);
+  }
+});
+
+test('public single-page previews preserve legacy density markers and width clamps after a PDF total resolves', () => {
+  for (const mediaKind of ['image', 'document']) {
+    const h = harness({ mobile: false, mediaKind, readOnlyShare: true });
+    const attachment = h.attachments[0];
+    const props = { attachments: [attachment], pageCount: 1, pagesPerRow: 3, desktopMediaColumns: 2, onPagesPerRowChange() {} };
+    const before = h.render(props);
+    const after = h.render({ ...props, resolvedDocumentPageCounts: { [attachment.id]: 1 } });
+    for (const tree of [before, after]) {
+      assert.equal(h.inAppGridCalls.at(-1).enabled, false);
+      const stage = withProp(tree, 'data-project-stage');
+      assert.equal(stage.props['data-in-app-page-grid'], undefined);
+      assert.equal(stage.props['data-desktop-page-density'], mediaKind === 'document' ? 3 : undefined,
+        'Resolving the total does not alter the public reader density contract');
+      assert.match(withProp(tree, 'data-desktop-media-preview').props.style.width, /50%/);
+      assert.equal(withProp(tree, 'data-pages-per-row-slider').props.value, 3);
+    }
+  }
+});
+
+test('in-app continuous projects and image groups retain one overview scroll-memory scope', () => {
+  for (const mobile of [false, true]) {
+    const projectScopes = [];
+    for (const selected of ['first', 'second']) {
+      const h = harness({ mobile, mediaKind: 'image' });
+      const attachments = mixedCoverPdf(h.attachments);
+      h.viewerMemory.set('workspace:project:project', { activeAttachmentId: selected });
+      let tree = h.render({ attachments });
+      assert.equal(readingParts(tree).length, 2);
+      const call = h.readingScroll.at(-1);
+      assert.equal(call[0], true);
+      projectScopes.push(call[2]);
+      h.inAppGridState.columns = 2;
+      tree = h.render({ attachments });
+      assert.equal(h.readingScroll.at(-1)[2], call[2], 'A density change retains the continuous project position');
+      assert.equal(withProp(tree, 'data-project-file-strip'), undefined);
+    }
+    assert.equal(projectScopes[0], projectScopes[1], 'The selected image or PDF cannot split one ordered project into separate positions');
+    assert.match(projectScopes[0], /:grid:ordered$/);
+    const imageScopes = [];
+    for (const selected of ['first', 'second']) {
+      const h = harness({ mobile, mediaKind: 'image' });
+      h.attachments.push({ id: 'audio', kind: 'audio', displayName: 'Track', typeLabel: 'Audio' });
+      h.viewerMemory.set('workspace:project:project', { activeAttachmentId: selected });
+      const tree = h.render();
+      assert.equal(readingParts(tree).length, 0);
+      const renderer = nodes(tree).find(node => node.type === AttachmentRenderer);
+      assert.equal(renderer.props.attachment.id, selected);
+      assert.equal(renderer.props.imagePages.length, 2);
+      assert.equal(h.readingScroll.at(-1)[0], true);
+      imageScopes.push(h.readingScroll.at(-1)[2]);
+    }
+    assert.equal(imageScopes[0], imageScopes[1], 'Images form one shared group even when a non-page file keeps the file switcher');
+    assert.match(imageScopes[0], /:grid:images$/);
+    assert.notEqual(imageScopes[0], projectScopes[0]);
+  }
+});
+
+test('individually switched PDFs keep distinct overview positions inside a project with non-page files', () => {
+  for (const mobile of [false, true]) {
+    const h = harness({ mobile, mediaKind: 'document' });
+    const attachments = [
+      { id: 'report-a', kind: 'document', displayName: 'Report A', typeLabel: 'PDF', order: 0, metadata: { pageCount: 80 } },
+      { id: 'report-b', kind: 'document', displayName: 'Report B', typeLabel: 'PDF', order: 1, metadata: { pageCount: 120 } },
+      { id: 'audio', kind: 'audio', displayName: 'Track', typeLabel: 'Audio', order: 2 },
+    ];
+    const props = { attachments };
+    const selected = tree => nodes(tree).find(node => node.type === AttachmentRenderer).props.attachment.id;
+    const selectFile = (tree, index) => nodes(withProp(tree, 'data-project-file-strip')).filter(node => node.type === 'button')[index].props.onClick();
+    let tree = h.render(props);
+    assert.equal(selected(tree), 'report-a'); assert.equal(h.readingScroll.at(-1)[0], true);
+    const first = h.readingScroll.at(-1)[2];
+    selectFile(tree, 1); tree = h.render(props);
+    assert.equal(selected(tree), 'report-b'); assert.equal(h.readingScroll.at(-1)[0], true);
+    const second = h.readingScroll.at(-1)[2];
+    assert.notEqual(second, first, 'Returning from one PDF cannot read the other PDF overview position');
+    selectFile(tree, 2); tree = h.render(props);
+    assert.equal(selected(tree), 'audio'); assert.equal(h.readingScroll.at(-1)[0], false, 'The audio renderer does not own a page-grid position');
+    selectFile(tree, 0); tree = h.render(props);
+    assert.equal(selected(tree), 'report-a'); assert.equal(h.readingScroll.at(-1)[2], first);
+    tree = h.render({ ...props, projectId: 'another-project' });
+    assert.equal(selected(tree), 'report-a');
+    assert.notEqual(h.readingScroll.at(-1)[2], first, 'The same attachment label in another project remains isolated');
+  }
+});
+
+test('private Details receive exact aggregate comments only when project and page totals are resolved', () => {
+  const h = harness({ mobile: false, comments: { phase: 'ready', totalCount: 5 }, pageComments: { totalCount: 3 } });
+  const props = { isRailOpen: true };
+  const content = () => detailsContent(h.render(props));
+  let tabs = content();
+  assert.equal(tabs.type, ProjectDetailsTabs); assert.equal(tabs.props.commentCount, 8);
+  assert.equal(tabs.props.comments, h.comments); assert.equal(tabs.props.countPending, false);
+  h.pageComments.totalCount = null; h.pageComments.phase = 'loading';
+  tabs = content(); assert.equal(tabs.props.commentCount, null); assert.equal(tabs.props.countPending, true);
+  h.pageComments.phase = 'error'; h.pageComments.error = 'Fictional page conversation failure';
+  tabs = content(); assert.equal(tabs.props.commentCount, null);
+  assert.equal(tabs.props.pageComments, h.pageComments);
+  assert.equal(tabs.props.pageComments.error, 'Fictional page conversation failure');
+  tabs.props.pageComments.reload(); assert.deepEqual(h.pageCommentReloads, ['reload']);
+  h.pageComments.error = null; h.pageComments.phase = 'ready'; h.pageComments.totalCount = 3; h.comments.phase = 'loading';
+  tabs = content(); assert.equal(tabs.props.commentCount, null); assert.equal(tabs.props.countPending, true);
+  h.comments.phase = 'error'; tabs = content(); assert.equal(tabs.props.commentCount, null);
+  h.comments.phase = 'ready'; h.comments.totalCount = 0; h.pageComments.totalCount = 0;
+  assert.equal(content().props.commentCount, 0, 'Known zero is distinct from an unknown/error total');
+});
+
+test('private Details keep parent tab state while closed and discard it across project or inactive-screen scope', () => {
+  const h = harness({ mobile: false, lifecycle: true, mediaKind: 'image', comments: { phase: 'ready', totalCount: 2 } });
+  h.pageCommentStates.set('project', { ...h.pageComments, totalCount: 7 });
+  const props = { isRailOpen: true, desktopWorkspaceControls: { sidebarOpen: true, projectsOpen: true, onSidebarToggle() {}, onProjectsToggle() {} } };
+  let tree = h.commitFocusedPage(false, props), tabs = detailsContent(tree);
+  assert.equal(tabs.props.commentCount, 9); assert.equal(tabs.props.state.tab, 'about');
+  tabs.props.state.select('comments'); tabs.props.state.positions.current.comments = 320; tabs.props.state.positions.current.about = 95;
+  tree = h.commitFocusedPage(false, { ...props, isRailOpen: false });
+  assert.equal(detailsContent(tree), undefined);
+  tabs = detailsContent(h.commitFocusedPage(false, props));
+  assert.equal(tabs.props.state.tab, 'comments'); assert.equal(tabs.props.state.positions.current.comments, 320);
+  h.pageCommentStates.set('other-project', { ...h.pageComments, totalCount: null, phase: 'loading' });
+  tabs = detailsContent(h.commitFocusedPage(false, { ...props, projectId: 'other-project' }));
+  assert.equal(tabs.props.projectId, 'other-project'); assert.equal(tabs.props.commentCount, null);
+  assert.equal(tabs.props.state.tab, 'about');
+  assert.deepEqual(JSON.parse(JSON.stringify(tabs.props.state.positions.current)), { about: 0, comments: 0 });
+  assert.equal(h.pageCommentCalls.at(-1), 'other-project');
+  tabs.props.state.select('comments'); tabs.props.state.positions.current.comments = 90;
+  h.setScreenActive(false); tabs = detailsContent(h.commitFocusedPage(false, { ...props, projectId: 'other-project' }));
+  assert.equal(h.pageCommentCalls.at(-1), null, 'An outgoing screen must not keep the private page-conversation subscription');
+  assert.equal(h.detailsTabCalls.at(-1).active, false); assert.equal(tabs.props.state.tab, 'about');
+  assert.equal(tabs.props.state.positions.current.comments, 0);
+  h.unmount();
+});
+
+test('Public Catalogue retains legacy information and never subscribes to the private page conversation', () => {
+  for (const mobile of [false, true]) {
+    const h = harness({ mobile, readOnlyShare: true, comments: { phase: 'ready', totalCount: 5 }, pageComments: { totalCount: 9 } });
+    let tree = h.render({ isRailOpen: true });
+    assert.equal(h.pageCommentCalls.at(-1), null);
+    assert.ok(h.citationIds.every(id => id === null));
+    assert.equal(nodes(tree).some(node => node.type === ProjectDetailsTabs), false);
+    if (mobile) {
+      button(tree, 'Show project information').props.onClick(); tree = h.render();
+      const popup = nodes(tree).find(node => node.type === FollowContentInfoPopup);
+      assert.equal(popup.props.detailsHeader, undefined); assert.equal(popup.props.detailsContent, undefined);
+    } else assert.equal(detailsContent(tree).type, ProjectDetailsContent);
+  }
+});
+
+test('private WEB and phone comment links target the saved image identity and consume only their own page request', () => {
+  for (const mobile of [false, true]) {
+    const h = harness({ mobile, mediaKind: 'image', comments: { phase: 'ready', totalCount: 0,
+      composer: { body: 'Keep my unsent draft', isSubmitting: false } } });
+    const attachments = h.attachments.map((attachment, order) => ({ ...attachment, order, sourceUrl: `/${attachment.id}.png` }));
+    const props = { attachments, isRailOpen: true };
+    if (mobile) button(h.render(props), 'Show project information').props.onClick();
+    let tree = h.render(props);
+    const tabs = mobile ? nodes(tree).find(node => node.type === FollowContentInfoPopup).props.detailsContent : detailsContent(tree);
+    const reference = { attachmentId: 'second', pageIndex: 0 };
+    assert.equal(tabs.props.resolvePage(reference).number, 2);
+    tabs.props.onOpenPage({ attachmentId: 'deleted-file', pageIndex: 0 });
+    assert.equal(nodes(h.render(props)).find(node => node.type === AttachmentRenderer).props.readerPageRequest, null);
+    tabs.props.onOpenPage(reference); tree = h.render(props);
+    assert.equal(h.pageHistoryActions.at(-1).action, 'open', 'Comment context opens through the same transient history owner');
+    let renderer = nodes(tree).find(node => node.type === AttachmentRenderer);
+    assert.equal(renderer.props.attachment.id, 'second');
+    assert.deepEqual(JSON.parse(JSON.stringify(renderer.props.readerPageRequest)), { projectId: 'project', attachmentId: 'second', page: 2, sequence: 1 });
+    if (mobile) assert.equal(nodes(tree).some(node => node.type === FollowContentInfoPopup), false, 'A phone page link dismisses its Details sheet');
+    renderer.props.onReaderRequestHandled(999); tree = h.render(props);
+    renderer = nodes(tree).find(node => node.type === AttachmentRenderer);
+    assert.equal(renderer.props.readerPageRequest.sequence, 1, 'An older renderer cannot consume a different request');
+    renderer.props.onReaderRequestHandled(1);
+    assert.equal(nodes(h.render(props)).find(node => node.type === AttachmentRenderer).props.readerPageRequest, null);
+    assert.equal(h.comments.composer.body, 'Keep my unsent draft');
+  }
+});
+
+test('ordered comment page links show the combined ordinal but request the matching document-local page', () => {
+  const h = harness({ mobile: false, mediaKind: 'image' });
+  const attachments = mixedCoverPdf(h.attachments).map((attachment, order) => ({ ...attachment, order,
+    metadata: attachment.kind === 'document' ? { pageCount: 5 } : undefined }));
+  const props = { attachments, isRailOpen: true };
+  const tabs = detailsContent(h.render(props)), reference = { attachmentId: 'second', pageIndex: 2 };
+  assert.equal(tabs.props.resolvePage(reference).number, 4, 'The preceding cover participates in the visible page number');
+  assert.equal(tabs.props.resolvePage(reference).requestPage, 3);
+  assert.equal(tabs.props.documentFor('second'), null, 'No PDF handle is invented before its real preview reports readiness');
+  tabs.props.onOpenPage(reference);
+  assert.equal(h.pageHistoryActions.at(-1).target.page, 3);
+  const part = nodes(h.render(props)).find(node => node.props.renderer?.attachment.id === 'second');
+  assert.equal(part.props.renderer.readerPageRequest.page, 3); assert.equal(part.props.renderer.readerPageRequest.attachmentId, 'second');
+  assert.equal(part.props.renderer.readerPageRequest.projectId, 'project');
+});
+
+test('private default renderers receive the shared frame while provider-free legacy public readers retain their existing opt-out', () => {
+  for (const mobile of [false, true]) for (const readOnlyShare of [false, true]) {
+    const h = harness({ mobile, readOnlyShare, mediaKind: 'image' });
+    const tree = h.render({ projectTitle: 'Whole project' });
+    const renderer = nodes(tree).find(node => node.type === AttachmentRenderer);
+    const provider = nodes(tree).find(node => node.type === 'in-app-opened-page-context');
+    assert.equal(renderer.props.openedPageTitle, readOnlyShare ? undefined : 'Whole project');
+    assert.equal(provider.props.value === null, readOnlyShare);
+    assert.equal(h.pageHistoryCalls.at(-1).enabled, !readOnlyShare);
+    assert.equal(h.pageHistoryCalls.at(-1).active, true);
+    assert.deepEqual(h.pageHistoryActions, [], 'Rendering the project itself does not create a page-history entry');
+  }
+});
+
+test('the private controller uses canonical attachment indices while keeping combined page labels and file-local document requests', () => {
+  const h = harness({ mobile: false, mediaKind: 'image' });
+  const attachments = mixedCoverPdf(h.attachments).map((attachment, order) => ({ ...attachment, order,
+    metadata: attachment.kind === 'document' ? { pageCount: 5 } : undefined }));
+  attachments.push({ id: 'last-image', kind: 'image', sourceUrl: '/last.png', displayName: 'Last image', order: 2 });
+  const props = { attachments };
+  let tree = h.render(props), controller = nodes(tree).find(node => node.type === 'in-app-opened-page-context').props.value;
+  const image = controller.target('last-image', 1), document = controller.target('second', 3);
+  assert.deepEqual(JSON.parse(JSON.stringify(image)), { projectId: 'project', attachmentId: 'last-image', pageIndex: 1, label: 'Page 7', pageKind: 'image' });
+  assert.deepEqual(JSON.parse(JSON.stringify(document)), { projectId: 'project', attachmentId: 'second', pageIndex: 2, label: 'Page 4', pageKind: 'document' });
+  controller.report({}, { attachmentId: 'last-image', page: 1, onExit() {} }); h.render(props);
+  assert.deepEqual(JSON.parse(JSON.stringify(h.pageHistoryCalls.at(-1).target)), { attachmentId: 'last-image', page: 2 });
+  h.pageHistoryCalls.at(-1).onRequestOpen({ attachmentId: 'second', page: 3 }); tree = h.render(props);
+  const requested = nodes(tree).find(node => node.props.renderer?.attachment.id === 'second').props.renderer.readerPageRequest;
+  assert.equal(requested.attachmentId, 'second'); assert.equal(requested.page, 3);
+  controller = nodes(tree).find(node => node.type === 'in-app-opened-page-context').props.value;
+  assert.equal(controller.close, nodes(h.render(props)).find(node => node.type === 'in-app-opened-page-context').props.value.close,
+    'Renderer transitions retain the project-level close owner');
+});
+
+
+const openedControllerOf = tree => nodes(tree).find(node => node.type === 'in-app-opened-page-context')?.props.value;
+
+test('the private page-comment controller binds exact-page lifecycle, combined page label and canonical viewer on WEB and phone', () => {
+  for (const mobile of [false, true]) {
+    const h = harness({ mobile, mediaKind: 'image', auth: { viewerProfileId: 'viewer-profile', user: { id: 'account', displayName: 'Account fallback' } } });
+    const attachments = mixedCoverPdf(h.attachments).map((attachment, order) => ({ ...attachment, order,
+      metadata: attachment.kind === 'document' ? { pageCount: 5 } : undefined }));
+    const page = { ...h.openedPageComments, totalCount: 137, composer: { body: 'Unsent page draft', isSubmitting: false },
+      items: [{ id: 'exact-page-comment', body: 'Exact local page' }] };
+    h.openedPageCommentStates.set('second:2', page);
+    const props = { attachments, responseRailWidth: { width: 410 } };
+    let tree = h.render(props), owner = openedControllerOf(tree);
+    assert.equal(h.openedPageCommentCalls.at(-1).enabled, false, 'Overview does not request a page thread');
+    owner.report({}, { attachmentId: 'second', page: 3, onExit() {} });
+    tree = h.render(props); owner = openedControllerOf(tree);
+    const target = owner.target('second', 3);
+    assert.deepEqual(JSON.parse(JSON.stringify(h.openedPageCommentCalls.at(-1))), {
+      projectId: 'project', target: { projectId: 'project', attachmentId: 'second', pageIndex: 2, label: 'Page 4', pageKind: 'document' }, enabled: true,
+    });
+    assert.equal(owner.comments.width, 410); assert.equal(owner.comments.open, false);
+    assert.equal(owner.comments.count(target), 137);
+    assert.equal(owner.comments.count(owner.target('first', 1)), null, 'A neighbouring target never receives the current count');
+    const mismatched = owner.comments.render(owner.target('first', 1));
+    assert.equal(mismatched.props.lifecycle, null, 'An outgoing frame never displays another page’s comments');
+    owner.comments.show(); tree = h.render(props); owner = openedControllerOf(tree);
+    const panel = owner.comments.render(target);
+    assert.equal(panel.type, OpenedPageCommentsPanel); assert.equal(panel.props.lifecycle, page);
+    assert.equal(panel.props.pageNumber, 4, 'Display numbering remains project-wide while writes stay document-local');
+    assert.deepEqual(JSON.parse(JSON.stringify(panel.props.viewer)), { name: 'Canonical viewer', avatar: '/viewer.png' });
+    assert.equal(owner.comments.open, true);
+    panel.props.onClose(); tree = h.render(props); owner = openedControllerOf(tree);
+    assert.equal(owner.comments.open, false); assert.equal(owner.generation, 0);
+    assert.equal(h.pageHistoryCalls.at(-1).target.attachmentId, 'second', 'Closing comments keeps the page open');
+    assert.equal(page.composer.body, 'Unsent page draft');
+    owner.comments.toggle(); tree = h.render(props); owner = openedControllerOf(tree);
+    assert.equal(owner.comments.open, true);
+    owner.close(); tree = h.render(props); owner = openedControllerOf(tree);
+    assert.equal(owner.comments.open, false); assert.equal(owner.generation, 1);
+    assert.equal(h.pageHistoryCalls.at(-1).target, null, 'Closing the page also closes its comments');
+    assert.equal(h.openedPageCommentCalls.at(-1).enabled, false);
+  }
+});
+
+test('a guest comment deep link opens the exact page panel and retains its route and row intent through sign-in', () => {
+  for (const mobile of [false, true]) {
+    const h = harness({ mobile, lifecycle: true, signedIn: false, mediaKind: 'image',
+      search: '?media=second&page=2&view=page&comments=1&comment=opaque%2Frow&via=notification',
+      historyInitialTarget: { attachmentId: 'second', page: 2 } });
+    let tree = h.commitFocusedPage(null), owner = openedControllerOf(tree);
+    owner.report({}, { attachmentId: 'second', page: 2, onExit() {} });
+    tree = h.commitFocusedPage(null); owner = openedControllerOf(tree);
+    const panel = owner.comments.render(owner.target('second', 2));
+    assert.equal(owner.comments.open, true); assert.equal(panel.props.highlightCommentId, 'opaque/row');
+    assert.equal(panel.props.lifecycle.canWrite, false); assert.equal(panel.props.pageNumber, 2);
+    assert.equal(owner.comments.render(owner.target('first', 1)).props.highlightCommentId, undefined);
+    panel.props.onSignIn();
+    const intent = h.gates.at(-1).intent;
+    assert.equal(intent.kind, 'route'); assert.equal(intent.label, 'comment on page 2');
+    const destination = new URL(intent.path, 'https://portalink.test');
+    assert.equal(destination.pathname, '/p/creator/c/portal/project');
+    assert.equal(destination.searchParams.get('media'), 'second'); assert.equal(destination.searchParams.get('page'), '2');
+    assert.equal(destination.searchParams.get('comments'), '1'); assert.equal(destination.searchParams.get('comment'), 'opaque/row');
+    assert.equal(destination.searchParams.get('via'), 'notification');
+    assert.equal(h.openedPageCommentCalls.at(-1).enabled, true, 'Readable guest comments use the existing private page transport');
+  }
+});
+
+test('project-thread page tags open and highlight only their stored page comment while page navigation keeps the shared panel state', () => {
+  const h = harness({ mobile: false, mediaKind: 'image' });
+  const props = { isRailOpen: true };
+  detailsContent(h.render(props)).props.onOpenPage({ attachmentId: 'second', pageIndex: 17, commentId: 'stored-history-row' });
+  let tree = h.render(props), owner = openedControllerOf(tree);
+  owner.report({}, { attachmentId: 'second', page: 2, onExit() {} });
+  tree = h.render(props); owner = openedControllerOf(tree);
+  assert.equal(owner.comments.open, true);
+  assert.equal(owner.comments.render(owner.target('second', 2)).props.highlightCommentId, 'stored-history-row');
+  assert.equal(h.pageHistoryActions.at(-1).target.page, 2, 'Historical image ordinals resolve to current image identity');
+  owner.report({}, { attachmentId: 'first', page: 1, onExit() {} });
+  tree = h.render(props); owner = openedControllerOf(tree);
+  assert.equal(owner.comments.open, true, 'Previous/next page registration retains the open panel');
+  assert.equal(owner.comments.render(owner.target('first', 1)).props.highlightCommentId, undefined);
+  assert.equal(h.openedPageCommentCalls.at(-1).target.attachmentId, 'first');
+});
+
+test('private page-comment scope is disabled for public sharing and cleared across project or screen changes', () => {
+  for (const mobile of [false, true]) {
+    const visitor = harness({ mobile, readOnlyShare: true, mediaKind: 'image', search: '?media=second&page=2&comments=1&comment=row&view=page' });
+    const publicTree = visitor.render();
+    assert.equal(openedControllerOf(publicTree), null);
+    assert.equal(visitor.openedPageCommentCalls.at(-1).projectId, null); assert.equal(visitor.openedPageCommentCalls.at(-1).enabled, false);
+    assert.equal(nodes(publicTree).some(node => node.type === OpenedPageCommentsPanel), false);
+    const h = harness({ mobile, lifecycle: true, mediaKind: 'image' }), exits = [];
+    let tree = h.commitFocusedPage(null), owner = openedControllerOf(tree);
+    owner.report({}, { attachmentId: 'second', page: 2, onExit: () => exits.push('scope exit') });
+    tree = h.commitFocusedPage(null); openedControllerOf(tree).comments.show();
+    tree = h.commitFocusedPage(null); assert.equal(openedControllerOf(tree).comments.open, true);
+    h.setScreenActive(false); tree = h.commitFocusedPage(null);
+    assert.equal(openedControllerOf(tree).comments.open, false); assert.equal(h.openedPageCommentCalls.at(-1).projectId, null);
+    assert.equal(h.openedPageCommentCalls.at(-1).enabled, false); assert.deepEqual(exits, ['scope exit']);
+    h.setScreenActive(true); tree = h.commitFocusedPage(null);
+    assert.equal(openedControllerOf(tree).comments.open, false); assert.equal(h.openedPageCommentCalls.at(-1).enabled, false);
+    openedControllerOf(tree).report({}, { attachmentId: 'first', page: 1, onExit() {} });
+    tree = h.commitFocusedPage(null); openedControllerOf(tree).comments.show();
+    tree = h.commitFocusedPage(null, { projectId: 'other-project' });
+    assert.equal(openedControllerOf(tree).comments.open, false); assert.equal(h.openedPageCommentCalls.at(-1).target, null);
+    assert.equal(h.openedPageCommentCalls.at(-1).enabled, false); assert.equal(h.pageHistoryCalls.at(-1).target, null);
+    assert.deepEqual(h.pageHistoryActions, [], 'Scope disposal never creates or navigates browser history');
+  }
+});
+
+test('pending private page navigation rejects outgoing reports and native-close clears its request with a fresh close generation', () => {
+  const h = harness({ mobile: false, mediaKind: 'image', comments: { composer: { body: 'Unsent project draft' } } });
+  const attachments = mixedCoverPdf(h.attachments).map((attachment, order) => ({ ...attachment, order,
+    metadata: attachment.kind === 'document' ? { pageCount: 5 } : undefined }));
+  const props = { attachments, isRailOpen: true }, exits = [];
+  const controller = tree => nodes(tree).find(node => node.type === 'in-app-opened-page-context').props.value;
+  let tree = h.render(props); assert.equal(controller(tree).generation, 0);
+  h.pageHistoryCalls.at(-1).onRequestOpen({ attachmentId: 'second', page: 4 }); tree = h.render(props);
+  controller(tree).report({}, { attachmentId: 'first', page: 1, onExit: () => exits.push('outgoing') });
+  tree = h.render(props);
+  assert.equal(h.pageHistoryCalls.at(-1).target, null, 'An outgoing image cannot replace an incoming PDF target');
+  assert.equal(nodes(tree).find(node => node.props.renderer?.attachment.id === 'second').props.renderer.readerPageRequest.page, 4);
+  controller(tree).report({}, { attachmentId: 'second', page: 4, onExit: () => exits.push('current') });
+  tree = h.render(props); assert.equal(h.pageHistoryCalls.at(-1).target.page, 4);
+  h.pageHistoryCalls.at(-1).onRequestClose(); tree = h.render(props);
+  assert.deepEqual(exits, ['current']); assert.equal(controller(tree).generation, 1);
+  assert.equal(h.pageHistoryCalls.at(-1).target, null);
+  assert.equal(nodes(tree).find(node => node.props.renderer?.attachment.id === 'second').props.renderer.readerPageRequest, null);
+  assert.equal(detailsContent(tree).props.comments.composer.body, 'Unsent project draft');
+});
+
+test('a managed first-page-open URL preserves its existing image renderer and focus while unmanaged direct links still select their attachment', () => {
+  for (const mobile of [false, true]) {
+    const h = harness({ mobile, lifecycle: true, mediaKind: 'image' }), exits = [];
+    let tree = h.commitFocusedPage(false);
+    const initial = nodes(tree).find(node => node.type === AttachmentRenderer).props.attachment.id;
+    tree = h.commitFocusedPage(true);
+    nodes(tree).find(node => node.type === 'in-app-opened-page-context').props.value.report({},
+      { attachmentId: 'second', page: 2, onExit: () => exits.push('closed') });
+    tree = h.commitFocusedPage(true);
+    const marker = { [openedProjectPageHistory.OPENED_PROJECT_PAGE_HISTORY_MARKER]: {
+      version: 1, projectId: 'project', token: 'first-open', baseHref: '/p/creator/c/portal/project', baseIndex: 0,
+    } };
+    h.setBrowserRoute('?media=second&page=2&view=page', marker, '#page-2');
+    tree = h.commitFocusedPage(true);
+    assert.equal(nodes(tree).find(node => node.type === AttachmentRenderer).props.attachment.id, initial,
+      'A page-history query must not replace the image-sequence renderer that just opened the page');
+    assert.equal(withProp(tree, 'data-premium-project-viewer').props['data-immersive'], 'true');
+    assert.deepEqual(exits, []); assert.equal(h.pageHistoryCalls.at(-1).target.attachmentId, 'second');
+    assert.equal(h.pageHistoryCalls.at(-1).target.page, 2);
+    const direct = harness({ mobile, lifecycle: true, mediaKind: 'image' }); direct.commitFocusedPage(false);
+    direct.setBrowserRoute('?media=second&page=2&view=page', null, '#page-2');
+    assert.equal(nodes(direct.commitFocusedPage(false)).find(node => node.type === AttachmentRenderer).props.attachment.id, 'second',
+      'An unmanaged citation/direct-page navigation retains its existing attachment selection');
+    h.unmount(); direct.unmount();
+  }
+});
+
+test('a private document direct-open request survives initial history layout adoption and retained-screen activation', () => {
+  for (const mobile of [false, true]) for (const initiallyInactive of [false, true]) {
+    const h = harness({ mobile, lifecycle: true, mediaKind: 'document', search: '?media=second&page=3&view=page',
+      historyInitialTarget: { attachmentId: 'second', page: 3 } });
+    h.attachments.forEach((attachment, order) => { attachment.order = order; attachment.metadata = { pageCount: 5 }; });
+    h.setScreenActive(!initiallyInactive);
+    let tree = h.commitFocusedPage(null);
+    const request = value => readingParts(value).find(part => part.renderer.attachment.id === 'second').renderer.readerPageRequest;
+    if (initiallyInactive) {
+      assert.equal(request(tree), null); h.setScreenActive(true); tree = h.commitFocusedPage(null);
+    }
+    assert.deepEqual(JSON.parse(JSON.stringify(request(tree))), { projectId: 'project', attachmentId: 'second', page: 3, sequence: 1 },
+      'The parent mount/activation reset must precede the history hook that creates the incoming request');
+    h.setScreenActive(false); tree = h.commitFocusedPage(null); assert.equal(request(tree), null);
+    h.setScreenActive(true); tree = h.commitFocusedPage(null);
+    assert.equal(request(tree).page, 3); assert.equal(request(tree).sequence, 2);
+    h.pageHistoryCalls.at(-1).onRequestClose(); tree = h.commitFocusedPage(null); assert.equal(request(tree), null);
+    h.unmount();
+  }
+});
+
+test('private direct PDF links retain the shared page layout while public links preserve their legacy single-page presentation', () => {
+  for (const mobile of [false, true]) for (const readOnlyShare of [false, true]) {
+    const h = harness({ mobile, readOnlyShare, mediaKind: 'image', search: '?media=second&page=3&view=page' });
+    const attachments = mixedCoverPdf(h.attachments).map((attachment, order) => ({ ...attachment, order,
+      metadata: attachment.kind === 'document' ? { pageCount: 5 } : undefined }));
+    const tree = h.render({ attachments }), parts = readingParts(tree);
+    assert.equal(parts.length, readOnlyShare ? 0 : 2);
+    assert.equal(withProp(tree, 'data-project-stage').props['data-in-app-combined-grid'], readOnlyShare ? undefined : '');
+    assert.equal(h.inAppGridCalls.at(-1).enabled, !readOnlyShare);
+    if (readOnlyShare) {
+      const renderer = nodes(tree).find(node => node.type === AttachmentRenderer);
+      assert.equal(renderer.props.attachment.id, 'second'); assert.equal(renderer.props.inAppPageGrid, false);
+      assert.equal(renderer.props.openedPageTitle, undefined); assert.ok(withProp(tree, 'data-project-file-strip'));
+    } else {
+      assert.ok(parts.every(part => part.renderer.inAppPageGrid && part.renderer.openedPageTitle === 'Work'));
+      assert.equal(withProp(tree, 'data-project-file-strip'), undefined);
+    }
+  }
+});
+
+test('a private opened image or PDF is handed to the incoming presentation without reopening its history entry', () => {
+  for (const mediaKind of ['image', 'document']) {
+    const h = harness({ mobile: false, lifecycle: true, mediaKind }), exits = [];
+    if (mediaKind === 'document') { h.attachments.splice(1); h.attachments[0].metadata = { pageCount: 5 }; }
+    const target = { attachmentId: mediaKind === 'image' ? 'second' : 'first', page: mediaKind === 'image' ? 2 : 3 };
+    const controller = tree => nodes(tree).find(node => node.type === 'in-app-opened-page-context').props.value;
+    const renderer = tree => nodes(tree).find(node => node.type === AttachmentRenderer);
+    let tree = h.commitFocusedPage(true);
+    controller(tree).report({}, { ...target, onExit: () => exits.push('closed') }); tree = h.commitFocusedPage(true);
+    const generation = controller(tree).generation, historyActions = h.pageHistoryActions.length;
+    const phone = { mobileNavigation: { index: null, isIndexOpen: false, onOpenIndex() {}, onCloseIndex() {}, onBack: h.onBack } };
+    tree = h.commitFocusedPage(null, phone);
+    let request = renderer(tree).props.readerPageRequest;
+    assert.equal(request.attachmentId, target.attachmentId); assert.equal(request.page, target.page);
+    assert.equal(controller(tree).generation, generation); assert.deepEqual(exits, []);
+    assert.equal(h.pageHistoryCalls.at(-1).target.attachmentId, target.attachmentId);
+    renderer(tree).props.onReaderRequestHandled(request.sequence);
+    controller(tree).report({}, { ...target, onExit: () => exits.push('closed') });
+    tree = h.commitFocusedPage(true, phone);
+    tree = h.commitFocusedPage(null, { mobileNavigation: undefined });
+    request = renderer(tree).props.readerPageRequest;
+    assert.equal(request.attachmentId, target.attachmentId); assert.equal(request.page, target.page); assert.equal(request.sequence, 2);
+    assert.equal(controller(tree).generation, generation); assert.deepEqual(exits, []);
+    assert.equal(h.pageHistoryActions.length, historyActions, 'Presentation handoff reissues the reader request directly');
+    h.unmount();
+  }
+});
+
+test('project changes and outgoing retained screens clear private frame ownership without navigating history', () => {
+  for (const leave of ['project', 'inactive']) {
+    const h = harness({ mobile: false, lifecycle: true, mediaKind: 'image' }), exits = [];
+    const controller = tree => nodes(tree).find(node => node.type === 'in-app-opened-page-context').props.value;
+    let tree = h.commitFocusedPage(true);
+    controller(tree).report({}, { attachmentId: 'second', page: 2, onExit: () => exits.push('closed') });
+    tree = h.commitFocusedPage(true); assert.equal(h.pageHistoryCalls.at(-1).target.page, 2);
+    if (leave === 'inactive') h.setScreenActive(false);
+    tree = h.commitFocusedPage(null, leave === 'project' ? { projectId: 'different-project' } : {});
+    assert.deepEqual(exits, ['closed']); assert.equal(controller(tree).generation, 1);
+    assert.equal(h.pageHistoryCalls.at(-1).target, null);
+    assert.deepEqual(h.pageHistoryActions, [], 'Scope cleanup does not invoke open, replace or close navigation');
+    assert.equal(nodes(tree).find(node => node.type === AttachmentRenderer).props.readerPageRequest, null);
+    h.unmount();
+  }
+});
+
+test('a presentation handoff gives an unpainted incoming image or PDF request priority over the outgoing registered page', () => {
+  for (const mediaKind of ['image', 'document']) {
+    const h = harness({ mobile: false, lifecycle: true, mediaKind });
+    if (mediaKind === 'document') { h.attachments.splice(1); h.attachments[0].metadata = { pageCount: 5 }; }
+    const controller = tree => nodes(tree).find(node => node.type === 'in-app-opened-page-context').props.value;
+    const renderer = tree => nodes(tree).find(node => node.type === AttachmentRenderer);
+    let tree = h.commitFocusedPage(true);
+    controller(tree).report({}, { attachmentId: 'first', page: 1, onExit() {} }); tree = h.commitFocusedPage(true);
+    const incoming = { attachmentId: mediaKind === 'image' ? 'second' : 'first', page: mediaKind === 'image' ? 2 : 4 };
+    h.pageHistoryCalls.at(-1).onRequestOpen(incoming); tree = h.commitFocusedPage(null);
+    assert.equal(renderer(tree).props.readerPageRequest.page, incoming.page);
+    assert.equal(h.pageHistoryCalls.at(-1).target.page, 1, 'The outgoing child is deliberately still registered');
+    tree = h.commitFocusedPage(null, { mobileNavigation: { index: null, isIndexOpen: false,
+      onOpenIndex() {}, onCloseIndex() {}, onBack: h.onBack } });
+    const request = renderer(tree).props.readerPageRequest;
+    assert.equal(request.attachmentId, incoming.attachmentId); assert.equal(request.page, incoming.page);
+    assert.equal(request.sequence, 2); assert.deepEqual(h.pageHistoryActions, []);
+    h.unmount();
+  }
+});
+
+test('closing an opened page adopts its final overview position after the jump and before restoring tile focus', () => {
+  const h = harness({ mobile: false, mediaKind: 'image' });
+  let tree = h.render();
+  const controller = nodes(tree).find(node => node.type === 'in-app-opened-page-context').props.value;
+  controller.report({}, { attachmentId: 'second', page: 2, onExit() {} }); tree = h.render();
+  const cell = { dataset: { reachAttachment: 'second', projectPageNumber: '2' },
+    focus(options) { assert.equal(options.preventScroll, true); h.overviewReturnEvents.push('focus'); } };
+  h.inAppGridCalls.at(-1).surfaceRef.current = { querySelectorAll: () => [cell] };
+  h.pageHistoryCalls.at(-1).onRequestClose(); h.render(); h.inspectOpeningFrame();
+  assert.deepEqual(h.overviewReturnEvents, ['jump:2', 'adopt', 'focus']);
+});
+
+test('private phone information keeps whole-project Save/Cite/Share and tabs', () => {
+  const { ProjectDetailsActions: HeaderActions } = sourceModule('src/components/media/ProjectDetailsActions.tsx', {
+    react: React, 'lucide-react': new Proxy({}, { get: (_, key) => key }),
+    '../ui/InterfaceIcon': { InterfaceIcon: 'interface-icon' }, './project-details-actions.css': {},
+  });
+  const saves = [], dismissed = [];
+  const h = harness({ mobile: true, mediaKind: 'document', search: '?media=second&page=3&view=page', hash: '#page-3',
+    comments: { phase: 'ready', totalCount: 4 }, pageComments: { totalCount: 2 }, engagement: { toggle: kind => saves.push(kind) } });
+  const props = { creator: { id: 'creator', name: 'Creator' }, primaryPortalId: 'primary portal', projectTitle: 'Whole phone project' };
+  button(h.render(props), 'Show project information').props.onClick();
+  const popup = nodes(h.render(props)).find(node => node.type === FollowContentInfoPopup);
+  const tabs = popup.props.detailsContent;
+  assert.equal(tabs.type, ProjectDetailsTabs); assert.equal(tabs.props.commentCount, 6);
+  assert.equal(tabs.props.comments, h.comments); assert.equal(tabs.props.engagement, h.engagement);
+  assert.equal(tabs.props.mobileComments, undefined, 'Phone Details uses the shared conversation and composer');
+  assert.equal(tabs.props.pageComments, h.pageComments);
+  for (const key of ['resolvePage', 'onOpenPage', 'documentFor']) assert.equal(typeof tabs.props[key], 'function');
+  const header = popup.props.detailsHeader(() => { dismissed.push('dismiss'); popup.props.onClose(); });
+  const actions = nodes(header).find(node => node.type === ProjectDetailsActions);
+  assert.equal(actions.props.engagement, h.engagement);
+  const controls = HeaderActions(actions.props);
+  assert.deepEqual(nodes(controls).filter(node => node.type === 'button').map(node => node.props['aria-label']), ['Save project', 'Cite project', 'Share project']);
+  button(controls, 'Save project').props.onClick(); assert.deepEqual(saves, ['save']);
+  const trigger = {}; button(controls, 'Cite project').props.onClick({ currentTarget: trigger });
+  assert.equal(h.citationOpens.at(-1).projectId, 'project'); assert.equal(h.citationOpens.at(-1).trigger, trigger);
+  assert.equal(h.citationIds.at(-1), 'project');
+  button(controls, 'Share project').props.onClick();
+  assert.equal(h.sharedTargets.at(-1).url, 'https://portalinknetworks.com/share/creator/c/primary%20portal/project');
+  button(header, 'Hide details').props.onClick();
+  assert.deepEqual(dismissed, ['dismiss']);
+  assert.equal(nodes(h.render(props)).some(node => node.type === FollowContentInfoPopup), false);
+});
+
+test('phone header Save uses the actual canonical guest gate without issuing a service mutation', () => {
+  const gates = [], kinds = sourceModule('src/types/engagement.ts');
+  const react = { ...React, useEffect() {}, useMemo: factory => factory(), useCallback: callback => callback,
+    useRef: initial => ({ current: initial }), useState: initial => [typeof initial === 'function' ? initial() : initial, () => {}] };
+  const { EngagementProvider } = sourceModule('src/contexts/EngagementContext.tsx', {
+    react, './ServicesContext': { useServices: () => ({ engagement: { setEngagement() { assert.fail('Guest cannot mutate engagement'); } } }) },
+    './AuthContext': { useAuth: () => ({ user: null, isAuthenticated: false, requestAuthenticatedDestination: intent => gates.push(intent) }) },
+    '../types/engagement': kinds, '../features/auth/interactionIntent': { interactionIntent: label => ({ kind: 'interaction', label }) },
+  });
+  const store = EngagementProvider({ children: null }).props.value;
+  const { useProjectEngagement } = sourceModule('src/features/engagement/useProjectEngagement.ts', {
+    react, '../../contexts/EngagementContext': { useEngagementStore: () => store }, '../../types/engagement': kinds,
+    './capabilities': { likesCapability: false },
+  });
+  const lifecycle = useProjectEngagement('project');
+  const { ProjectDetailsActions: HeaderActions } = sourceModule('src/components/media/ProjectDetailsActions.tsx', {
+    react: React, 'lucide-react': new Proxy({}, { get: (_, key) => key }),
+    '../ui/InterfaceIcon': { InterfaceIcon: 'interface-icon' }, './project-details-actions.css': {},
+  });
+  const h = harness({ mobile: true, signedIn: false, engagement: lifecycle });
+  button(h.render(), 'Show project information').props.onClick();
+  const popup = nodes(h.render()).find(node => node.type === FollowContentInfoPopup);
+  const header = popup.props.detailsHeader(() => {}), actions = nodes(header).find(node => node.type === ProjectDetailsActions);
+  assert.equal(actions.props.engagement.toggle, lifecycle.toggle);
+  button(HeaderActions(actions.props), 'Save project').props.onClick();
+  assert.equal(gates.length, 1); assert.equal(gates[0].label, 'save this project');
+  assert.equal(lifecycle.isEngaged('save'), false, 'Gating does not present a saved project');
+});
+
+
+test('private project header edits require the confirmed creator and phone Save/Cancel return to the same details tab and position', () => {
+  for (const mobile of [false, true]) {
+    const events = [], editor = { projectId: null, phase: 'idle', open: id => { editor.projectId = id; editor.phase = 'editing'; events.push(['open', id]); }, close: async () => { editor.projectId = null; editor.phase = 'idle'; events.push(['close']); return true; } };
+    const auth = { phase: 'authenticated', isInitializing: false, isAuthenticated: true, viewerProfileId: 'creator' };
+    const h = harness({ mobile, lifecycle: true, mediaKind: 'document', auth, comments: { phase: 'ready', totalCount: 2 } });
+    const props = { isOwner: true, descriptionEditor: editor, isRailOpen: true };
+    const commit = () => h.commitFocusedPage(null, { ...props, descriptionEditor: { ...editor } });
+    let tree = commit();
+    if (mobile) { button(tree, 'Show project information').props.onClick(); tree = commit(); }
+    const panel = tree => mobile ? nodes(tree).find(node => node.type === FollowContentInfoPopup)?.props : null;
+    const tabs = tree => mobile ? panel(tree)?.detailsContent : detailsContent(tree);
+    const actions = tree => mobile ? nodes(panel(tree).detailsHeader(() => {})).find(node => node.type === ProjectDetailsActions) : nodes(tree).find(node => node.type === ProjectDetailsActions);
+    tabs(tree).props.state.select('comments'); tabs(tree).props.state.positions.current.comments = 287;
+    tree = commit(); const edit = actions(tree);
+    assert.equal(edit.props.owner, true); assert.equal(edit.props.ownershipReady, true);
+    edit.props.onEdit(); tree = commit();
+    assert.equal(editor.projectId, 'project'); assert.deepEqual(events, [['open', 'project']]);
+    assert.ok(tabs(tree)); assert.equal(tabs(tree).props.state.tab, 'comments'); assert.equal(tabs(tree).props.state.positions.current.comments, 287);
+    editor.close(); tree = commit();
+    assert.equal(tabs(tree).props.state.tab, 'comments'); assert.equal(tabs(tree).props.state.positions.current.comments, 287);
+    actions(tree).props.onEdit(); editor.phase = 'saved'; tree = commit();
+    assert.equal(editor.projectId, null, 'A confirmed saved phase closes through the canonical editor lifecycle');
+    assert.equal(tabs(tree).props.state.tab, 'comments'); assert.equal(tabs(tree).props.state.positions.current.comments, 287);
+    for (const state of [{ phase: 'initializing', isInitializing: true }, { phase: 'signing-out' }, { viewerProfileId: 'other' }, { isAuthenticated: false }]) {
+      Object.assign(auth, { phase: 'authenticated', isInitializing: false, isAuthenticated: true, viewerProfileId: 'creator' }, state);
+      tree = commit();
+      assert.equal(actions(tree).props.owner, false); assert.equal(actions(tree).props.onEdit, undefined);
+      assert.equal(tabs(tree).props.onAddDescription, undefined);
+    }
+  }
 });

@@ -15,12 +15,14 @@ const densityControl = tree => nodes(tree).find(node => node.type === MobileProj
 
 const rect = (top, bottom, left = 0, right = 390) => ({ top, bottom, left, right });
 const page = (number, total, bounds) => ({ dataset: { projectPageNumber: `${number}`, projectPageTotal: `${total}` },
-  bounds, getBoundingClientRect() { return this.bounds; } });
+  bounds, getBoundingClientRect() { return this.bounds; }, closest() { return this.readingPart ?? null; } });
 const part = (id, count, pages = []) => ({ dataset: { projectReadingPart: id, projectReadingCount: count }, pages,
   querySelector() { return this.pages[0]; }, querySelectorAll() { return this.pages; } });
 
-function mount(pages = [], { delayedRef = false, readingEnd = false, parts = [], desktop = false } = {}) {
+function mount(pages = [], { delayedRef = false, readingEnd = false, parts = [], desktop = false, controlledEffects = false, initialProps = {} } = {}) {
   const states = [], refs = [], documentEvents = new Map();
+  const effectSlots = [], pendingEffects = [];
+  let dirty = false;
   let effectIndex = 0, stateIndex = 0, refIndex = 0, effect, visibilityEffect, visibilityCleanup, frame, onMutation, onResize, cleanedMutations = false, cleanedResize = false;
   const events = new Map(), windowEvents = new Map(), observed = new Set();
   class Scroller {
@@ -28,7 +30,7 @@ function mount(pages = [], { delayedRef = false, readingEnd = false, parts = [],
     clientHeight = 800;
     scrollHeight = 1600;
   }
-  const surface = { pages, parts, bounds: rect(0, 800), querySelectorAll(selector) { return selector.includes('data-project-reading-part') ? this.parts : this.pages; },
+  const surface = { pages, parts, dataset: {}, attributes: new Set(), hasAttribute(name) { return this.attributes.has(name); }, bounds: rect(0, 800), querySelectorAll(selector) { return selector.includes('data-project-reading-part') ? this.parts : this.pages; },
     closest: () => readingEnd ? {} : null, querySelector: () => null, contains: element => element instanceof Scroller,
     getBoundingClientRect() { return this.bounds; }, addEventListener(name, fn, opts) { events.set(name, { fn, opts }); },
     removeEventListener(name) { events.delete(name); } };
@@ -40,9 +42,18 @@ function mount(pages = [], { delayedRef = false, readingEnd = false, parts = [],
     exports, require(name) {
       if (name === 'react') return { ...React,
         useState: initial => { const index = stateIndex++; if (!(index in states)) states[index] = initial;
-          return [states[index], next => { states[index] = typeof next === 'function' ? next(states[index]) : next; }]; },
+          return [states[index], next => { const value = typeof next === 'function' ? next(states[index]) : next;
+            if (!Object.is(value, states[index])) { states[index] = value; dirty = true; } }]; },
         useRef: initial => { const index = refIndex++; return refs[index] ??= { current: initial }; },
-        useId: () => 'page-previews', useEffect: fn => { if (effectIndex++ === 0) visibilityEffect = fn; }, useLayoutEffect: fn => { effect = fn; } };
+        useId: () => 'page-previews', useEffect: (fn, deps) => {
+          const index = effectIndex++;
+          if (!controlledEffects) { if (index === 0) visibilityEffect = fn; return; }
+          const previous = effectSlots[index];
+          if (!previous || deps.length !== previous.deps.length || deps.some((value, i) => !Object.is(value, previous.deps[i]))) {
+            effectSlots[index] = { deps };
+            pendingEffects.push(() => { previous?.cleanup?.(); effectSlots[index].cleanup = fn(); });
+          }
+        }, useLayoutEffect: fn => { effect = fn; } };
       if (name.endsWith('/MobileContextActions')) return { useMobileScreenActions() {} };
       if (name.endsWith('/contextActions')) return { contextActions: () => ({}) };
       if (name.endsWith('/pageLayout')) return pageLayout;
@@ -58,13 +69,21 @@ function mount(pages = [], { delayedRef = false, readingEnd = false, parts = [],
     Node: Object, Element: Scroller,
     document: { documentElement: { scrollHeight: 1600 }, addEventListener: (name, fn) => documentEvents.set(name, fn), removeEventListener: name => documentEvents.delete(name) },
   });
-  const render = (scope = 'project:images', props = {}) => { stateIndex = 0; refIndex = 0; effectIndex = 0;
-    const Counter = desktop ? exports.DesktopProjectPageCounter : exports.MobileProjectPageCounter;
-    return Counter({ surfaceRef, scope, ...props }); };
+  const render = (scope = 'project:images', props = {}) => {
+    for (let pass = 0; pass < 12; pass++) {
+      stateIndex = 0; refIndex = 0; effectIndex = 0; dirty = false;
+      const Counter = desktop ? exports.DesktopProjectPageCounter : exports.MobileProjectPageCounter;
+      const tree = Counter({ surfaceRef, scope, ...initialProps, ...props });
+      pendingEffects.splice(0).forEach(run => run());
+      if (!controlledEffects || !dirty) return tree;
+    }
+    assert.fail('Counter effects must settle');
+  };
   assert.equal(render(), null);
   const cleanup = effect();
   const flush = () => { const callback = frame; frame = null; callback?.(); };
-  return { surface, surfaceRef, render, flush, get position() { return states[0]?.position ?? null; }, events, observed, cleanup, refs, documentEvents,
+  return { surface, surfaceRef, render, flush, get position() { return states[0]?.position ?? null; }, events, observed,
+    cleanup() { cleanup(); if (controlledEffects) effectSlots.forEach(slot => slot?.cleanup?.()); }, refs, documentEvents,
     visibility() { visibilityCleanup?.(); visibilityCleanup = visibilityEffect(); },
     mutate() { onMutation(); flush(); }, resize() { onResize(); flush(); }, scroll(target) { events.get('scroll')?.fn({ target }); flush(); }, Scroller,
     get clean() { return cleanedMutations && cleanedResize && !frame && !events.size && !windowEvents.size; } };
@@ -149,6 +168,21 @@ test('desktop canonical totals keep the page counter present until actual pages 
   assert.deepEqual(count(undefined, 9), ['3 / 5', 'Page 3 of 5'], 'Rendered pages replace the provisional metadata count');
   assert.deepEqual(count('new-project', 7), ['1 / 7', 'Page 1 of 7'], 'An old visible page cannot leak its position into a new project');
   h.cleanup(); assert.equal(h.clean, true);
+});
+
+test('public inline PHONE counter reaches the short last page at local stage end while private PHONE retains window reading', () => {
+  for (const inHeader of [false, true]) {
+    const h = mount([page(2, 3, rect(0, 600)), page(3, 3, rect(602, 800))], { initialProps: { inHeader } });
+    h.flush(); assert.equal(h.position.current, 2);
+    const scroller = new h.Scroller(); scroller.scrollTop = 800;
+    h.scroll(scroller);
+    const current = inHeader ? 3 : 2;
+    assert.equal(h.position.current, current, 'Only the explicit public inline counter uses the nested stage end');
+    assert.ok(control(h.render(), `Page ${current} of 3. Show page previews`));
+    assert.equal(h.render().props['data-page-counter-inline'], inHeader ? '' : undefined);
+    scroller.scrollTop = 300; h.scroll(scroller); assert.equal(h.position.current, 2, 'Leaving the end restores visible-area selection');
+    h.cleanup(); assert.equal(h.clean, true);
+  }
 });
 
 test('desktop equivalent columns choose the earliest page despite subpixel width differences', () => {
@@ -263,6 +297,74 @@ test('tapping toggles page previews; outside click and Escape dismiss; project c
   h.cleanup();
 });
 
+test('the optional inline header keeps the same measured counter, preview target and canonical page-selection props', () => {
+  const h = mount([page(3, 12, rect(0, 600))]); h.flush();
+  assert.equal(h.render().props['data-page-counter-inline'], undefined, 'Private and default callers keep their established wrapper.');
+  const previewSources = ['/one.png', null, '/three.png'], pdfDocument = { id: 'same-original-pdf' };
+  const readingPartPreviews = { pdf: { sources: previewSources, document: pdfDocument } }, selected = [];
+  const onSelectPage = number => selected.push(number);
+  const props = { inHeader: true, showProgress: false, previewSources, pdfDocument, readingPartPreviews, onSelectPage };
+  let tree = h.render(undefined, props);
+  assert.equal(tree.props['data-page-counter-inline'], '');
+  const trigger = control(tree, 'Page 3 of 12. Show page previews');
+  assert.equal(trigger.props.hidden, false); assert.equal(trigger.props.type, 'button');
+  assert.equal(trigger.props.children.props.children, '3 / 12');
+  trigger.props.onClick(); tree = h.render(undefined, props);
+  const openTrigger = control(tree, 'Page 3 of 12. Hide page previews');
+  const previews = nodes(tree).find(node => node.props.total === 12 && node.props.current === 3);
+  assert.ok(previews); assert.equal(openTrigger.props['aria-expanded'], true);
+  assert.equal(openTrigger.props['aria-controls'], previews.props.id);
+  assert.equal(previews.props.surfaceRef, h.surfaceRef); assert.equal(previews.props.previewSources, previewSources);
+  assert.equal(previews.props.pdfDocument, pdfDocument); assert.equal(previews.props.readingPartPreviews, readingPartPreviews);
+  assert.equal(previews.props.onSelectPage, onSelectPage); previews.props.onSelectPage(9); assert.deepEqual(selected, [9]);
+  assert.equal(control(h.render(undefined, { ...props, showControl: false }), 'Page 3 of 12. Show page previews').props.hidden, true,
+    'Inline positioning never overrides the existing showControl policy.');
+  h.cleanup();
+});
+
+test('a changed close request dismisses inline previews while the same request preserves the picker and reader position', () => {
+  const h = mount([page(3, 12, rect(0, 600))], { controlledEffects: true }); h.flush();
+  let props = { inHeader: true, closeRequest: 'none' }, tree = h.render(undefined, props);
+  const position = h.position;
+  for (const request of ['sidebar', 'index', 'details']) {
+    control(tree, 'Page 3 of 12. Show page previews').props.onClick(); tree = h.render(undefined, props);
+    assert.equal(control(tree, 'Page 3 of 12. Hide page previews').props['aria-expanded'], true);
+    tree = h.render(undefined, { ...props });
+    assert.equal(control(tree, 'Page 3 of 12. Hide page previews').props['aria-expanded'], true,
+      'A fresh props object carrying the same request cannot close an active picker.');
+    assert.equal(h.documentEvents.size, 2);
+    props = { ...props, closeRequest: request }; tree = h.render(undefined, props);
+    assert.equal(control(tree, 'Page 3 of 12. Show page previews').props['aria-expanded'], false);
+    assert.equal(nodes(tree).some(node => node.props.total === 12), false);
+    assert.equal(h.documentEvents.size, 0, 'Dismissal releases the outside/Escape listeners.');
+    assert.equal(h.position, position, 'Closing previews does not change the current page or measured document.');
+  }
+  h.cleanup(); assert.equal(h.clean, true);
+});
+
+test('public inline density reuses the existing mobile callbacks in the preview slot, including thirteen pages per row', () => {
+  const h = mount([page(2, 20, rect(0, 600))]); h.flush();
+  const calls = [], density = { value: 13, saving: false, onPreview: value => calls.push(['preview', value]),
+    onChange: value => calls.push(['change', value]), onCommit: value => calls.push(['commit', value]) };
+  const props = { inHeader: true, densityInPreviews: true, density };
+  let tree = h.render(undefined, props);
+  assert.equal(densityControl(tree), undefined, 'Closed header contains the page counter without an outside slider.');
+  control(tree, 'Page 2 of 20. Show page previews').props.onClick(); tree = h.render(undefined, props);
+  const previews = nodes(tree).find(node => node.props.total === 20), slider = previews.props.beforeContent;
+  assert.equal(slider.type, MobileProjectPageDensityControl); assert.equal(slider.props.value, 13);
+  for (const name of ['onPreview', 'onChange', 'onCommit']) assert.equal(slider.props[name], density[name]);
+  slider.props.onPreview(12); slider.props.onChange(13); slider.props.onCommit(13);
+  assert.deepEqual(calls, [['preview', 12], ['change', 13], ['commit', 13]]);
+  control(tree, 'Page 2 of 20. Hide page previews').props.onClick();
+  const legacy = h.render(undefined, { density });
+  assert.equal(densityControl(legacy).props.value, 13, 'Default/private callers keep the existing external mobile control.');
+  const single = mount([page(1, 1, rect(0, 600))]); single.flush();
+  control(single.render(undefined, props), 'Page 1 of 1. Show page previews').props.onClick();
+  assert.equal(nodes(single.render(undefined, props)).find(node => node.props.total === 1).props.beforeContent, false,
+    'Single-page readers never gain a density control.');
+  h.cleanup(); single.cleanup();
+});
+
 test('image, rendered-document and live-PDF renderers expose their actual page sequence without changing focus handlers', () => {
   const image = readFileSync(new URL('../src/components/media/ImageAttachment.tsx', import.meta.url), 'utf8');
   const document = readFileSync(new URL('../src/components/media/DocumentAttachment.tsx', import.meta.url), 'utf8');
@@ -371,5 +473,59 @@ test('image reading progress updates without adding document next/previous contr
     assert.equal(tree.props['data-document-reader-header'], true);
     assert.ok(control(tree, `Page ${current} of 2. Show page previews`));
   }
+  h.cleanup();
+});
+
+test('in-app reflow pins the exact visible page while ordinary and public counters keep geometry order', () => {
+  for (const desktop of [false, true]) {
+    const first = page(1, 3, rect(0, 500, 0, 195));
+    const second = page(2, 3, rect(0, 500, 195, 390));
+    first.dataset.reachAttachment = 'first-artwork'; second.dataset.reachAttachment = 'second-artwork';
+    const h = mount([first, second], { desktop }); h.flush();
+    assert.equal(h.position.current, 1, 'The ordinary equivalent-area tie selects the first page');
+    Object.assign(h.surface.dataset, { inAppAnchorPage: '2', inAppAnchorAttachment: 'second-artwork', inAppAnchorPart: '' });
+    h.mutate(); assert.equal(h.position.current, 1, 'Anchor attributes alone cannot alter the public reader');
+    h.surface.attributes.add('data-in-app-page-grid'); h.mutate();
+    assert.equal(h.position.current, 2, 'The retained visible page wins a neighboring-page tie during reflow');
+    second.bounds = rect(900, 1400, 195, 390); h.resize();
+    assert.equal(h.position.current, 1, 'A pinned page outside the visible surface cannot hold the counter');
+    second.bounds = rect(0, 500, 195, 390); h.resize(); assert.equal(h.position.current, 2);
+    delete h.surface.dataset.inAppAnchorPage; h.scroll();
+    assert.equal(h.position.current, 1, 'Clearing the retained identity restores normal reading measurement');
+    h.cleanup();
+  }
+});
+
+test('in-app counter pin includes attachment and reading-part identity for repeated local PDF page numbers', () => {
+  const a = page(2, 3, rect(0, 600, 0, 195)), b = page(2, 3, rect(0, 590, 195, 390));
+  const first = part('first-document', '3', [a]), second = part('second-document', '3', [b]);
+  a.readingPart = first; b.readingPart = second;
+  a.dataset.reachAttachment = 'first-document'; b.dataset.reachAttachment = 'second-document';
+  const h = mount([], { desktop: true, parts: [first, second] }); h.flush();
+  assert.equal(h.position.current, 2);
+  h.surface.attributes.add('data-in-app-page-grid');
+  Object.assign(h.surface.dataset, { inAppAnchorPage: '2', inAppAnchorAttachment: 'second-document', inAppAnchorPart: 'second-document' });
+  h.mutate();
+  assert.deepEqual(JSON.parse(JSON.stringify(h.position)), { scope: 'project:images', current: 5, total: 6, ready: true,
+    attachmentId: 'second-document', attachmentPage: 2, attachmentTotal: 3 });
+  h.surface.dataset.inAppAnchorPart = 'first-document'; h.mutate();
+  assert.equal(h.position.current, 2, 'A different reading part cannot match merely because its page number repeats');
+  h.surface.dataset.inAppAnchorPart = 'second-document'; h.surface.dataset.inAppAnchorAttachment = 'missing'; h.mutate();
+  assert.equal(h.position.current, 2, 'Attachment identity must match as well');
+  h.cleanup();
+});
+
+test('in-app WEB counter clips page coverage behind its persistent header, including a retained page pin', () => {
+  const hidden = page(1, 2, rect(0, 60, 0, 390)), visible = page(2, 2, rect(64, 164, 0, 100));
+  hidden.dataset.reachAttachment = 'covered'; visible.dataset.reachAttachment = 'visible';
+  const h = mount([hidden, visible], { desktop: true });
+  const header = { getBoundingClientRect: () => ({ bottom: 64 }) };
+  h.surface.closest = selector => selector === '[data-project-work-column]' ? { querySelector: () => header } : null;
+  h.surface.attributes.add('data-in-app-page-grid');
+  Object.assign(h.surface.dataset, { inAppAnchorPage: '1', inAppAnchorAttachment: 'covered', inAppAnchorPart: '' });
+  h.flush();
+  assert.equal(h.position.current, 2, 'A page covered by the header has no visible area and cannot hold a pin');
+  h.surface.attributes.delete('data-in-app-page-grid'); h.mutate();
+  assert.equal(h.position.current, 1, 'Public measurement keeps its existing geometry boundary');
   h.cleanup();
 });

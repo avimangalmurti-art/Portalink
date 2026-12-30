@@ -109,7 +109,7 @@ test('desktop rail allocation adapts to narrow workspaces without overflowing or
   assert.deepEqual([h.storage.get(key(index.id)), h.storage.get(key(response.id))], ['330', '400']);
 });
 
-test('both project entry allocators select64px for WEB while MOBILE keeps52px', () => {
+test('only the new in-app WEB workspace removes closed rails while legacy and public geometry stay intact', () => {
   for (const path of ['../src/components/profile/ProfileCategoryPage.tsx', '../src/visitor/VisitorProjectPage.tsx']) {
     const source = read(path), file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
     let allocation;
@@ -119,9 +119,26 @@ test('both project entry allocators select64px for WEB while MOBILE keeps52px', 
     };
     visit(file); assert.ok(allocation, `${path} retains the shared allocator`);
     const railExpression = allocation.arguments.at(-1).getText(file);
-    const { railFor } = compile(`export function railFor(isMobile) { return ${railExpression}; }`);
+    const { railFor } = compile(`export function railFor(isMobile, desktopWorkspace = false) { return ${railExpression}; }`);
     assert.equal(railFor(false), 64, `${path} reserves desktop rails`);
     assert.equal(railFor(true), 52, `${path} preserves mobile panel geometry`);
+    assert.equal(railFor(false, true), path.includes('ProfileCategoryPage') ? 0 : 64,
+      `${path} keeps public links outside the in-app workspace change`);
+  }
+});
+
+test('in-app closed panels consume zero width and reopening restores the preferred widths', () => {
+  for (const [indexOpen, responseOpen, expected] of [
+    [false, false, [0, 0, 1120]], [true, false, [280, 0, 840]],
+    [false, true, [0, 304, 816]], [true, true, [280, 304, 536]],
+  ]) {
+    const layout = allocate(1120, indexOpen, responseOpen, 280, 304, 304, null, null, true, false, 0);
+    assert.deepEqual([layout.indexWidth, layout.responseWidth, layout.workWidth], expected);
+    assert.equal(layout.indexOpen, indexOpen); assert.equal(layout.responseOpen, responseOpen);
+  }
+  for (const width of [0, 200, 327, 600, 844, 1120]) {
+    const layout = allocate(width, false, false, 330, 400, 304, null, null, true, false, 0);
+    assert.deepEqual([layout.indexWidth, layout.responseWidth, layout.workWidth], [0, 0, width]);
   }
 });
 

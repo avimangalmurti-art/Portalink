@@ -236,8 +236,12 @@ test('ordinary WEB and MOBILE card callers retain their existing text tooltips b
   }
 });
 
-test('WEB catalogue description fitting activates on mouse interest, not touch, pen or pointer-induced focus', () => {
-  const h = cardHarness('web'), props = { cataloguePreview: true, showMobileMetadata: true };
+for (const surface of [
+  { name: 'catalogue', props: { cataloguePreview: true } },
+  { name: 'Home', props: { explorePreview: true, deferDesktopDetails: true } },
+]) {
+test(`WEB ${surface.name} description fitting activates on mouse interest, not touch, pen or pointer-induced focus`, () => {
+  const h = cardHarness('web'), props = { ...surface.props, showMobileMetadata: true };
   const overlay = tree => nodes(tree).find(node => node.type === 'explore-overlay');
   let tree = h.render(props);
   assert.equal(overlay(tree).props.measureText, false);
@@ -259,8 +263,8 @@ test('WEB catalogue description fitting activates on mouse interest, not touch, 
   assert.equal(h.detailsCount(), 0);
 });
 
-test('keyboard focus and mouse movement activate only the current enabled WEB catalogue project', () => {
-  const h = cardHarness('web'), props = { cataloguePreview: true };
+test(`keyboard focus and mouse movement activate only the current enabled WEB ${surface.name} project`, () => {
+  const h = cardHarness('web'), props = surface.props;
   const overlay = tree => nodes(tree).find(node => node.type === 'explore-overlay');
   let tree = h.render(props);
   tree.props.onFocusCapture({ target: { matches: selector => selector === ':focus-visible' } });
@@ -277,10 +281,39 @@ test('keyboard focus and mouse movement activate only the current enabled WEB ca
     tree.props.onPointerEnter({ pointerType: 'mouse' });
     tree.props.onFocusCapture({ target: { matches: () => true } });
     tree = h.render({ ...props, project: second });
-    assert.equal(overlay(tree).props.measureText, false, 'Reopening an inactive or disabled catalogue needs fresh interest');
+    assert.equal(overlay(tree).props.measureText, false, 'Reopening an inactive or disabled card needs fresh interest');
     tree.props.onPointerMoveCapture({ pointerType: 'mouse' });
     assert.equal(overlay(h.render({ ...props, project: second })).props.measureText, true);
   }
+});
+}
+
+test('twenty-two and sixty WEB Home cards defer hidden descriptions while retaining each Save overlay and metadata', () => {
+  for (const count of [22, 60]) {
+    const h = cardHarness('web');
+    h.setColumns(3);
+    for (let index = 0; index < count; index++) {
+      const item = { ...project, id: `home-${index}`, title: `Work ${index}` };
+      const tree = h.render({ project: item, explorePreview: true, deferDesktopDetails: true, showMobileMetadata: true, metadataSecondary: 'creator' });
+      const all = nodes(tree), overlay = all.find(node => node.type === 'explore-overlay');
+      assert.ok(overlay, 'The canonical Save overlay stays mounted');
+      assert.equal(overlay.props.project, item);
+      assert.equal(overlay.props.showCount, true, 'Home retains the canonical Save count');
+      assert.equal(overlay.props.measureText, false, `Home card ${index} cannot fit hidden text during startup`);
+      assert.ok(all.find(mobileInfo), 'The existing visible title and creator footer stays mounted');
+      assert.equal(all.some(node => node.type === h.LazyExtension), false);
+    }
+  }
+});
+
+test('Home deferral can be opted out without carrying a previously activated description into a new deferred visit', () => {
+  const h = cardHarness('web'), deferred = { explorePreview: true, deferDesktopDetails: true };
+  const overlay = tree => nodes(tree).find(node => node.type === 'explore-overlay');
+  let tree = h.render(deferred);
+  tree.props.onPointerEnter({ pointerType: 'mouse' });
+  assert.equal(overlay(h.render(deferred)).props.measureText, true);
+  assert.equal(overlay(h.render({ explorePreview: true })).props.measureText, true, 'Ordinary Explore keeps immediate fitting');
+  assert.equal(overlay(h.render(deferred)).props.measureText, false, 'A fresh Home deferral requires fresh interest');
 });
 
 test('description activation preserves default Explore and MOBILE catalogue measurement', () => {
@@ -291,6 +324,8 @@ test('description activation preserves default Explore and MOBILE catalogue meas
   const catalogue = nodes(mobile.render({ cataloguePreview: true })).find(node => node.type === 'explore-overlay');
   assert.equal(catalogue.props.measureText, true);
   assert.equal(nodes(mobile.render({ explorePreview: true })).some(node => node.type === 'explore-overlay'), false);
+  assert.equal(nodes(mobile.render({ explorePreview: true, deferDesktopDetails: true })).some(node => node.type === 'explore-overlay'), false,
+    'Home’s deferred desktop detail opt-in does not add a MOBILE overlay');
   assert.equal(nodes(web.render()).some(node => node.type === 'explore-overlay'), false);
 });
 
