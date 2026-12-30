@@ -106,7 +106,7 @@ test('public and private grids use shared density while legacy bars retain their
   assert.match(sharedReader, /onPagesPerRowChange=\{setPagesPerRow\}/);
   const bar = read('../src/components/media/DesktopProjectPageBar.tsx');
   assert.match(bar, /data-project-page-bar=""/);
-  assert.match(bar, /<ProjectPagesPerRowControl \{\.\.\.density\} variant="header"/);
+  assert.match(bar, /<ProjectPagesPerRowControl \{\.\.\.density\} showTextTooltips=\{showTextTooltips\} variant="header"/);
   assert.match(bar, /!workspaceControls && density && <ProjectPagesPerRowControl/);
   const slider = read('../src/components/media/ProjectPagesPerRowControl.tsx');
   assert.match(slider, /\$\{value\} \$\{value === 1 \? 'page' : 'pages'\} per row/);
