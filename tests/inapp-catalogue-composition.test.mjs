@@ -8,7 +8,8 @@ const { contextActions } = sourceModule('src/presentation/mobile/contextActions.
 const nodes = tree => React.isValidElement(tree) ? [tree, ...React.Children.toArray(tree.props.children).flatMap(nodes)] : [];
 const one = (tree, type) => nodes(tree).find(node => node.type === type);
 const { CatalogueProjectGrid } = sourceModule('src/components/profile/CatalogueProjectGrid.tsx', {
-  react: React, './JustifiedImageWall': { JustifiedImageWall: 'fixed-wall' },
+  react: { ...React, useEffect() {}, useRef: current => ({ current }), useState: initial => [initial, () => {}] },
+  './JustifiedImageWall': { JustifiedImageWall: 'fixed-wall' },
 });
 
 // The real page makes its capability/gating decisions; children and services
@@ -73,7 +74,7 @@ function fixture(options = {}) {
   };
 }
 
-test('in-app WEB shares a header and fixed five-column grid without zoom controls or an owner density writer', () => {
+test('in-app WEB shares a header and five-column default with local zoom and no owner density writer', () => {
   const h = fixture(); h.profile.projectGridColumns = 13; h.density.columns = 13;
   const tree = h.render(), header = one(tree, 'CatalogueProfileHeader'), grid = one(tree, 'CatalogueProjectGrid');
   assert.ok(header); assert.ok(grid);
@@ -83,7 +84,7 @@ test('in-app WEB shares a header and fixed five-column grid without zoom control
   assert.equal(h.zoomCalls.length, 0);
   const wall = one(CatalogueProjectGrid(grid.props), 'fixed-wall');
   assert.equal(wall.props.columns, 5);
-  assert.equal(wall.props.fitColumns(13, 1284), 5, 'A previous saved/viewer zoom does not affect desktop count');
+  assert.equal(wall.props.fitColumns(13, 1284), 13, 'The desktop wall can fit the full local viewer range');
   assert.equal(wall.props.allowZoom, false); assert.equal(wall.props.allowLayoutControls, false);
   const densityCall = h.densityCalls.at(-1);
   assert.equal(densityCall[0], h.profile); assert.equal(densityCall[1], false); assert.equal(densityCall[2], 'profile');

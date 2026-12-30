@@ -35,6 +35,7 @@ export function JourneyCover({ project, sizes = '92px' }: { project: Project; si
 }
 type JourneyViewProps = {
   active?: boolean;
+  sharedReadOnly?: boolean;
   showPopular?: boolean;
   toolbarHost?: HTMLElement | null; profile: Profile; owner: boolean; onOpen: (project: Project, categoryId?: string, source?: TimelineProjectSource) => void;
   timelineReturn?: TimelineReturn;
@@ -45,7 +46,7 @@ export function JourneyView(props: JourneyViewProps) {
   // Sorting, popup and citation state belong to one viewed profile/access mode.
   return <JourneyContent key={`${props.profile.id}:${props.owner}`} {...props} />;
 }
-function JourneyContent({ active = true, showPopular = true, toolbarHost, profile, owner, onOpen, timelineReturn, onEdit, onEditDescription, onDelete, onAdd, onPair, onEditPair }: JourneyViewProps) {
+function JourneyContent({ active = true, sharedReadOnly = false, showPopular = true, toolbarHost, profile, owner, onOpen, timelineReturn, onEdit, onEditDescription, onDelete, onAdd, onPair, onEditPair }: JourneyViewProps) {
   const isMobile = usePresentation() === 'mobile';
   const { reads } = useServices();
   const [popular, setPopular] = useState<{profileId:string; counts:Record<string,number>} | null>(null);
@@ -96,7 +97,7 @@ function JourneyContent({ active = true, showPopular = true, toolbarHost, profil
     return portal ? <button type="button" className="journey-portal" aria-haspopup="dialog" aria-expanded={Boolean(activePortalPopupId && portalPath[0] === portal.id)} onClick={() => setPortalPath([portal.id])}>{portal.label}</button> : null;
   };
   const portalPopup = active && activePortalPopupId && <DeferredDialog active onClose={closePortal}>
-    <PortalProjectPopup profile={portalProfile} categoryId={activePortalPopupId}
+    <PortalProjectPopup profile={portalProfile} categoryId={activePortalPopupId} showTextTooltips={isMobile || !sharedReadOnly}
       backLabel={portalOpener ? `Back to ${portalOpener.label}` : 'Back to Timeline'} onClose={closePortal}
       onBack={portalOpener ? () => setPortalPath(current => current.slice(0, -1)) : closePortal}
       onOpenChild={id => {
@@ -168,7 +169,8 @@ function JourneyContent({ active = true, showPopular = true, toolbarHost, profil
       {!(isMobile && order === 'popular') && <h2>{order==='popular'?'Popular':group.year ?? 'Date not set'}<span className="journey-year-count">{group.projectCount} {group.projectCount === 1 ? 'project' : 'projects'}</span></h2>}
       <ol className="journey-list">{group.entries.map(entry => {
         const day = calendarDay(entry.date);
-        const date = day ? <time className="journey-date" dateTime={day} title={new Date(`${day}T00:00:00Z`).toLocaleDateString(undefined, { dateStyle: 'long', timeZone: 'UTC' })}>{new Date(`${day}T00:00:00Z`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' })}</time> : <span className="journey-date" aria-label="Posting date unavailable">—</span>;
+        const fullDate = day ? new Date(`${day}T00:00:00Z`).toLocaleDateString(undefined, { dateStyle: 'long', timeZone: 'UTC' }) : undefined;
+        const date = day ? <time className="journey-date" dateTime={day} title={isMobile || !sharedReadOnly ? fullDate : undefined} aria-label={!isMobile && sharedReadOnly ? fullDate : undefined}>{new Date(`${day}T00:00:00Z`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' })}</time> : <span className="journey-date" aria-label="Posting date unavailable">—</span>;
         if (entry.kind === 'citation') return <li className="journey-entry" data-journey-date={day ?? undefined} key={`citation:${entry.event.id}`}>
           {date}<div className="journey-entry-copy"><a className="journey-title" href={entry.event.href}>{entry.event.label}</a></div>
         </li>;

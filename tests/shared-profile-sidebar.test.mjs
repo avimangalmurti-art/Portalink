@@ -88,6 +88,11 @@ test('public navigation starts expanded at the compact standard width with the c
   assert.equal(home(tree).props.to, '/share/creator');
   assert.ok(nodes(home(tree)).some((node) => node.props?.children === 'Creator Name'));
   assert.deepEqual(portals(tree).map(row => nodes(row).find(node => node.type === 'CatalogueRowName')?.props.name), ['Photography', 'Typography']);
+  for (const row of portals(tree)) {
+    assert.equal(row.props.title, undefined, 'Visible WEB portal names do not repeat as native tooltips');
+    assert.equal(nodes(row).find(node => node.type === 'CatalogueRowName').props.showTooltip, false, 'The nested label cannot recreate the same tooltip');
+    assert.ok(row.props['aria-label']);
+  }
   assert.doesNotMatch(nodes(tree).find(node => node.props?.id === 'shared-profile-portals').props.className, /\bsidebar-scroll-fade\b/);
 });
 
@@ -100,6 +105,7 @@ test('public project header shares one creator profile link and keeps the existi
     assert.equal(nodes(header).filter(node => node.type === 'Link').length, 1);
     assert.equal(home(header).props.to, '/share/visitor-creator');
     assert.equal(home(header).props['aria-label'], "Open Viewed Creator's profile");
+    assert.equal(home(header).props.title, undefined, 'The visible creator name already explains this link');
     const avatar = nodes(home(header)).find(node => node.type === 'CreatorAvatar');
     assert.equal(avatar.props.name, profile.name); assert.equal(avatar.props.avatar, profile.avatar);
     assert.ok(nodes(home(header)).some(node => node.props.children === profile.name));
@@ -121,6 +127,7 @@ test('public project rail keeps its avatar link above one named expand action an
   assert.match(tree.props.className, /w-\[64px\]/); assert.equal(tree.props['data-collapsed'], 'true');
   const header = nodes(tree).find(node => node.props?.['data-project-viewer-sidebar-header'] !== undefined);
   assert.equal(home(header).props.to, '/share/creator');
+  assert.equal(home(header).props.title, "Creator Name's profile", 'The collapsed avatar-only link retains its tooltip');
   assert.ok(nodes(home(header)).some(node => node.type === 'CreatorAvatar'));
   assert.equal(nodes(home(header)).some(node => node.props?.children === 'Creator Name'), false);
   assert.equal(toggle(header), undefined, 'The closed header contains only the avatar link');
@@ -148,6 +155,10 @@ test('project header opt-in leaves MOBILE creator navigation and non-viewer WEB 
     const describe = tree => nodes(tree).map(node => [node.type, node.props?.className, node.props?.['aria-label'], node.props?.to, node.props?.['aria-current']]);
     assert.deepEqual(describe(after), describe(before));
     assert.equal(nodes(after).some(node => node.props?.['data-project-viewer-sidebar'] !== undefined || node.type === 'CreatorAvatar'), false);
+    for (const [index, row] of portals(after).entries()) {
+      assert.equal(row.props.title, undefined, 'Phone portal rows retain their existing absence of native tooltips');
+      assert.equal(nodes(row).find(node => node.props?.className === 'mobile-portal-label').props.children, ['Photography', 'Typography'][index]);
+    }
     portals(after)[0].props.onClick(); assert.deepEqual(h.calls, ['close', 'photos']);
   }
 });

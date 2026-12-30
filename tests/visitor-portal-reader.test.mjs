@@ -103,11 +103,13 @@ test('WEB portal reader opens its public project index beside the read-only sele
   assert.deepEqual(plain(index.props.pinnedIds), ['beta']);
   assert.equal(index.props.activeProjectId, 'alpha');
   assert.equal(index.props.isOwner, false); assert.equal(index.props.sharedReadOnly, true);
+  assert.equal(index.props.showTextTooltips, false);
   assert.deepEqual(plain(index.props.hiddenIds), []);
   assert.equal(index.props.onEdit, undefined); assert.equal(index.props.onDelete, undefined);
   assert.equal(viewer.key, 'alpha'); assert.equal(viewer.props.projectId, 'alpha');
   assert.equal(viewer.props.creator, h.state.profile);
   assert.equal(viewer.props.readOnlyShare, true); assert.equal(viewer.props.isOwner, false);
+  assert.equal(viewer.props.showTextTooltips, false);
   assert.equal(viewer.props.onPagesPerRowCommit, undefined); assert.equal(viewer.props.onDeleteProject, undefined);
   assert.equal(viewer.props.mobileNavigation, undefined);
   assert.equal(viewer.props.contentTypefaceStack, 'typeface:alpha-face');
@@ -305,6 +307,7 @@ test('WEB pending selection keeps its canonical toolbar, index highlight and rea
   assert.equal(one(tree, 'project-index').props.activeProjectId, 'beta');
   assert.equal(density(tree).value, 2);
   assert.equal(one(tree, 'media-viewer'), undefined);
+  assert.equal(one(tree, 'desktop-page-bar').props.showTextTooltips, false);
   assert.ok(one(tree, 'loading-skeleton'));
   density(tree).onChange(5);
   old.props.onPagesPerRowChange(13); old.props.onDocumentPageCountResolved('document', 99);
@@ -392,10 +395,12 @@ test('MOBILE public reader offers local list/grid and sorting while retaining on
   const list = one(tree, 'project-index');
   assert.equal(list.props.isOwner, false);
   assert.equal(list.props.sharedReadOnly, true);
+  assert.equal(list.props.showTextTooltips, true);
   assert.deepEqual(Array.from(list.props.hiddenIds), []);
   assert.deepEqual(Array.from(list.props.pinnedIds), ['beta']);
   assert.equal(one(tree, 'portal-toolbar').props.onCreate, undefined);
   assert.equal(one(h.render(), 'media-viewer').props.readOnlyShare, true);
+  assert.equal(one(h.render(), 'media-viewer').props.showTextTooltips, true);
   assert.ok(h.processingReads.every(attachments => attachments.length === 0), 'Browsing never queries owner processing jobs.');
   assert.deepEqual(h.calls, []);
 });
@@ -455,4 +460,46 @@ test('a different creator using the same selected project identifier receives fr
   viewer = one(h.render(), 'media-viewer');
   assert.equal(viewer.props.pagesPerRow, 4);
   assert.equal(viewer.props.creator.id, 'another-creator');
+});
+
+test('child Portal text can omit tooltips without losing its name or navigation and ordinary callers keep titles', () => {
+  const { PortalChildren } = sourceModule('src/components/profile/PortalChildren.tsx', {
+    react: React, 'lucide-react': { ChevronRightIcon: 'chevron' },
+    '../../features/profile/portalHierarchy': sourceModule('src/features/profile/portalHierarchy.ts'),
+    '../ui/InterfaceIcon': { InterfaceIcon: 'icon' }, './categoryIcons': { getCategoryIcon: () => 'folder' },
+    './PreviewCreatorName': { CatalogueRowName: 'catalogue-row-name' },
+  });
+  const parent = { id: 'parent', label: 'Parent' }, child = { id: 'child', parentId: 'parent', label: 'Full child Portal name' };
+  for (const showTextTooltips of [undefined, false]) {
+    const selected = [], tree = PortalChildren({ categories: [parent, child], parent, showTextTooltips, onSelect: id => selected.push(id) });
+    const link = one(tree, 'button'), copy = one(tree, 'catalogue-row-name');
+    assert.equal(link.props.title, showTextTooltips === false ? undefined : child.label);
+    assert.equal(copy.props.name, child.label); assert.equal(copy.props.showTooltip, showTextTooltips !== false);
+    link.props.onClick(); assert.deepEqual(selected, ['child']);
+  }
+});
+
+test('Portal popup explicitly forwards text-tooltip policy while retaining default main callers and MOBILE names', () => {
+  for (const presentation of ['web', 'mobile']) for (const showTextTooltips of [undefined, false]) {
+    const hooks = { ...React, useState: initial => [initial, () => {}], useRef: current => ({ current }), useLayoutEffect() {} };
+    const { PortalProjectPopup } = sourceModule('src/components/profile/PortalProjectPopup.tsx', {
+      react: hooks, 'lucide-react': { XIcon: 'close' }, '../../data/typefaces': { getTypefaceStack: () => 'interface font' },
+      '../../hooks/useModalFocus': { useModalFocus() {} }, '../../hooks/useDialogViewport': { useDialogViewport: () => null },
+      '../../presentation/usePresentation': { usePresentation: () => presentation }, '../../presentation/mobile/MobileBackNavigation': { ScreenBack: 'screen-back' },
+      '../ui/ModalPortal': { ModalPortal: 'modal' }, '../ui/InterfaceIcon': { InterfaceIcon: 'icon' }, '../ui/StateViews': { EmptyState: 'empty' },
+      './ProjectIndexList': { ProjectIndexList: 'project-index' }, './MobilePortalProjectToolbar': { MobilePortalProjectToolbar: 'portal-toolbar' },
+      './portalProjectBrowsing': portalBrowsing, './PortalChildren': { PortalChildren: 'child-portals' },
+      '../../features/profile/portalHierarchy': sourceModule('src/features/profile/portalHierarchy.ts'),
+      '../../features/profile/useSavedPortalOrder': { useSavedPortalOrder: () => [] },
+      './portal-project-popup.css': {}, './mobile-profile-popup.css': {}, '../../features/projects/projectPortals': sourceModule('src/features/projects/projectPortals.ts'),
+    });
+    const calls = [], profile = { id: 'creator', categories: [{ id: 'work', label: 'Work' }, { id: 'child', label: 'Child', parentId: 'work' }], projects: [{ id: 'project', categoryId: 'work', title: 'Project' }] };
+    const tree = PortalProjectPopup({ profile, categoryId: 'work', showTextTooltips, desktopBrowsing: true, onOpenChild() {}, onClose: () => calls.push('close'), onSelect: (portal, project) => calls.push([portal, project]) });
+    const expected = showTextTooltips !== false;
+    assert.equal(one(tree, 'portal-toolbar').props.showTextTooltips, expected);
+    assert.equal(one(tree, 'project-index').props.showTextTooltips, expected);
+    assert.equal(one(tree, 'child-portals').props.showTextTooltips, presentation === 'mobile' || expected);
+    assert.equal(one(tree, 'section').props['aria-label'], 'Work');
+    one(tree, 'project-index').props.onSelect('project'); assert.deepEqual(calls, ['close', ['work', 'project']]);
+  }
 });

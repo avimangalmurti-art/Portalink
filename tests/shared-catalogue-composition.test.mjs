@@ -7,7 +7,7 @@ const nodes=tree=>React.isValidElement(tree)?[tree,...React.Children.toArray(tre
 const one=(tree,type)=>nodes(tree).find(node=>node.type===type);
 const typefaces=sourceModule('src/data/typefaces.ts');
 const {CatalogueProjectGrid}=sourceModule('src/components/profile/CatalogueProjectGrid.tsx',{
-  react:React,'./JustifiedImageWall':{JustifiedImageWall:'fixed-wall'},
+  react:{...React,useEffect(){},useRef:current=>({current}),useState:initial=>[initial,()=>{}]},'./JustifiedImageWall':{JustifiedImageWall:'fixed-wall'},
 });
 
 function fixture({presentation='web',viewerProfileId=null}={}) {
@@ -39,21 +39,24 @@ function fixture({presentation='web',viewerProfileId=null}={}) {
   return{state,profile,calls,appearance,scrollCalls,render(extra={}){cursor=0;effects.length=0;const tree=VisitorProfileGrid({profile,categoryId:null,active:state.active,appearanceControls:appearance,onMessage:()=>calls.push(['message']),onOpen:(...args)=>calls.push(['open',...args]),...extra});tree.ref.current={inert:false};effects.forEach(effect=>effect());return tree;}};
 }
 
-test('shared WEB uses one saved-profile header and a view-only fixed five-column grid with no zoom controls',()=>{
+test('shared WEB uses one saved-profile header and local viewer zoom starting at five with no extra controls',()=>{
   for(const viewerProfileId of [null,'creator','another']){
     const h=fixture({viewerProfileId});h.profile.projectGridColumns=13;
     const tree=h.render(),header=one(tree,'catalogue-header'),grid=one(tree,'catalogue-grid');
     assert.equal(header.props.profile,h.profile);assert.equal(header.props.actions,undefined);
+    assert.equal(header.props.showTextTooltips,false);
     assert.equal(header.props.links.props.profileName,h.profile.name);
     assert.equal(header.props.links.props.profileAudio.editable,false);
     assert.equal(header.props.links.props.isSharedView,true);
     assert.equal(header.props.zoom,undefined);assert.equal(grid.props.zoom,undefined);
     const wall=one(CatalogueProjectGrid(grid.props),'fixed-wall');
-    assert.equal(wall.props.columns,5);assert.equal(wall.props.fitColumns(13,1284),5);assert.equal(wall.props.allowZoom,false);
+    assert.equal(wall.props.columns,5);assert.equal(wall.props.fitColumns(13,1284),13);assert.equal(wall.props.allowZoom,false);
     assert.equal(grid.props.items[0].content.props.project,h.profile.projects[0]);
     assert.equal(grid.props.items[0].content.props.creator,h.profile);
     assert.equal(grid.props.items[0].content.props.metadataSecondary,'date');
     assert.equal(grid.props.items[0].content.props.cataloguePreview,true);
+    assert.equal(grid.props.items[0].content.props.showSave,false);
+    assert.equal(grid.props.items[0].content.props.showTextTooltips,false);
     assert.equal(grid.props.items[0].content.props.showEngagementMetrics,false);
     assert.equal(one(tree,'legacy-slider'),undefined);assert.equal(one(tree,'legacy-links'),undefined);assert.equal(one(tree,'legacy-wall'),undefined);
     assert.equal(nodes(tree).some(node=>node.props['aria-label']==='Profile options'),false);
@@ -67,7 +70,9 @@ test('saved profile edits are passed through without a copied public presentatio
   h.profile.name='Edited name';h.profile.location='Edited location';h.profile.avatar='/edited-avatar.webp';h.profile.projects[0].title='Edited project';h.profile.links.push({label:'Website',href:'https://example.com'});
   const tree=h.render(),header=one(tree,'catalogue-header'),grid=one(tree,'catalogue-grid');
   assert.equal(header.props.profile,h.profile);assert.equal(header.props.profile.name,'Edited name');assert.equal(header.props.profile.location,'Edited location');assert.equal(header.props.profile.avatar,'/edited-avatar.webp');
-  assert.equal(header.props.links.props.links,h.profile.links);assert.equal(grid.props.items[0].content.props.project.title,'Edited project');
+  assert.deepEqual(Array.from(header.props.links.props.links,link=>({...link})),h.profile.links.map(link=>link.action==='bio'?{...link,label:'About'}:link));
+  assert.equal(h.profile.links[0].label,'Bio','Public wording never mutates the canonical platform label');
+  assert.equal(grid.props.items[0].content.props.project.title,'Edited project');
   assert.equal(h.calls.filter(([type])=>type==='density'||type==='zoom').length,0,'Loading does not save a layout');
 });
 
@@ -91,6 +96,8 @@ test('WEB-only shared redesign preserves MOBILE identity, links, density slider 
   assert.equal(one(tree,'legacy-links').props.profileAudio.editable,false);
   assert.equal(tree.props['data-mobile-shared-header'],'');assert.equal(tree.props['data-catalogue-profile'],undefined);
   assert.equal(one(tree,'legacy-wall').props.items[0].content.props.cataloguePreview,false);
+  assert.equal(one(tree,'legacy-wall').props.items[0].content.props.showSave,true);
+  assert.equal(one(tree,'legacy-wall').props.items[0].content.props.showTextTooltips,true);
 });
 
 test('the WEB catalogue canvas uses the canonical app font while MOBILE and retained visibility stay unchanged',()=>{

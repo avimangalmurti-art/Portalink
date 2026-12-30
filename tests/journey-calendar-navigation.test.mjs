@@ -425,6 +425,25 @@ test('WEB keeps its existing heading, overall count and direct title/portal row 
  h.dispose();
 });
 
+test('only shared WEB Timeline omits date and portal text tooltips while preserving full accessible dates and navigation', () => {
+  const work = project('work', '2026-10-13'), fullDate = new Date('2026-10-13T00:00:00Z').toLocaleDateString(undefined, { dateStyle: 'long', timeZone: 'UTC' });
+  for (const presentation of ['web', 'mobile']) for (const sharedReadOnly of [false, true]) {
+    const opened = [], h = viewHarness({ profile: { ...profile, projects: [work] }, owner: false, presentation, sharedReadOnly, onOpen: value => opened.push(value.id) });
+    const date = h.nodes.find(node => node.type === 'time' && node.props.className === 'journey-date');
+    const suppressed = presentation === 'web' && sharedReadOnly;
+    assert.equal(date.props.dateTime, '2026-10-13'); assert.equal(date.props.title, suppressed ? undefined : fullDate);
+    assert.equal(date.props['aria-label'], suppressed ? fullDate : undefined);
+    h.nodes.find(node => node.type === 'button' && node.props.className === 'journey-title').props.onClick({ currentTarget: {} });
+    assert.deepEqual(opened, ['work']);
+    h.nodes.find(node => node.props.className === 'journey-portal').props.onClick();
+    const popup = h.nodes.find(node => node.type === 'portal-project-popup');
+    assert.equal(popup.props.showTextTooltips, !suppressed);
+    assert.equal(popup.props.backLabel, 'Back to Timeline');
+    popup.props.onClose(); assert.equal(h.nodes.some(node => node.type === 'portal-project-popup'), false);
+    h.dispose();
+  }
+});
+
 test('empty MOBILE Then/Now explains pairs and opens only the existing owner creation flow',()=>{
  for(const owner of [true,false])for(const canPair of [true,false]){
    let opened=0;

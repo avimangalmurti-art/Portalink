@@ -7,7 +7,8 @@ const nodes = tree => React.isValidElement(tree) ? [tree, ...React.Children.toAr
 const densityControls = tree => nodes(tree).filter(node => node.type === 'density-control');
 const wall = tree => nodes(tree).find(node => node.type === 'image-wall' || node.type === 'catalogue-grid');
 const { CatalogueProjectGrid } = sourceModule('src/components/profile/CatalogueProjectGrid.tsx', {
-  react: React, './JustifiedImageWall': { JustifiedImageWall: 'fixed-wall' },
+  react: { ...React, useEffect() {}, useRef: current => ({ current }), useState: initial => [initial, () => {}] },
+  './JustifiedImageWall': { JustifiedImageWall: 'fixed-wall' },
 });
 const fixedWall = tree => CatalogueProjectGrid(wall(tree).props).props.children;
 
@@ -227,7 +228,7 @@ test('public profile and category cards explicitly opt into bounded video previe
 });
 
 
-test('WEB Catalogue, legacy URLs and category views keep the fixed responsive grid without zoom or owner writes', () => {
+test('WEB Catalogue, legacy URLs and category views start at five with local zoom and no owner writes', () => {
  for (const viewerProfileId of [null, 'creator', 'another']) for (const options of [{}, {search:'view=portals'}, {categoryId:'work',view:'journey'}]) {
   const h=fixture({presentation:'web',viewerProfileId,...options});
   let tree=h.render(),header=nodes(tree).find(node=>node.type==='catalogue-header');
@@ -240,8 +241,8 @@ test('WEB Catalogue, legacy URLs and category views keep the fixed responsive gr
   assert.equal(header.props.actions,undefined);
   assert.equal(header.props.active,true);
   assert.equal(grid.props.columns,5);
-  assert.equal(grid.props.fitColumns(3,1200),5);
-  assert.equal(grid.props.fitColumns(13,420),2);
+  assert.equal(grid.props.fitColumns(3,1200),3);
+  assert.equal(grid.props.fitColumns(13,420),7);
   assert.equal(grid.props.allowZoom,false);
   assert.equal(grid.props.onColumnsChange,undefined);
   assert.equal(densityControls(tree).length,0,'The old full-width slider is removed on WEB');
@@ -249,7 +250,7 @@ test('WEB Catalogue, legacy URLs and category views keep the fixed responsive gr
   assert.equal(nodes(tree).some(node=>node.type==='desktop-profile-header'),false);
   assert.equal(tree.props['data-catalogue-profile'],'');
   assert.equal(tree.props['data-web-launch-ready'],'catalogue');
-  assert.equal(h.profile.projectGridColumns,3,'Fixed WEB layout never edits the saved MOBILE preference');
+  assert.equal(h.profile.projectGridColumns,3,'WEB viewer zoom never edits the saved MOBILE preference');
   assert.deepEqual(h.changes,[]);
   assert.ok(h.calls.every(([,canSave])=>canSave===false));
   h.state.active=false;tree=h.render();header=nodes(tree).find(node=>node.type==='catalogue-header');

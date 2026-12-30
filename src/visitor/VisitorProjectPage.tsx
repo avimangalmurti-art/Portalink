@@ -136,10 +136,10 @@ export function VisitorProjectPage({ profile, project, categoryId, loading = fal
       </div>
     </div>}
     {indexExpanded && <nav data-project-index-list="" aria-label={`${category?.label ?? 'Project'} index`} className="side-panel-content-inset scrollbar-hidden min-h-0 flex-1 overflow-y-auto pb-4">
-      {onOpenChild && category && <PortalChildren categories={profile.categories} parent={category} onSelect={onOpenChild} />}
+      {onOpenChild && category && <PortalChildren categories={profile.categories} parent={category} onSelect={onOpenChild} showTextTooltips={isMobile} />}
       {loadingOrder ? <div role="status" aria-label="Loading saved order" className="flex min-h-20 items-center justify-center">
         <span className="premium-media-loading-mark" aria-hidden="true" />
-      </div> : <ProjectIndexList profileId={profile.id} projects={visibleProjects} mobileLayout={mobileLayout} typefaceStacks={Object.fromEntries(categoryProjects.map(item => [item.id, getTypefaceStack(item.design?.typefaceId ?? 'default')]))}
+      </div> : <ProjectIndexList profileId={profile.id} projects={visibleProjects} mobileLayout={mobileLayout} showTextTooltips={isMobile} typefaceStacks={Object.fromEntries(categoryProjects.map(item => [item.id, getTypefaceStack(item.design?.typefaceId ?? 'default')]))}
         typefaceIds={{}} hiddenIds={[]} pinnedIds={categoryProjects.filter(item => item.categoryId === currentCategoryId && item.isPinned).map(item => item.id)} activeProjectId={selectedProjectId} isOwner={false} sharedReadOnly
         onReorder={() => undefined} onToggleHidden={() => undefined} onTogglePinned={() => undefined}
         onSelect={id => { if (isMobile) changeIndex(false); onSelect(id); }} />}
@@ -158,10 +158,10 @@ export function VisitorProjectPage({ profile, project, categoryId, loading = fal
         contentTypefaceStack={getTypefaceStack(project.design?.typefaceId ?? 'default')} pagesPerRow={pagesPerRow} desktopMediaColumns={selectedPagesPerRow} resolvedDocumentPageCounts={resolvedCounts} onPagesPerRowChange={setPagesPerRow} onPageFocusModeChange={setFocused}
         sharedDesktopRailStyle={isMobile ? undefined : desktopNavigationStyle}
         processing={processing} responseRailWidth={{ ...rail, width: isMobile ? rail.width : layout.responseWidth }} singlePanel={isMobile ? null : layout.singlePanel}
-        isRailOpen={isMobile ? railOpen : layout.responseOpen} onRailOpenChange={open => { setRailOpen(open); setLastPanel(open ? 'response' : null); }} isOwner={false} readOnlyShare onClose={onBack}
+        isRailOpen={isMobile ? railOpen : layout.responseOpen} onRailOpenChange={open => { setRailOpen(open); setLastPanel(open ? 'response' : null); }} isOwner={false} readOnlyShare showTextTooltips={isMobile} onClose={onBack}
         mobileNavigation={isMobile ? { indexOpener, index, isIndexOpen: indexOpen, onOpenIndex: () => changeIndex(true), onCloseIndex: () => changeIndex(false), onBack, getBackSwipeUnderlay } : undefined} />
         : loading ? <div data-project-work-column="" className="flex min-h-0 min-w-0 flex-1 flex-col">
-          {!isMobile && pendingProject && <DesktopProjectPageBar title={pendingProject.title}
+          {!isMobile && pendingProject && <DesktopProjectPageBar title={pendingProject.title} showTextTooltips={false}
             counter={pageCount ? <span data-desktop-project-page-count="" aria-label={`${pageCount} pages`}>— / {pageCount}</span> : undefined}
             density={{ value: pagesPerRow, onChange: setPagesPerRow }} />}
           <LoadingSkeleton kind="reader" label="Opening shared project…" />

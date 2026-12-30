@@ -19,7 +19,8 @@ export function ProcessingNotice({
   message,
   canRetry,
   isRetrying,
-  onRetry
+  onRetry,
+  showTextTooltips = true
 
 
 
@@ -27,7 +28,7 @@ export function ProcessingNotice({
 
 
 
-}: {attachment: ProjectAttachment;state: 'processing' | 'processing-failed';message: string | null;canRetry: boolean;isRetrying: boolean;onRetry: () => void;}) {
+}: {attachment: ProjectAttachment;state: 'processing' | 'processing-failed';message: string | null;canRetry: boolean;isRetrying: boolean;onRetry: () => void;showTextTooltips?: boolean;}) {
   const isFailed = state === 'processing-failed';
   return <div className="flex h-full items-center justify-center p-8">
       <div className="w-full max-w-[440px] rounded-[12px] border border-[var(--hairline-strong)] bg-[var(--surface-raised)] p-5 text-left">
@@ -36,7 +37,8 @@ export function ProcessingNotice({
             {isFailed ? <AlertCircleIcon className="h-5 w-5" /> : <Loader2Icon className="h-5 w-5 animate-spin motion-reduce:animate-none" />}
           </span>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-[15px] font-semibold text-[var(--text-primary)]" title={attachment.fileName}>{attachment.displayName}</p>
+            <p className="truncate text-[15px] font-semibold text-[var(--text-primary)]" title={showTextTooltips ? attachment.fileName : undefined}>{attachment.displayName}
+              {!showTextTooltips && attachment.displayName !== attachment.fileName && <span className="sr-only"> ({attachment.fileName})</span>}</p>
             <p className="mt-0.5 text-[13px] text-[var(--text-secondary)]">
               {attachment.typeLabel}
               {attachment.sizeBytes > 0 && ` · ${formatFileSize(attachment.sizeBytes)}`}

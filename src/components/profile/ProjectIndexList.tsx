@@ -41,6 +41,7 @@ type ProjectIndexListProps = {
   isOwner: boolean;
   /** Shared navigation uses existing bitmaps without opening original media. */
   sharedReadOnly?: boolean;
+  showTextTooltips?: boolean;
   /** MOBILE waits for a complete, writable arrangement before starting a hold. */
   mobileReorderDisabled?: boolean;
   isSavingArrangement?: boolean;
@@ -103,6 +104,7 @@ export function ProjectIndexList({
   activeProjectId,
   isOwner,
   sharedReadOnly = false,
+  showTextTooltips = true,
   mobileReorderDisabled = false,
   isSavingArrangement = false,
   mobileLayout = 'list',
@@ -168,7 +170,7 @@ export function ProjectIndexList({
             <SectionHeading label="Pinned" icon={PinIcon} />
             <ul className="side-panel-navigation-list m-0 list-none p-0 inset-row-group inset-row-group-icons">
               {pinned.map((project) => <li key={project.id}>
-                  <ProjectLink profileId={profileId} project={project} typefaceStack={typefaceStacks[project.id]} isActive={project.id === activeProjectId} sharedReadOnly={sharedReadOnly} previewLabel={!isMobile && readOnlyBrowsing} mobileGrid={mobileGrid} onSelect={() => onSelect(project.id)} />
+                  <ProjectLink profileId={profileId} project={project} typefaceStack={typefaceStacks[project.id]} isActive={project.id === activeProjectId} sharedReadOnly={sharedReadOnly} showTextTooltips={showTextTooltips} previewLabel={!isMobile && readOnlyBrowsing} mobileGrid={mobileGrid} onSelect={() => onSelect(project.id)} />
                 </li>)}
             </ul>
           </>}
@@ -176,7 +178,7 @@ export function ProjectIndexList({
             {pinned.length > 0 && <SectionHeading label="Projects" icon={FolderIcon} />}
             <ul className="side-panel-navigation-list m-0 list-none p-0 inset-row-group inset-row-group-icons">
               {rest.map((project) => <li key={project.id}>
-                  <ProjectLink profileId={profileId} project={project} typefaceStack={typefaceStacks[project.id]} isActive={project.id === activeProjectId} sharedReadOnly={sharedReadOnly} previewLabel={!isMobile && readOnlyBrowsing} mobileGrid={mobileGrid} onSelect={() => onSelect(project.id)} />
+                  <ProjectLink profileId={profileId} project={project} typefaceStack={typefaceStacks[project.id]} isActive={project.id === activeProjectId} sharedReadOnly={sharedReadOnly} showTextTooltips={showTextTooltips} previewLabel={!isMobile && readOnlyBrowsing} mobileGrid={mobileGrid} onSelect={() => onSelect(project.id)} />
                 </li>)}
             </ul>
           </>}
@@ -329,6 +331,7 @@ function ProjectLink({
   isActive,
   isHidden = false,
   sharedReadOnly = false,
+  showTextTooltips = true,
   previewLabel = false,
   mobileGrid = false,
   onSelect
@@ -340,13 +343,14 @@ function ProjectLink({
 
 
 
-}: {profileId?: string;contextDisabled?: boolean;project: ProjectEntry;typefaceStack?: string;isActive: boolean;isHidden?: boolean;sharedReadOnly?: boolean;previewLabel?: boolean;mobileGrid?: boolean;onSelect: () => void;}) {
+}: {profileId?: string;contextDisabled?: boolean;project: ProjectEntry;typefaceStack?: string;isActive: boolean;isHidden?: boolean;sharedReadOnly?: boolean;showTextTooltips?: boolean;previewLabel?: boolean;mobileGrid?: boolean;onSelect: () => void;}) {
   const isMobile = usePresentation() === 'mobile';
+  const showTooltip = isMobile || !sharedReadOnly || showTextTooltips;
   return <div className={`side-panel-row project-index-row ps-list-item group relative overflow-hidden rounded-[8px] transition-colors duration-[var(--m-fast)] ${isActive ? 'active bg-[var(--surface-selected)] hover:bg-[var(--surface-pressed)]' : 'hover:bg-[var(--control-hover-surface)]'}`}>
-      <button data-preview-open="" type="button" onClick={onSelect} aria-current={isActive ? 'true' : undefined} title={project.title} className={`flex h-full min-w-0 flex-1 cursor-pointer items-center rounded-[8px] px-2 py-1 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--focus-ring)] ${isHidden ? 'opacity-45' : ''}`}>
+      <button data-preview-open="" type="button" onClick={onSelect} aria-current={isActive ? 'true' : undefined} title={showTooltip ? project.title : undefined} className={`flex h-full min-w-0 flex-1 cursor-pointer items-center rounded-[8px] px-2 py-1 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--focus-ring)] ${isHidden ? 'opacity-45' : ''}`}>
         {isMobile || previewLabel ? <MobileProjectLabel project={project} isActive={isActive} profileId={profileId} sharedReadOnly={sharedReadOnly} mobileGrid={mobileGrid} /> : <span data-font-preview="" style={{
         fontFamily: typefaceStack
-      }} className={`cdx-dense-label min-w-0 flex-1 ${isActive ? 'font-semibold text-[var(--accent-text)]' : 'font-medium text-[var(--text-secondary)]'}`} title={project.title}><CatalogueRowName name={project.title} className="block" /></span>}
+      }} className={`cdx-dense-label min-w-0 flex-1 ${isActive ? 'font-semibold text-[var(--accent-text)]' : 'font-medium text-[var(--text-secondary)]'}`} title={showTooltip ? project.title : undefined}><CatalogueRowName name={project.title} showTooltip={showTooltip} className="block" /></span>}
       </button>
     </div>;
 }

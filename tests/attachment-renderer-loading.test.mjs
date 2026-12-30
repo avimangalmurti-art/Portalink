@@ -39,6 +39,62 @@ function harness() {
   return { render, loaded, components };
 }
 const boundary = tree => tree.type === React.Suspense ? tree : tree.props.children;
+const nodes = tree => React.isValidElement(tree) ? [tree, ...React.Children.toArray(tree.props.children).flatMap(nodes)] : [];
+const textContent = tree => React.isValidElement(tree) ? React.Children.toArray(tree.props.children).map(textContent).join('') : String(tree ?? '');
+
+test('text tooltip policy defaults to on and passes only an explicit opt-out to file-name renderers', () => {
+  for (const showTextTooltips of [undefined, false]) {
+    const h = harness(), props = { memoryScope: 'shared', showTextTooltips };
+    const expected = showTextTooltips !== false;
+    const generic = h.render({ ...props, attachment: { kind: 'unknown' } }).props.children;
+    const processing = h.render({ ...props, attachment: { kind: 'audio', status: 'processing' } }).props.children;
+    const audio = boundary(h.render({ ...props, attachment: { kind: 'audio' } })).props.children;
+    const document = boundary(h.render({ ...props, attachment: { kind: 'document' } })).props.children;
+    for (const renderer of [generic, processing, audio, document]) assert.equal(renderer.props.showTextTooltips, expected);
+    assert.deepEqual(h.loaded, [], 'Changing tooltip policy must not eagerly initialize media renderers');
+  }
+});
+
+test('unavailable and processing file names keep visible and accessible text when their native tooltip is disabled', () => {
+  const imports = { react: React, 'lucide-react': new Proxy({}, { get: () => 'icon' }), '../ui/Button': { Button: 'button' },
+    '../../features/publishing/mediaRules': { formatFileSize: bytes => `${bytes} bytes` }, '../../features/publishing/assetTypes': { processingLabel: () => null } };
+  const attachment = { displayName: 'Project source', fileName: 'original-project-source.zip', typeLabel: 'Archive', sizeBytes: 100, sourceUrl: '/original.zip' };
+  const retry = () => {};
+  for (const [path, name] of [['media/GenericFileCard.tsx', 'GenericFileCard'], ['media/ProcessingNotice.tsx', 'ProcessingNotice']]) {
+    const Component = execute(path, name => imports[name]);
+    const props = { attachment, state: 'processing-failed', message: null, canRetry: true, isRetrying: false, onRetry: retry };
+    const render = extra => nodes(Component[name]({ ...props, ...extra }));
+    const filename = list => list.find(node => node.type === 'p' && node.props.className.includes('truncate'));
+    const original = render();
+    assert.equal(filename(original).props.title, attachment.fileName);
+    assert.equal(textContent(filename(original)), attachment.displayName);
+    const suppressed = render({ showTextTooltips: false });
+    assert.equal(filename(suppressed).props.title, undefined);
+    assert.equal(filename(suppressed).props.children[0], attachment.displayName);
+    assert.equal(textContent(suppressed.find(node => node.props.className === 'sr-only')), ` (${attachment.fileName})`);
+    assert.ok(suppressed.some(node => node.type === 'button' && textContent(node) === 'Open file'));
+    if (name === 'ProcessingNotice') assert.equal(suppressed.find(node => node.type === 'button' && node.props.onClick === retry).props.disabled, false);
+  }
+});
+
+test('unavailable document fallback forwards the explicit policy and keeps both layout defaults', () => {
+  for (const isMobile of [false, true]) {
+    const react = { ...React, useEffect() {}, useLayoutEffect() {}, useCallback: callback => callback, useRef: value => ({ current: value }),
+      useState: value => [typeof value === 'function' ? value() : value, () => {}] };
+    const imports = { react, './GenericFileCard': { GenericFileCard: 'generic-file-card' },
+      './useSinglePageZoom': { useSinglePageZoom: () => 1 }, './viewerMemory': { readViewerMemory: () => ({}) },
+      './useFocusedPageSwipe': { useFocusedPageSwipe: () => ({ isMobile, swipeStyle: {}, swipeHandlers: {} }) },
+      './MobileFocusedPageSequence': { useMobileFocusedPageSequence: options => options },
+      '../../features/projects/pageLayout': { MAX_PAGES_PER_ROW: 9, MOBILE_MAX_PAGES_PER_ROW: 13, normalizePagesPerRow: value => value, normalizeMobilePagesPerRow: value => value } };
+    const { DocumentAttachment } = execute('media/DocumentAttachment.tsx', name => imports[name] ?? new Proxy({}, { get: () => () => null }));
+    for (const showTextTooltips of [undefined, false]) {
+      const tree = DocumentAttachment({ attachment: { id: 'unavailable', sourceUrl: null }, projectId: 'project', showTextTooltips });
+      const fallback = nodes(tree).find(node => node.type === 'generic-file-card');
+      assert.equal(fallback.props.showTextTooltips, showTextTooltips !== false);
+      if (isMobile) assert.equal(tree.props['data-reader-media-state'], 'error');
+    }
+  }
+});
 
 test('the image renderer static module graph contains no runtime document or playback import', () => {
   const root = fileURLToPath(new URL('../', import.meta.url));

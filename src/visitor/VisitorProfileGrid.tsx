@@ -103,7 +103,7 @@ export function VisitorProfileGrid({ profile, categoryId, onOpen, onMessage, onB
       else if (requestedPortalsView) setSearch(previous => { const next = new URLSearchParams(previous); next.delete('view'); return next; });
     }} />;
   const items = projects.map(project => ({ key: project.id, ratio: getProjectAspectRatio(project), content:
-    <ProjectPreviewCard active={active} cataloguePreview={!isMobile} project={project} creator={profile} onOpen={() => onOpen(categoryId ?? project.categoryId, project.id)}
+    <ProjectPreviewCard active={active} cataloguePreview={!isMobile} showSave={isMobile} showTextTooltips={isMobile} project={project} creator={profile} onOpen={() => onOpen(categoryId ?? project.categoryId, project.id)}
       creatorHref={buildPath('sharedProfile', { profileId: profile.id })} showCreator={false} showEngagementMetrics={false}
       showMobileMetadata metadataSecondary={!isMobile || auth.viewerProfileId === profile.id ? 'date' : 'none'}
       priority="viewport" preferCatalogueThumbnail allowPdfFallback={false} allowVideoFallback={true}
@@ -138,7 +138,7 @@ export function VisitorProfileGrid({ profile, categoryId, onOpen, onMessage, onB
       {isMobile && isJourney && <div className="timeline-header-controls" ref={setTimelineToolbarHost} />}
       {mobileImageCatalogue && <DensitySeparator columns={density.columns} onChange={density.setColumns} onPreview={density.previewColumns} label="Projects per row" />}
       </MobileProfileHeaderDetails>
-    </div> : <CatalogueProfileHeader profile={profile} navigation={desktopNavigation} active={active} scrollRef={catalogueHeaderRef} onScrollToTop={catalogueScroll.onScrollToTop}
+    </div> : <CatalogueProfileHeader profile={profile} navigation={desktopNavigation} active={active} scrollRef={catalogueHeaderRef} onScrollToTop={catalogueScroll.onScrollToTop} showTextTooltips={false}
       bannerSrc={profile.bannerUrl || undefined} bannerPosition={profile.bannerPosition} highContrast={appearanceControls?.highContrast}
       links={<CatalogueProfileLinks links={links} profileName={profile.name} isSharedView onOpenBio={() => setBioOpen(true)}
         onMessage={onMessage} profileAudio={{ profileId: profile.id, accountId: auth.user?.id ?? null, profileAvatar: profile.avatar,
@@ -148,10 +148,10 @@ export function VisitorProfileGrid({ profile, categoryId, onOpen, onMessage, onB
     <div ref={catalogueContentRef} id="profile-content" className={`min-w-0 w-full pb-4 ${contentGutter}`}>
       {category && <header className="side-panel-control-row my-3"><button type="button" onClick={onBack} data-ui-control="button" data-control-size="md" data-control-variant="secondary">Back to profile</button><h2 className="min-w-0 truncate px-2 font-semibold">{category.label}</h2></header>}
       {isJourney ? <Suspense fallback={<LoadingSkeleton kind="journey" label="Opening Timeline…"/>}>
-        <JourneyView active={active} toolbarHost={isMobile ? timelineToolbarHost : null} profile={profile} owner={false} showPopular={false} timelineReturn={journey.restoring ? timelineReturn : undefined} onOpen={(project, portalId, timelineSource) => onOpen(portalId ?? project.categoryId, project.id, timelineSource)} />
+        <JourneyView sharedReadOnly active={active} toolbarHost={isMobile ? timelineToolbarHost : null} profile={profile} owner={false} showPopular={false} timelineReturn={journey.restoring ? timelineReturn : undefined} onOpen={(project, portalId, timelineSource) => onOpen(portalId ?? project.categoryId, project.id, timelineSource)} />
         {!isMobile && active && <span hidden data-web-launch-ready="catalogue" />}
       </Suspense> : portalsView ? <Suspense fallback={<LoadingSkeleton kind="rows" label="Opening portals…"/>}>
-        <ProfileCollectionGrid shared profileId={profile.id} kind="portals" portals={profile.categories} people={[]} loading={false} error={null} hasMore={false} onLoadMore={() => undefined} />
+        <ProfileCollectionGrid shared showTextTooltips={isMobile} profileId={profile.id} kind="portals" portals={profile.categories} people={[]} loading={false} error={null} hasMore={false} onLoadMore={() => undefined} />
         {!isMobile && active && <span hidden data-web-launch-ready="catalogue" />}
       </Suspense>
         : projects.length ? isMobile

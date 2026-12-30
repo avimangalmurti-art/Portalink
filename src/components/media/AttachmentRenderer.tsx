@@ -41,6 +41,7 @@ type AttachmentRendererProps = {
   onFocusModeChange?: (focused: boolean) => void;
   controlsVisible?: boolean;
   showMediaInteractions?: boolean;
+  showTextTooltips?: boolean;
   isOwner?: boolean;
   /** Public reading history stays separate from the signed-in workspace. */
   memoryScope?: string;
@@ -59,7 +60,7 @@ type AttachmentRendererProps = {
 export function AttachmentRenderer({
   projectId, attachment, imagePages, imageColumns, projectTitle, artwork, audioVisual, audioInitialPosition, onAudioPositionChange, processing,
   onDocumentPageCountResolved, onPreviewDocument, onFocusModeChange, controlsVisible,
-  videoActive, inlinePreview = false, showMediaInteractions = true, isOwner = false, memoryScope = 'workspace', usePdfRanges = false, mobileProjectReader = false,
+  videoActive, inlinePreview = false, showMediaInteractions = true, showTextTooltips = true, isOwner = false, memoryScope = 'workspace', usePdfRanges = false, mobileProjectReader = false,
   readingMode = false, verticalReading = false, manageReadingScroll = true, readerPageRequest = null, onReaderRequestHandled, pageViewToggleRequest = 0, onClose,
 }: AttachmentRendererProps) {
   const title = attachment.displayName || projectTitle;
@@ -74,7 +75,7 @@ export function AttachmentRenderer({
     return <MediaFrame readerMediaState={mobileProjectReader ? 'error' : undefined}>
       <ProcessingNotice attachment={attachment} state={state} message={processing?.message ?? null}
         canRetry={isOwner && (processing?.canRetry ?? false)} isRetrying={processing?.isRetrying ?? false}
-        onRetry={processing?.onRetry ?? (() => undefined)} />
+        onRetry={processing?.onRetry ?? (() => undefined)} showTextTooltips={showTextTooltips} />
     </MediaFrame>;
   }
   const loading = mobileProjectReader ? <div data-reader-media-state="pending" role="status" aria-label={`Loading ${title}`}
@@ -87,7 +88,7 @@ export function AttachmentRenderer({
       // Only legacy seeded work without a stored file keeps that presentation.
       return attachment.sourceUrl || attachment.storagePath ? <MediaFrame><Suspense fallback={loading}>
         <AudioAttachment attachment={attachment} active={videoActive} artwork={artwork} audioVisual={audioVisual}
-          initialPosition={audioInitialPosition} onPositionChange={onAudioPositionChange} />
+          initialPosition={audioInitialPosition} onPositionChange={onAudioPositionChange} showTextTooltips={showTextTooltips} />
       </Suspense></MediaFrame> : <Suspense fallback={<MediaFrame>{loading}</MediaFrame>}>
         <AudioPlayer fileName={title} duration={attachment.metadata?.durationSeconds ?? 0}
           artworkUrl={artwork?.url} artworkAlt={artwork?.alt} onClose={onClose} />
@@ -104,7 +105,7 @@ export function AttachmentRenderer({
           } : undefined}
           projectId={projectId} onPageCountResolved={pageCount => onDocumentPageCountResolved?.(attachment.id, pageCount)}
           onPreviewDocument={onPreviewDocument} onFocusModeChange={onFocusModeChange} controlsVisible={controlsVisible}
-          showMediaInteractions={showMediaInteractions} isOwner={isOwner} memoryScope={memoryScope}
+          showMediaInteractions={showMediaInteractions} showTextTooltips={showTextTooltips} isOwner={isOwner} memoryScope={memoryScope}
           pageViewToggleRequest={pageViewToggleRequest} openPdfRanges={openPdfRanges} />
       </Suspense></MediaFrame> : <Suspense fallback={<MediaFrame>{documentLoading}</MediaFrame>}>
         <PdfViewer fileName={title} pageCount={attachment.metadata?.pageCount ?? 6} onClose={onClose} />
@@ -124,6 +125,6 @@ export function AttachmentRenderer({
     case 'model3d':
       return <MediaFrame><Suspense fallback={loading}><ModelAttachment attachment={attachment} mobileProjectReader={mobileProjectReader} /></Suspense></MediaFrame>;
     default:
-      return <MediaFrame><GenericFileCard attachment={attachment} /></MediaFrame>;
+      return <MediaFrame><GenericFileCard attachment={attachment} showTextTooltips={showTextTooltips} /></MediaFrame>;
   }
 }

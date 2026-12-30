@@ -167,6 +167,25 @@ test('failed state resolution offers retry through the same button without issui
   assert.equal(h.calls.includes('save'), false);
 });
 
+test('opting out of Save omits engagement reads, controls, counts and stale error feedback', () => {
+  const h = overlayHarness(42);
+  saveButton(h.render()).props.onClick({ preventDefault() {}, stopPropagation() {} });
+  h.reject(); h.failResolve();
+  const callsBefore = h.calls.length;
+  const tree = h.render({ showSave: false });
+  assert.equal(saveButton(tree), undefined);
+  assert.equal(nodes(tree).some(node => node.type === 'button' || node.props.role === 'status'), false);
+  assert.equal(nodes(tree).some(node => node.props.className === 'explore-card-save-count'), false);
+  assert.equal(tree.props['data-explore-save-failed'], undefined);
+  assert.deepEqual(h.calls.slice(callsBefore), [['ensure', null]]);
+  assert.ok(nodes(tree).some(node => node.props.className === 'explore-card-preview'), 'Description presentation remains available.');
+  const guest = overlayHarness(); guest.guestWithPendingRead();
+  const guestTree = guest.render({ showSave: false });
+  assert.equal(saveButton(guestTree), undefined);
+  assert.equal(nodes(guestTree).some(node => node.props.role === 'status'), false);
+  assert.deepEqual(guest.calls, [['ensure', null]], 'No hidden account gate or retry is activated.');
+});
+
 function measurementHarness() {
   let current;
   const instances = [], observers = [], readyCallbacks = [], fontListeners = new Set();
@@ -219,7 +238,7 @@ function measurementHarness() {
       const instance = { cursor: 0, slots: [], effects: [], dirty: false, props: {
         project: { id: `project-${instances.length}`, title: 'Title', summary: 'A long description of a growing collection of artwork and printed studies.' },
         ...props,
-      }, reads, rowWidth: 280 };
+      }, reads, rowWidth: 280, attachedRefs: new Set(), get textWidth() { return measureWidth; } };
       const row = { getBoundingClientRect() { reads.rectangles++; return { width: instance.rowWidth }; } };
       const button = { getBoundingClientRect() { reads.rectangles++; return { width: 34 }; } };
       const measure = {
@@ -228,18 +247,23 @@ function measurementHarness() {
         get scrollHeight() { reads.height++; return Math.ceil(candidate.length * 7 / Math.max(1, measureWidth)) * 18; },
         get scrollWidth() { reads.width++; return Math.min(candidate.length * 7, measureWidth); },
       };
+      instance.row = row; instance.button = button;
       instance.render = (next = {}) => {
         instance.props = { ...instance.props, ...next };
         for (let attempt = 0; attempt < 12; attempt++) {
           current = instance; instance.cursor = 0; instance.dirty = false;
           instance.tree = ExploreCardOverlay(instance.props);
+          const attachedRefs = new Set();
           for (const node of nodes(instance.tree)) {
             const ref = Object.getOwnPropertyDescriptor(node, 'ref')?.value
               ?? Object.getOwnPropertyDescriptor(node.props, 'ref')?.value;
             if (!ref) continue;
+            attachedRefs.add(ref);
             ref.current = node.props['data-explore-save'] !== undefined ? button
               : node.props.className === 'explore-card-overlay-row' ? row : measure;
           }
+          for (const ref of instance.attachedRefs) if (!attachedRefs.has(ref)) ref.current = null;
+          instance.attachedRefs = attachedRefs;
           instance.effects.splice(0).forEach(run => run());
           if (!instance.dirty) return instance.tree;
         }
@@ -302,6 +326,55 @@ test('default Explore previews still fit immediately without an explicit activat
   assert.ok(card.reads.height > 0);
   assert.equal(h.observers.length, 1);
   card.dispose();
+});
+
+test('Save-free descriptions use the entire row and observe no missing button', () => {
+  const h = measurementHarness(), card = h.mount({ showSave: false, minimumTextWidth: 250 });
+  assert.equal(saveButton(card.tree), undefined);
+  assert.equal(card.textWidth, card.rowWidth, 'No button width or action gap is reserved.');
+  assert.equal(card.reads.rectangles, 1);
+  assert.equal(text(nodes(card.tree).find(node => node.props.className === 'explore-card-preview')), card.props.project.summary);
+  assert.equal(h.observers.length, 1);
+  assert.deepEqual(h.observers[0].observed, [card.row]);
+  assert.ok(h.engagementCalls.length > 0 && h.engagementCalls.every(id => id === null));
+  card.dispose(); assert.equal(h.observers[0].closed, true); assert.equal(h.fontListeners.size, 0);
+  const deferred = measurementHarness(), hidden = deferred.mount({ showSave: false, measureText: false });
+  assert.deepEqual(hidden.reads, { rectangles: 0, textWrites: 0, height: 0, width: 0, styleWrites: 0 });
+  assert.equal(deferred.observers.length, 0);
+  assert.ok(deferred.engagementCalls.every(id => id === null));
+  hidden.dispose();
+});
+
+test('toggling Save refits descriptions and cleans up superseded button, font and resize work', () => {
+  const h = measurementHarness(), card = h.mount();
+  assert.equal(card.textWidth, 234);
+  const first = h.observers[0], firstReady = h.readyCallbacks[0], firstFont = [...h.fontListeners][0];
+  card.render({ showSave: false });
+  assert.equal(first.closed, true);
+  assert.equal(card.textWidth, 280);
+  assert.equal(saveButton(card.tree), undefined);
+  const withoutSave = h.observers[1], withoutReady = h.readyCallbacks[1], withoutFont = [...h.fontListeners][0];
+  assert.deepEqual(withoutSave.observed, [card.row]);
+  const disabled = { ...card.reads };
+  first.callback([]); firstReady(); firstFont();
+  assert.deepEqual(card.reads, disabled, 'Callbacks from the removed Save layout cannot read geometry.');
+  card.rowWidth = 320; withoutSave.callback([]); card.render();
+  assert.equal(card.textWidth, 320);
+  card.render({ showSave: true });
+  assert.equal(withoutSave.closed, true);
+  assert.equal(card.textWidth, 274);
+  assert.ok(saveButton(card.tree));
+  assert.deepEqual(h.observers[2].observed, [card.row, card.button]);
+  const enabled = { ...card.reads };
+  withoutSave.callback([]); withoutReady(); withoutFont();
+  assert.deepEqual(card.reads, enabled);
+  assert.equal(h.fontListeners.size, 1);
+  const finalObserver = h.observers[2], finalReady = h.readyCallbacks[2];
+  card.dispose();
+  assert.equal(finalObserver.closed, true); assert.equal(h.fontListeners.size, 0);
+  const unmounted = { ...card.reads };
+  finalObserver.callback([]); finalReady();
+  assert.deepEqual(card.reads, unmounted);
 });
 
 test('deferred descriptions preserve pending Save, guest sign-in and failed-resolution retry', () => {

@@ -53,7 +53,7 @@ export function VisitorApp() {
   const location = useLocation(), navigate = useNavigate(), auth = useAuth();
   const presentation = usePresentation();
   const pageScroll = useRef(new Map<string, number>());
-  const appearance = useDeviceAppearance(presentation, 'public');
+  const appearance = useDeviceAppearance(presentation, 'public', { publicWebTranslucencyPerVisit: true });
   const { theme, mode: appearanceMode, chooseMode } = appearance;
   const highContrast = appearance.highContrast, reduceTranslucency = appearance.reduceTranslucency;
   const shared = route.kind === 'sharedProfile' || route.kind === 'sharedCategory' || route.kind === 'sharedProject' || route.kind === 'sharedCollaboration';
@@ -400,7 +400,7 @@ export function VisitorApp() {
           </div>
         </div>
       </div>
-      {profile && sharedPortalLink && catalogueReady && categoryId && <PortalProjectPopup key={categoryId} profile={profile} categoryId={categoryId}
+      {profile && sharedPortalLink && catalogueReady && categoryId && <PortalProjectPopup key={categoryId} profile={profile} categoryId={categoryId} showTextTooltips={presentation === 'mobile'}
         onClose={dismissSharedPortal} onBack={parentPortal ? () => showLinkedPortal(parentPortal.id) : undefined}
         backLabel={parentPortal ? `Back to ${parentPortal.label}` : undefined} onOpenChild={showLinkedPortal}
         onSelect={openProject} closeOnSelect={false} desktopBrowsing browsing={browsingForPortal(categoryId)} />}

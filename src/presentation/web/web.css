@@ -273,6 +273,10 @@
   animation: none;
   transition: none;
 }
+/* Autofocusing the public About container must not paint an outer accent edge. */
+#root .codex-shell[data-presentation='web'][data-public-portfolio] [data-desktop-side-panel] > .mobile-project-description-sheet {
+  outline: none !important;
+}
 @layer portalink-interface-shapes {
   #root .codex-shell[data-presentation='web'] [data-desktop-side-panel] > .mobile-project-description-sheet {
     border-radius: 0 !important;
@@ -488,6 +492,77 @@
   border-radius: 0;
   background: var(--codex-workspace-bg);
   box-shadow: none;
+}
+
+/* Desktop profiles keep one vertical scrollport, including their compact header. */
+#root .codex-shell[data-presentation='web'] .app-screen-layer > main.overflow-y-auto:has(> [data-screen-scroll='page'] > [data-profile-page]) {
+  overflow-x: hidden;
+  overscroll-behavior-x: none;
+}
+
+#root .codex-shell[data-presentation='web'] .catalogue-profile-scrolling-bar {
+  overflow-x: clip;
+}
+
+/* The compact identity uses system glass, independent of the profile banner. */
+#root .codex-shell[data-presentation='web'] [data-catalogue-scroll-header][data-collapsed='true'] .catalogue-profile-scrolling-bar::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--surface-canvas);
+  pointer-events: none;
+}
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  #root .codex-shell[data-presentation='web'] [data-catalogue-scroll-header][data-collapsed='true'] .catalogue-profile-scrolling-bar::before {
+    background: color-mix(in srgb, var(--surface-canvas) var(--interface-glass-opacity, 74%), transparent);
+    -webkit-backdrop-filter: var(--material-blur-regular);
+    backdrop-filter: var(--material-blur-regular);
+  }
+}
+
+#root .codex-shell[data-presentation='web'] [data-catalogue-scroll-header][data-collapsed='true'] .catalogue-profile-banner,
+#root .codex-shell[data-presentation='web'] [data-catalogue-scroll-header][data-collapsed='true'] .catalogue-profile-header:not([data-banner])::before {
+  visibility: hidden;
+}
+
+/* Keep the project clearance fade below the glass rather than behind it. */
+#root .codex-shell[data-presentation='web'] [data-catalogue-scroll-header][data-collapsed='true'] .catalogue-profile-project-fade {
+  top: var(--catalogue-bar-bottom);
+  height: 42px;
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--surface-canvas) 78%, transparent), transparent);
+}
+
+#root .codex-shell[data-presentation='web'] [data-catalogue-scroll-header][data-collapsed='true'] .catalogue-profile-header,
+#root .codex-shell[data-presentation='web'] [data-catalogue-scroll-header][data-collapsed='true'] :is(.catalogue-profile-name, .profile-link-icons a, .profile-link-icons button, .catalogue-profile-links-more > summary, .catalogue-profile-compact-more > summary, .catalogue-profile-controls-more > summary, .catalogue-profile-combined-more > summary) {
+  color: var(--text-primary);
+}
+
+/* Banner tabs have important white ink; compact tabs return to system ink. */
+#root .codex-shell[data-presentation='web'] [data-catalogue-scroll-header][data-collapsed='true'] .catalogue-profile-navigation .journey-toggle :is(button, span) {
+  color: var(--text-secondary) !important;
+}
+
+#root .codex-shell[data-presentation='web'] [data-catalogue-scroll-header][data-collapsed='true'] .catalogue-profile-navigation .journey-toggle :is(button[aria-pressed='true'], [data-selected]) {
+  color: var(--text-primary) !important;
+}
+
+/* The portrait owns its squircle; its button adds no square frame. */
+#root .codex-shell[data-presentation='web'] .catalogue-profile-scrolling-bar button.profile-identity-avatar {
+  border-color: transparent;
+  background-color: transparent !important;
+}
+
+#root .codex-shell[data-presentation='web'] .catalogue-profile-scrolling-bar .catalogue-profile-links-popup {
+  inset-inline-start: auto;
+  inset-inline-end: 0;
+}
+
+/* Dense catalogue dates stay inside their own card. */
+#root .codex-shell[data-presentation='web'] .catalogue-project-grid .project-preview-card[data-catalogue-preview] .mobile-project-info-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Keep the content width stable if a rail toggle changes vertical overflow. */

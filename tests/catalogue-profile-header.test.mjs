@@ -90,6 +90,21 @@ test('compact name and avatar reuse existing actors for scroll-to-top without a 
   progress = 1; capture(event); assert.deepEqual([scrolls, prevented, stopped], [2,1,1]);
 });
 
+test('shared text-tooltip opt-out keeps the full compact name and icon-only disclosure tooltips', () => {
+  let scrolls = 0;
+  const tree = CatalogueProfileHeader({ profile, showTextTooltips: false, onScrollToTop: () => scrolls++, leadingActions: React.createElement('button', {}, 'Follow') });
+  const name = nodes(tree).find(node => node.props['data-catalogue-scroll-top'] === '');
+  assert.equal(name.props.title, undefined);
+  assert.equal(React.Children.toArray(name.props.children).join(''), profile.name);
+  assert.equal(name.props['aria-label'], `Back to the top of ${profile.name}'s profile`);
+  name.props.onClick(); assert.equal(scrolls, 1);
+  const disclosures = nodes(tree).filter(node => node.type === 'summary');
+  assert.ok(disclosures.length >= 2);
+  for (const control of disclosures) assert.equal(control.props.title, control.props['aria-label']);
+  const ordinary = nodes(CatalogueProfileHeader({ profile })).find(node => node.props['data-catalogue-scroll-top'] === '');
+  assert.equal(ordinary.props.title, profile.name, 'Existing main-platform callers keep their title tooltip');
+});
+
 test('missing location reserves its expanded line without inventing accessible text', () => {
   const location = withClass(CatalogueProfileHeader({ profile:{ ...profile, location:'' } }), 'catalogue-profile-location');
   assert.equal(location.props['aria-hidden'], true); assert.equal(text(location).trim(), '');

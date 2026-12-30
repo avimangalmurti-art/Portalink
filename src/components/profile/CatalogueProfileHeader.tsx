@@ -18,6 +18,7 @@ export type CatalogueProfileHeaderProps = {
   bannerSrc?: string;
   bannerPosition?: ImagePosition | null;
   highContrast?: boolean;
+  showTextTooltips?: boolean;
   active?: boolean;
   scrollRef?: RefObject<HTMLDivElement>;
   onScrollToTop?: () => void;
@@ -43,7 +44,7 @@ function setGeometry(element: HTMLElement, property: string, value: string) {
 
 /** The same identity and shade are used on the page and in both banner previews. */
 function CatalogueProfileSurface({ profile, navigation, links, actions, leadingActions, bannerSrc, bannerPosition,
-  highContrast = false, preview = false, overlayOnly = false, aspectRatio = 6, reserveActionsSpace = false, scrolling = false, onScrollToTop }: SurfaceProps) {
+  highContrast = false, showTextTooltips = true, preview = false, overlayOnly = false, aspectRatio = 6, reserveActionsSpace = false, scrolling = false, onScrollToTop }: SurfaceProps) {
   const headerRef = useRef<HTMLElement>(null);
   const copyRef = useRef<HTMLDivElement>(null);
   const controlsMoreRef = useRef<HTMLDetailsElement>(null);
@@ -182,7 +183,7 @@ function CatalogueProfileSurface({ profile, navigation, links, actions, leadingA
         <ProfileAvatar name={profile.name} avatar={profile.avatar} size="profile" priority="viewport" />
       </div>
       <div ref={copyRef} className="catalogue-profile-copy" data-catalogue-header-copy={scrolling ? '' : undefined}>
-        <h1 className="catalogue-profile-name" aria-label={scrolling ? profile.name : undefined}>{scrolling ? <><span className="catalogue-profile-full-name" aria-hidden="true">{profile.name}</span><button className="catalogue-profile-short-name" type="button" data-catalogue-scroll-top="" disabled tabIndex={-1} aria-hidden="true" title={profile.name} aria-label={`Back to the top of ${profile.name}'s profile`} onClick={onScrollToTop}>{profile.name}</button></> : profile.name}</h1>
+        <h1 className="catalogue-profile-name" aria-label={scrolling ? profile.name : undefined}>{scrolling ? <><span className="catalogue-profile-full-name" aria-hidden="true">{profile.name}</span><button className="catalogue-profile-short-name" type="button" data-catalogue-scroll-top="" disabled tabIndex={-1} aria-hidden="true" title={showTextTooltips ? profile.name : undefined} aria-label={`Back to the top of ${profile.name}'s profile`} onClick={onScrollToTop}>{profile.name}</button></> : profile.name}</h1>
         <p className="catalogue-profile-location" data-catalogue-header-location={scrolling ? '' : undefined} aria-hidden={!profile.location || undefined}>{profile.location || String.fromCharCode(160)}</p>
         <div className="catalogue-profile-navigation" data-catalogue-header-navigation={scrolling ? '' : undefined}>{navigation}</div>
         {scrolling ? <div className="catalogue-profile-links-row catalogue-profile-links-reserve" data-catalogue-links-reserve="" aria-hidden="true" />

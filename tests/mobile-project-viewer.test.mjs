@@ -234,15 +234,16 @@ function harness({ signedIn = true, auth = {}, mobile = true, readOnlyShare = fa
 }
 
 test('opt-in source-only packages mount one composition on WEB and MOBILE without raw file tabs', () => {
-  for (const mobile of [false, true]) for (const readOnlyShare of [false, true]) {
+  for (const mobile of [false, true]) for (const readOnlyShare of [false, true]) for (const showTextTooltips of [undefined, mobile || !readOnlyShare]) {
     const h = harness({ mobile, readOnlyShare, empty: true });
     const files = [{ id: 'cad', kind: 'unknown', fileName: 'model.dwg', displayName: 'CAD source', typeLabel: 'CAD', order: 0, metadata: { projectRole: 'source' } }];
     const plan = projectPresentationDomain.createPresentationPlan('package', files);
     const attachments = projectPresentationDomain.applyProjectPresentation(plan, files);
-    const tree = h.render({ attachments });
+    const tree = h.render({ attachments, showTextTooltips });
     const composition = nodes(tree).find(node => node.type === UnifiedProjectContent);
     assert.ok(composition, 'A source-only package must not be mistaken for an empty project');
     assert.equal(composition.props.attachments, attachments);
+    assert.equal(composition.props.showTextTooltips, showTextTooltips !== false, 'Main read-only callers keep their default until the public entry explicitly opts out');
     assert.equal(withProp(tree, 'data-project-file-strip'), undefined);
     assert.equal(nodes(tree).find(node => node.type === AttachmentRenderer), undefined);
     assert.ok(withProp(tree, 'data-unified-work-surface'));
@@ -250,20 +251,23 @@ test('opt-in source-only packages mount one composition on WEB and MOBILE withou
 });
 
 test('reader supporting files sit outside the full-height page surface in the existing work column', () => {
-  const h = harness({ mobile: false, empty: true });
+  for (const showTextTooltips of [undefined, false]) {
+  const h = harness({ mobile: false, empty: true, readOnlyShare: true });
   const files = [
     { id: 'pdf', kind: 'document', fileName: 'portfolio.pdf', displayName: 'Portfolio', typeLabel: 'PDF', order: 0, metadata: { projectRole: 'page', pageCount: 3 } },
     { id: 'source', kind: 'unknown', fileName: 'sources.zip', displayName: 'Sources', typeLabel: 'ZIP', order: 1, metadata: { projectRole: 'support' } },
   ];
   const plan = projectPresentationDomain.createPresentationPlan('reader', files);
   const attachments = projectPresentationDomain.applyProjectPresentation(plan, files);
-  const tree = h.render({ attachments });
+  const tree = h.render({ attachments, showTextTooltips });
   const stage = withProp(tree, 'data-project-stage'), footer = withProp(tree, 'data-unified-reader-files');
   assert.ok(stage); assert.ok(footer);
   assert.equal(nodes(stage).some(node => node === footer), false, 'The files cannot be clipped below a full-height document');
   const filesControl = nodes(footer).find(node => node.type === UnifiedProjectFiles);
   assert.equal(filesControl.props.attachments, attachments);
+  assert.equal(filesControl.props.showTextTooltips, showTextTooltips !== false, 'Read-only main defaults survive while the public WEB entry can opt out');
   assert.equal(withProp(tree, 'data-project-file-strip'), undefined);
+  }
 });
 
 test('an explicit page citation preserves the legacy attachment target for a composed project', () => {
@@ -1111,6 +1115,26 @@ test('WEB retains its response rail without the mobile engagement toggle for wor
     assert.equal(withProp(tree, 'data-mobile-engagement-content'), undefined);
     assert.ok(withProp(tree, 'data-project-response-rail'));
     assert.equal(h.outsideCalls.at(-1).open, false);
+  }
+});
+
+test('explicit public WEB policy suppresses labeled page-bar tooltips while default read-only and MOBILE callers keep their behavior', () => {
+  for (const mobile of [false, true]) for (const readOnlyShare of [false, true]) for (const showTextTooltips of [undefined, mobile || !readOnlyShare]) {
+    const changes = [], h = harness({ mobile, readOnlyShare, mediaKind: 'image' });
+    const tree = h.render({ pagesPerRow: 4, showTextTooltips, onPagesPerRowChange: value => changes.push(value) });
+    const renderer = nodes(tree).find(node => node.type === AttachmentRenderer);
+    const suppressed = showTextTooltips === false;
+    assert.equal(renderer.props.showTextTooltips, !suppressed);
+    if (!mobile) {
+      const heading = withProp(tree, 'data-project-page-title'), control = withProp(tree, 'data-pages-per-row-control');
+      assert.equal(heading.props.children, 'Work'); assert.equal(heading.props.title, suppressed ? undefined : 'Work');
+      assert.equal(control.props.title, suppressed ? undefined : 'Set the number of pages per row in your view');
+      const slider = withProp(control, 'data-pages-per-row-slider');
+      assert.equal(slider.props['aria-label'], 'Pages per row'); assert.equal(slider.props['aria-valuetext'], '4 pages per row');
+      slider.props.onChange({ currentTarget: { value: '6' } }); assert.deepEqual(changes, [6]);
+      const collapse = button(tree, 'Expand details');
+      assert.equal(collapse.props.title, 'Expand details', 'The icon-only details toggle keeps its tooltip and accessible label');
+    }
   }
 });
 

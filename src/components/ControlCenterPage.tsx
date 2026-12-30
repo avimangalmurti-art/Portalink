@@ -172,7 +172,7 @@ export function ControlCenterPage(props: ControlCenterPageProps) {
     <div className="settings-page-sections">
       <SettingsSection active={activeSection} inline={!isMobile} onOpen={openSection} id="appearance" title="Appearance" subtitle="Theme, accent colour, layout">
         {props.appearanceError ? <p role="alert">{props.appearanceError} <button type="button" onClick={props.onRetryAppearance} className="settings-text-action">Try again</button></p> : props.appearanceSaving ? <p role="status" className="settings-appearance-saving">Saving website colors…</p> : null}
-        <NavigationButtonsPanel {...props} inline={!isMobile} selectedSection={appearancePanel} onSectionOpen={openAppearancePanel} />
+        <NavigationButtonsPanel {...props} showTextTooltips={isMobile || !sharedReadOnly} inline={!isMobile} selectedSection={appearancePanel} onSectionOpen={openAppearancePanel} />
       </SettingsSection>
       {!sharedReadOnly && <SettingsSection active={activeSection} inline={!isMobile} onOpen={openSection} id="account" title="Account" subtitle="Profile, security, log out, delete account">
         {auth.isAuthenticated ? <>

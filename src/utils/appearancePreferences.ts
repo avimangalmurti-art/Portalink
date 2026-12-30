@@ -217,7 +217,26 @@ export function readInterfaceAppearance(presentation: Presentation, scope: Appea
   } catch { return fallback; }
 }
 
+// Shared desktop glass starts on once per document. Later consumers, including
+// auth/settings surfaces without storage access, reuse this visit's live choice.
+let publicWebAppearanceVisit: InterfaceAppearance | undefined;
+
+export function beginPublicWebAppearanceVisit(): void {
+  if (typeof window === 'undefined' || publicWebAppearanceVisit) return;
+  publicWebAppearanceVisit = { ...readInterfaceAppearance('web', 'public'), reduceTranslucency: false, webDarkReduceTranslucency: false };
+}
+
+export function readPublicWebAppearanceVisit(): InterfaceAppearance | undefined {
+  return publicWebAppearanceVisit ? { ...publicWebAppearanceVisit } : undefined;
+}
+
+/** Another tab's explicit choice remains live until this document reloads. */
+export function refreshPublicWebAppearanceVisit(): void {
+  if (publicWebAppearanceVisit) publicWebAppearanceVisit = readInterfaceAppearance('web', 'public');
+}
+
 export function writeInterfaceAppearance(presentation: Presentation, value: InterfaceAppearance, scope: AppearanceScope = 'platform'): void {
+  if (presentation === 'web' && scope === 'public' && publicWebAppearanceVisit) publicWebAppearanceVisit = { ...value };
   const key = interfaceAppearanceKey(presentation, scope), encoded = JSON.stringify(value);
   if (read(key) === encoded) return;
   write(key, encoded);

@@ -101,6 +101,7 @@ export function DocumentAttachment({
   onFocusModeChange,
   controlsVisible = true,
   showMediaInteractions = true,
+  showTextTooltips = true,
   isOwner = false,
   memoryScope = 'workspace',
   pageViewToggleRequest = 0, readingMode = false, verticalReading = false, manageReadingScroll = true, readerPageRequest = null, onReaderRequestHandled,
@@ -116,6 +117,7 @@ export function DocumentAttachment({
   onFocusModeChange?: (focused: boolean) => void;
   controlsVisible?: boolean;
   showMediaInteractions?: boolean;
+  showTextTooltips?: boolean;
   isOwner?: boolean;
   memoryScope?: string;
   pageViewToggleRequest?: number;
@@ -297,7 +299,7 @@ export function DocumentAttachment({
     </div>;
   }
   if ((!attachment.sourceUrl && !openPdfRanges && renderedPages.length === 0) || hasFailed) {
-    return isMobile ? <div ref={attachmentRef} data-document-attachment="" data-reader-media-state="error" data-document-reading-mode={readingMode || undefined} className="flex h-full w-full flex-col"><GenericFileCard attachment={attachment} /></div> : <GenericFileCard attachment={attachment} />;
+    return isMobile ? <div ref={attachmentRef} data-document-attachment="" data-reader-media-state="error" data-document-reading-mode={readingMode || undefined} className="flex h-full w-full flex-col"><GenericFileCard attachment={attachment} showTextTooltips={showTextTooltips} /></div> : <GenericFileCard attachment={attachment} showTextTooltips={showTextTooltips} />;
   }
   const overviewZoom = isMobile && focusedPageIndex === null && zoom > 1;
   const orderedPageWrapper = !manageReadingScroll && focusedPageIndex === null ? '' : undefined;

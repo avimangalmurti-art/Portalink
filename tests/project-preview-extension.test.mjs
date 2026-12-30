@@ -151,6 +151,7 @@ test('catalogue cards reuse the artwork overlay without replacing project menus 
     const overlay = all.find(node => node.type === 'explore-overlay');
     assert.ok(overlay, 'Keyboard focus can reveal the same Save control at every responsive size');
     assert.equal(overlay.props.showCount, false);
+    assert.equal(overlay.props.showSave, true, 'Existing catalogue callers retain Save unless they opt out.');
     assert.equal(overlay.props.measureText, presentation === 'mobile', 'Only WEB catalogue copy waits for actual pointer or keyboard interest');
     assert.equal(all.find(node => node.type === 'catalogue-title').props.title, project.title);
     assert.equal(all.find(node => node.type === 'time').props.children, new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date('2026-09-03T00:00:00Z')));
@@ -161,6 +162,77 @@ test('catalogue cards reuse the artwork overlay without replacing project menus 
     all = nodes(tree);
     assert.ok(all.find(node => node.type === 'project-popup'), 'The existing catalogue menu, not the Explore menu, remains');
     assert.equal(h.contentRequests.at(-1).previewOnly, false, 'Catalogue video/content reads retain their existing contract');
+  }
+});
+
+test('WEB catalogue Save opt-out reaches only the overlay while project opening and details stay available', () => {
+  const h = cardHarness('web'), props = { cataloguePreview: true, showMobileMetadata: true, showSave: false };
+  h.setColumns(3);
+  let tree = h.render(props), all = nodes(tree);
+  const overlay = all.find(node => node.type === 'explore-overlay');
+  assert.equal(overlay.props.showSave, false);
+  assert.equal(overlay.props.showCount, false);
+  assert.equal(overlay.props.measureText, false);
+  assert.equal(all.find(node => node.type === 'catalogue-title').props.title, project.title);
+  assert.equal(tree.props['data-has-extension'], false);
+  all.find(node => node.props['data-preview-open'] !== undefined).props.onClick({});
+  assert.equal(h.openCount(), 1);
+  let prevented = 0, stopped = 0;
+  all.find(detailsButton).props.onClick({ preventDefault() { prevented++; }, stopPropagation() { stopped++; } });
+  assert.deepEqual([prevented, stopped], [1, 1]);
+  tree = h.render(props); all = nodes(tree);
+  const popup = all.find(node => node.type === 'project-popup');
+  assert.equal(popup.props.project, project); assert.equal(popup.props.creator, creator);
+  popup.props.onClose();
+  tree = h.render(props);
+  assert.equal(nodes(tree).some(node => node.type === 'project-popup'), false);
+  tree.props.onPointerEnter({ pointerType: 'mouse' });
+  assert.equal(nodes(h.render(props)).find(node => node.type === 'explore-overlay').props.measureText, true,
+    'Removing Save does not disable the existing description activation.');
+  assert.equal(nodes(h.render({ ...props, showSave: true })).find(node => node.type === 'explore-overlay').props.showSave, true);
+});
+
+test('WEB text-tooltip opt-out retains heading, date, creator access and the project/detail actions', () => {
+  const h = cardHarness('web'); h.setColumns(3);
+  const publishedAt = '2026-10-14T12:00:00.000Z';
+  const props = { cataloguePreview: true, showMobileMetadata: true, showTextTooltips: false, project: { ...project, publishedAt } };
+  let tree = h.render(props), all = nodes(tree);
+  const heading = all.find(node => node.type === 'catalogue-title');
+  assert.equal(heading.props.title, project.title);
+  assert.equal(heading.props.showTooltip, false);
+  const date = all.find(node => node.type === 'time');
+  assert.equal(date.props.title, undefined);
+  assert.equal(date.props.dateTime, publishedAt);
+  assert.equal(date.props.children, new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(publishedAt)));
+  assert.equal(all.find(node => node.type === 'explore-overlay').props.showSave, true, 'Text tooltip policy does not remove icon actions from other callers');
+  all.find(node => node.props['data-preview-open'] !== undefined).props.onClick({});
+  assert.equal(h.openCount(), 1);
+  all.find(detailsButton).props.onClick({ preventDefault() {}, stopPropagation() {} });
+  tree = h.render(props);
+  const popup = nodes(tree).find(node => node.type === 'project-popup');
+  assert.equal(popup.props.project, props.project);
+  popup.props.onClose();
+  let creatorOpened = 0;
+  tree = h.render({ ...props, metadataSecondary: 'creator', onOpenCreator: () => creatorOpened++ });
+  const creatorControl = nodes(tree).find(node => node.props['aria-label'] === `Open ${creator.name}'s profile`);
+  assert.equal(creatorControl.props.title, undefined);
+  assert.equal(textContent(creatorControl), creator.name);
+  creatorControl.props.onClick({}); assert.equal(creatorOpened, 1);
+});
+
+test('ordinary WEB and MOBILE card callers retain their existing text tooltips by default', () => {
+  const publishedAt = '2026-10-14T12:00:00.000Z';
+  for (const presentation of ['web', 'mobile']) {
+    const h = cardHarness(presentation); h.setColumns(3);
+    const props = { showMobileMetadata: true, project: { ...project, publishedAt } };
+    let all = nodes(h.render(props));
+    assert.equal(all.find(node => node.type === 'h3').props.title, project.title);
+    const date = all.find(node => node.type === 'time');
+    assert.equal(date.props.title, date.props.children);
+    all = nodes(h.render({ ...props, cataloguePreview: true }));
+    assert.equal(all.find(node => node.type === 'catalogue-title').props.showTooltip, true);
+    all = nodes(h.render({ ...props, metadataSecondary: 'creator', onOpenCreator() {} }));
+    assert.equal(all.find(node => node.props['aria-label'] === `Open ${creator.name}'s profile`).props.title, creator.name);
   }
 });
 

@@ -38,7 +38,9 @@ const { CatalogueProfileHeader } = compile('../src/components/profile/CatalogueP
   ? { ...React, useCallback: callback => callback, useLayoutEffect() {}, useRef: current => ({ current }), useState: value => [value, () => {}] }
   : placeholder);
 function CatalogueProfileLinks(props) { return React.createElement('PlatformGrid', props); }
-const { CatalogueProjectGrid } = compile('../src/components/profile/CatalogueProjectGrid.tsx', name => name === 'react' ? React : placeholder);
+// Gesture state/effects run in catalogue-zoom; composition checks start at five.
+const { CatalogueProjectGrid } = compile('../src/components/profile/CatalogueProjectGrid.tsx', name => name === 'react'
+  ? { ...React, useEffect() {}, useRef: current => ({ current }), useState: initial => [initial, () => {}] } : placeholder);
 const identityHeader = tree => nodes(tree).find(node => node.type === CatalogueProfileHeader || node.type?.name === 'ProfileIdentityAndLinks');
 const identityView = identity => identity.props.navigation ?? identity.props.profileView;
 
@@ -236,6 +238,46 @@ test('collection tiles navigate to real portals/profiles and keep labels outside
     }
     assert.equal(nodes(tree).some((node) => node.props?.role === 'dialog'), false);
   }
+});
+
+test('public WEB collection text links can omit tooltips while retaining full labels and canonical routes', () => {
+  for (const [presentation, shared, showTextTooltips] of [
+    ['web', true, false], ['web', true, undefined], ['web', false, undefined],
+    ['mobile', true, true], ['mobile', false, true],
+  ]) {
+    const { ProfileCollectionGrid } = compile('../src/components/profile/ProfileCollectionGrid.tsx', name => {
+      if (name === 'react') return React;
+      if (name.endsWith('/usePresentation')) return { usePresentation: () => presentation };
+      if (name.endsWith('/routes')) return routes;
+      if (name.endsWith('/categoryIcons')) return { getCategoryIcon: () => 'camera-icon' };
+      if (name.endsWith('/portalHierarchy')) return portalHierarchy;
+      return placeholder;
+    });
+    for (const kind of ['portals', 'followers', 'following']) {
+      const portal = { id: 'photos', label: 'Full Photography Portal Name', iconName: 'camera' };
+      const person = { profileId: 'person', name: 'Full Person Name', avatar: '' };
+      const tree = ProfileCollectionGrid({ shared, showTextTooltips, profileId: 'owner', kind, portals: [portal], people: [person], loading: false, error: null, hasMore: false });
+      const link = nodes(tree).find(node => node.type === 'Link'), label = kind === 'portals' ? portal.label : person.name;
+      assert.equal(link.props.title, showTextTooltips === false ? undefined : label);
+      const copy = nodes(link).find(node => node.props.className === 'profile-collection-name');
+      if (presentation === 'mobile' && kind !== 'portals') assert.equal(copy.props.children.props.name, label);
+      else assert.equal(copy.props.children, label, 'The complete visible label stays in the link');
+      const base = shared ? '/share' : '/p';
+      assert.equal(link.props.to, kind === 'portals' ? `${base}/owner/c/photos`
+        : `${base}/person${presentation === 'mobile' ? `?fromConnections=owner&connectionList=${kind}` : ''}`);
+      assert.equal(nodes(tree).filter(node => node.type === 'Link').length, 1);
+    }
+  }
+  const source = ts.createSourceFile('VisitorProfileGrid.tsx', readFileSync(new URL('../src/visitor/VisitorProfileGrid.tsx', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  let collection;
+  const visit = node => {
+    if (ts.isJsxSelfClosingElement(node) && node.tagName.getText(source) === 'ProfileCollectionGrid') collection = node;
+    ts.forEachChild(node, visit);
+  };
+  visit(source); assert.ok(collection);
+  const attribute = name => collection.attributes.properties.find(node => ts.isJsxAttribute(node) && node.name.getText(source) === name);
+  assert.ok(attribute('shared'));
+  assert.equal(attribute('showTextTooltips').initializer.expression.getText(source), 'isMobile', 'Only the public desktop caller opts out');
 });
 
 function profileHarness(search = '', options = {}) {
@@ -1944,15 +1986,15 @@ test('mobile Profile separator changes the existing wall density and stays absen
  assert.equal(nodes(profileHarness('',{presentation:'mobile',isSharedView:true,projects:reorderProjects}).render()).some(n=>n.props.label==='Profile content per row'),false);
 });
 
-test('WEB catalogues ignore saved density and expose a fixed responsive wall without zoom controls or writes', () => {
+test('WEB catalogues start at five with local viewer zoom and no density controls or writes', () => {
   for (const viewerRole of ['owner', 'visitor']) {
     const h = profileHarness('', { presentation: 'web', viewerRole, projects: reorderProjects, columns: 13 });
     const tree = h.render(), header = identityHeader(tree);
     assert.equal(header.props.zoom, undefined);
     assert.equal(nodes(tree).some(node => node.props.role === 'slider' || node.type === 'CatalogueZoomDial'), false);
     assert.equal(wall(tree).props.columns, 5);
-    assert.equal(wall(tree).props.fitColumns(13, 1200), 5);
-    assert.equal(wall(tree).props.fitColumns(13, 420), 2);
+    assert.equal(wall(tree).props.fitColumns(13, 1200), 13);
+    assert.equal(wall(tree).props.fitColumns(13, 420), 7);
     assert.equal(wall(h.render()).props.showDensityControl, false);
     assert.equal(wall(h.render()).props.allowLayoutControls, false);
     assert.equal(wall(h.render()).props.allowZoom, false);

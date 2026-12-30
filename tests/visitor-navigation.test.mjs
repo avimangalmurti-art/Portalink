@@ -2094,7 +2094,7 @@ test('shared catalogues persist only their public mode while preserving platform
     };
     const assertTheme = (tree, theme) => {
       assert.ok(tree.props.className.includes(`theme-${theme}`));
-      assert.ok(tree.props.className.includes('high-contrast')); assert.ok(tree.props.className.includes('reduce-translucency'));
+      assert.ok(tree.props.className.includes('high-contrast')); assert.equal(tree.props.className.includes('reduce-translucency'), presentation === 'mobile');
       const expectedAccent = presentation === 'web' && theme === 'dark' ? '#FF375F' : publicAppearance.accentColor;
       assert.equal(tree.props.style['--accent-color'], expectedAccent);
       assert.equal(one(tree, 'SharedProfileSidebar').props.theme, theme);
@@ -2112,7 +2112,7 @@ test('shared catalogues persist only their public mode while preserving platform
     assert.equal(JSON.parse(appearanceStorage.get(publicKey(presentation))).mode, 'light');
     assert.equal(appearanceStorage.get(publicKey(sibling)), siblingBefore);
     assert.deepEqual(['web', 'mobile'].map(target => appearanceStorage.get(platformKey(target))), platformBefore);
-    assert.ok(first.appearanceRequests.every(([, namespace]) => namespace === 'public'), 'Every visitor appearance read has public scope');
+    assert.ok(first.appearanceRequests.every(([, namespace, options]) => namespace === 'public' && options?.publicWebTranslucencyPerVisit === true), 'The visitor root opts into public WEB visit defaults without changing its public scope');
     first.dispose();
     const reloaded = open(true);
     assertTheme(reloaded.render(), 'light');
@@ -2125,7 +2125,7 @@ test('shared catalogues persist only their public mode while preserving platform
   }
 });
 
-test('WEB sidebar appearance actions share public settings through reload without changing platform or MOBILE preferences', () => {
+test('WEB sidebar keeps live translucency choices and defaults on after reload without changing platform or MOBILE preferences', () => {
   const platformKey = presentation => `portalinknetworks.interfaceAppearance.${presentation}`;
   const publicKey = presentation => `portalinknetworks.publicAppearance.${presentation}`;
   for (const highContrast of [false, true]) for (const reduceTranslucency of [false, true]) {
@@ -2139,35 +2139,35 @@ test('WEB sidebar appearance actions share public settings through reload withou
     const sidebar = h => one(h.render(), 'SharedProfileSidebar').props;
     const first = open();
     const controls = sidebar(first).appearanceControls;
-    assert.equal(controls.highContrast, highContrast); assert.equal(controls.reduceTranslucency, reduceTranslucency);
+    assert.equal(controls.highContrast, highContrast); assert.equal(controls.reduceTranslucency, false);
     assert.equal(one(first.render(), 'VisitorProfileGrid').props.appearanceControls.highContrast, highContrast, 'The MOBILE header and WEB footer receive the same public controller');
     controls.onHighContrastChange(!highContrast);
-    controls.onReduceTranslucencyChange(!reduceTranslucency);
+    controls.onReduceTranslucencyChange(true);
     let tree = first.render();
     assert.equal(tree.props.className.includes('high-contrast'), !highContrast);
-    assert.equal(tree.props.className.includes('reduce-translucency'), !reduceTranslucency);
+    assert.equal(tree.props.className.includes('reduce-translucency'), true);
     assert.equal(first.navigations.length, 0);
     first.state.location.search = '?settings=1';
     const settings = one(first.render(), 'lazy:../components/ControlCenterPage').props;
-    assert.equal(settings.highContrast, !highContrast); assert.equal(settings.reduceTranslucency, !reduceTranslucency);
+    assert.equal(settings.highContrast, !highContrast); assert.equal(settings.reduceTranslucency, true);
     assert.deepEqual(protectedBefore.map(([key]) => [key, appearanceStorage.get(key)]), protectedBefore);
-    assert.ok(first.appearanceRequests.every(([, scope]) => scope === 'public'));
+    assert.ok(first.appearanceRequests.every(([, scope, options]) => scope === 'public' && options?.publicWebTranslucencyPerVisit === true));
     first.dispose();
     const reloaded = open();
     assert.equal(sidebar(reloaded).appearanceControls.highContrast, !highContrast);
-    assert.equal(sidebar(reloaded).appearanceControls.reduceTranslucency, !reduceTranslucency);
+    assert.equal(sidebar(reloaded).appearanceControls.reduceTranslucency, false);
     sidebar(reloaded).onThemeChange('dark');
     tree = reloaded.render();
     assert.ok(tree.props.className.includes('theme-dark'));
     assert.equal(sidebar(reloaded).appearanceControls.highContrast, !highContrast);
-    assert.equal(sidebar(reloaded).appearanceControls.reduceTranslucency, reduceTranslucency, 'WEB dark retains its independent existing translucency choice');
-    sidebar(reloaded).appearanceControls.onReduceTranslucencyChange(!reduceTranslucency);
-    assert.equal(sidebar(reloaded).appearanceControls.reduceTranslucency, !reduceTranslucency);
+    assert.equal(sidebar(reloaded).appearanceControls.reduceTranslucency, false, 'WEB dark also starts translucent in the new visit');
+    sidebar(reloaded).appearanceControls.onReduceTranslucencyChange(true);
+    assert.equal(sidebar(reloaded).appearanceControls.reduceTranslucency, true);
     const saved = JSON.parse(appearanceStorage.get(publicKey('web')));
     assert.equal(saved.mode, 'dark'); assert.equal(saved.highContrast, !highContrast);
-    assert.equal(saved.reduceTranslucency, !reduceTranslucency); assert.equal(saved.webDarkReduceTranslucency, !reduceTranslucency);
+    assert.equal(saved.reduceTranslucency, false); assert.equal(saved.webDarkReduceTranslucency, true);
     sidebar(reloaded).onThemeChange('light');
-    assert.equal(sidebar(reloaded).appearanceControls.reduceTranslucency, !reduceTranslucency, 'Changing the dark slot preserves the existing light choice');
+    assert.equal(sidebar(reloaded).appearanceControls.reduceTranslucency, false, 'Changing the dark slot preserves the new visit’s initial light choice');
     assert.deepEqual(protectedBefore.map(([key]) => [key, appearanceStorage.get(key)]), protectedBefore);
     reloaded.dispose();
   }

@@ -1,16 +1,19 @@
 import { useCallback, useEffect, useState } from 'react';
-import { DEFAULT_WEB_DARK_ACCENT_COLOR, INTERFACE_APPEARANCE_EVENT, interfaceAppearanceKey, readInterfaceAppearance, resolveAppearance, writeInterfaceAppearance, type AppearanceScope, type InterfaceAppearance, type StoredAppearanceMode } from '../utils/appearancePreferences';
+import { beginPublicWebAppearanceVisit, DEFAULT_WEB_DARK_ACCENT_COLOR, INTERFACE_APPEARANCE_EVENT, interfaceAppearanceKey, readInterfaceAppearance, readPublicWebAppearanceVisit, refreshPublicWebAppearanceVisit, resolveAppearance, writeInterfaceAppearance, type AppearanceScope, type InterfaceAppearance, type StoredAppearanceMode } from '../utils/appearancePreferences';
 import type { Presentation } from '../presentation/usePresentation';
 
 function readSettings(scope: AppearanceScope) {
-  return { web: readInterfaceAppearance('web', scope), mobile: readInterfaceAppearance('mobile', scope) };
+  return { web: scope === 'public' ? readPublicWebAppearanceVisit() ?? readInterfaceAppearance('web', scope) : readInterfaceAppearance('web', scope), mobile: readInterfaceAppearance('mobile', scope) };
 }
 
 /** Device appearance is independent of a signed-in account's public branding. */
-export function useDeviceAppearance(presentation: Presentation, scope: AppearanceScope = 'platform') {
+export function useDeviceAppearance(presentation: Presentation, scope: AppearanceScope = 'platform', options?: { publicWebTranslucencyPerVisit?: boolean }) {
   // Keep both namespaces intact through route changes, including when storage
   // is unavailable. Only the active namespace is persisted below.
-  const [settingsByScope, setSettingsByScope] = useState(() => ({ platform: readSettings('platform'), public: readSettings('public') }));
+  const [settingsByScope, setSettingsByScope] = useState(() => {
+    if (options?.publicWebTranslucencyPerVisit) beginPublicWebAppearanceVisit();
+    return { platform: readSettings('platform'), public: readSettings('public') };
+  });
   const settings = settingsByScope[scope];
   const appearance = settings[presentation];
   const [systemTheme, setSystemTheme] = useState(() => resolveAppearance('auto'));
@@ -46,7 +49,10 @@ export function useDeviceAppearance(presentation: Presentation, scope: Appearanc
         return nextByScope;
       });
     };
-    const stored = (event: StorageEvent) => syncSettings(event.key);
+    const stored = (event: StorageEvent) => {
+      if (event.key === null || event.key === interfaceAppearanceKey('web', 'public')) refreshPublicWebAppearanceVisit();
+      syncSettings(event.key);
+    };
     const chosen = (event: Event) => {
       const { key, value } = (event as CustomEvent<{ key: string; value: InterfaceAppearance }>).detail;
       syncSettings(key, value);

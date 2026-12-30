@@ -1,8 +1,8 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { fitCatalogueProjectTitle } from './catalogueTitleFit';
 
-/** The full title remains the accessible heading and native tooltip. */
-export function CatalogueProjectTitle({ title }: { title: string }) {
+/** The full title stays accessible even when the caller omits its tooltip. */
+export function CatalogueProjectTitle({ title, showTooltip = true }: { title: string; showTooltip?: boolean }) {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const measureRef = useRef<HTMLSpanElement>(null);
   const [visible, setVisible] = useState({ title, text: title });
@@ -33,7 +33,7 @@ export function CatalogueProjectTitle({ title }: { title: string }) {
       document.fonts?.removeEventListener('loadingdone', update);
     };
   }, [title]);
-  return <h3 ref={headingRef} className="mobile-project-info-title catalogue-project-title" title={title} aria-label={title}>
+  return <h3 ref={headingRef} className="mobile-project-info-title catalogue-project-title" title={showTooltip ? title : undefined} aria-label={title}>
     <span aria-hidden="true">{visible.title === title ? visible.text : title}</span>
     <span ref={measureRef} aria-hidden="true" className="catalogue-project-title-measure" />
   </h3>;

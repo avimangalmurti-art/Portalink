@@ -7,14 +7,15 @@ type ProjectPagesPerRowControlProps = {
   onCommit?: (value: number) => void;
   saving?: boolean;
   variant?: 'default' | 'header';
+  showTextTooltips?: boolean;
 };
 
-export function ProjectPagesPerRowControl({ value, onChange, onCommit, saving, variant = 'default' }: ProjectPagesPerRowControlProps) {
+export function ProjectPagesPerRowControl({ value, onChange, onCommit, saving, variant = 'default', showTextTooltips = true }: ProjectPagesPerRowControlProps) {
   const commit = onCommit ? (event: React.SyntheticEvent<HTMLInputElement>) => onCommit(Number(event.currentTarget.value)) : undefined;
   const densityLabel = `${value} ${value === 1 ? 'page' : 'pages'} per row`;
   return <label data-pages-per-row-control={variant === 'header' ? 'header' : undefined}
     className={variant === 'header' ? 'flex shrink-0 items-center gap-3' : 'relative flex h-full min-w-[104px] max-w-[136px] flex-1 items-center justify-center px-1'}
-    title={onCommit ? 'Set the number of pages viewers see in each row when they open this project' : 'Set the number of pages per row in your view'}>
+    title={showTextTooltips ? onCommit ? 'Set the number of pages viewers see in each row when they open this project' : 'Set the number of pages per row in your view' : undefined}>
     {variant === 'header' && <span data-pages-per-row-title="" className="whitespace-nowrap text-[13px] text-[var(--text-secondary)]">Pages per row</span>}
     <input
       data-pages-per-row-slider=""

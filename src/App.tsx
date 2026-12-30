@@ -188,7 +188,7 @@ function AppContent({ homeStartupPending = false, homeStartupAttempt = 0, onHome
     ? readSharedReturnPath(navigationState.settingsReturn) : undefined;
   const isSharedAppearance = isSharedRoute || Boolean(settingsReturnPath && sharedSettingsPath(settingsReturnPath));
   const { mode: appearanceMode, chooseMode: setAppearanceMode, chooseAppearance, theme,
-    accentColor, brandingAccentColor, systemGray: navSystemGray, highContrast, reduceTranslucency } = useDeviceAppearance(presentation, isSharedAppearance ? 'public' : 'platform');
+    accentColor, brandingAccentColor, systemGray: navSystemGray, highContrast, reduceTranslucency } = useDeviceAppearance(presentation, isSharedAppearance ? 'public' : 'platform', { publicWebTranslucencyPerVisit: true });
   const creatorAppearance = useCreatorAppearance(auth.viewerProfileId, !isSharedAppearance, { accentColor: brandingAccentColor, systemGray: navSystemGray });
   // Personal interface choices are separate on WEB and MOBILE. Explicit colour
   // choices still update the creator's shared public branding, as before, but

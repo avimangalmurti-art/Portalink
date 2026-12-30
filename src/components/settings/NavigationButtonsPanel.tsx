@@ -13,6 +13,7 @@ import { resetResizablePanelLayout } from '../ui/ResizablePanelHandle';
 type NavigationButtonsPanelProps = {
   inline?: boolean;
   sharedReadOnly?: boolean;
+  showTextTooltips?: boolean;
   selectedSection?: AppearanceSection | null;
   onSectionOpen?: (section: AppearanceSection) => void;
   theme: AppearanceTheme;
@@ -49,6 +50,7 @@ function swatchSurface(color: string): React.CSSProperties {
 export function NavigationButtonsPanel({
   inline = false,
   sharedReadOnly = false,
+  showTextTooltips = true,
   selectedSection = null,
   onSectionOpen,
   theme,
@@ -119,7 +121,7 @@ export function NavigationButtonsPanel({
                     role="radio"
                     aria-checked={isSelected} tabIndex={isSelected ? 0 : -1}
                     aria-label={option.label}
-                    title={option.label}
+                    title={showTextTooltips ? option.label : undefined}
                     onClick={() => onSystemGrayChange(option.id)}
                     className="side-panel-primary-control side-panel-control-row flex-1 justify-center border focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
                     style={{

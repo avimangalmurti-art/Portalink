@@ -15,7 +15,7 @@ function nodes(node) {
   if (node.type?.name === 'ProjectIndexCover') return [node, ...nodes(node.type(node.props))];
   return [node, ...React.Children.toArray(node.props.children).flatMap(nodes)];
 }
-function harness({ presentation = 'mobile', isOwner = false, active = true, mobileLayout, sharedReadOnly, readOnlyBrowsing, publishedAt = '2026-09-14T12:00:00Z', projectFields, loadedProject } = {}) {
+function harness({ presentation = 'mobile', isOwner = false, active = true, mobileLayout, sharedReadOnly, readOnlyBrowsing, showTextTooltips, publishedAt = '2026-09-14T12:00:00Z', projectFields, loadedProject } = {}) {
   const exports = {};
   const loads = [];
   const react = { ...React, lazy: () => MobileReorderList, useState: initial => [typeof initial === 'function' ? initial() : initial, () => {}],
@@ -47,7 +47,7 @@ function harness({ presentation = 'mobile', isOwner = false, active = true, mobi
     coverKind: 'document', coverPageNumber: 3, coverAspectRatio: 0.75, coverFrame: { x: 0.4, y: 0.6, zoom: 1.2 }, publishedAt, ...projectFields };
   const selections = [];
   const props = { profileId: 'creator', projects: [project], typefaceStacks: { work: 'Custom Project Typeface' }, typefaceIds: {},
-    hiddenIds: [], pinnedIds: [], activeProjectId: 'work', isOwner, mobileLayout, sharedReadOnly, readOnlyBrowsing,
+    hiddenIds: [], pinnedIds: [], activeProjectId: 'work', isOwner, mobileLayout, sharedReadOnly, readOnlyBrowsing, showTextTooltips,
     onSelect: id => selections.push(id), onReorder() {}, onToggleHidden() {}, onTogglePinned() {} };
   const tree = exports.ProjectIndexList(props);
   const row = nodes(tree).find(node => node.props.project === project);
@@ -171,5 +171,22 @@ test('WEB keeps its existing title-only project typography and does not receive 
     assert.equal(title.props.style.fontFamily, 'Custom Project Typeface');
     assert.equal(title.props.children.type, CatalogueRowName);
     assert.equal(title.props.children.props.name, h.project.title);
+  }
+});
+
+test('only opted shared WEB index rows suppress text tooltips while preserving full labels and selection', () => {
+  for (const presentation of ['web', 'mobile']) for (const sharedReadOnly of [false, true]) for (const showTextTooltips of [undefined, false]) {
+    const h = harness({ presentation, sharedReadOnly, showTextTooltips });
+    const select = nodes(h.renderedRow).find(node => node.type === 'button' && node.props['data-preview-open'] === '');
+    const suppressed = presentation === 'web' && sharedReadOnly && showTextTooltips === false;
+    assert.equal(select.props.title, suppressed ? undefined : h.project.title);
+    assert.equal(select.props['aria-current'], 'true');
+    if (presentation === 'web') {
+      const copy = nodes(h.renderedRow).find(node => node.props['data-font-preview'] === '');
+      assert.equal(copy.props.title, suppressed ? undefined : h.project.title);
+      assert.equal(copy.props.children.props.name, h.project.title);
+      assert.equal(copy.props.children.props.showTooltip, !suppressed, 'The nested text cannot reintroduce a tooltip');
+    } else assert.ok(nodes(h.label).some(node => node.props.name === h.project.title));
+    select.props.onClick(); assert.deepEqual(h.selections, ['work']);
   }
 });

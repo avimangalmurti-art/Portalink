@@ -121,6 +121,22 @@ test('a Timeline portal popup announces its own return destination while retaini
   assert.deepEqual(h.calls, [['back']]);
 });
 
+test('shared WEB portal heading can omit its native tooltip without changing the Back, sorting or icon controls', () => {
+  const h = harness(); Object.assign(h.props, { sharedReadOnly: true, showTextTooltips: false, browsingControls: true });
+  presentation = 'web';
+  try {
+    const tree = h.render(), heading = nodes(tree).find(node => node.type === 'h2');
+    assert.equal(heading.props.title, undefined); assert.equal(heading.props.children, 'Photography');
+    control(tree, 'Back to profile').props.onClick(); control(tree, 'Show project grid').props.onClick();
+    control(tree, 'Sort projects').props.onChange({ target: { value: 'saved' } });
+    assert.deepEqual(h.calls, [['back'], ['layout', 'grid'], ['sort', 'saved']]);
+    h.props.showTextTooltips = undefined;
+    assert.equal(nodes(h.render()).find(node => node.type === 'h2').props.title, 'Photography', 'Ordinary WEB callers keep their title');
+  } finally { presentation = 'mobile'; }
+  h.props.showTextTooltips = false;
+  assert.equal(nodes(h.render()).find(node => node.type === 'h2').props.title, 'Photography', 'MOBILE presentation is preserved');
+});
+
 test('the owner’s copy action appears between sort and layout for a shareable Portal', () => {
   const h = harness();
   h.props.category.id = 'photos';

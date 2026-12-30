@@ -59,6 +59,9 @@ type Props = {
   allowPdfFallback?: boolean;
   allowVideoFallback?: boolean;
   disabled?: boolean;
+  /** Public desktop catalogues omit bookmarking while retaining hover copy. */
+  showSave?: boolean;
+  showTextTooltips?: boolean;
   showEngagementMetrics?: boolean;
   showCreator?: boolean;
   /** Metadata beneath artwork: MOBILE one–three columns and every WEB density. */
@@ -79,7 +82,7 @@ type Props = {
 /** Packed artwork and compact metadata share a frame; hover details stay outside row sizing. */
 export function ProjectPreviewCard({ active = true, contextHandlers, onEditDescription, project, creator, onOpen, onOpenComments, onOpenCreator, onWarmCreator, creatorHref,
   label = `Open ${project.title}`, contentTypeLabel, href, onCollapse, className = '', sizes, priority = false, showCoverLoading, preferCatalogueThumbnail, videoCoverAutoplay, deferDesktopDetails = false, disabled = false,
-  showEngagementMetrics = true, showCreator = true, showMobileMetadata = false, metadataSecondary = 'date', metrics, footerEnd, desktopOwnerActions, editor, cover, aspectRatio, sharedCoverFallback = false, allowPdfFallback = true, allowVideoFallback = true, explorePreview = false, cataloguePreview = false }: Props) {
+  showSave = true, showTextTooltips = true, showEngagementMetrics = true, showCreator = true, showMobileMetadata = false, metadataSecondary = 'date', metrics, footerEnd, desktopOwnerActions, editor, cover, aspectRatio, sharedCoverFallback = false, allowPdfFallback = true, allowVideoFallback = true, explorePreview = false, cataloguePreview = false }: Props) {
   const [popupOpen, setPopupOpen] = useState(false);
   const [explorePointer, setExplorePointer] = useState('none');
   const [measuredCatalogueProjectId, setMeasuredCatalogueProjectId] = useState<string | null>(null);
@@ -149,7 +152,7 @@ export function ProjectPreviewCard({ active = true, contextHandlers, onEditDescr
   </span>;
   const creatorProps = {
     className: 'mobile-project-info-author',
-    title: creator.name,
+    title: showTextTooltips ? creator.name : undefined,
     'aria-label': `Open ${creator.name}'s profile`,
     onPointerEnter: onWarmCreator,
     onFocus: onWarmCreator,
@@ -177,7 +180,7 @@ export function ProjectPreviewCard({ active = true, contextHandlers, onEditDescr
       </Suspense> : targetHref ? <Link to={targetHref} {...openProps}>{artwork}</Link> : <button type="button" {...openProps}>{artwork}</button>}
       {!isMobile && inlinePages && content.error && <button type="button" data-ui-shape="capsule" className="inline-project-retry" onClick={event => { event.preventDefault(); event.stopPropagation(); content.retry(); }}>Retry loading pages</button>}
       {!fixedPreview && !inlinePages && <ProjectHoverDetails summary={project.summary} href={targetHref} onOpen={(event) => { if(isMobile) { event.preventDefault(); event.stopPropagation(); setPopupOpen(true); } else preview.open(event, href ? () => undefined : onOpen); }} className="project-preview-description" />}
-      {showOverlay && <ExploreCardOverlay project={project} showCount={!cataloguePreview} minimumTextWidth={cataloguePreview ? 48 : undefined}
+      {showOverlay && <ExploreCardOverlay project={project} showSave={showSave} showCount={!cataloguePreview} minimumTextWidth={cataloguePreview ? 48 : undefined}
         measureText={!cataloguePreview || isMobile || measuredCatalogueProjectId === project.id} />}
       {!showMobileInfo && detailsButton}
       {isMobile && !showMobileInfo && contentTypeLabel && <span className="mobile-feed-content-type">{contentTypeLabel}</span>}
@@ -186,11 +189,11 @@ export function ProjectPreviewCard({ active = true, contextHandlers, onEditDescr
     {showMobileInfo && <div data-mobile-project-info="" data-project-card-metadata="" data-project-card-secondary={showInfoCreator ? 'creator' : publishedLabel ? 'date' : 'none'} data-mobile-project-info-creator={showInfoCreator} data-compact={compactInfo || undefined}
       data-single-preview={isMobile && columns === 1 && !inlinePages || undefined} className="mobile-project-info">
       <div className="mobile-project-info-copy min-w-0">
-        {cataloguePreview ? <CatalogueProjectTitle title={project.title} /> : <h3 className="mobile-project-info-title" title={project.title}>{project.title}</h3>}
+        {cataloguePreview ? <CatalogueProjectTitle title={project.title} showTooltip={showTextTooltips} /> : <h3 className="mobile-project-info-title" title={showTextTooltips ? project.title : undefined}>{project.title}</h3>}
         {(showInfoCreator || publishedLabel) && <p className="mobile-project-info-meta">
           {showInfoCreator && (onOpenCreator && !explorePreview ? <button type="button" {...creatorProps}>{creator.name}</button>
             : <Link to={creatorHref ?? `/p/${creator.id}`} {...creatorProps}>{creator.name}</Link>)}
-          {publishedLabel && <time dateTime={project.publishedAt} title={publishedLabel}>{publishedLabel}</time>}
+          {publishedLabel && <time dateTime={project.publishedAt} title={showTextTooltips ? publishedLabel : undefined}>{publishedLabel}</time>}
         </p>}
       </div>
       {detailsButton}
