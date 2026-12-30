@@ -10,7 +10,6 @@ import { readRegistrationAvatar, removeRegistrationDraft } from '../auth/registr
 import { DEFAULT_PUBLIC_APPEARANCE } from '../../utils/publicAppearance';
 import type { PreparedAvatar } from '../../types/profile';
 import { ProfileField, type ProfileFieldStatus } from '../../components/profile/ProfileField';
-import { ProfileVisibilityField } from '../../components/profile/ProfileVisibilityField';
 import { ProfileLocationPicker } from '../../components/profile/ProfileLocationPicker';
 import { usePresentation } from '../../presentation/usePresentation';
 import { Button } from '../../components/ui/Button';
@@ -52,7 +51,7 @@ export function ProfileOnboardingDialog({
   const [draftNotice, setDraftNotice] = useState<string | null>(null);
   const [restoreAttempt, setRestoreAttempt] = useState(0);
   const [missingSavedAvatar, setMissingSavedAvatar] = useState(false);
-  const touched = useRef({ name: false, handle: false, location: false, isPrivate: false, avatar: false });
+  const touched = useRef({ name: false, handle: false, location: false, avatar: false });
   const autoStarted = useRef(false);
   const completed = useRef(false);
   const cleaned = useRef(false);
@@ -120,9 +119,8 @@ export function ProfileOnboardingDialog({
     return promise;
   }, []);
   const [location, setLocation] = useState(registration?.location ?? '');
-  const [isPrivate, setIsPrivate] = useState(registration?.isPrivate === true);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string | null>>({});
-  const isDirty = Boolean(name || location || isPrivate || avatar.avatar);
+  const isDirty = Boolean(name || location || avatar.avatar);
   const isSubmittingRef = useRef(false);
   const createRef = useRef(create.run);
   createRef.current = create.run;
@@ -147,7 +145,6 @@ export function ProfileOnboardingDialog({
     if (!touched.current.name) setName(incoming.name);
     if (!touched.current.handle && incoming.handle) setRequestedHandle(incoming.handle);
     if (!touched.current.location) setLocation(incoming.location);
-    if (!touched.current.isPrivate) setIsPrivate(incoming.isPrivate === true);
     setDraftLoading(true);
   }, [auth.user?.registration, registration]);
   useEffect(() => {
@@ -177,7 +174,7 @@ export function ProfileOnboardingDialog({
       setDraftLoading(false);
       if (Object.values(touched.current).some(Boolean)) return;
       await createRef.current({ name: registration.name, handle: registration.handle, location: registration.location,
-        isPrivate: registration.isPrivate === true,
+        isPrivate: false,
         avatar: pending, creationKey: registration.id,
         publicAppearance: { ...DEFAULT_PUBLIC_APPEARANCE, accentColor: registration.accentColor, systemGray: registration.systemGray ?? DEFAULT_PUBLIC_APPEARANCE.systemGray } });
     };
@@ -260,7 +257,7 @@ export function ProfileOnboardingDialog({
         name,
         handle,
         location: location.trim() || undefined,
-        isPrivate,
+        isPrivate: false,
         avatar: avatar.avatar ?? undefined,
         creationKey: registration?.id,
         publicAppearance: { ...DEFAULT_PUBLIC_APPEARANCE, accentColor: registration?.accentColor ?? accentColor, systemGray: registration?.systemGray ?? DEFAULT_PUBLIC_APPEARANCE.systemGray }
@@ -298,7 +295,6 @@ export function ProfileOnboardingDialog({
               <ProfileField id="onboarding-handle" label="Public handle" value={handle} status={handleStatus} disabled={isSubmitting} onChange={value => { touched.current.handle = true; setRequestedHandle(value); }} />
               <ProfileLocationPicker focusedScreen={isMobile} id="onboarding-location" value={location} error={fieldErrors.location} disabled={isSubmitting} onChange={value => { touched.current.location = true; setLocation(value); setFieldErrors(current => ({ ...current, location: null })); }} />
 
-              {isMobile && <ProfileVisibilityField id="onboarding-visibility" collapsible isPrivate={isPrivate} onChange={value => { touched.current.isPrivate = true; setIsPrivate(value); }} disabled={isSubmitting} />}
               </div>
               <div className="profile-setup-submit">
               {isMobile ? <MobileOnboardingAction busy={isSubmitting}>{isSubmitting ? 'Finishing setup…' : 'Continue'}</MobileOnboardingAction> : <Button type="submit" variant="primary" size="lg" fullWidth isLoading={isSubmitting} disabled={!canSubmit}>

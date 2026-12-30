@@ -12,11 +12,12 @@ export type MobileProjectSort = 'recent' | 'title' | 'saved';
 
 /** Mobile browsing controls; authoring callbacks are supplied only for the owner. */
 export function MobilePortalProjectToolbar({ category, onBack, onCreate, layout, onLayout,
-  sort, onSort, sharedReadOnly = false, browsingControls = !sharedReadOnly, backLabel, publicProfileId, createChoices = false, createExpanded, animateTitleOnWeb = false }: {
+  sort, onSort, sharedReadOnly = false, browsingControls = !sharedReadOnly, backLabel, publicProfileId, createChoices = false, createExpanded, animateTitleOnWeb = false, showTextTooltips = true }: {
   category: PortfolioCategory; onBack: () => void; onCreate?: () => void;
   layout: 'list' | 'grid'; onLayout: (value: 'list' | 'grid') => void;
   sort: MobileProjectSort; onSort: (value: MobileProjectSort) => void;
   sharedReadOnly?: boolean;
+  showTextTooltips?: boolean;
   /** Local sorting and view controls do not grant authoring permissions. */
   browsingControls?: boolean;
   backLabel?: string;
@@ -39,7 +40,7 @@ export function MobilePortalProjectToolbar({ category, onBack, onCreate, layout,
         <InterfaceIcon icon={ChevronLeftIcon} mirroredInRtl />
       </button>
       {!isMobile && categoryIcon}
-      <h2 title={category.label} className={isMobile ? 'flex items-center justify-center gap-2' : undefined}>
+      <h2 title={isMobile || showTextTooltips ? category.label : undefined} className={isMobile ? 'flex items-center justify-center gap-2' : undefined}>
         {isMobile ? <>{categoryIcon}<PreviewCreatorName name={category.label} active={active} centered className="block !flex-initial [font:inherit]" /></>
           : animateTitleOnWeb ? <PreviewCreatorName name={category.label} active={active} centered animateOnWeb fadeInset={12} className="block [font:inherit]" />
           : category.label}

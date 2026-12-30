@@ -4,6 +4,8 @@ import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import vm from 'node:vm';
 import ts from 'typescript';
+import React from 'react';
+import { sourceModule } from './helpers/source-module.mjs';
 
 const exports = {};
 vm.runInNewContext(ts.transpileModule(readFileSync(new URL('../src/data/navButtonTokens.ts', import.meta.url), 'utf8'), {
@@ -236,4 +238,139 @@ test('WEB hover tokens preserve every prior token and remain outside MOBILE/shar
     const css = readFileSync(new URL('../' + path, import.meta.url), 'utf8');
     assert.doesNotMatch(css, /--web-(?:navigation|control)-hover-/, `${path} must retain its existing hover tokens`);
   }
+});
+
+const nodes = tree => React.isValidElement(tree) ? [tree, ...React.Children.toArray(tree.props.children).flatMap(nodes)] : [];
+const text = tree => React.isValidElement(tree) ? React.Children.toArray(tree.props.children).map(text).join('') : typeof tree === 'string' || typeof tree === 'number' ? String(tree) : '';
+
+function appearanceControls({ presentation = 'web', sharedReadOnly = false, panel = 'system-grey' } = {}) {
+  const changes = [];
+  const react = { ...React, useState: initial => [initial, () => {}], useId: () => 'appearance-switch' };
+  const handleRadioGroupKeyDown = () => {};
+  const { NavigationButtonsPanel } = sourceModule('src/components/settings/NavigationButtonsPanel.tsx', {
+    react,
+    'framer-motion': { useReducedMotion: () => false },
+    'lucide-react': { CheckIcon: 'check', ChevronRightIcon: 'right', RotateCcwIcon: 'reset' },
+    '../../utils/radioGroupKeyboard': { handleRadioGroupKeyDown },
+    '../../data/navButtonTokens': sourceModule('src/data/navButtonTokens.ts'),
+    '../../utils/appearancePreferences': sourceModule('src/utils/appearancePreferences.ts'),
+    '../../presentation/usePresentation': { usePresentation: () => presentation },
+    '../ui/InterfaceIcon': { InterfaceIcon: () => null },
+    '../ui/AppearanceSwitch': { AppearanceSwitch: 'appearance-switch' },
+    '../ui/ResizablePanelHandle': { resetResizablePanelLayout() {} },
+  });
+  const params = new URLSearchParams({ section: 'appearance', panel });
+  const { ControlCenterPage } = sourceModule('src/components/ControlCenterPage.tsx', {
+    react,
+    'lucide-react': { ArrowLeftIcon: 'back', ChevronRightIcon: 'right' },
+    'react-router-dom': {
+      useLocation: () => ({ pathname: '/settings', search: '?' + params, state: null }),
+      useNavigate: () => () => {},
+      useSearchParams: () => [params, () => {}],
+    },
+    './settings/settingsSections': sourceModule('src/components/settings/settingsSections.ts'),
+    './settings/NavigationButtonsPanel': { NavigationButtonsPanel },
+    './auth/ProfessionalEntry': { ProfessionalEntry: 'professional-entry' },
+    './ui/InterfaceIcon': { InterfaceIcon: () => null },
+    './ui/Button': { Button: 'button' },
+    '../contexts/AuthContext': { useAuth: () => ({ isAuthenticated: false }) },
+    '../app/useAppRoute': { useRouteNavigator: () => ({}) },
+    '../app/routes': { buildPath: name => name === 'home' ? '/' : '/' + name },
+    '../features/auth/AccountSecurityPage': { AccountSecurityPage: 'security-page' },
+    '../features/auth/DeleteAccountDialog': { DeleteAccountDialog: 'delete-dialog' },
+    '../features/citations/publicOrigin': { PUBLIC_ORIGIN: 'https://portalink.test' },
+    '../presentation/usePresentation': { usePresentation: () => presentation },
+    '../features/install/MobileHomeScreenInstall': { MobileHomeScreenInstall: 'install-guidance' },
+    './settings/settings-page.css': {},
+  });
+  const props = {
+    theme: 'light', appearanceMode: 'auto', systemGray: 'gray3', accentColor: '#FF2D55',
+    highContrast: false, reduceTranslucency: false, sharedReadOnly,
+    onSystemGrayChange(value) { changes.push(['gray', value]); props.systemGray = value; },
+    onAccentColorChange(value) { changes.push(['accent', value]); props.accentColor = value; },
+    onAppearanceModeChange() {}, onHighContrastChange() {}, onReduceTranslucencyChange() {}, onBack() {}, onOpenProfile() {},
+  };
+  function expand(tree) {
+    if (!React.isValidElement(tree)) return tree;
+    if (tree.type === NavigationButtonsPanel || ['SettingsSection', 'AppearanceNavigationSection', 'SettingsGroup'].includes(tree.type.name)) return expand(tree.type(tree.props));
+    return React.cloneElement(tree, {}, ...React.Children.toArray(tree.props.children).map(expand));
+  }
+  return {
+    changes, props, handleRadioGroupKeyDown,
+    render() { return expand(ControlCenterPage(props)); },
+    renderDefaultPanel() { return expand(NavigationButtonsPanel({ ...props, inline: presentation === 'web', selectedSection: panel })); },
+    panelProps() { return nodes(ControlCenterPage(props)).find(node => node.type === NavigationButtonsPanel).props; },
+  };
+}
+
+const radioGroup = (tree, label) => nodes(tree).find(node => node.props.role === 'radiogroup' && node.props['aria-label'] === label);
+const radios = group => nodes(group).filter(node => node.props.role === 'radio');
+
+test('shared WEB numbered grey choices omit tooltips while retaining labels, selection and actions', () => {
+  const h = appearanceControls({ sharedReadOnly: true });
+  assert.equal(h.panelProps().showTextTooltips, false);
+  const group = radioGroup(h.render(), 'Interface control system grey');
+  assert.equal(group.props.onKeyDown, h.handleRadioGroupKeyDown);
+  const choices = radios(group);
+  assert.equal(choices.length, systemGrays.length);
+  choices.forEach((choice, index) => {
+    assert.equal(choice.props.title, undefined);
+    assert.equal(choice.props['aria-label'], systemGrays[index].label);
+    assert.equal(text(choice), String(index + 1));
+    assert.equal(choice.props['aria-checked'], systemGrays[index].id === 'gray3');
+    assert.equal(choice.props.tabIndex, systemGrays[index].id === 'gray3' ? 0 : -1);
+  });
+  assert.deepEqual(h.changes, [], 'Opening appearance must not save a choice.');
+  choices[4].props.onClick();
+  assert.deepEqual(h.changes, [['gray', 'gray5']]);
+  const selected = radios(radioGroup(h.render(), 'Interface control system grey')).find(choice => choice.props['aria-checked']);
+  assert.equal(selected.props['aria-label'], 'System Gray 5');
+  assert.equal(selected.props.tabIndex, 0);
+  assert.equal(selected.props.title, undefined);
+});
+
+test('main WEB and both MOBILE appearance callers keep numbered grey tooltips', () => {
+  for (const [presentation, sharedReadOnly] of [['web', false], ['mobile', false], ['mobile', true]]) {
+    const h = appearanceControls({ presentation, sharedReadOnly });
+    assert.equal(h.panelProps().showTextTooltips, true);
+    const choices = radios(radioGroup(h.render(), 'Interface control system grey'));
+    assert.equal(choices.length, systemGrays.length);
+    choices.forEach((choice, index) => {
+      assert.equal(choice.props.title, systemGrays[index].label);
+      assert.equal(choice.props['aria-label'], systemGrays[index].label);
+      assert.equal(text(choice), String(index + 1));
+    });
+    choices[0].props.onClick();
+    assert.deepEqual(h.changes, [['gray', 'gray']]);
+  }
+});
+
+test('appearance panel defaults preserve numbered grey tooltips for ordinary callers', () => {
+  for (const presentation of ['web', 'mobile']) for (const sharedReadOnly of [false, true]) {
+    const h = appearanceControls({ presentation, sharedReadOnly });
+    const choices = radios(radioGroup(h.renderDefaultPanel(), 'Interface control system grey'));
+    assert.equal(choices.length, systemGrays.length);
+    choices.forEach(choice => assert.equal(choice.props.title, choice.props['aria-label']));
+  }
+});
+
+test('shared WEB icon-only accent swatches retain tooltips and colour selection', () => {
+  const h = appearanceControls({ sharedReadOnly: true, panel: 'appearance' });
+  assert.equal(h.panelProps().showTextTooltips, false);
+  const group = radioGroup(h.render(), 'Accent color');
+  assert.equal(group.props.onKeyDown, h.handleRadioGroupKeyDown);
+  const choices = radios(group);
+  assert.equal(choices.length, navAccents.length);
+  choices.forEach((choice, index) => {
+    assert.equal(choice.props.title, navAccents[index].label);
+    assert.equal(choice.props['aria-label'], navAccents[index].label);
+    assert.equal(text(choice), '');
+  });
+  assert.deepEqual(h.changes, []);
+  choices[0].props.onClick();
+  assert.deepEqual(h.changes, [['accent', navAccents[0].light]]);
+  const selected = radios(radioGroup(h.render(), 'Accent color')).find(choice => choice.props['aria-checked']);
+  assert.equal(selected.props['aria-label'], navAccents[0].label);
+  assert.equal(selected.props.title, navAccents[0].label);
+  assert.equal(selected.props.tabIndex, 0);
 });

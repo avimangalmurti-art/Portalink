@@ -23,6 +23,7 @@ function harness() {
   deferredPaths.set('../profile/AudioPlayer', 'AudioPlayer');
   deferredPaths.set('../profile/PdfViewer', 'PdfViewer');
   const { AttachmentRenderer } = execute('media/AttachmentRenderer.tsx', name => {
+    if (name.endsWith('.css')) return {};
     if (name === 'react') return { ...React, lazy: load => Object.assign(() => null, { load }) };
     if (name === '../ui/StateViews') return { LoadingSkeleton };
     if (deferredPaths.has(name)) {
@@ -39,6 +40,63 @@ function harness() {
   return { render, loaded, components };
 }
 const boundary = tree => tree.type === React.Suspense ? tree : tree.props.children;
+const nodes = tree => React.isValidElement(tree) ? [tree, ...React.Children.toArray(tree.props.children).flatMap(nodes)] : [];
+const textContent = tree => React.isValidElement(tree) ? React.Children.toArray(tree.props.children).map(textContent).join('') : String(tree ?? '');
+
+test('text tooltip policy defaults to on and passes only an explicit opt-out to file-name renderers', () => {
+  for (const showTextTooltips of [undefined, false]) {
+    const h = harness(), props = { memoryScope: 'shared', showTextTooltips };
+    const expected = showTextTooltips !== false;
+    const generic = h.render({ ...props, attachment: { kind: 'unknown' } }).props.children;
+    const processing = h.render({ ...props, attachment: { kind: 'audio', status: 'processing' } }).props.children;
+    const audio = boundary(h.render({ ...props, attachment: { kind: 'audio' } })).props.children;
+    const document = boundary(h.render({ ...props, attachment: { kind: 'document' } })).props.children;
+    const image = h.render({ ...props, attachment: { kind: 'image' } }).props.children;
+    for (const renderer of [generic, processing, audio, document, image]) assert.equal(renderer.props.showTextTooltips, expected);
+    assert.deepEqual(h.loaded, [], 'Changing tooltip policy must not eagerly initialize media renderers');
+  }
+});
+
+test('unavailable and processing file names keep visible and accessible text when their native tooltip is disabled', () => {
+  const imports = { react: React, 'lucide-react': new Proxy({}, { get: () => 'icon' }), '../ui/Button': { Button: 'button' },
+    '../../features/publishing/mediaRules': { formatFileSize: bytes => `${bytes} bytes` }, '../../features/publishing/assetTypes': { processingLabel: () => null } };
+  const attachment = { displayName: 'Project source', fileName: 'original-project-source.zip', typeLabel: 'Archive', sizeBytes: 100, sourceUrl: '/original.zip' };
+  const retry = () => {};
+  for (const [path, name] of [['media/GenericFileCard.tsx', 'GenericFileCard'], ['media/ProcessingNotice.tsx', 'ProcessingNotice']]) {
+    const Component = execute(path, name => imports[name]);
+    const props = { attachment, state: 'processing-failed', message: null, canRetry: true, isRetrying: false, onRetry: retry };
+    const render = extra => nodes(Component[name]({ ...props, ...extra }));
+    const filename = list => list.find(node => node.type === 'p' && node.props.className.includes('truncate'));
+    const original = render();
+    assert.equal(filename(original).props.title, attachment.fileName);
+    assert.equal(textContent(filename(original)), attachment.displayName);
+    const suppressed = render({ showTextTooltips: false });
+    assert.equal(filename(suppressed).props.title, undefined);
+    assert.equal(filename(suppressed).props.children[0], attachment.displayName);
+    assert.equal(textContent(suppressed.find(node => node.props.className === 'sr-only')), ` (${attachment.fileName})`);
+    assert.ok(suppressed.some(node => node.type === 'button' && textContent(node) === 'Open file'));
+    if (name === 'ProcessingNotice') assert.equal(suppressed.find(node => node.type === 'button' && node.props.onClick === retry).props.disabled, false);
+  }
+});
+
+test('unavailable document fallback forwards the explicit policy and keeps both layout defaults', () => {
+  for (const isMobile of [false, true]) {
+    const react = { ...React, useEffect() {}, useLayoutEffect() {}, useCallback: callback => callback, useRef: value => ({ current: value }),
+      useState: value => [typeof value === 'function' ? value() : value, () => {}] };
+    const imports = { react, './GenericFileCard': { GenericFileCard: 'generic-file-card' },
+      './useSinglePageZoom': { useSinglePageZoom: () => 1 }, './viewerMemory': { readViewerMemory: () => ({}) },
+      './useFocusedPageSwipe': { useFocusedPageSwipe: () => ({ isMobile, swipeStyle: {}, swipeHandlers: {} }) },
+      './MobileFocusedPageSequence': { useMobileFocusedPageSequence: options => options },
+      '../../features/projects/pageLayout': { MAX_PAGES_PER_ROW: 9, MOBILE_MAX_PAGES_PER_ROW: 13, normalizePagesPerRow: value => value, normalizeMobilePagesPerRow: value => value } };
+    const { DocumentAttachment } = execute('media/DocumentAttachment.tsx', name => imports[name] ?? new Proxy({}, { get: () => () => null }));
+    for (const showTextTooltips of [undefined, false]) {
+      const tree = DocumentAttachment({ attachment: { id: 'unavailable', sourceUrl: null }, projectId: 'project', showTextTooltips });
+      const fallback = nodes(tree).find(node => node.type === 'generic-file-card');
+      assert.equal(fallback.props.showTextTooltips, showTextTooltips !== false);
+      if (isMobile) assert.equal(tree.props['data-reader-media-state'], 'error');
+    }
+  }
+});
 
 test('the image renderer static module graph contains no runtime document or playback import', () => {
   const root = fileURLToPath(new URL('../', import.meta.url));
@@ -178,4 +236,28 @@ test('document processing, page reporting and focused-reader controls survive th
   assert.equal(renderer.props.memoryScope, 'shared');
   assert.equal(renderer.props.pageViewToggleRequest, 3);
   assert.equal(renderer.props.showMediaInteractions, false);
+});
+
+test('private opened-page readers admit authorized range-only and stored-page PDFs while public defaults remain unchanged', async () => {
+  const openPdfRanges = async () => ({ length: 1024, read: async () => new Uint8Array() });
+  const variants = [
+    { openPdfRanges },
+    { metadata: { pageCount: 3, renderedPages: [{ sourceUrl: '/page-1.png', withinDocumentIndex: 1 }] } },
+  ];
+  for (const variant of variants) {
+    const h = harness(), attachment = { kind: 'document', sourceUrl: null, ...variant };
+    const privateTree = h.render({ attachment, openedPageTitle: 'Full project title' });
+    const privateRenderer = boundary(privateTree).props.children;
+    assert.equal((await privateRenderer.type.load()).default, h.components.DocumentAttachment);
+    assert.equal(privateRenderer.props.openedPageTitle, 'Full project title');
+    assert.equal(privateRenderer.props.openPdfRanges, variant.openPdfRanges);
+    const publicDefault = h.render({ attachment });
+    assert.equal(publicDefault.type, React.Suspense);
+    assert.equal((await publicDefault.props.children.type.load()).default, h.components.PdfViewer,
+      'The private opt-in does not change existing public/default renderer selection');
+    const publicRanges = boundary(h.render({ attachment, usePdfRanges: true })).props.children;
+    assert.equal((await publicRanges.type.load()).default, h.components.DocumentAttachment,
+      'Existing explicit public range/stored-page support remains available');
+    assert.equal(publicRanges.props.openedPageTitle, undefined);
+  }
 });

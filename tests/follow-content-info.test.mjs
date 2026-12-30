@@ -6,8 +6,8 @@ import { sourceModule } from './helpers/source-module.mjs';
 const nodes = node => React.isValidElement(node) ? [node, ...React.Children.toArray(node.props.children).flatMap(nodes)] : [];
 
 /** Actual popup, sheet-motion and modal-focus hooks with controlled commit/effect lifecycles. */
-function fixture({ guest = false, reduce = false, appReduce = false, hasOptions = true, ownerOptions = false, readerInert = false, showEngagement = true, presentation = 'mobile' } = {}) {
-  const slots = [], timers = new Map(), listeners = new Map(), windowListeners = new Map(), dom = new Map(), calls = [];
+function fixture({ guest = false, reduce = false, appReduce = false, hasOptions = true, ownerOptions = false, readerInert = false, showEngagement = true, presentation = 'mobile', detailsContent, detailsHeader } = {}) {
+  const slots = [], timers = new Map(), listeners = new Map(), windowListeners = new Map(), dom = new Map(), calls = [], commentReads = [];
   let cursor = 0, now = 0, timerId = 0, mounted = false, dirty = false, tree, layout = [], effects = [];
   const same = (a, b) => a?.length === b?.length && a.every((value, index) => Object.is(value, b[index]));
   const add = (map, name, callback) => { if (!map.has(name)) map.set(name, new Set()); map.get(name).add(callback); };
@@ -55,10 +55,10 @@ function fixture({ guest = false, reduce = false, appReduce = false, hasOptions 
     '../../hooks/useDialogViewport': { useDialogViewport: () => react.useRef(null) }, '../../hooks/useModalFocus': modal,
     '../../presentation/motion/useSheetMotion': sheet, '../../presentation/motion/motion': motion,
     '../../presentation/usePresentation': { usePresentation: () => presentation },
-    '../../features/comments/useProjectComments': { useProjectComments: id => { assert.equal(id, showEngagement ? 'actual-id' : null); return { phase: 'ready', totalCount: 7 }; } },
+    '../../features/comments/useProjectComments': { useProjectComments: id => { commentReads.push(id); assert.equal(id, showEngagement && detailsContent === undefined ? 'actual-id' : null); return { phase: 'ready', totalCount: 7 }; } },
     '../../features/engagement/EngagementBar': { EngagementFeedback: 'feedback' }, '../text/FormattedText': { FormattedText: 'formatted' }, '../ui/InterfaceIcon': { InterfaceIcon: 'icon' }, './follow-content-info.css': {},
   }, globals);
-  const props = { projectId: 'actual-id', title: 'Real title', description: 'First paragraph\n\nSecond paragraph', creatorHeader: React.createElement('button', null, 'Real creator'), showEngagement,
+  const props = { projectId: 'actual-id', title: 'Real title', description: 'First paragraph\n\nSecond paragraph', creatorHeader: React.createElement('button', null, 'Real creator'), showEngagement, detailsContent, detailsHeader,
     engagement: { count: kind => kind === 'save' ? 12 : 4, isEngaged: kind => kind === 'save', isPending: () => false, isResolving: false, resolveError: null, toggle: kind => calls.push(kind) },
     optionsContent: ownerOptions ? React.createElement('button', { type: 'button' }, 'Edit project') : undefined,
     onOptions: hasOptions ? () => calls.push('options') : undefined, onComments: () => calls.push('comments'), onRequireAccount: guest ? () => calls.push('signup') : undefined,
@@ -82,7 +82,7 @@ function fixture({ guest = false, reduce = false, appReduce = false, hasOptions 
   function unmount() { if (!mounted) return; mounted = false; slots.forEach(slot => slot?.cleanup?.()); for (const element of dom.values()) element.isConnected = false; }
   function mount() { mounted = true; dirty = true; flush(); }
   mount();
-  return { calls, reader, opener, document, listeners, windowListeners, timers, modal,
+  return { calls, commentReads, reader, opener, document, listeners, windowListeners, timers, modal,
     get tree() { flush(); return tree; }, get mounted() { return mounted; },
     layer: () => [...dom.values()].find(element => Object.hasOwn(element.props, 'data-follow-info-layer')),
     dom: className => [...dom.values()].find(element => element.props.className === className),
@@ -203,4 +203,36 @@ test('reader preexisting inert state is preserved and guests retain the synchron
 test('search preview omits unavailable three-dot menu while keeping content and engagement', () => {
   const h = fixture({ hasOptions: false }), all = nodes(h.tree);
   assert.equal(all.some(node => node.props['aria-label'] === 'Content options'), false); assert.equal(all.find(node => node.type === 'h2').props.children, 'Real title'); assert.equal(nodes(all.find(node => node.props.role === 'group')).filter(node => node.type === 'button').length, 2); h.unmount();
+});
+
+test('opt-in project tabs reuse the popup shell and supplied dismissal without duplicate description, footer or comments reads', () => {
+  const content = React.createElement('div', { 'data-test-details-tabs': '' }, 'About and Comments content');
+  const h = fixture({ ownerOptions: true, detailsContent: content,
+    detailsHeader: dismiss => React.createElement('header', { className: 'global-control-header' },
+      React.createElement('button', { type: 'button', 'aria-label': 'Hide details', onClick: dismiss }, 'Details')) });
+  const all = nodes(h.tree), dialog = all.find(node => node.props.role === 'dialog');
+  assert.equal(dialog.props['data-project-tabbed-popup'], '');
+  assert.equal(dialog.props['aria-labelledby'], 'follow-info-title');
+  const title = all.find(node => node.type === 'h2');
+  assert.equal(title.props.id, 'follow-info-title'); assert.equal(title.props.className, 'sr-only'); assert.equal(title.props.children, 'Real title');
+  const body = all.find(node => node.props.className === 'follow-info-details-content');
+  assert.equal(body.props.children, content);
+  assert.equal(all.some(node => node.type === 'formatted' || node.type === 'footer' || node.props.className === 'follow-info-description'), false);
+  assert.equal(all.some(node => node.props['aria-label'] === 'Content options' || node.props['aria-label'] === 'Minimize project information'), false);
+  assert.equal(all.some(node => node.props.children === 'Edit project' || node.props.children === 'Real creator'), false);
+  assert.ok(h.commentReads.every(id => id === null), 'The supplied details lifecycle owns comments');
+  assert.equal(h.reader.inert, true);
+  all.find(node => node.props['aria-label'] === 'Hide details').props.onClick();
+  h.advance(180); assert.deepEqual(h.calls, ['close']); assert.equal(h.reader.inert, false); assert.equal(h.document.activeElement, h.opener);
+});
+
+test('opt-in project tabs keep existing outside/Escape dismissal and native reduced-motion release', () => {
+  for (const reduce of [false, true]) for (const action of ['outside', 'Escape']) {
+    const h = fixture({ reduce, detailsContent: React.createElement('div', null, 'Tabs') });
+    if (action === 'outside') h.outside();
+    else h.emit('keydown', { key: 'Escape', preventDefault() {}, stopPropagation() {} });
+    if (!reduce) h.advance(180);
+    assert.deepEqual(h.calls, ['close']); assert.equal(h.reader.inert, false); assert.equal(h.timers.size, 0);
+    assert.equal(h.listeners.size, 0); assert.equal(h.windowListeners.size, 0);
+  }
 });

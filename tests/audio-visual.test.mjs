@@ -133,7 +133,7 @@ function rendererFixture() {
     './DocumentAttachment': 'DocumentAttachment', '../profile/PdfViewer': 'PdfViewer',
     './VideoAttachment': 'VideoAttachment', './ModelAttachment': 'ModelAttachment' };
   const imports = {
-    react: { ...React, lazy: load => Object.assign(() => null, { load }) },
+    react: { ...React, lazy: load => Object.assign(() => null, { load }) }, './in-app-page-grid.css': {},
     './MediaFrame': { MediaFrame: eager.MediaFrame }, './ImageAttachment': { ImageAttachment: eager.ImageAttachment },
     './GenericFileCard': { GenericFileCard: eager.GenericFileCard }, './ProcessingNotice': { ProcessingNotice: eager.ProcessingNotice },
     '../ui/StateViews': { ErrorState: eager.ErrorState, LoadingSkeleton: eager.LoadingSkeleton },
@@ -221,17 +221,24 @@ test('the actual inline page forwards its own project visual only while the audi
 test('the actual reader derives the visual from its own attachment set without changing processing or reader inputs', () => {
   const expression = sourceExpression('src/components/media/ProjectMediaViewer.tsx', node => ts.isVariableDeclaration(node) && node.name.getText() === 'rendererProps').replace(/^rendererProps\s*=\s*/, '');
   const visual = file('visual', 'video', { isCover: true }), retries = [];
-  for (const isMobileViewer of [false, true]) for (const readOnlyShare of [false, true]) {
+  for (const isMobileViewer of [false, true]) for (const { readOnlyShare, publicLayout } of [
+    { readOnlyShare: false, publicLayout: false },
+    { readOnlyShare: true, publicLayout: false },
+    { readOnlyShare: true, publicLayout: true },
+  ]) for (const showTextTooltips of publicLayout ? [true, false] : [true]) {
     const render = evaluate(expression, { projectId: 'project', projectTitle: 'Work', artwork: undefined, attachments: [audio, visual], getAudioVisual,
+      inAppPageGrid: !readOnlyShare || publicLayout, publicLayout, commentPageRequest: null, handleCommentPageRequest() {},
       onClose() {}, onDocumentPageCountResolved() {}, processing: { resolveState: () => 'ready', resolveMessage: () => null, canRetry: () => true, retrying: [], retry: id => retries.push(id) },
       areControlsVisible: true, showEngagement: !readOnlyShare, ownerReader: false, viewerMemoryScope: readOnlyShare ? 'shared' : 'workspace',
-      viewerMemoryKey: `${readOnlyShare ? 'shared' : 'workspace'}:project:project`, readViewerMemory: () => ({}), updateViewerMemory() {}, isMobileViewer, readOnlyShare });
+      viewerMemoryKey: `${readOnlyShare ? 'shared' : 'workspace'}:project:project`, readViewerMemory: () => ({}), updateViewerMemory() {}, isMobileViewer, readOnlyShare, showTextTooltips });
     const props = render(audio);
     assert.equal(props.attachment, audio); assert.equal(props.audioVisual, visual);
     assert.equal(props.projectId, 'project'); assert.equal(props.projectTitle, 'Work');
     assert.equal(props.processing.state, 'ready'); assert.equal(props.processing.canRetry, true);
     assert.equal(props.usePdfRanges, isMobileViewer && readOnlyShare); assert.equal(props.mobileProjectReader, isMobileViewer);
     assert.equal(props.showMediaInteractions, !readOnlyShare);
+    assert.equal(props.showTextTooltips, isMobileViewer || showTextTooltips);
+    assert.equal(props.openedPageTitle, !readOnlyShare || publicLayout ? 'Work' : undefined);
     props.processing.onRetry(); assert.equal(retries.at(-1), audio.id);
   }
 });

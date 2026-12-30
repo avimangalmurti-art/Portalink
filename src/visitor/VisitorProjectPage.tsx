@@ -3,8 +3,8 @@ import { ChevronLeftIcon, ListIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, Searc
 import type { Profile, Project } from '../types/domain';
 import { usePresentation } from '../presentation/usePresentation';
 import { ProjectMediaViewer } from '../components/media/ProjectMediaViewer';
-import { presentationSupportsPages, projectPresentationPageCount } from '../features/projects/projectPresentationPages';
-import { ProjectPagesPerRowControl } from '../components/media/ProjectPagesPerRowControl';
+import { DesktopProjectPageBar, ProjectPanelButton } from '../components/media/DesktopProjectPageBar';
+import { projectPresentationPageCount } from '../features/projects/projectPresentationPages';
 import { useResizablePanelWidth } from '../components/ui/ResizablePanelHandle';
 import { useAssetProcessing } from '../features/media/useAssetProcessing';
 import { getTypefaceStack } from '../data/typefaces';
@@ -14,7 +14,6 @@ import { LoadingSkeleton } from '../components/ui/StateViews';
 import { useElementSize } from '../hooks/useElementSize';
 import { allocateProjectPanels, type ProjectPanel } from '../utils/projectPanelLayout';
 import { ProjectIndexList } from '../components/profile/ProjectIndexList';
-import { CreatorAvatar } from '../components/profile/CreatorAvatar';
 import { PortalChildren } from '../components/profile/PortalChildren';
 import { portalChildren } from '../features/profile/portalHierarchy';
 import { MobilePortalProjectToolbar, type MobileProjectSort } from '../components/profile/MobilePortalProjectToolbar';
@@ -23,6 +22,8 @@ import { useSavedPortalOrder } from '../features/profile/useSavedPortalOrder';
 import { DEFAULT_PAGES_PER_ROW, defaultDesktopPagesPerRow, normalizePagesPerRow } from '../features/projects/pageLayout';
 import '../components/profile/web-reader-spacing.css';
 import { projectBelongsToPortal } from '../features/projects/projectPortals';
+import { usePublicProjectPanels } from '../components/profile/PublicProjectPanels';
+import { useModalFocus } from '../hooks/useModalFocus';
 import type { ProjectBackSwipeUnderlay } from '../components/media/projectBackSwipeMotion';
 
 /** Uses the canonical media viewer without importing owner workspace/editors. */
@@ -38,7 +39,13 @@ export function VisitorProjectPage({ profile, project, categoryId, loading = fal
   const pendingProject = !isMobile && !profile.isPrivate && loading && !project && pendingProjectId && categoryId
     ? profile.projects.find(item => item.id === pendingProjectId && projectBelongsToPortal(item, categoryId) && item.isPubliclyVisible !== false) : undefined;
   const selectedProjectId = project?.id ?? pendingProject?.id ?? null;
-  const [indexOpen, setIndexOpen] = useState(!isMobile), [railOpen, setRailOpen] = useState(false);
+  const publicPanels = usePublicProjectPanels();
+  const publicWorkspace = Boolean(publicPanels?.enabled);
+  const publicOverlay = publicWorkspace && Boolean(publicPanels?.overlay);
+  const [indexPreference, setIndexPreference] = useState(!isMobile), [railPreference, setRailPreference] = useState(false);
+  const indexOpen = publicWorkspace ? Boolean(publicPanels?.indexOpen) : indexPreference;
+  const railOpen = publicWorkspace ? Boolean(publicPanels?.detailsOpen) : railPreference;
+  const indexPanelRef = useRef<HTMLElement>(null);
   const [lastPanel, setLastPanel] = useState<ProjectPanel | null>(null);
   // WEB keeps the category's index mounted when selection changes. Media state
   // belongs to the selected project, including late document callbacks.
@@ -92,14 +99,22 @@ export function VisitorProjectPage({ profile, project, categoryId, loading = fal
   const resolvePageCount = useCallback((id: string, count: number) => updateReader(current => current.resolvedCounts[id] === count ? current
     : { ...current, resolvedCounts: { ...current.resolvedCounts, [id]: count } }), [updateReader]);
   const changeIndex = (open: boolean) => {
-    setIndexOpen(open); setLastPanel(open ? 'index' : null);
+    if (publicWorkspace) publicPanels?.onIndexChange(open); else setIndexPreference(open);
+    setLastPanel(open ? 'index' : null);
     if (!open) requestAnimationFrame(() => indexOpener.current?.focus({ preventScroll: true }));
   };
-  const layout = allocateProjectPanels(workspace.width, indexOpen, railOpen, 240, rail.preferredWidth, 240, lastPanel, lastPanel);
-  const indexExpanded = isMobile ? indexOpen : layout.indexOpen;
+  const changeRail = (open: boolean) => {
+    if (publicWorkspace) publicPanels?.onDetailsChange(open); else setRailPreference(open);
+    setLastPanel(open ? 'response' : null);
+  };
+  useModalFocus(publicOverlay && indexOpen, indexPanelRef, () => changeIndex(false), true);
+  const workspaceControls = publicWorkspace && publicPanels ? { sidebarOpen: publicPanels.sidebarOpen,
+    onSidebarToggle: publicPanels.onSidebarToggle, projectsOpen: indexOpen, onProjectsToggle: () => changeIndex(!indexOpen) } : undefined;
+  const layout = allocateProjectPanels(workspace.width, indexOpen, railOpen, 240, rail.preferredWidth, 240, lastPanel, lastPanel, true, false, isMobile ? 52 : 64);
+  const indexExpanded = publicWorkspace || isMobile ? indexOpen : layout.indexOpen;
   const indexSort = isMobile ? mobileSort : 'saved';
   const savedOrder = useSavedPortalOrder(profile.id, category?.id, indexExpanded && indexSort === 'saved');
-  const matchingProjects = !isMobile && indexQuery.trim()
+  const matchingProjects = (!isMobile || publicWorkspace) && indexQuery.trim()
     ? categoryProjects.filter(item => item.title.toLocaleLowerCase().includes(indexQuery.trim().toLocaleLowerCase()))
     : categoryProjects;
   const loadingOrder = isMobile && matchingProjects.length > 0 && savedOrder === null;
@@ -108,22 +123,18 @@ export function VisitorProjectPage({ profile, project, categoryId, loading = fal
     className="side-panel-header-control side-panel-header-icon" aria-label="Back" title="Back" onClick={onBack}>
     <InterfaceIcon icon={ChevronLeftIcon} mirroredInRtl />
   </button>;
-  const index = <aside data-project-index-panel="" data-collapsed={!indexExpanded} data-shared-navigation-panel="" className="ps-panel relative flex h-full min-h-0 shrink-0 flex-col" style={isMobile ? undefined : { ...desktopNavigationStyle, width: layout.indexWidth, display: layout.indexWidth === 0 ? 'none' : undefined }}>
-    {!isMobile ? <header data-shared-navigation-header="" className="ps-panel-toolbar global-control-header shrink-0">
+  const index = <aside ref={indexPanelRef} data-public-project-index={publicWorkspace ? '' : undefined}
+    data-panel-overlay={publicOverlay ? '' : undefined} role={publicOverlay ? 'dialog' : undefined}
+    aria-modal={publicOverlay ? true : undefined} aria-label="Projects" tabIndex={publicOverlay ? -1 : undefined} data-project-index-panel="" data-collapsed={!indexExpanded} data-shared-navigation-panel="" className="ps-panel relative flex h-full min-h-0 shrink-0 flex-col" style={publicWorkspace ? { ...desktopNavigationStyle, width: publicOverlay ? 'min(240px, 100%)' : indexExpanded ? 240 : 0, display: indexExpanded ? undefined : 'none' } : isMobile ? undefined : { ...desktopNavigationStyle, width: layout.indexWidth, display: layout.indexWidth === 0 ? 'none' : undefined }}>
+    {publicWorkspace ? <header data-project-control-header="" data-shared-navigation-header="" className="ps-panel-toolbar global-control-header workspace-index-header shrink-0">
+      <h2 className="min-w-0 flex-1 truncate text-[14px] font-semibold" title={isMobile ? category?.label ?? 'Projects' : undefined}>{category?.label ?? 'Projects'}</h2>
+    </header> : !isMobile ? <header data-project-control-header="" data-shared-navigation-header="" className="ps-panel-toolbar global-control-header shrink-0">
       <div data-project-index-toolbar="" data-shared-navigation-row="" className={`side-panel-control-row h-full min-w-0 flex-1 ${indexExpanded ? 'side-panel-content-inset' : 'justify-center'}`}>
-        {indexExpanded && webBack}
-        <button ref={indexOpener} data-project-index-toggle="" data-structural-toggle="" data-ui-control="icon" data-control-size="md" data-control-variant="ghost"
-          className="side-panel-header-control side-panel-header-icon" type="button"
-          aria-label={indexExpanded ? 'Close project list' : 'Project list'} aria-expanded={indexExpanded} onClick={() => changeIndex(!indexExpanded)}>
-          <InterfaceIcon icon={indexExpanded ? PanelLeftCloseIcon : PanelLeftOpenIcon} mirroredInRtl />
-        </button>
-        {indexExpanded && !selectedProjectId && <span aria-hidden="true" className="min-w-0 flex-1" />}
-        {indexExpanded && selectedProjectId && presentationSupportsPages(attachments) && <ProjectPagesPerRowControl value={pagesPerRow} onChange={setPagesPerRow} />}
-        {indexExpanded && selectedProjectId && <button data-project-owner-profile="" data-ui-control="icon" data-control-size="md" data-control-variant="ghost" type="button"
-          className="side-panel-header-control side-panel-header-icon" onClick={onBackToProfile}
-          aria-label={`Open ${profile.name}'s profile`} title={`Open ${profile.name}'s profile`}>
-          <CreatorAvatar name={profile.name} avatar={profile.avatar} className="h-7 w-7" />
-        </button>}
+        {webBack}
+        {indexExpanded && <><h2 className="min-w-0 flex-1 truncate text-[17px] font-semibold">{category?.label ?? 'Projects'}</h2>
+          <button ref={indexOpener} data-project-index-toggle="" data-project-panel-toggle="" data-structural-toggle="" data-ui-control="icon" data-control-size="md" data-control-variant="ghost" className="side-panel-header-control side-panel-header-icon" type="button" aria-label="Collapse project list" title="Collapse project list" aria-expanded={true} onClick={() => changeIndex(false)}>
+            <InterfaceIcon icon={PanelLeftCloseIcon} mirroredInRtl />
+          </button></>}
       </div>
     </header> : indexExpanded && category ? <MobilePortalProjectToolbar category={category} onBack={onBackToProfile} sharedReadOnly browsingControls
       layout={mobileLayout} onLayout={onLayout} sort={mobileSort} onSort={onSort} />
@@ -132,8 +143,10 @@ export function VisitorProjectPage({ profile, project, categoryId, loading = fal
       <button data-project-index-toggle="" type="button" data-ui-control="icon" data-control-size="md" data-control-variant="ghost"
         aria-label={indexExpanded ? 'Close project list' : 'Project list'} aria-expanded={indexExpanded} onClick={() => changeIndex(!indexExpanded)}><InterfaceIcon icon={indexExpanded ? XIcon : ListIcon} /></button>
     </header>}
-    {!isMobile && !indexExpanded && <div data-project-index-back="" className="side-panel-control-row shrink-0 justify-center">{webBack}</div>}
-    {indexExpanded && !isMobile && <div className="project-index-search side-panel-control-stack side-panel-content-inset shrink-0">
+    {!publicWorkspace && !isMobile && !indexExpanded && <div data-project-list-expand="" className="flex shrink-0 items-center justify-center">
+      <button ref={indexOpener} data-project-index-toggle="" data-project-panel-toggle="" data-structural-toggle="" data-ui-control="icon" data-control-size="md" data-control-variant="ghost" className="side-panel-header-control side-panel-header-icon" type="button" aria-label="Expand project list" title="Expand project list" aria-expanded={false} onClick={() => changeIndex(true)}><InterfaceIcon icon={PanelLeftOpenIcon} mirroredInRtl /></button>
+    </div>}
+    {indexExpanded && (!isMobile || publicWorkspace) && <div className="project-index-search side-panel-control-stack side-panel-content-inset shrink-0">
       <div className="flex min-w-0 items-center gap-2">
         <div data-ui-shape="field" className="text-control-shell side-panel-primary-control group flex min-w-0 flex-1 items-center gap-2.5 px-3">
           <InterfaceIcon icon={SearchIcon} size="sm" weight="medium" className="text-[var(--text-tertiary)]" />
@@ -143,31 +156,39 @@ export function VisitorProjectPage({ profile, project, categoryId, loading = fal
       </div>
     </div>}
     {indexExpanded && <nav data-project-index-list="" aria-label={`${category?.label ?? 'Project'} index`} className="side-panel-content-inset scrollbar-hidden min-h-0 flex-1 overflow-y-auto pb-4">
-      {onOpenChild && category && <PortalChildren categories={profile.categories} parent={category} onSelect={onOpenChild} />}
+      {onOpenChild && category && <PortalChildren categories={profile.categories} parent={category} onSelect={onOpenChild} showTextTooltips={isMobile} />}
       {loadingOrder ? <div role="status" aria-label="Loading saved order" className="flex min-h-20 items-center justify-center">
         <span className="premium-media-loading-mark" aria-hidden="true" />
-      </div> : <ProjectIndexList profileId={profile.id} projects={visibleProjects} mobileLayout={mobileLayout} typefaceStacks={Object.fromEntries(categoryProjects.map(item => [item.id, getTypefaceStack(item.design?.typefaceId ?? 'default')]))}
+      </div> : <ProjectIndexList profileId={profile.id} projects={visibleProjects} mobileLayout={mobileLayout} showTextTooltips={isMobile} typefaceStacks={Object.fromEntries(categoryProjects.map(item => [item.id, getTypefaceStack(item.design?.typefaceId ?? 'default')]))}
         typefaceIds={{}} hiddenIds={[]} pinnedIds={categoryProjects.filter(item => item.categoryId === currentCategoryId && item.isPinned).map(item => item.id)} activeProjectId={selectedProjectId} isOwner={false} sharedReadOnly
         onReorder={() => undefined} onToggleHidden={() => undefined} onTogglePinned={() => undefined}
-        onSelect={id => { if (isMobile) changeIndex(false); onSelect(id); }} />}
+        onSelect={id => { if (isMobile || publicOverlay) changeIndex(false); onSelect(id); }} />}
       {!visibleProjects.length && (!hasChildren || indexQuery.trim()) && <p className="px-2.5 py-6 text-[13px] text-[var(--text-secondary)]">{categoryProjects.length ? `No projects match “${indexQuery.trim()}”.` : 'No published projects in this portal.'}</p>}
     </nav>}
   </aside>;
-  return <div className="relative flex h-full min-h-0 w-full flex-col" data-shared-project-reader="" data-web-reader-spacing={!isMobile ? '' : undefined} data-mobile-project-view={isMobile ? '' : undefined}>
-    {isMobile && !indexOpen && !focused && <>
+  return <div className="relative flex h-full min-h-0 w-full flex-col" data-shared-project-reader="" data-public-project-workspace={publicWorkspace ? '' : undefined} data-web-reader-spacing={!isMobile ? '' : undefined} data-mobile-project-view={isMobile ? '' : undefined}>
+    {!publicWorkspace && isMobile && !indexOpen && !focused && <>
       <button type="button" className="mobile-project-back" aria-label="Go back" onClick={onBack}><InterfaceIcon icon={ChevronLeftIcon} mirroredInRtl /></button>
     </>}
     <div ref={workspace.ref} className="relative flex min-h-0 flex-1">
-      {!isMobile && index}
-      <section className="flex min-h-0 min-w-0 flex-1" style={{ display: !isMobile && layout.singlePanel === 'index' ? 'none' : undefined }} aria-label={project ? `${project.title} files` : `${category?.label ?? 'Portal'} work`}>
+      {publicOverlay && (indexOpen || railOpen) && <button type="button" data-workspace-panel-backdrop="" aria-label="Close panel" onClick={() => publicPanels?.onPanelChange(null)} />}
+      {(!isMobile || publicWorkspace) && index}
+      <section className="flex min-h-0 min-w-0 flex-1" style={{ display: !publicWorkspace && !isMobile && layout.singlePanel === 'index' ? 'none' : undefined }} aria-label={project ? `${project.title} files` : `${category?.label ?? 'Portal'} work`}>
       {project ? <ProjectMediaViewer key={project.id} creator={profile} projectId={project.id} primaryPortalId={project.categoryId} projectTitle={project.title} projectCover={project} projectSummary={project.summary}
         publishedAt={project.publishedAt} credits={project.credits} attachments={attachments} pageCount={pageCount} onDocumentPageCountResolved={resolvePageCount}
         contentTypefaceStack={getTypefaceStack(project.design?.typefaceId ?? 'default')} pagesPerRow={pagesPerRow} desktopMediaColumns={selectedPagesPerRow} resolvedDocumentPageCounts={resolvedCounts} onPagesPerRowChange={setPagesPerRow} onPageFocusModeChange={setFocused}
         sharedDesktopRailStyle={isMobile ? undefined : desktopNavigationStyle}
-        processing={processing} responseRailWidth={{ ...rail, width: isMobile ? rail.width : layout.responseWidth }} singlePanel={isMobile ? null : layout.singlePanel}
-        isRailOpen={isMobile ? railOpen : layout.responseOpen} onRailOpenChange={open => { setRailOpen(open); setLastPanel(open ? 'response' : null); }} isOwner={false} readOnlyShare onClose={onBack}
+        publicViewerLayout={publicWorkspace} desktopWorkspaceControls={workspaceControls} desktopPanelsOverlay={publicOverlay}
+        processing={processing} responseRailWidth={{ ...rail, width: publicWorkspace || isMobile ? rail.width : layout.responseWidth }} singlePanel={publicWorkspace || isMobile ? null : layout.singlePanel}
+        isRailOpen={publicWorkspace || isMobile ? railOpen : layout.responseOpen} onRailOpenChange={changeRail} isOwner={false} readOnlyShare showTextTooltips={isMobile} onClose={onBack}
         mobileNavigation={isMobile ? { indexOpener, index, isIndexOpen: indexOpen, onOpenIndex: () => changeIndex(true), onCloseIndex: () => changeIndex(false), onBack, getBackSwipeUnderlay } : undefined} />
-        : loading ? <LoadingSkeleton kind="reader" label="Opening shared project…" />
+        : loading ? <div data-project-work-column="" className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {(!isMobile || publicWorkspace) && (pendingProject || publicWorkspace) && <DesktopProjectPageBar title={pendingProject?.title ?? 'Project'} showTextTooltips={isMobile}
+            workspaceControls={workspaceControls} detailsControl={publicWorkspace ? <ProjectPanelButton panel="details" open={railOpen} onClick={() => changeRail(!railOpen)} disabled /> : undefined}
+            counter={pageCount ? <span data-desktop-project-page-count="" aria-label={`${pageCount} pages`}>— / {pageCount}</span> : undefined}
+            density={{ value: pagesPerRow, onChange: setPagesPerRow }} />}
+          <LoadingSkeleton kind="reader" label="Opening shared project…" />
+        </div>
         : hasChildren ? <p className="flex min-w-0 flex-1 items-center justify-center px-6 text-center text-[13px] text-[var(--text-secondary)]">Choose a portal from the index.</p>
         : <div className="flex min-w-0 flex-1 items-center justify-center px-6 text-center"><div className="max-w-[420px]">
           <h2 className="text-[17px] font-semibold leading-snug text-[var(--text-primary)]">No projects in {category?.label ?? 'this portal'}</h2>

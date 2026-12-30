@@ -11,12 +11,13 @@ const code = ts.transpileModule(`${source}\nexport { PdfImagePage };`, { compile
   module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.React, esModuleInterop: true,
 } }).outputText;
 
-function harness(retainCanvasWhileLoading = true, focused = true, throwRender = false, presentedPages = new Set(), { observeOverviewPage, desktopQueue, readingMode = false, pageHeight } = {}) {
+function harness(retainCanvasWhileLoading = true, focused = true, throwRender = false, presentedPages = new Set(), { observeOverviewPage, desktopQueue, readingMode = false, pageHeight, inAppPageGrid = false, openedPage = false } = {}) {
   const slots = [], effects = [], tasks = [];
   const {createPageRenderQueue} = sourceModule('src/components/media/pageRenderQueue.ts');
   const queuePageRender = createPageRenderQueue();
   let cursor = 0, dirty = false, tree, props, intersection;
-  let recovery, recoveryCancels = 0;
+  let recovery, recoveryCancels = 0, resizeTimer;
+  const windowEvents = new Map();
   const memoryWrites = [];
   class Canvas {
     width = 300; height = 150; painted = null;
@@ -24,7 +25,7 @@ function harness(retainCanvasWhileLoading = true, focused = true, throwRender = 
     getContext() { return { drawImage: image => { this.painted = image.painted; } }; }
   }
   const canvas = new Canvas();
-  const host = { clientWidth: 390, clientHeight: 600, scrollTop: 0, scrollLeft: 0, getBoundingClientRect: () => ({ width: 390, height: 600 }) };
+  const host = { clientWidth: 390, clientHeight: 600, scrollTop: 0, scrollLeft: 0, getBoundingClientRect: () => ({ width: host.clientWidth, height: host.clientHeight }) };
   const effect = (fn, deps) => {
     const index = cursor++, previous = slots[index];
     if (!previous || deps.some((value, i) => value !== previous.deps[i])) {
@@ -42,7 +43,7 @@ function harness(retainCanvasWhileLoading = true, focused = true, throwRender = 
     }, useEffect: effect, useLayoutEffect: effect,
   };
   const exports = {};
-  vm.runInNewContext(code, { exports, window: { devicePixelRatio: 1, setTimeout: () => 1, clearTimeout() {}, addEventListener() {}, removeEventListener() {} },
+  vm.runInNewContext(code, { exports, window: { devicePixelRatio: 1, setTimeout(callback, delay) { if (delay === 120) resizeTimer = callback; return 1; }, clearTimeout() {}, addEventListener: (name, handler) => windowEvents.set(name, handler), removeEventListener: name => windowEvents.delete(name) },
     IntersectionObserver: class { constructor(callback) { intersection = callback; } observe() {} disconnect() {} },
     require(name) {
       if (name === 'react') return hooks;
@@ -54,7 +55,7 @@ function harness(retainCanvasWhileLoading = true, focused = true, throwRender = 
     },
   });
   props = { projectId: 'project', attachmentId: 'pdf', label: 'Work', pageNumber: 1, observeOverviewPage,
-    isFocused: focused, readingMode, zoom: 1, retainCanvasWhileLoading, showMediaInteractions: false, onSettled() {},
+    isFocused: focused, readingMode, inAppPageGrid, openedPage, zoom: 1, retainCanvasWhileLoading, showMediaInteractions: false, onSettled() {},
     presentedPages,
     document: { getPage: async pageNumber => ({ pageNumber, cleanup() {},
       getTextContent: async () => ({ items: [] }),
@@ -87,6 +88,7 @@ function harness(retainCanvasWhileLoading = true, focused = true, throwRender = 
     async setProps(patch) { props = { ...props, ...patch }; dirty = true; await flush(); },
     async intersect(visible) { intersection([{ isIntersecting: visible }]); await flush(); },
     async move(pageNumber) { props = { ...props, pageNumber }; dirty = true; await flush(); },
+    async resize(width) { host.clientWidth = width; windowEvents.get('resize')?.(); resizeTimer?.(); await flush(); },
     unmount() { for (const slot of slots) slot?.cleanup?.(); },
   };
 }
@@ -122,6 +124,54 @@ test('WEB retains direct canvas rendering', async () => {
   const h = harness(false); await h.flush();
   assert.equal(h.tasks[0].target, h.canvas);
   h.tasks[0].finish(); await h.flush(); assert.equal(h.canvas.painted, 1); h.unmount();
+});
+
+test('private opened PDF zoom repaints a sharper bounded canvas while retaining its completed page', async () => {
+  const h = harness(false, true, false, new Set(), { openedPage: true });
+  await h.flush(); h.tasks[0].finish(); await h.flush();
+  assert.equal(h.canvas.width, 390); assert.equal(h.canvas.height, 585);
+  const previous = [h.canvas.width, h.canvas.height], count = h.tasks.length;
+  await h.setProps({ zoom: 2 });
+  assert.equal(h.tasks.length, count + 1); assert.notEqual(h.tasks.at(-1).target, h.canvas);
+  assert.equal(h.tasks.at(-1).target.width, 780); assert.equal(h.tasks.at(-1).target.height, 1170);
+  assert.deepEqual([h.canvas.width, h.canvas.height], previous); assert.equal(h.canvas.painted, 1);
+  h.tasks.at(-1).finish(); await h.flush();
+  assert.equal(h.canvas.width, 780); assert.equal(h.canvas.height, 1170);
+  assert.equal(canvasElement(h.tree).props.style.width, '780px');
+  await h.setProps({ zoom: 4 });
+  assert.ok(Math.max(h.tasks.at(-1).target.width, h.tasks.at(-1).target.height) <= 2048,
+    'The opened-page path keeps the existing PDF raster memory bound');
+  h.tasks.at(-1).finish(); await h.flush(); assert.equal(h.canvas.painted, 1); h.unmount();
+});
+
+test('only a private opened focused PDF leaves its fitted stage transparent while the paper canvas stays white', async () => {
+  for (const openedPage of [false, true]) for (const focused of [false, true]) {
+    const h = harness(true, focused, false, new Set(), { openedPage, pageHeight: 300 });
+    try {
+      await h.flush();
+      const wrapperTokens = h.tree.props.className.split(/\s+/);
+      assert.equal(wrapperTokens.includes('bg-white'), !(openedPage && focused),
+        'A short private page must reveal the frame material around the paper; public and overview wrappers keep their existing white surface');
+      assert.equal(canvasElement(h.tree).props.className.split(/\s+/).includes('bg-white'), true,
+        'The actual PDF paper retains white behind transparent page content');
+    } finally { h.unmount(); }
+  }
+});
+
+test('in-app WEB overview keeps presented pixels during resize until the replacement is complete', async () => {
+  const h = harness(false, false, false, new Set(), { inAppPageGrid: true, observeOverviewPage: (_host, near) => { near(true); } });
+  await h.flush(); assert.notEqual(h.tasks[0].target, h.canvas);
+  h.tasks[0].finish(); await h.flush();
+  const oldDimensions = [h.canvas.width, h.canvas.height];
+  assert.equal(h.canvas.painted, 1);
+  await h.resize(250);
+  assert.equal(h.canvas.painted, 1); assert.deepEqual([h.canvas.width, h.canvas.height], oldDimensions);
+  assert.equal(h.tree.props['data-in-app-page-cell'], ''); assert.equal(h.tree.props.onDoubleClick, undefined);
+  assert.match(canvasElement(h.tree).props.className, /opacity-100/);
+  assert.notEqual(h.tasks.at(-1).target, h.canvas);
+  h.tasks.at(-1).finish(); await h.flush();
+  assert.equal(h.canvas.width, 250); assert.equal(h.canvas.painted, 1);
+  h.unmount();
 });
 
 function canvasElement(tree) {

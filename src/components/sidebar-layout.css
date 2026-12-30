@@ -1,0 +1,150 @@
+/* WEB destinations share one window-relative rail. The public sidebar and
+   MOBILE dock keep their existing presentation. */
+#root .codex-shell[data-presentation='web'] > [data-desktop-navigation-layout] {
+  min-width: 52px !important;
+  max-width: none;
+  height: 100%;
+  padding: 0 !important;
+  overflow: visible;
+  z-index: 60;
+}
+#root .codex-shell[data-presentation='web'] [data-desktop-navigation-layout] > .sidebar-surface[data-material='navigation'] {
+  --sidebar-tools-width: 52px;
+  display: flex;
+  flex-direction: row;
+  padding: 0 !important;
+  border: 0;
+  overflow: visible;
+}
+#root .codex-shell[data-presentation='web'] [data-desktop-navigation-layout] .sidebar-tools-rail {
+  position: absolute;
+  inset-block: 0 !important;
+  inset-inline-start: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0;
+  width: 52px !important;
+  min-width: 52px;
+  height: 100%;
+  padding: 0 0 8px !important;
+  border-inline-end: 1px solid var(--navigation-border, var(--hairline));
+  background: color-mix(in srgb, var(--navigation-surface) 96%, var(--navigation-foreground)) !important;
+  overflow: hidden;
+}
+#root .codex-shell[data-presentation='web'] [data-desktop-navigation-layout] .sidebar-rail-destinations {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  padding: calc((var(--project-viewer-header-height, 64px) - 36px) / 2) 0 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  --rail-fade-start: 16px;
+  --rail-fade-end: calc(100% - 16px);
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 var(--rail-fade-start), #000 var(--rail-fade-end), transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 var(--rail-fade-start), #000 var(--rail-fade-end), transparent);
+}
+#root .codex-shell[data-presentation='web'] [data-desktop-navigation-layout] .sidebar-rail-destinations::-webkit-scrollbar { display: none; }
+#root .codex-shell[data-presentation='web'] [data-desktop-navigation-layout] .sidebar-rail-destinations.is-at-top { --rail-fade-start: 0px; }
+#root .codex-shell[data-presentation='web'] [data-desktop-navigation-layout] .sidebar-rail-destinations.is-at-bottom { --rail-fade-end: 100%; }
+#root .codex-shell[data-presentation='web'] [data-desktop-navigation-layout] .sidebar-rail-category {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0;
+  width: 100%;
+}
+#root .codex-shell[data-presentation='web'] [data-desktop-navigation-layout] .sidebar-rail-destinations > .sidebar-rail-category + .sidebar-rail-category { margin-block-start: 12px; }
+#root .codex-shell[data-presentation='web'] [data-desktop-navigation-layout] .sidebar-rail-category + .sidebar-rail-category::before,
+#root .codex-shell[data-presentation='web'] [data-desktop-navigation-layout] .sidebar-rail-preferences::before {
+  position: absolute;
+  inset-block-start: -6px;
+  width: 24px;
+  height: 1px;
+  margin: 0;
+  content: '';
+  background: var(--navigation-border, var(--hairline));
+}
+#root .codex-shell[data-presentation='web'] [data-desktop-navigation-layout] .sidebar-rail-preferences { flex: 0 0 auto; margin-block-start: 12px; }
+#root .codex-shell[data-presentation='web'] [data-desktop-navigation-layout] .sidebar-tools-rail .sidebar-rail-slot,
+#root .codex-shell[data-presentation='web'] [data-desktop-navigation-layout] .desktop-portals-toggle,
+#root .codex-shell[data-presentation='web'] [data-desktop-navigation-layout] .desktop-portals-add {
+  box-sizing: border-box;
+  flex: 0 0 36px;
+  width: 36px !important;
+  min-width: 36px !important;
+  max-width: 36px;
+  height: 36px !important;
+  min-height: 36px !important;
+  max-height: 36px;
+  padding: 0 !important;
+}
+#root .codex-shell[data-presentation='web'] [data-desktop-navigation-layout] .sidebar-tools-rail .sidebar-rail-slot svg,
+#root .codex-shell[data-presentation='web'] [data-desktop-navigation-layout] .desktop-portals-toggle svg { width: 20px !important; height: 20px !important; }
+#root .codex-shell[data-presentation='web'] [data-desktop-navigation-layout] [data-desktop-portals-pane] {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 var(--desktop-portals-pane-width);
+  width: var(--desktop-portals-pane-width);
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  margin-inline-start: 52px;
+  border-inline-end: 1px solid var(--navigation-border, var(--hairline));
+  background: var(--navigation-surface, var(--surface-canvas));
+  color: var(--navigation-foreground, var(--text-primary));
+  overflow: hidden;
+}
+#root .codex-shell[data-presentation='web'] [data-desktop-navigation-layout] .desktop-portals-header {
+  --side-panel-header-height: var(--project-viewer-header-height, 64px);
+  flex: 0 0 var(--project-viewer-header-height, 64px);
+  height: var(--project-viewer-header-height, 64px);
+  min-height: var(--project-viewer-header-height, 64px);
+  max-height: var(--project-viewer-header-height, 64px);
+  margin: 0 !important;
+  padding: 0 12px !important;
+  gap: 4px;
+  background: var(--navigation-surface, var(--surface-canvas));
+}
+#root .codex-shell[data-presentation='web'] [data-desktop-navigation-layout] .desktop-portals-header::after { inset-inline: 0; background: var(--navigation-border, var(--hairline)); }
+#root .codex-shell[data-presentation='web'] [data-desktop-navigation-layout] .desktop-portals-heading { font-size: 14px; font-weight: 600; color: var(--navigation-foreground, var(--text-primary)); }
+#root .codex-shell[data-presentation='web'] [data-desktop-navigation-layout] [aria-label='Navigation and work'] { padding-inline: 10px; }
+#root .codex-shell[data-presentation='web'] [data-desktop-navigation-layout] [aria-label='Navigation and work'] > div,
+#root .codex-shell[data-presentation='web'] [data-desktop-navigation-layout] [aria-label='Navigation and work'] section,
+#root .codex-shell[data-presentation='web'] [data-desktop-navigation-layout] #portfolio-navigation { min-height: 0; flex: 1 1 auto; }
+#root .codex-shell[data-presentation='web'] [data-desktop-navigation-layout] .desktop-portals-opener {
+  position: absolute;
+  inset-block-start: calc((var(--project-viewer-header-height, 64px) - 36px) / 2);
+  inset-inline-start: 64px;
+  z-index: 20;
+}
+#root .codex-shell[data-presentation='web'] [data-desktop-navigation-layout][data-sidebar-overlay] [data-desktop-portals-pane] {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 52px;
+  margin: 0;
+  z-index: 72;
+  width: min(var(--desktop-portals-pane-width), calc(100vw - 52px));
+  box-shadow: 12px 0 32px rgb(0 0 0 / 12%);
+}
+#root .codex-shell[data-presentation='web'] [data-desktop-navigation-layout] .desktop-portals-backdrop {
+  position: fixed;
+  inset: 0 0 0 52px;
+  z-index: 71;
+  border: 0;
+  background: rgb(0 0 0 / 20%);
+  cursor: default;
+}
+@media (prefers-reduced-motion: reduce) {
+  #root .codex-shell[data-presentation='web'] [data-desktop-navigation-layout] :is(.sidebar-tools-rail, [data-desktop-portals-pane]) { transition: none; }
+}
+
+/* Portal actions remain reachable from the focused row and touch pointers. */
+[data-desktop-portals-pane] .side-panel-row:focus-within > :has(> [data-row-menu]) { opacity: 1; }
+@media (hover: none), (pointer: coarse) {
+  [data-desktop-portals-pane] .side-panel-row > :has(> [data-row-menu]) { opacity: 1; }
+}

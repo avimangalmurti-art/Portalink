@@ -1,4 +1,5 @@
 import { readThenNow } from '../../features/journey/journey';
+import { readBannerPosition } from '../../features/profile/bannerFraming';
 import type { PublicCitationEvent, MediaKind } from '../../types/domain';
 
 /** Public share rows only. Account IDs and owner-only profile preferences never
@@ -11,6 +12,8 @@ export type SharedProfileRow = {
   show_journey?: boolean; then_now?: unknown;
   id: string; name: string; handle: string; headline: string; location: string;
   avatar_url: string; nav_heading: string; stats: unknown; social_links: unknown;
+  banner_url?: string | null;
+  banner_framing?: unknown;
   links: unknown; is_private: false; public_appearance?: unknown; project_grid_columns?: number;
 };
 export type SharedCategoryRow = {
@@ -21,6 +24,7 @@ export type SharedProjectRow = {
   then_now_caption?: string | null;
   made_in?: string | null; field?: string | null; story_answers?: unknown;
   id: string; profile_id: string; category_id: string; title: string; summary: string;
+  card_summary?: string;
   design: unknown; position: number; is_hidden: false; is_pinned: boolean;
   made_on?: string; citation_permitted?: boolean;
   published_at: string; revision: string; cover_thumbnail: unknown;
@@ -76,8 +80,11 @@ export function parseSharedProfileBundle(value: unknown, expectedProfileId: stri
   const p = value.profile;
   if (!uuid(p.id) || p.id !== expectedProfileId || p.is_private !== false
     || !strings(p, ['name', 'handle', 'headline', 'location', 'avatar_url', 'nav_heading'])
+    || (p.banner_url !== undefined && p.banner_url !== null && typeof p.banner_url !== 'string')
     || !Array.isArray(p.stats) || !object(p.social_links) || !Array.isArray(p.links)
     || (p.project_grid_columns !== undefined && !integer(p.project_grid_columns))) return invalid();
+  const bannerUrl = typeof p.banner_url === 'string' && p.banner_url ? p.banner_url : null;
+  const bannerPosition = readBannerPosition(p.banner_framing, bannerUrl);
   const profile: SharedProfileRow = {
     portfolio_headline: typeof p.portfolio_headline === 'string' ? p.portfolio_headline.slice(0,80) : null,
     school: typeof p.school === 'string' ? p.school.slice(0,120) : '',
@@ -91,6 +98,8 @@ export function parseSharedProfileBundle(value: unknown, expectedProfileId: stri
     show_journey: p.show_journey === true, then_now: null,
     id: p.id, name: p.name as string, handle: p.handle as string, headline: p.headline as string,
     location: p.location as string, avatar_url: p.avatar_url as string, nav_heading: p.nav_heading as string,
+    banner_url: bannerUrl,
+    banner_framing: bannerPosition ? { sourceUrl: bannerUrl, ...bannerPosition } : null,
     stats: p.stats, social_links: p.social_links, links: p.links, is_private: false,
     ...(p.public_appearance !== undefined ? { public_appearance: p.public_appearance } : {}),
     ...(p.project_grid_columns !== undefined ? { project_grid_columns: p.project_grid_columns as number } : {}),
@@ -107,6 +116,7 @@ export function parseSharedProfileBundle(value: unknown, expectedProfileId: stri
     if (!object(row) || !uuid(row.id) || row.profile_id !== p.id || !uuid(row.category_id) || !categoryIds.has(row.category_id)
       || row.is_hidden !== false || typeof row.is_pinned !== 'boolean' || !uuid(row.revision)
       || !strings(row, ['title', 'summary', 'published_at']) || !Number.isFinite(Date.parse(row.published_at as string))
+      || (row.card_summary !== undefined && typeof row.card_summary !== 'string')
       || !integer(row.position) || !('design' in row) || !('cover_thumbnail' in row)
       || (row.cover_thumbnail !== null && !object(row.cover_thumbnail))
       || (row.topic_keys !== undefined && (!Array.isArray(row.topic_keys) || row.topic_keys.some(key => typeof key !== 'string')))
@@ -119,6 +129,7 @@ export function parseSharedProfileBundle(value: unknown, expectedProfileId: stri
       made_on: typeof row.made_on==='string'?row.made_on:undefined,
       citation_permitted: row.citation_permitted===true,
       summary: row.summary as string, design: row.design, position: row.position as number, is_hidden: false,
+      ...(typeof row.card_summary === 'string' ? { card_summary: row.card_summary } : {}),
       is_pinned: row.is_pinned, published_at: row.published_at as string, revision: row.revision,
       cover_thumbnail: row.cover_thumbnail,
       ...(typeof row.then_now_caption === 'string' || row.then_now_caption === null ? { then_now_caption: row.then_now_caption } : {}),
@@ -137,7 +148,7 @@ export function parseSharedProfileBundle(value: unknown, expectedProfileId: stri
   const projectIds = new Set(projects.map(row => row.id));
   if (!profile.start_here_project_id || !projectIds.has(profile.start_here_project_id)) profile.start_here_project_id = null;
   const pair = readThenNow(p.then_now);
-  if (profile.show_journey && pair && projectIds.has(pair.then) && projectIds.has(pair.now)) profile.then_now = pair;
+  if (pair && projectIds.has(pair.then) && projectIds.has(pair.now)) profile.then_now = pair;
   const counts = new Map<string, number>();
   const attachments: SharedAttachmentRow[] = value.attachments.map(row => {
     if (!object(row) || !strings(row, ['id', 'kind', 'file_name', 'display_name', 'extension', 'mime_type', 'type_label', 'storage_path', 'status'])

@@ -1,8 +1,10 @@
 import { motionSeconds, motionCurve } from '../presentation/motion/motion';
 import { SavedChangeNotice } from './ui/SavedChangeNotice';
 import { MobileNavigation } from '../presentation/mobile/MobileNavigation';
+import { useAuth } from '../contexts/AuthContext';
 import { usePresentation } from '../presentation/usePresentation';
 import { useCompactNavigation } from '../hooks/useCompactNavigation';
+import { useModalFocus } from '../hooks/useModalFocus';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Reorder, useDragControls, useReducedMotion } from 'framer-motion';
 import { Link } from 'react-router-dom';
@@ -25,6 +27,7 @@ import { InterfaceIcon } from './ui/InterfaceIcon';
 import type { InterfaceIconSource } from './ui/InterfaceIcon';
 import { ResizablePanelHandle, useResizablePanelWidth } from './ui/ResizablePanelHandle';
 import { panelLayoutDefaults } from '../utils/panelLayoutDefaults';
+import './sidebar-layout.css';
 type NavItem = {
   label: NavigationDestination;
   displayLabel: string;
@@ -94,6 +97,14 @@ type SidebarProps = {
   isSavedActive?: boolean;
   isStudioActive?: boolean;
   isPortalSearchActive?: boolean;
+  /** A confirmed, readable creator route can expose its portal panel. */
+  hasProfileContext: boolean;
+  /** Align the desktop profile navigation with the project viewer's header. */
+  projectViewer?: boolean;
+  /** Narrow WEB viewers overlay one panel without consuming the page width. */
+  viewerOverlay?: boolean;
+  viewerPanelOpen?: boolean;
+  onViewerPanelDismiss?: () => void;
   /** True only when the signed-in user's own profile overview is open. */
   isProfileActive?: boolean;
   /**
@@ -426,15 +437,27 @@ export function Sidebar({
   isStudioActive = false,
   isPortalSearchActive = false,
   isProfileActive = false,
+  hasProfileContext = false,
+  projectViewer = false,
+  viewerOverlay = false,
+  viewerPanelOpen,
+  onViewerPanelDismiss,
   viewedProfile,
   activeCategoryId,
   onCategorySelect,
   isOwnerMode
 }: SidebarProps) {
+  const auth = useAuth();
+  const ownerToolsReady = isOwnerMode && auth.phase === 'authenticated' && !auth.isInitializing
+    && auth.isAuthenticated && Boolean(viewedProfile && auth.viewerProfileId === viewedProfile.id);
   const isMobile = usePresentation() === 'mobile';
+  const isProjectViewer = projectViewer && !isMobile && Boolean(viewedProfile);
   const compactNavigation = useCompactNavigation(preferredSidebarCollapsed, onCollapsedChange);
-  const isExploreRail = !isMobile && isHomeActive;
-  const isSidebarCollapsed = isExploreRail || compactNavigation.collapsed;
+  // Global destinations use only the rail, without changing the profile's
+  // saved open/closed choice. Returning to a creator restores that choice.
+  const isGlobalRail = !isMobile && !hasProfileContext;
+  const isSidebarCollapsed = isGlobalRail || (isProjectViewer && viewerOverlay && viewerPanelOpen !== undefined
+    ? !viewerPanelOpen : compactNavigation.collapsed);
   const mainSidebarWidth = useResizablePanelWidth({
     id: 'main-navigation',
     defaultWidth: panelLayoutDefaults.navigation,
@@ -446,6 +469,14 @@ export function Sidebar({
   const [isLibraryOpen, setIsLibraryOpen] = useState(false);
   const [isAddingPortal, setIsAddingPortal] = useState(false);
   const [renamingCategoryId, setRenamingCategoryId] = useState<string | null>(null);
+  const portalPaneRef = useRef<HTMLElement>(null);
+  const destinationScrollRef = useRef<HTMLDivElement>(null);
+  const overlayOpen = isProjectViewer && viewerOverlay && !isSidebarCollapsed;
+  const dismissOverlay = useCallback(() => {
+    if (onViewerPanelDismiss) onViewerPanelDismiss();
+    else onCollapsedChange(true);
+  }, [onViewerPanelDismiss, onCollapsedChange]);
+  useModalFocus(overlayOpen, portalPaneRef, dismissOverlay, true);
   /*
    * The category list's edge fade. Written straight to the class list rather
    * than through state: it is pure presentation driven by scroll position, and
@@ -472,6 +503,19 @@ export function Sidebar({
   useEffect(() => {
     syncCategoryScrollEdges(categoryScrollRef.current);
   });
+  // The navigation rhythm never depends on available height; only its upper
+  // destinations scroll, with a fade at each edge that has more destinations.
+  useEffect(() => {
+    const scroller = destinationScrollRef.current;
+    if (!scroller) return;
+    const sync = () => syncCategoryScrollEdges(scroller);
+    sync();
+    scroller.addEventListener('scroll', sync, { passive: true });
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(sync);
+    observer?.observe(scroller);
+    for (const group of scroller.children) observer?.observe(group);
+    return () => { scroller.removeEventListener('scroll', sync); observer?.disconnect(); };
+  }, [isMobile, isAuthenticated, liveShow, syncCategoryScrollEdges]);
   // Order and the hidden set are the arrangement's business; the categories
   // themselves come from the canonical record, so a rename or a deletion is
   // reflected here without a second copy to keep in sync.
@@ -497,12 +541,14 @@ export function Sidebar({
    * created until there is something to call it.
    */
   async function addCategory(label: string, iconName?: string) {
+    if (!ownerToolsReady) return;
     const created = await management.createCategory(label, iconName);
     if (created) {
       handleCategorySelect(created.id);
     }
   }
   async function commitRename(categoryId: string, label: string) {
+    if (!ownerToolsReady) return;
     const saved = await management.renameCategory(categoryId, label);
     if (saved) {
       setRenamingCategoryId(null);
@@ -511,6 +557,7 @@ export function Sidebar({
     // typed value is never discarded by a failure.
   }
   async function deleteCategory(categoryId: string) {
+    if (!ownerToolsReady) return false;
     const deleted = await management.deleteCategory(categoryId);
     if (!deleted) {
       return false;
@@ -528,12 +575,14 @@ export function Sidebar({
     return true;
   }
   // The owner adds categories from their profile page; that request lands here.
+  const handledAddCategoryRequest = useRef<number | null>(null);
   useEffect(() => {
-    if (addCategoryRequest) {
+    if (ownerToolsReady && addCategoryRequest && handledAddCategoryRequest.current !== addCategoryRequest.nonce) {
+      handledAddCategoryRequest.current = addCategoryRequest.nonce;
       void addCategory(addCategoryRequest.label, addCategoryRequest.iconName);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [addCategoryRequest?.nonce]);
+  }, [addCategoryRequest?.nonce, ownerToolsReady]);
   function decorateCategory(category: ProfileCategory): ProfileCategory {
     return {
       ...category,
@@ -571,7 +620,7 @@ export function Sidebar({
     return draftCategoryIds.map((id) => byId.get(id)).filter((category): category is ProfileCategory => Boolean(category));
   }, [rootCategories, draftCategoryIds]);
   const displayedCategoryIds = useMemo(() => displayedCategories.map((category) => category.id), [displayedCategories]);
-  const isCategoryReorderDisabled = management.isLoadingArrangement || !management.arrangement || management.pending !== null;
+  const isCategoryReorderDisabled = !ownerToolsReady || management.isLoadingArrangement || !management.arrangement || management.pending !== null;
 
   function updateDraftCategoryOrder(nextIds: string[]) {
     draftCategoryIdsRef.current = nextIds;
@@ -623,6 +672,7 @@ export function Sidebar({
               ? 'home'
               : 'destination';
   function handleCategorySelect(categoryId: string) {
+    if (overlayOpen) dismissOverlay();
     onCategorySelect(categoryId);
   }
   function handleProfileOpen() {
@@ -630,16 +680,13 @@ export function Sidebar({
   }
   /* One system panel control in both states, matching the project and engagement
      sidebars instead of giving the main sidebar a separate globe metaphor. */
-  const sidebarToggle = <button type="button" onClick={toggleCollapsed} aria-label={isSidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-expanded={!isSidebarCollapsed} data-sidebar-toggle="" data-structural-toggle="" data-ui-shape="icon" className={`shape-compact flex shrink-0 items-center justify-center text-[var(--text-secondary)] transition-colors duration-[var(--m-fast)] ease-[var(--m-enter)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${isSidebarCollapsed ? 'sidebar-rail-slot' : 'side-panel-header-control side-panel-header-icon'}`}>
+  const sidebarToggle = <button type="button" onClick={toggleCollapsed} aria-label={isSidebarCollapsed ? 'Show sidebar' : 'Hide sidebar'} title={isSidebarCollapsed ? 'Show sidebar' : 'Hide sidebar'} aria-expanded={!isSidebarCollapsed} aria-controls="desktop-portals-pane" data-sidebar-toggle="" data-structural-toggle="" data-ui-shape="icon" className="desktop-portals-toggle shape-compact flex shrink-0 items-center justify-center text-[var(--text-secondary)] transition-colors duration-[var(--m-fast)] ease-[var(--m-enter)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">
       <InterfaceIcon icon={isSidebarCollapsed ? PanelLeftOpenIcon : PanelLeftCloseIcon} size="sm" weight="medium" />
     </button>;
   if (isMobile) return <MobileNavigation onMessages={fromDock=>onMessagesOpen(undefined,fromDock)}
     onProfile={onProfileOpen} profileHref={profileHref} isProfileActive={isProfileActive} />;
-  const desktopNavigation = <nav className="sidebar-tools-rail" data-collapsed={isSidebarCollapsed ? '' : undefined} data-explore-navigation={isExploreRail ? '' : undefined} aria-label="Main destinations">
-    {liveShow && isSidebarCollapsed && <button type="button" onClick={onLeaveShow} aria-label={`Leave live session: ${liveShow}`} title={`Live — ${liveShow}`} data-static-icon="" className="sidebar-rail-slot shape-compact shrink-0 focus:outline-none">
-      <Disc3Icon data-keep-color="" className="h-4 w-4" aria-hidden="true" style={{ color: 'var(--live-accent)' }} />
-    </button>}
-    <div className="sidebar-rail-destinations scrollbar-hidden">
+  const desktopNavigation = <nav className="sidebar-tools-rail" data-collapsed={isSidebarCollapsed ? '' : undefined} data-global-navigation={isGlobalRail ? '' : undefined} aria-label="Main destinations">
+    <div ref={destinationScrollRef} className="sidebar-rail-destinations scrollbar-hidden is-at-top is-at-bottom">
       <div role="group" aria-label="Explore" className="sidebar-rail-category">
         {primaryNav.map((item) => <NavTile key={item.label} label={item.displayLabel} icon={item.icon} isActive={activeTarget === 'home'} activeClassName="" onSelect={() => handleNavigate(item.label)} ariaLabel={`Open ${item.displayLabel}`} />)}
         {isAuthenticated ? <PersonalNavigationTile destination="portalSearch" active={isPortalSearchActive} /> : <NavTile label="Studio" icon={PanelsTopLeftIcon} isActive={false} activeClassName="" ariaLabel="Studio unavailable" title="Studio is not available yet" disabled />}
@@ -651,15 +698,18 @@ export function Sidebar({
         {isAuthenticated ? <PersonalNavigationTile destination="insights" active={isInsightsActive} /> : <PortalNetworkTile />}
         {isAuthenticated && <>
           <PersonalNavigationTile destination="studio" active={isStudioActive} />
-          {(!isSidebarCollapsed || isExploreRail) && <button type="button" onClick={onUploadProject} aria-label="Upload project" title="Upload project" className="nav-button sidebar-rail-slot shape-compact flex shrink-0 items-center justify-center transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">
+          <button type="button" onClick={onUploadProject} aria-label="Upload project" title="Upload project" className="nav-button sidebar-rail-slot shape-compact flex shrink-0 items-center justify-center transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">
             <InterfaceIcon icon={PlusIcon} size="sm" weight="medium" />
-          </button>}
+          </button>
         </>}
       </div>
       <div role="group" aria-label="Connect" className="sidebar-rail-category">
         {isAuthenticated && <PersonalNavigationTile destination="notifications" active={isActivityActive} />}
         <NavTile label="Messages" icon={MessageCircleIcon} isActive={activeTarget === 'messages'} activeClassName="" onSelect={() => onMessagesOpen()} ariaLabel="Open messages" isProfileTile />
         <NavTile label="Profile" icon={CircleUserRoundIcon} isActive={activeTarget === 'profile'} activeClassName="" onSelect={handleProfileOpen} href={profileHref} ariaLabel="Open your profile" isProfileTile />
+        {liveShow && <button type="button" onClick={onLeaveShow} aria-label={`Leave live session: ${liveShow}`} title={`Live — ${liveShow}`} data-static-icon="" className="sidebar-rail-slot shape-compact shrink-0 focus:outline-none">
+          <Disc3Icon data-keep-color="" className="h-4 w-4" aria-hidden="true" style={{ color: 'var(--live-accent)' }} />
+        </button>}
       </div>
     </div>
     <div role="group" aria-label="Preferences" className="sidebar-rail-category sidebar-rail-preferences">
@@ -680,33 +730,31 @@ export function Sidebar({
          the surface spans the full rail and its centre is the sidebar's. Each
          responsive width now follows Apple Notes-style three-pane proportions,
          leaving room for full labels while keeping the content dominant. */}
-      <aside data-saved-change-scope="" data-resizable-panel="" style={isSidebarCollapsed ? undefined : { width: `${mainSidebarWidth.width}px` }} className={`sidebar-starfield relative h-full shrink-0 ${isSidebarCollapsed ? 'w-[48px] py-0 sm:w-[52px]' : 'p-0'}`} aria-label="Portalink navigation">
+      <aside data-saved-change-scope="" data-resizable-panel="" data-desktop-navigation-layout="" data-project-viewer-sidebar={isProjectViewer ? '' : undefined} data-sidebar-overlay={overlayOpen ? '' : undefined} data-collapsed={isSidebarCollapsed ? 'true' : 'false'} style={{ width: `${isSidebarCollapsed || overlayOpen ? 52 : mainSidebarWidth.width}px`, '--desktop-portals-pane-width': `${mainSidebarWidth.width - 52}px` } as React.CSSProperties} className="sidebar-starfield relative h-full shrink-0 p-0" aria-label="Portalink navigation">
         {/* Flat application region: one hairline divider, no floating card.
            It sits above the starfield layers behind it. */}
         {/* Collapsed, the surface carries no side padding: a 40px rail tile does
            not fit inside a padded 52px column, and the overflow was pushing every
            mark off the rail's axis. With the padding gone the tile centres in the
            column, which is the sidebar's own centre. */}
-        <div data-material="navigation" className={`ps-panel sidebar-surface relative z-10 flex h-full min-h-0 flex-col overflow-hidden border-r pb-2 ${isSidebarCollapsed ? 'px-0' : 'side-panel-content-inset'}`}>
+        <div data-material="navigation" className="ps-panel sidebar-surface relative z-10 flex h-full min-h-0 overflow-visible p-0">
+          {desktopNavigation}
+          {overlayOpen && <button type="button" tabIndex={-1} aria-label="Hide sidebar" className="desktop-portals-backdrop" onClick={dismissOverlay} />}
+          {!isSidebarCollapsed && viewedProfile && <section id="desktop-portals-pane" ref={portalPaneRef} data-desktop-portals-pane="" data-material={overlayOpen ? 'content' : undefined} role={overlayOpen ? 'dialog' : undefined} aria-modal={overlayOpen ? true : undefined} aria-label={portalsHeading} tabIndex={overlayOpen ? -1 : undefined} className="desktop-portals-pane">
           {/* Collapsed, the rail owns the rhythm: brand, then destinations, all
              on one axis with one gap. Expanded, this is the header row. */}
-          {!isExploreRail && <div className={`global-control-header shrink-0 ${isSidebarCollapsed ? 'sidebar-rail sidebar-rail-brand justify-center' : 'justify-between gap-1.5'}`}>
-            {isSidebarCollapsed && sidebarToggle}
-            {!isSidebarCollapsed && <span className="cdx-dense-label min-w-0 flex-1 pl-2 pr-1 text-[12px] font-semibold text-[var(--text-primary)]">Portalink Networks</span>}
-            {!isSidebarCollapsed && <div className="side-panel-control-row ml-auto min-w-0 shrink">
-              {/* A spinning record marks the live session the viewer has joined. */}
-              {liveShow && <button type="button" onClick={onLeaveShow} aria-label={`Leave live session: ${liveShow}`} title={`Live — ${liveShow}`} data-static-icon="" className="side-panel-header-control side-panel-header-icon shape-compact flex shrink-0 items-center justify-center focus:outline-none">
-                  <Disc3Icon data-keep-color="" className="h-4 w-4" aria-hidden="true" style={{
-                color: 'var(--live-accent)'
-              }} />
-                </button>}
-            </div>}
+          <header data-project-viewer-sidebar-header={isProjectViewer ? '' : undefined} className="global-control-header desktop-portals-header shrink-0">
+            <Link to={buildPath('profile', { profileId: viewedProfile.id })} data-project-viewer-profile={isProjectViewer ? '' : undefined} aria-label={isOwnerMode ? 'View my profile' : `View ${viewedProfile.name}'s profile`} title={portalsHeading} onClick={overlayOpen ? dismissOverlay : undefined} className="desktop-portals-heading min-w-0 flex-1 truncate text-[14px] font-semibold text-[var(--text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">
+              {portalsHeading}
+            </Link>
+              {ownerToolsReady && <button type="button" onClick={() => setIsAddingPortal(true)} aria-label="Add portal" title="Add portal" aria-haspopup="dialog" className="desktop-portals-add shape-compact flex shrink-0 items-center justify-center text-[var(--text-tertiary)] transition-[color,background-color] duration-[var(--m-fast)] hover:bg-[var(--surface-hover)] hover:text-[var(--accent-text)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">
+                <InterfaceIcon icon={PlusIcon} size="sm" weight="medium" />
+              </button>}
             {/* Last in the row, matching the project sidebar's panel-close control. */}
-            {!isSidebarCollapsed && sidebarToggle}
-          </div>}
+            {!isProjectViewer && sidebarToggle}
+          </header>
 
-          {desktopNavigation}
-          {!isSidebarCollapsed && <div className="flex min-h-0 flex-1 flex-col overflow-hidden" aria-label="Navigation and work">
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden" aria-label="Navigation and work">
             {/* Major separation: primary navigation → portfolio context. The
                  section label needs air on both sides to read as a section
                  rather than as another navigation item. */}
@@ -730,14 +778,6 @@ export function Sidebar({
                        the categories pass beneath it rather than scrolling the
                        label they belong to off the screen. Opaque, so rows really
                        disappear under it instead of showing through. */}
-                  <div className="group/portals-heading relative my-2 flex h-7 w-full shrink-0 items-center">
-                    <h2 className="ps-heading portals-heading flex h-full min-w-0 flex-1 items-center pl-2 pr-10 text-left text-[14px] font-semibold text-[var(--text-tertiary)]">
-                      {portalsHeading}
-                    </h2>
-                    {isOwnerMode && <button type="button" onClick={() => setIsAddingPortal(true)} aria-label="Add portal" title="Add portal" aria-haspopup="dialog" className="shape-compact pointer-events-none absolute right-2 flex h-6 w-6 items-center justify-center opacity-0 text-[var(--text-tertiary)] transition-[opacity,color,background-color] duration-[var(--m-fast)] hover:bg-[var(--surface-hover)] hover:text-[var(--accent-text)] focus:outline-none focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] group-hover/portals-heading:pointer-events-auto group-hover/portals-heading:opacity-100 group-focus-within/portals-heading:pointer-events-auto group-focus-within/portals-heading:opacity-100">
-                        <InterfaceIcon icon={PlusIcon} size="sm" weight="medium" />
-                      </button>}
-                  </div>
                   {/* The edge fade is driven by scroll POSITION, so it is only
                        present at an edge the list is actually travelling past —
                        a short list, or one resting at either end, shows none. */}
@@ -745,7 +785,7 @@ export function Sidebar({
                   {/* The arrangement could not be read, so management is offered
                          read-only rather than letting an edit write over an order
                          nobody has actually seen. */}
-                  {isOwnerMode && management.arrangementError && <div role="alert" className="mb-2 flex flex-col gap-1.5 rounded-[10px] border border-[var(--hairline-strong)] px-2.5 py-2 text-[12px] leading-relaxed">
+                  {ownerToolsReady && management.arrangementError && <div role="alert" className="mb-2 flex flex-col gap-1.5 rounded-[10px] border border-[var(--hairline-strong)] px-2.5 py-2 text-[12px] leading-relaxed">
                       <span className="flex items-center gap-1.5">
                         <AlertCircleIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                         <span className="min-w-0 flex-1">{management.arrangementError}</span>
@@ -754,8 +794,8 @@ export function Sidebar({
                     </div>}
                   {/* One failure surface for every operation, naming what failed
                          and offering the same attempt again. */}
-                  {isOwnerMode && <SavedChangeNotice history={management.history} />}
-                  {isOwnerMode && management.failure && <div role="alert" className="mb-2 flex flex-col gap-1.5 rounded-[10px] border border-[var(--hairline-strong)] px-2.5 py-2 text-[12px] leading-relaxed">
+                  {ownerToolsReady && <SavedChangeNotice history={management.history} />}
+                  {ownerToolsReady && management.failure && <div role="alert" className="mb-2 flex flex-col gap-1.5 rounded-[10px] border border-[var(--hairline-strong)] px-2.5 py-2 text-[12px] leading-relaxed">
                       <span className="flex items-center gap-1.5">
                         <AlertCircleIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                         <span className="min-w-0 flex-1">{management.failure.message}</span>
@@ -765,7 +805,7 @@ export function Sidebar({
                         <button type="button" onClick={management.dismissFailure} className="text-[var(--text-secondary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">Dismiss</button>
                       </span>
                     </div>}
-                  {isOwnerMode ? <Reorder.Group as="ul" axis="y" values={displayedCategoryIds} onReorder={updateDraftCategoryOrder} className="m-0 list-none p-0">
+                  {ownerToolsReady ? <Reorder.Group as="ul" axis="y" values={displayedCategoryIds} onReorder={updateDraftCategoryOrder} className="m-0 list-none p-0">
                       {displayedCategories.map((category) => <DraggableCategoryRow key={category.id} category={decorateCategory(category)} isActive={activeTarget === 'category' && activeRootCategoryId === category.id} accentColor={accentColor} theme={theme} isHidden={hiddenCategoryIds.includes(category.id)} isReorderDisabled={isCategoryReorderDisabled} isRenaming={renamingCategoryId === category.id} isBusy={management.pending?.categoryId === category.id} readDeletionCapability={() => management.readDeletionCapability(category.id)} onSelect={() => handleCategorySelect(category.id)} onMoveByKeyboard={moveCategory} onReorderCommit={() => void commitDraftCategoryOrder()} onHideToggle={() => void management.toggleCategoryHidden(category.id)} onRenameStart={() => setRenamingCategoryId(category.id)} onRenameCancel={() => setRenamingCategoryId(null)} onRenameCommit={(label) => {
                         // The category page titles itself from the record, so the
                         // rename goes to the record rather than to a local label map.
@@ -780,11 +820,13 @@ export function Sidebar({
                 </div>
               </SidebarSection>
             </div>}
-          </div>}
+          </div>
+          </section>}
         </div>
-        {!isSidebarCollapsed && <ResizablePanelHandle side="right" value={mainSidebarWidth.width} min={184} max={360} onResize={mainSidebarWidth.updateWidth} onResizeEnd={mainSidebarWidth.commitWidth} onReset={mainSidebarWidth.resetWidth} label="Resize main navigation. Double-click to restore the default width." />}
+        {!isProjectViewer && !isGlobalRail && isSidebarCollapsed && <div className="desktop-portals-opener">{sidebarToggle}</div>}
+        {!isSidebarCollapsed && !overlayOpen && <ResizablePanelHandle side="right" value={mainSidebarWidth.width} min={184} max={360} onResize={mainSidebarWidth.updateWidth} onResizeEnd={mainSidebarWidth.commitWidth} onReset={mainSidebarWidth.resetWidth} label="Resize main navigation. Double-click to restore the default width." />}
       </aside>
-      {isAddingPortal && isOwnerMode && <NewCategoryDialog itemName="portal" onCancel={() => setIsAddingPortal(false)} onCreate={(label, iconName) => {
+      {isAddingPortal && ownerToolsReady && <NewCategoryDialog itemName="portal" onCancel={() => setIsAddingPortal(false)} onCreate={(label, iconName) => {
         void addCategory(label, iconName);
         setIsAddingPortal(false);
       }} />}

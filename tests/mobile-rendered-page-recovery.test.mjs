@@ -39,6 +39,7 @@ function componentHarness(file, name, initialProps, dependencies = {}, globals =
       if (path === 'react') return react;
       if (path === './useMobileMediaRecovery') return { useMobileMediaRecovery: options => { recovery = options; return () => { recoveryCancels++; }; } };
       if (path === './MobileFocusedPageSequence') return { useMobileFocusedPageSequence: options => options };
+      if (path === './InAppOpenedPageContext') return { useInAppOpenedPage: (_title, _attachment, _page, onExit) => ({ close: onExit, target: undefined }) };
       if (Object.hasOwn(dependencies, path)) return dependencies[path];
       return new Proxy({}, { get: (_, property) => property === '__esModule' ? false : `stub-${String(property)}` });
     },

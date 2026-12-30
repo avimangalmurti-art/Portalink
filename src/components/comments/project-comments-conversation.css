@@ -1,0 +1,9 @@
+.project-comment-page-tag { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 25px; margin-block: 6px; padding: 3px 7px 3px 4px; border: 0; border-radius: 6px; background: var(--control-hover-surface); color: var(--text-primary); font-size: 12px; line-height: 1.3; cursor: pointer; }
+.project-comment-page-tag > .mobile-page-thumbnail-art { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 14px; width: 14px; height: 19px; min-width: 0; overflow: hidden; background: white; border-radius: 1px; }
+.project-comment-page-tag .mobile-page-thumbnail-placeholder { font-size: 7px; color: #777; }
+.project-comment-page-tag :is(img, canvas) { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; }
+.project-comment-page-tag:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.project-comment-page-unavailable { display: block; margin-block: 6px; font-size: 12px; color: var(--text-secondary); }
+.project-comments-load-state { margin: 0 0 16px; font-size: 13px; color: var(--text-secondary); }
+.project-comments-load-state button, .project-comments-load-more { text-decoration: underline; text-underline-offset: 3px; font-size: 13px; }
+.project-comments-load-more { margin-block: 16px; }

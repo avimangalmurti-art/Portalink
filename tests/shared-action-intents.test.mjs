@@ -52,12 +52,13 @@ test('shared interaction intents retain each content destination and only safe r
   assert.equal(interactionIntent('comment').path, `${path}?view=projects&page=2&media=old`);
 });
 
-function mediaSetup(window = browser()) {
+function mediaSetup(window = browser(), { openedPageLink = false, sharePath, shareTarget = target } = {}) {
   const gates = [], reads = [], writes = [], shares = [];
   const auth = { isAuthenticated: false, user: null, requestAuthenticatedDestination: intent => gates.push(intent) };
   const hook = hookHarness(new URL('../src/features/media-interactions/useMediaInteractions.ts', import.meta.url),
-    'useMediaInteractions', {}, auth, [target, true], undefined, {
+    'useMediaInteractions', {}, auth, [shareTarget, true, sharePath, openedPageLink], undefined, {
       '../auth/registration': registration,
+      './projectPageCommentChanges': sourceModule('src/features/media-interactions/projectPageCommentChanges.ts'),
       '../sharing/InternalContentShare': { useInternalContentShare: () => value => shares.push(value) },
       './mediaInteractionBatch': { readMediaInteraction(value, account) { reads.push({ value, account }); return Promise.resolve(record()); } },
       '../reads/pageHeadings': sourceModule('src/features/reads/pageHeadings.ts'),
@@ -90,6 +91,34 @@ test('page sharing uses the official public address and exact media target witho
       assert.equal(h.hook.value.shareState, 'shared');
     } finally { h.hook.dispose(); }
   }
+});
+
+test('private opened-page Share selects view=page while retaining the canonical attachment/local page and public destination', async () => {
+  const sharePath = '/share/creator/c/category/project';
+  const openedTarget = { ...target, label: 'Page 19' };
+  for (const href of [
+    'http://127.0.0.1:5173/profile/creator/c/category/project?view=projects&page=2&media=old&code=secret#callback',
+    `https://portalinknetworks.com${sharePath}?view=projects&via=friend8&page=2&media=old&access_token=secret#callback`,
+  ]) {
+    const h = mediaSetup(browser(href), { openedPageLink: true, sharePath, shareTarget: openedTarget });
+    try {
+      await h.hook.flush(); await h.hook.value.share();
+      assert.equal(h.shares.length, 1); const shared = h.shares[0], url = new URL(shared.url);
+      assert.equal(url.origin, 'https://portalinknetworks.com'); assert.equal(url.pathname, sharePath);
+      assert.equal(url.searchParams.get('view'), 'page'); assert.equal(url.searchParams.get('media'), 'document-a');
+      assert.equal(url.searchParams.get('page'), '5', 'The displayed global page19 must not replace its stored local page5');
+      assert.equal(shared.title, 'Page 19'); assert.equal(url.hash, '');
+      assert.doesNotMatch(shared.url, /127\.0\.0\.1|code=|access_token|secret|callback/);
+      assert.equal(h.writes.length, 0); assert.equal(h.hook.value.shareState, 'idle');
+      shared.onSent(); await h.hook.flush(); assert.equal(h.hook.value.shareState, 'shared');
+    } finally { h.hook.dispose(); }
+  }
+  const legacy = mediaSetup(browser(`https://portalinknetworks.com${sharePath}?view=projects&via=friend8`));
+  try {
+    await legacy.hook.flush(); await legacy.hook.value.share();
+    const url = new URL(legacy.shares[0].url); assert.equal(url.searchParams.get('view'), 'projects');
+    assert.equal(url.searchParams.get('via'), 'friend8'); assert.equal(url.searchParams.get('page'), '5');
+  } finally { legacy.hook.dispose(); }
 });
 
 test('shared page save returns through sign-in to the clicked media/page and requires a deliberate authenticated press', async () => {

@@ -14,10 +14,13 @@ import { InterfaceIcon } from '../ui/InterfaceIcon';
 import './follow-content-info.css';
 
 /** Reading-only presentation: the existing viewer retains page, zoom and scroll state. */
-export function FollowContentInfoPopup({ projectId, title, description, creatorHeader, engagement, onOptions, onComments, onRequireAccount, onClose, engagementContent, optionsContent, fileDetails, showEngagement = true }: {
+export function FollowContentInfoPopup({ projectId, title, description, creatorHeader, engagement, onOptions, onComments, onRequireAccount, onClose, engagementContent, optionsContent, fileDetails, showEngagement = true, detailsContent, detailsHeader }: {
   projectId: string; title: string; description?: string; creatorHeader: React.ReactNode;
   engagement: ProjectEngagementLifecycle; onOptions?: () => void; onComments?: () => void;
   onRequireAccount?: () => void; onClose: () => void; engagementContent?: React.ReactNode; optionsContent?: React.ReactNode; fileDetails?: React.ReactNode; showEngagement?: boolean;
+  /** Private project details reuse this popup's viewport, motion and dismissal. */
+  detailsContent?: React.ReactNode;
+  detailsHeader?: (dismiss: () => void) => React.ReactNode;
 }) {
   const isMobile = usePresentation() === 'mobile';
   const viewport = useDialogViewport();
@@ -25,7 +28,8 @@ export function FollowContentInfoPopup({ projectId, title, description, creatorH
   const motion = useSheetMotion(onClose, 'base');
   const closing = motion.closing;
   const [optionsOpen, setOptionsOpen] = useState(false);
-  const comments = useProjectComments(!showEngagement || engagementContent ? null : projectId);
+  const tabbedDetails = detailsContent !== undefined;
+  const comments = useProjectComments(tabbedDetails || !showEngagement || engagementContent ? null : projectId);
   const dismiss = () => {
     if (closing) return;
     // A close during entrance starts at the currently painted opacity/position.
@@ -59,7 +63,12 @@ export function FollowContentInfoPopup({ projectId, title, description, creatorH
     <div ref={viewport} className="follow-info-overlay" data-closing={closing || undefined}
       style={{ top: 'var(--dialog-viewport-top, 0px)', height: 'var(--dialog-viewport-height, 100dvh)' }}
       onClick={event => { event.stopPropagation(); if (event.target === event.currentTarget) dismiss(); }}>
-      <section data-ui-surface="popup" ref={panel} id="mobile-project-popup" className="follow-info-panel" role="dialog" aria-modal="true" aria-labelledby="follow-info-title" tabIndex={-1}>
+      <section data-ui-surface="popup" data-project-tabbed-popup={tabbedDetails ? '' : undefined} ref={panel} id="mobile-project-popup" className="follow-info-panel" role="dialog" aria-modal="true" aria-labelledby="follow-info-title" tabIndex={-1}>
+        {tabbedDetails ? <>
+          <h2 id="follow-info-title" className="sr-only">{title}</h2>
+          {detailsHeader?.(dismiss)}
+          <div className="follow-info-details-content">{detailsContent}</div>
+        </> : <>
         <header className="follow-info-header">
           {creatorHeader}
           {(!isMobile || optionsContent || onOptions) && <div className="follow-info-header-actions">
@@ -86,6 +95,7 @@ export function FollowContentInfoPopup({ projectId, title, description, creatorH
           </div>
           <EngagementFeedback engagement={engagement} /></>}
         </footer>}
+        </>}
       </section>
     </div>
   </div>, host);

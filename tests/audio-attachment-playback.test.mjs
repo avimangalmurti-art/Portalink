@@ -329,6 +329,23 @@ for (const replacement of [{ sourceUrl: '/replacement.mp3' }, { id: 'track-b' }]
   });
 }
 
+test('text-tooltip opt-out preserves complete track headings and the existing native transport', t => {
+  for (const input of [{ presentation: 'mobile' }, { presentation: 'web', audioVisual: { id: 'visual', kind: 'video', sourceUrl: '/visual.mp4' } }]) {
+    const h = harness({ ...input, title: 'The complete selected track title' });
+    t.after(() => h.unmount());
+    const audio = h.audio, heading = () => nodes(h.tree).find(node => node.type === 'h2');
+    assert.equal(heading().props.title, 'The complete selected track title');
+    h.update({ showTextTooltips: false });
+    assert.equal(heading().props.title, undefined);
+    assert.equal(heading().props.children, 'The complete selected track title');
+    assert.equal(h.audio, audio);
+    assert.equal(audio.props.controls, input.presentation === 'web');
+    assert.equal(audio.playCalls, 0);
+    h.update({ showTextTooltips: true });
+    assert.equal(heading().props.title, 'The complete selected track title');
+  }
+});
+
 test('MOBILE has native-backed custom controls and supplied artwork/details while WEB retains its native transport', t => {
   const h = harness({ presentation: 'mobile', title: 'The actual track', artist: 'The actual artist', artwork: { url: '/supplied-cover.jpg', alt: 'Original cover' } });
   t.after(() => h.unmount());

@@ -1,0 +1,87 @@
+/* In-app project chrome; public readers and the phone reader keep their layout. */
+[data-project-workspace-viewer] { position: relative; }
+[data-project-workspace-header] {
+  gap: 14px;
+  padding-inline: 12px;
+}
+[data-project-workspace-header]::after,
+[data-project-workspace-details] > [data-project-details-header]::after {
+  inset-inline: 0;
+}
+[data-project-workspace-header] > [data-project-page-title] {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 14px;
+  font-weight: 600;
+}
+[data-project-workspace-header] > [data-project-page-controls] { gap: 14px; }
+.project-workspace-panel-controls {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+}
+.project-workspace-panel-toggle {
+  box-sizing: border-box;
+  display: inline-flex;
+  flex: 0 0 36px;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  min-width: 36px;
+  max-width: 36px;
+  height: 36px;
+  min-height: 36px;
+  max-height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color var(--m-fast) var(--m-enter), color var(--m-fast) var(--m-enter);
+}
+.project-workspace-panel-toggle[aria-expanded='true'] { background: var(--surface-selected); }
+.project-workspace-panel-toggle [data-interface-icon-frame] { --interface-icon-size: 20px; }
+.project-workspace-panel-toggle:focus-visible,
+.project-workspace-creator:focus-visible,
+[data-project-workspace-header] > [data-project-page-title]:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.project-workspace-creator {
+  display: inline-flex;
+  flex: 0 0 30px;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+[data-project-workspace-details] > [data-project-details-header] {
+  gap: 8px;
+  padding-inline: 12px;
+}
+[data-project-workspace-details] > [data-project-details-header] .project-details-actions { gap: 0; }
+[data-project-details-overlay] {
+  position: absolute;
+  z-index: 40;
+  inset-block: 0;
+  inset-inline-end: 0;
+  background: var(--navigation-surface, var(--surface)) !important;
+  box-shadow: -8px 0 24px rgb(0 0 0 / 12%);
+}
+@media (hover: hover) and (pointer: fine) {
+  .project-workspace-panel-toggle:hover { background: var(--control-hover-surface); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .project-workspace-panel-toggle { transition: none; }
+}

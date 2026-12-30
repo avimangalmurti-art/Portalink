@@ -9,6 +9,15 @@ export async function resolveCitationItem(id: string, documentPreview = false): 
   const { data,error } = await client.rpc('resolve_citation_item', {p_item_id:id,p_require_citable:false});
   if(error) throw new Error('Citation could not be loaded.');
   const item=data as CitationItem | null;
+  if(item?.kind==='project') {
+    const cover=readCoverThumbnail(item.coverThumbnail,item.creatorId,item.projectId);
+    const variant=cover?.variants.find(value=>value.size===800);
+    if(cover&&variant) {
+      try { item.coverSourceUrl=cover.bucket==='project-covers'?publicCoverUrl(variant.path):(await signedMediaUrls('project-media',[variant.path])).get(variant.path); }
+      catch { /* The citation remains readable when its optional cover cannot load. */ }
+    }
+    return item;
+  }
   if(item?.storagePath) { const urls=await signedMediaUrls('project-media',[item.storagePath]);item.sourceUrl=urls.get(item.storagePath)??undefined; }
   if (item?.kind === 'page' && !item.sourceUrl) {
     const { data: attachment } = await client.from('project_attachments').select('storage_path,metadata,file_name,mime_type').eq('id', item.attachmentId).maybeSingle();
@@ -30,6 +39,11 @@ export async function resolveImageId(attachmentId: string): Promise<string | nul
   const { data, error } = await requireSupabase().rpc('resolve_public_image_id', { p_attachment_id: attachmentId });
   if (error) throw new Error('Image could not be resolved.');
   return data as string | null;
+}
+export async function resolveProjectId(projectId:string):Promise<string|null> {
+  const {data,error}=await requireSupabase().rpc('resolve_public_project_id',{p_project_id:projectId});
+  if(error)throw new Error('Project citation could not be resolved.');
+  return data as string|null;
 }
 export async function resolvePageId(attachmentId: string, zeroBasedPage: number): Promise<string | null> {
   const client=requireSupabase(); const {data,error}=await client.rpc('resolve_public_page_id',{p_attachment_id:attachmentId,p_page_number:zeroBasedPage+1}); if(error) throw new Error('Page could not be resolved.');return data as string|null;

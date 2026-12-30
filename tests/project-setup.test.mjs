@@ -6,10 +6,10 @@ const portalList = all => all.find(node => node.type === 'ul' && node.props.id =
 const portalChoice = (all, id) => nodes(portalList(all)).find(node => node.type === 'button' && node.props.value === id);
 const newPortalDialog = all => all.find(node => node.type === 'NewCategoryDialog');
 function load(file,mocks){const exports={};vm.runInNewContext(ts.transpileModule(readFileSync(new URL(file,import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.React,esModuleInterop:true}}).outputText,{exports,require:n=>mocks[n]??{}});return exports;}
-const validation=load('../src/features/publishing/validation.ts',{}),category=load('../src/features/profile/useCategoryManagement.ts',{});
+const cardSummaryRules=load('../src/domain/projects/cardSummary.ts',{}),validation=load('../src/features/publishing/validation.ts',{}),category=load('../src/features/profile/useCategoryManagement.ts',{});
 function harness(create=async(name,iconName)=>({id:'created',label:name,iconName}),confirm,{initialCategories=[{id:'existing',label:'Design'}],presentation='mobile'}={}){
  let categories=initialCategories;let cursor=0;const slots=[],calls=[],cleanups=[];let mounted=false;const react={...React,useEffect(effect){if(!mounted){cleanups.push(effect());}},useRef:v=>slots[cursor++]??={current:v},useState:v=>{const i=cursor++;if(!(i in slots))slots[i]=typeof v==='function'?v():v;return[slots[i],next=>{slots[i]=typeof next==='function'?next(slots[i]):next;}];}};
- const {ProjectSetupScreen}=load('../src/features/publishing/ProjectSetupScreen.tsx',{'react':react,'lucide-react':{CheckIcon:'check-icon',PlusIcon:'plus-icon',XIcon:'close-icon'},'../../components/profile/categoryIcons':{portalIconNames:['shapes','camera','globe','lucide:book-open']},'../../components/profile/NewCategoryDialog':{NewCategoryDialog:'NewCategoryDialog'},'./validation':validation,'../profile/useCategoryManagement':category,'../../components/ui/ModalPortal':{ModalPortal:'portal'},'../../hooks/useDialogViewport':{useDialogViewport:()=>({current:null})},'../../hooks/useModalFocus':{useModalFocus(){}},'../../components/publishing/useAuthoringFocus':{useAuthoringFocus(){}},'../../presentation/usePresentation':{usePresentation:()=>presentation}});
+ const {ProjectSetupScreen}=load('../src/features/publishing/ProjectSetupScreen.tsx',{'react':react,'../../components/publishing/CardSummaryField':{CardSummaryField:'card-summary-field'},'lucide-react':{CheckIcon:'check-icon',PlusIcon:'plus-icon',XIcon:'close-icon'},'../../components/profile/categoryIcons':{portalIconNames:['shapes','camera','globe','lucide:book-open']},'../../components/profile/NewCategoryDialog':{NewCategoryDialog:'NewCategoryDialog'},'./validation':validation,'../../domain/projects/cardSummary':cardSummaryRules,'../profile/useCategoryManagement':category,'../../components/ui/ModalPortal':{ModalPortal:'portal'},'../../hooks/useDialogViewport':{useDialogViewport:()=>({current:null})},'../../hooks/useModalFocus':{useModalFocus(){}},'../../components/publishing/useAuthoringFocus':{useAuthoringFocus(){}},'../../presentation/usePresentation':{usePresentation:()=>presentation}});
  const render=()=>{cursor=0;const tree=ProjectSetupScreen({categories,onCreatePortal:async(n,iconName)=>{calls.push(['create',n,iconName]);return create(n,iconName)},onConfirmPortal:confirm,onContinue:v=>calls.push(['continue',v]),onClose:()=>calls.push(['close'])});mounted=true;return tree;};
  const change=(label,value)=>{const n=nodes(render()).find(n=>n.props['aria-label']===label||n.type==='textarea'&&label==='Note (optional)'||n.props.name==='title'&&label==='Title');n.props.onChange({target:{value}})};
  const choosePortal = id => {
@@ -26,6 +26,18 @@ function harness(create=async(name,iconName)=>({id:'created',label:name,iconName
  return{render,change,choosePortal,submit,dialog,calls,setCategories(value){categories=value;},unmount(){cleanups.forEach(fn=>fn?.());}};
 }
 const tick=()=>new Promise(setImmediate);
+
+test('setup Card summary appears above the existing Note and passes through Continue on both presentations',async()=>{
+ for(const presentation of ['mobile','web']){
+  const h=harness(undefined,undefined,{presentation});h.change('Title','My project');
+  const all=nodes(h.render()),field=all.find(node=>node.type==='card-summary-field');
+  assert.ok(field);assert.equal(field.props.setup,true);
+  assert.ok(all.indexOf(field)<all.findIndex(node=>node.type==='textarea'));
+  field.props.onChange('Short card preview');h.submit();await tick();
+  assert.equal(h.calls[0][1].cardSummary,'Short card preview');
+  assert.equal(h.calls[0][1].summary,'');
+ }
+});
 test('details first: validation blocks writes, existing portal and entered metadata hand off without creation',async()=>{const h=harness();h.submit();await tick();assert.equal(h.calls.length,0);h.change('Title','  My project ');h.change('Note (optional)',' A description ');h.submit();await tick();assert.equal(h.calls.length,1);assert.equal(h.calls[0][0],'continue');assert.equal(h.calls[0][1].categoryId,'existing');assert.equal(h.calls[0][1].title,'My project');assert.equal(h.calls[0][1].summary,'A description');});
 test('the canonical creator rejects duplicate Portal names before writing', async () => {
  const h = harness();
