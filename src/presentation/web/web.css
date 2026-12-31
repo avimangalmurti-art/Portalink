@@ -288,6 +288,10 @@
   padding: 12px 24px 12px 12px;
   border-bottom: 1px solid var(--hairline);
 }
+/* Shared About keeps Close on the left and places its title at the right edge. */
+#root .codex-shell[data-presentation='web'][data-public-portfolio] [data-desktop-side-panel] .project-description-heading:not([data-reading-header]) > h2 {
+  text-align: end;
+}
 #root .codex-shell[data-presentation='web'] [data-desktop-side-panel] .project-description-body {
   padding: 24px;
 }

@@ -17,6 +17,8 @@ Completed changes awaiting publication:
   scale/two-touch pinches and exposed profile canvas in both desktop catalogues.
 - Desktop pinch fluidity keeps the same image/card nodes, previews fractional
   layouts once per animation frame, and commits one row count at gesture end.
+- Shared-desktop About header keeps Close at the left and aligns About at the
+  right edge. Main-platform and MOBILE headers retain their current layout.
 
 The latest gap fix preserves the expanded 18px inset and closes it smoothly as
 the header collapses. Main and MOBILE keep their previous header positioning.
@@ -46,6 +48,11 @@ desktop views retain16/16 image/card nodes, make one final density commit and
 record16.8–16.9ms frame-p95 timing. Both3/13 limits and native scrolling pass;
 420x912 previews retain the existing main/shared MOBILE paths. Synthetic-art
 timing is not a physical-trackpad or general frame-rate claim.
+
+The About header alignment passes35 existing sheet/profile-bio checks. The
+actual-source preview confirms the leading44px Close target, right-aligned title
+and unchanged72px header in shared desktop light/dark. Main and MOBILE do not
+match the new rule; their existing hidden reading titles keep start alignment.
 
 Earlier accumulated changes remain uncommitted unless separately recorded in
 the handoff. Preserve and include the three new bento/image-entry/image-zoom
