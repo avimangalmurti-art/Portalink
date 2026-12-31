@@ -1,3 +1,23 @@
+## 2026-12-30 - Both desktop edits authorized; release fixture corrected
+
+User explicitly requests Publish Everything/deploy both main gap5062d6bb and
+sidebar controlsad0e9b0c, keeping MOBILE unchanged. Root retains the same isolated
+checkout/branch and reviewed runtime anchorad0e9b0c; next-release untouched.
+Fresh github/main809272c4 remains ancestor; open PR285 against main is retained.
+Sites owner/public/cloudflare/live42 and environment1 confirmed. Source helper
+opened/packagedad0e9b0c, but that superseded archive is NOT published.
+
+Release review reproduced one stale existing test: web-project-workspace lacked
+the new header presentation import seam and expected the previous always-present
+buttons. Corrected only that fixture;10/10 pass (before9pass/1fail). This commit
+also records release notes. Runtime/config/build inputs are unchanged fromad0e9b0c;
+configured build/both backend graph guards/typecheck pass, lint exits0 with106
+existing warnings. PDF12pass; local video11pass/7skip lacks FFmpeg/FFprobe. Initial
+full Node run stopped after949 passes/0recordedfailures; it is incomplete. Earlier
+CI53001795801 is superseded, not final validation. Final source/full Node/CI,
+new helper archive/audits, deployment/live receipts are pending. Root retains
+writes until release completion; no SQL/backend/environment/dependency changes.
+
 ## 2026-12-30 - Desktop sidebar/viewer reference edit completed locally
 
 Latest user request is WEB only: match the green-marked reference parts, without

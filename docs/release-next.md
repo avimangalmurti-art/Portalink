@@ -1,5 +1,13 @@
 # Unpublished desktop updates
 
+Publication of both updates is now authorized. Release preparation corrected one
+older `web-project-workspace` fixture: supply the real header's presentation seam
+and assert closed-panel openers instead of the previous always-present toggles.
+Its focused 10/10 checks pass; no runtime/configuration change follows reviewed
+anchorad0e9b0c. The superseded local broad run stopped after949 passes and is
+incomplete, not a passing full suite. Final-source broad validation and publication
+receipts follow in the handoff.
+
 - Shared-catalogue desktop sidebar now says Portalink, without creator identity,
   and opens the canonical home page with a full-document link. In the shared
   project viewer, the expanded header shows only the creator name; the compact

@@ -225,9 +225,10 @@ test('App enables desktop viewer overlays only for a selected in-app project wit
   assert.equal(enabled('work', { id: 'portal' }, true), false, 'Public shared links never activate in-app overlays');
 });
 
-test('actual reading header retains full title, fixed panel controls and right-side order', () => {
+test('actual reading header retains its full title and right-side order while openers follow closed panels', () => {
   const { DesktopProjectPageBar, ProjectPanelButton } = sourceModule('src/components/media/DesktopProjectPageBar.tsx', {
     react: React, 'lucide-react': { ListIcon: 'list', PanelLeftIcon: 'panel-left', PanelRightIcon: 'panel-right' },
+    '../../presentation/usePresentation': { usePresentation: () => 'web' },
     '../ui/InterfaceIcon': { InterfaceIcon: 'interface-icon' },
     './ProjectPagesPerRowControl': { ProjectPagesPerRowControl: 'density' }, './desktop-project-workspace.css': {},
   });
@@ -237,15 +238,18 @@ test('actual reading header retains full title, fixed panel controls and right-s
     const header = DesktopProjectPageBar({ title, counter, creator, detailsControl: details, density: { value: 3 },
       workspaceControls: { sidebarOpen: open, projectsOpen: open,
         onSidebarToggle: () => calls.push('sidebar'), onProjectsToggle: () => calls.push('projects') } });
-    const [controls, heading, right] = React.Children.toArray(header.props.children);
+    const children = React.Children.toArray(header.props.children);
+    const controls = children.find(node => node.props['aria-label'] === 'Project panels');
+    const heading = children.find(node => node.props['data-project-page-title'] !== undefined);
+    const right = children.find(node => node.props['data-project-page-controls'] !== undefined);
     assert.equal(heading.type, 'h2'); assert.equal(heading.props.title, title); assert.equal(heading.props.children, title);
     assert.equal(heading.props.tabIndex, 0, 'Keyboard users can focus the truncated title');
-    const buttons = React.Children.toArray(controls.props.children)
+    const buttons = React.Children.toArray(controls?.props.children)
       .map(node => node.type === ProjectPanelButton ? ProjectPanelButton(node.props) : node);
-    assert.deepEqual(buttons.map(button => button.props['aria-label']), [`${open ? 'Hide' : 'Show'} sidebar`, `${open ? 'Hide' : 'Show'} projects`]);
+    assert.deepEqual(buttons.map(button => button.props['aria-label']), open ? [] : ['Show sidebar', 'Show projects']);
     for (const button of buttons) { assert.equal(button.props['aria-expanded'], open); assert.equal(button.props.title, button.props['aria-label']); button.props.onClick(); }
-    assert.deepEqual(calls, ['sidebar', 'projects']);
+    assert.deepEqual(calls, open ? [] : ['sidebar', 'projects']);
     assert.deepEqual(React.Children.toArray(right.props.children).map(node => node.type), ['counter', 'creator', 'details-toggle']);
-    assert.equal(buttons[1].props.children.props.icon, 'list');
+    if (!open) assert.equal(buttons[1].props.children.props.icon, 'list');
   }
 });
