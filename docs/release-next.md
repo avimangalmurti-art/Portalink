@@ -19,6 +19,8 @@ Completed changes awaiting publication:
   layouts once per animation frame, and commits one row count at gesture end.
 - Shared-desktop About header keeps Close at the left and aligns About at the
   right edge. Main-platform and MOBILE headers retain their current layout.
+- Desktop shared opening hands over at animation end to the catalogue or its
+  loading/error screen, with bounded playback and a pre-mount loading message.
 
 The latest gap fix preserves the expanded 18px inset and closes it smoothly as
 the header collapses. Main and MOBILE keep their previous header positioning.
@@ -53,6 +55,14 @@ The About header alignment passes35 existing sheet/profile-bio checks. The
 actual-source preview confirms the leading44px Close target, right-aligned title
 and unchanged72px header in shared desktop light/dark. Main and MOBILE do not
 match the new rule; their existing hidden reading titles keep start alignment.
+
+The shared opening no longer holds its final frame for content readiness.
+Its full clip hands over to the existing loading/content/error screen; a
+desktop-only HTML status covers a delayed first React mount. Native playback
+keeps a bounded watchdog and terminal-timeupdate fallback. Related checks
+pass130/130; typecheck, lint and the production client/worker build pass, including
+both configured-backend bundle checks. Native browser playback confirms ready
+and delayed handoff in light/dark, then the existing MOBILE opening at420x912.
 
 Earlier accumulated changes remain uncommitted unless separately recorded in
 the handoff. Preserve and include the three new bento/image-entry/image-zoom

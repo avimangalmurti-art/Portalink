@@ -63,6 +63,15 @@
         background-color: var(--shared-catalogue-canvas);
       }
       html[data-web-catalogue-launch] #root { visibility: hidden; }
+      [data-shared-startup-pending] { display: none; }
+      @media (min-width: 640px) {
+        [data-shared-startup-pending] {
+          display: grid;
+          min-height: 100dvh;
+          place-items: center;
+          font: 14px/1.5 system-ui, sans-serif;
+        }
+      }
       @media (max-width: 639px) {
         /* Keep the scroll boundary on the catalogue's canvas in embedded browsers. */
         html[data-shared-view] { overscroll-behavior-y: none; }
@@ -136,10 +145,10 @@
         });
       })();
     </script>
-    <script defer src="/portalink-mobile-launch.js?v=593be8c2" data-launch-entry="catalogue" onerror="document.documentElement.removeAttribute('data-mobile-catalogue-launch'); document.documentElement.removeAttribute('data-web-catalogue-launch')"></script>
+    <script defer src="/portalink-mobile-launch.js?v=99d3ca5c" data-launch-entry="catalogue" onerror="document.documentElement.removeAttribute('data-mobile-catalogue-launch'); document.documentElement.removeAttribute('data-web-catalogue-launch')"></script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><div data-shared-startup-pending role="status">Opening shared catalogue…</div></div>
     <script type="module" src="/src/visitor/index.tsx"></script>
   </body>
 </html>
