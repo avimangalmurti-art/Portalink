@@ -1,14 +1,16 @@
-# Unpublished desktop edits
+# Desktop release published
 
-The user has authorized deployment of this complete batch. Final release checks,
-GitHub source traceability and publication are in progress; receipts are recorded
-in the handoff. No database/backend change is included.
+All eleven edits in this batch are live in Sites version41 at
+https://portalinknetworks.com. Deployed source336205869a83fd0fb1210657d82845e9754326c3
+is recorded in open PR285. All five exact-source Quality jobs,44 archive audit
+gates and430 live HTTP checks pass. No database/backend change is included.
 
-Continue `codex/desktop-portals-header-surface-20261230` in the isolated
-`logs/desktop-portals-header-surface-20261230` checkout. Do not publish until the
-user requests it. The handoff records source commits and verification details.
+The isolated release checkout is `logs/desktop-portals-header-surface-20261230`
+on `codex/desktop-portals-header-surface-20261230`. The handoff records source,
+deployment and verification receipts. No unpublished product edit remains from
+this batch; later documentation receipts do not require republishing.
 
-Completed changes awaiting publication:
+Changes included in version41:
 
 - Portals sidebar header matches the sidebar material in both desktop views.
 - Standalone Portals sidebar toggle matches adjacent icon size and stroke.
@@ -72,13 +74,12 @@ Release review also refreshes six existing renderer/import and return-focus test
 fixtures for the completed desktop changes; these repairs do not alter product
 code. Focused composition/gesture/mobile checks pass130/130 and return-focus1/1.
 
-Earlier accumulated changes remain uncommitted unless separately recorded in
-the handoff. Preserve and include the three new bento/image-entry/image-zoom
-test files when preparing the reviewed release source. The previous zoom task
-also records an unresolved double-click-to-fit observation in both desktop
-previews; it is separate from the gap correction.
+All runtime changes and the three new bento/image-entry/image-zoom test files
+are committed in the published source. The earlier double-click-to-fit
+observation in both desktop previews remains separate; its existing handler
+is unchanged and is not claimed as fixed by this batch.
 
-Before publishing, review the complete accumulated diff, perform the required
-release checks, create GitHub source traceability, and follow the existing
-environment, bundle and Sites safeguards. No SQL/backend/worker change is part
-of these desktop edits. See `docs/agent-handoff.md` for evidence and limits.
+This batch is complete. Future edits start a separate review/check/publication
+cycle under the existing environment, bundle and Sites safeguards. No SQL,
+backend or worker-source change is part of this release.
+See `docs/agent-handoff.md` for evidence and verification limits.
