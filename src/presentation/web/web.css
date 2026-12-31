@@ -706,6 +706,50 @@
 }
 
 /* Project viewer headers form one persistent 64px control row. */
+/* Expanded panels own their close control; closed panels reopen by the title. */
+#root .codex-shell[data-presentation='web'] .workspace-index-header[data-project-control-header] {
+  gap: 8px;
+  padding-inline: 16px 12px;
+}
+
+#root .codex-shell[data-presentation='web'] :is([data-project-viewer-sidebar-header] [data-project-viewer-profile], [data-project-viewer-sidebar-header] [data-shared-portals-heading], .workspace-index-header[data-project-control-header] > h2, [data-project-workspace-header][data-project-page-bar] > [data-project-page-title]) {
+  font-size: 18px;
+  font-weight: 600;
+}
+
+#root .codex-shell[data-presentation='web'] main .workspace-index-header[data-project-control-header] > h2 {
+  font-size: 18px !important;
+}
+
+#root .codex-shell[data-presentation='web'] :is([data-project-viewer-sidebar-header], .workspace-index-header, [data-project-workspace-header]) .project-workspace-panel-toggle {
+  flex: 0 0 36px;
+  width: 36px !important;
+  min-width: 36px !important;
+  max-width: 36px !important;
+  height: 36px !important;
+  min-height: 36px !important;
+  max-height: 36px !important;
+}
+
+#root .codex-shell[data-presentation='web'] :is([data-project-viewer-sidebar-header], .workspace-index-header, [data-project-workspace-header]) .project-workspace-panel-toggle :is([data-interface-icon-frame], [data-interface-icon]) {
+  width: 20px !important;
+  height: 20px !important;
+}
+
+#root .codex-shell.shared-portalink-shell[data-presentation='web'] .shared-profile-sidebar[data-resizable-panel] .public-sidebar-profile > [data-shared-portals-heading] {
+  flex: 1 1 auto;
+  width: auto;
+  height: auto;
+}
+
+#root .codex-shell.shared-portalink-shell[data-presentation='web'] .shared-profile-sidebar[data-resizable-panel] [data-shared-catalogue-home] > [data-shared-portals-heading] {
+  font-size: 20px;
+}
+
+#root .codex-shell.shared-portalink-shell[data-presentation='web'] .shared-profile-sidebar[data-resizable-panel][data-collapsed='false'] .public-sidebar-header {
+  padding-inline: 16px 12px;
+}
+
 #root .codex-shell[data-presentation='web'] :is([data-project-control-header], [data-project-viewer-sidebar-header]) {
   height: 64px;
   min-height: 64px;

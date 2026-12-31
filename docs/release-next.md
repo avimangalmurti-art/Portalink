@@ -1,4 +1,21 @@
-# Unpublished desktop profile header fix
+# Unpublished desktop updates
+
+- Shared-catalogue desktop sidebar now says Portalink, without creator identity,
+  and opens the canonical home page with a full-document link. In the shared
+  project viewer, the expanded header shows only the creator name; the compact
+  avatar and name link return to the catalogue.
+- Each expanded desktop sidebar owns its toggle. Closed sidebar openers appear
+  beside the project title, in sidebar-then-project-list order. The app project
+  viewer uses the same positions and matched 18px titles, retaining My Portals.
+  Portalink branding is 20px. Light/dark and MOBILE behavior are preserved.
+  WEB controls hand keyboard focus to the equivalent control when it moves.
+- This step continues newest desktop source5062d6bb, derived from published
+  source9456f54d; next-release remains untouched. Only related checks are run;
+  184 focused checks and typecheck pass. Targeted lint has no errors (21
+  pre-existing warnings). Actual-source preview confirms both desktop views,
+  keyboard handoff, light/dark and MOBILE420x912 preservation. Home navigation
+  reaches an explicit isolated destination marker; production home UI is outside
+  the fixture. Final evidence and limits are recorded in the current handoff.
 
 - Main-platform desktop profile: extend the existing shared-catalogue WEB rule
   so the scrolled header reaches the top edge, removing the exposed 10px strip.

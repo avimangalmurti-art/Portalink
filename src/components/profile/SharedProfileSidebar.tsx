@@ -9,6 +9,7 @@ import { CatalogueRowName } from './PreviewCreatorName';
 import { CreatorAvatar } from './CreatorAvatar';
 import { InterfaceIcon, type InterfaceIconSource } from '../ui/InterfaceIcon';
 import { Button } from '../ui/Button';
+import { ProjectPanelButton } from '../media/DesktopProjectPageBar';
 import type { Profile } from '../../types/domain';
 import type { AppearanceTheme } from '../../utils/appearancePreferences';
 import { buildPath } from '../../app/routes';
@@ -75,7 +76,7 @@ type SharedProfileSidebarProps = {
 
 /**
  * The shell used by a shared profile URL. It deliberately contains only the
- * creator and their public Portal navigation: no Home, account, messaging,
+ * catalogue and public Portal navigation: no account, messaging,
  * network, publishing, following, or platform-discovery controls. Visitors can
  * sign in or create a Portalink account in Settings.
  */
@@ -97,6 +98,8 @@ export function SharedProfileSidebar({
   const panels = usePublicProjectPanels();
   const coordinatedProject = Boolean(panels?.enabled);
   const isProjectViewer = coordinatedProject || projectViewer && !isMobile;
+  const desktopProjectViewer = !isMobile && isProjectViewer;
+  const catalogueHome = !isMobile && !isProjectViewer;
   const rootPortals = portalChildren(profile.categories);
   const activeRootId = portalRootId(profile.categories, activeCategoryId);
   const sharedSidebarWidth = useResizablePanelWidth({
@@ -146,14 +149,16 @@ export function SharedProfileSidebar({
       <div data-shared-navigation-header="" data-project-viewer-sidebar-header={isProjectViewer ? '' : undefined}
         className="global-control-header public-sidebar-header shrink-0">
         <div data-shared-navigation-row="" className="public-sidebar-header-row flex h-full w-full min-w-0 items-center">
-          {(!isCollapsed || coordinatedProject) && <Link onClick={closeNavigation} to={buildPath('sharedProfile', { profileId: profile.id })}
+          {(!isCollapsed || coordinatedProject || desktopProjectViewer) && <Link onClick={closeNavigation} reloadDocument={catalogueHome} to={catalogueHome ? buildPath('home') : buildPath('sharedProfile', { profileId: profile.id })}
             data-shared-profile-home="" data-project-viewer-profile={isProjectViewer ? '' : undefined}
-            aria-label={`View ${profile.name}'s profile`} title={isMobile || isCollapsed ? portalsHeading : undefined} aria-current={activeCategoryId ? undefined : 'page'}
+            data-shared-catalogue-home={catalogueHome ? '' : undefined}
+            aria-label={catalogueHome ? 'Portalink home' : `View ${profile.name}'s profile`} title={isMobile || isCollapsed ? portalsHeading : undefined} aria-current={catalogueHome || activeCategoryId ? undefined : 'page'}
             className="public-sidebar-profile flex min-w-0 items-center bg-transparent text-left text-[var(--text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">
-            <CreatorAvatar name={profile.name} avatar={profile.avatar} className="h-[34px] w-[34px]" />
-            {!isCollapsed && <span data-shared-portals-heading="" className="cdx-dense-label min-w-0 flex-1 truncate text-[14px] font-semibold">{portalsHeading}</span>}
+            {(isMobile || isCollapsed) && <CreatorAvatar name={profile.name} avatar={profile.avatar} className="h-[34px] w-[34px]" />}
+            {!isCollapsed && <span data-shared-portals-heading="" className="cdx-dense-label min-w-0 flex-1 truncate text-[14px] font-semibold">{catalogueHome ? 'Portalink' : desktopProjectViewer ? profile.name : portalsHeading}</span>}
           </Link>}
-          {!coordinatedProject && renderToggle()}
+          {desktopProjectViewer ? !isCollapsed && <ProjectPanelButton panel="sidebar" open focusOnMove controls="shared-profile-portals"
+            onClick={coordinatedProject && panels ? panels.onSidebarToggle : compactNavigation.toggle} /> : !coordinatedProject && renderToggle()}
         </div>
       </div>
       <nav id="shared-profile-portals" ref={portalScrollRef} aria-label={`${profile.name} portals`}

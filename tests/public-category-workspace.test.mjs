@@ -73,7 +73,7 @@ function fixture({ mobile = false, width = mobile ? 420 : 1280, provided = true,
   };
 }
 
-test('main-bundle public viewer uses common controls, removes duplicate header buttons and reserves no closed panel width', () => {
+test('main-bundle public viewer gives its expanded project list one close control and reserves no closed panel width', () => {
   const h = fixture(); h.render();
   assert.equal(find(h.tree, 'data-public-project-workspace').props['data-public-project-workspace'], '');
   assert.equal(h.viewer.props.publicViewerLayout, true); assert.equal(h.index.props.style.width, '240px');
@@ -81,12 +81,34 @@ test('main-bundle public viewer uses common controls, removes duplicate header b
   assert.equal(nodes(h.index).some(node => node.props['data-project-list-back'] !== undefined || node.props['data-project-list-expand'] !== undefined || node.props['data-project-index-toggle'] !== undefined), false);
   assert.equal(nodes(h.index).filter(node => node.type === 'h2').length, 1);
   assert.equal(nodes(h.index).find(node => node.type === 'h2').props.children, 'Original portal');
-  h.viewer.props.desktopWorkspaceControls.onProjectsToggle(); h.render();
+  const listToggle = nodes(h.index).find(node => node.type === 'panel-button' && node.props.panel === 'projects');
+  assert.ok(listToggle); assert.equal(listToggle.props.open, true);
+  listToggle.props.onClick(); h.render();
   assert.equal(h.index.props.style.width, '0px'); assert.equal(h.index.props.style.display, 'none');
   assert.equal(h.viewer.props.isRailOpen, false); assert.equal(h.viewer.props.singlePanel, null);
   assert.equal(h.viewer.props.desktopWorkspaceControls.projectsOpen, false); assert.deepEqual(h.calls, [['index', false]]);
   h.viewer.props.onRailOpenChange(true); h.render(); assert.equal(h.viewer.props.isRailOpen, true);
   assert.equal(h.viewer.props.responseRailWidth.width, 240); assert.equal(h.index.props.style.width, '0px');
+});
+
+test('main-bundle public WEB list-header toggle follows the existing controller while MOBILE keeps its original header', () => {
+  for (const mobile of [false, true]) {
+    const h = fixture({ mobile }); h.panels.onIndexChange(true); h.render();
+    let toggle = nodes(h.index).find(node => node.type === 'panel-button' && node.props.panel === 'projects');
+    assert.equal(Boolean(toggle), !mobile);
+    if (mobile) {
+      h.viewer.props.desktopWorkspaceControls.onProjectsToggle(); h.render();
+      assert.equal(h.index.props.style.display, 'none');
+      continue;
+    }
+    h.calls.length = 0; toggle.props.onClick(); h.render();
+    assert.deepEqual(h.calls, [['index', false]]); assert.equal(h.index.props.style.display, 'none');
+    h.viewer.props.desktopWorkspaceControls.onProjectsToggle(); h.render();
+    assert.equal(h.index.props.style.display, undefined); assert.equal(h.viewer.props.desktopWorkspaceControls.projectsOpen, true);
+    toggle = nodes(h.index).find(node => node.type === 'panel-button' && node.props.panel === 'projects');
+    assert.equal(toggle.props.open, true); assert.equal(nodes(h.index).find(node => node.type === 'h2').props.children, 'Original portal');
+    assert.equal(h.viewer.props.attachments, h.attachments); assert.equal(h.viewer.props.projectId, h.project.id);
+  }
 });
 
 test('public overlays share controller dismissal on phone and narrow WEB without introducing another index portal', () => {

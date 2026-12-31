@@ -10,16 +10,16 @@ const button=(tree,label)=>nodes(tree).find(node=>node.type==='button'&&node.pro
 const text=value=>React.isValidElement(value)?React.Children.toArray(value.props.children).map(text).join(''):String(value??'');
 const expand=value=>!React.isValidElement(value)?value:typeof value.type==='function'?expand(value.type(value.props)):React.cloneElement(value,{},React.Children.map(value.props.children,expand));
 const pageLayout=sourceModule('src/features/projects/pageLayout.ts');
-const pageBar=sourceModule('src/components/media/DesktopProjectPageBar.tsx',{
- react:React,'lucide-react':{ListIcon:'list',PanelLeftIcon:'sidebar',PanelRightIcon:'details'},
- './ProjectPagesPerRowControl':{ProjectPagesPerRowControl:'density'},'../ui/InterfaceIcon':{InterfaceIcon:'icon'},'./desktop-project-workspace.css':{},
-});
-
 function fixture(presentation='web',{enabled=true,overlay=false}={}){
  const alpha={id:'alpha',categoryId:'work',title:'Alpha project with a long complete title',summary:'Exact original summary',publishedAt:'2026-10-17',credits:[{label:'Creator',value:'Ada'}],design:{pagesPerRow:4,typefaceId:'alpha-face'},attachments:[{id:'pdf',kind:'document'}]};
  const beta={id:'beta',categoryId:'work',title:'Beta project',summary:'Second',isPinned:true,design:{pagesPerRow:2},attachments:[{id:'other-pdf',kind:'document'}]};
  const state={presentation,width:1536,project:alpha,categoryId:undefined,loading:false,pendingProjectId:undefined,
   profile:{id:'creator',name:'Ada',categories:[{id:'work',label:'Structural Design'},{id:'empty',label:'Empty'}],projects:[alpha,{id:'hidden',categoryId:'work',title:'Hidden',isPubliclyVisible:false},beta]},context:null};
+ const pageBar=sourceModule('src/components/media/DesktopProjectPageBar.tsx',{
+  react:React,'lucide-react':{ListIcon:'list',PanelLeftIcon:'sidebar',PanelRightIcon:'details'},
+  '../../presentation/usePresentation':{usePresentation:()=>state.presentation},
+  './ProjectPagesPerRowControl':{ProjectPagesPerRowControl:'density'},'../ui/InterfaceIcon':{InterfaceIcon:'icon'},'./desktop-project-workspace.css':{},
+ });
  const calls=[],modals=[],processingReads=[],slots=[],frames=[];let cursor=0;
  const panels={enabled,overlay,sidebarOpen:true,indexOpen:true,detailsOpen:false,activePanel:overlay?'index':null,
   onSidebarToggle:()=>calls.push(['sidebar']),
@@ -67,7 +67,8 @@ for(const presentation of ['web','mobile'])test(`${presentation} opted-in public
  const portalHeading=one(header,'h2');
  assert.equal(portalHeading.props.title,presentation==='web'?undefined:'Structural Design');
  assert.equal(text(portalHeading),'Structural Design');assert.equal(portalHeading.props['aria-label']??text(portalHeading),'Structural Design');assert.equal(portalHeading.props['aria-hidden'],undefined);
- assert.equal(nodes(header).filter(node=>node.type==='button').length,0);
+ assert.equal(nodes(header).filter(node=>node.type==='button').length,presentation==='web'?1:0);
+ assert.equal(button(header,'Hide projects')!==undefined,presentation==='web','Only WEB moves the expanded project-list toggle into its own header');
  assert.equal(button(tree,'Back'),undefined);assert.equal(button(tree,'Go back'),undefined);assert.equal(one(tree,'portal-toolbar'),undefined);
  assert.equal(one(tree,'input').props.type,'search');
  assert.equal(one(tree,'density'),undefined,'The public grid owns temporary density without a header or index slider');
@@ -115,10 +116,30 @@ test('public pending header uses trusted WEB metadata and canonical header contr
  let tree=h.render();assert.equal(one(tree,'viewer'),undefined);assert.equal(one(tree,'loading').props.label,'Opening shared project…');
  const title=nodes(tree).find(node=>node.props['data-project-page-title']!==undefined);assert.equal(text(title),'Beta project');assert.equal(title.props.title,undefined);
  assert.equal(title.type,'h2');assert.equal(title.props['aria-label']??text(title),'Beta project');assert.equal(title.props['aria-hidden'],undefined);
- assert.equal(title.props.tabIndex,0);assert.ok(button(tree,'Hide sidebar'));assert.ok(button(tree,'Hide projects'));
+ const pendingBar=nodes(tree).find(node=>node.props['data-project-page-bar']!==undefined);
+ assert.equal(title.props.tabIndex,0);assert.equal(button(pendingBar,'Hide sidebar'),undefined);assert.equal(button(pendingBar,'Hide projects'),undefined);
  assert.equal(button(tree,'Show details').props.disabled,true);assert.equal(text(nodes(tree).find(node=>node.props['data-desktop-project-page-count']!==undefined)),'— / 9');
  assert.equal(nodes(tree).filter(node=>node.type==='density').length,0,'Pending public navigation does not recreate the removed density slider');
- button(tree,'Hide projects').props.onClick();tree=h.render();assert.equal(one(tree,'aside').props.style.width,0);assert.equal(text(nodes(tree).find(node=>node.props['data-project-page-title']!==undefined)),'Beta project');
+ button(one(tree,'aside'),'Hide projects').props.onClick();tree=h.render();assert.equal(one(tree,'aside').props.style.width,0);assert.equal(text(nodes(tree).find(node=>node.props['data-project-page-title']!==undefined)),'Beta project');
+ button(nodes(tree).find(node=>node.props['data-project-page-bar']!==undefined),'Show projects').props.onClick();tree=h.render();
+ assert.equal(one(tree,'aside').props.style.width,240);assert.equal(text(nodes(tree).find(node=>node.props['data-project-page-title']!==undefined)),'Beta project');
+});
+
+test('pending public WEB keeps one visible project-list toggle in its owning header across all sidebar states',()=>{
+ for(const sidebarOpen of [false,true])for(const indexOpen of [false,true]){
+  const h=fixture();h.state.project=null;h.state.categoryId='work';h.state.pendingProjectId='beta';h.state.loading=true;
+  Object.assign(h.panels,{sidebarOpen,indexOpen});let tree=h.render();
+  const bar=nodes(tree).find(node=>node.props['data-project-page-bar']!==undefined),index=one(tree,'aside');
+  const visibleIndex=index.props.style.display==='none'?null:index;
+  assert.equal(button(bar,'Show sidebar')!==undefined,!sidebarOpen);assert.equal(button(bar,'Hide sidebar'),undefined);
+  assert.equal(button(bar,'Show projects')!==undefined,!indexOpen);assert.equal(button(bar,'Hide projects'),undefined);
+  assert.equal(button(visibleIndex,'Hide projects')!==undefined,indexOpen);
+  const projectToggle=indexOpen?button(visibleIndex,'Hide projects'):button(bar,'Show projects');
+  projectToggle.props.onClick();tree=h.render();
+  assert.deepEqual(h.calls.at(-1),['index',!indexOpen]);assert.equal(h.panels.indexOpen,!indexOpen);
+  assert.equal(one(tree,'aside').props.style.display,indexOpen?'none':undefined);
+  assert.equal(text(nodes(tree).find(node=>node.props['data-project-page-title']!==undefined)),'Beta project');
+ }
 });
 
 test('pending public metadata cannot infer totals from unconfirmed files or borrow a hidden/other-portal/phone project',()=>{

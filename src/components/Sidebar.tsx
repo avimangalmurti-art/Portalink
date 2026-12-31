@@ -24,6 +24,7 @@ import { PortalRingIcon } from './PortalRingIcon';
 import { NewCategoryDialog } from './profile/NewCategoryDialog';
 import { CategoryOptionsMenu } from './profile/CategoryOptionsMenu';
 import { InterfaceIcon } from './ui/InterfaceIcon';
+import { ProjectPanelButton } from './media/DesktopProjectPageBar';
 import type { InterfaceIconSource } from './ui/InterfaceIcon';
 import { ResizablePanelHandle, useResizablePanelWidth } from './ui/ResizablePanelHandle';
 import { panelLayoutDefaults } from '../utils/panelLayoutDefaults';
@@ -751,7 +752,8 @@ export function Sidebar({
                 <InterfaceIcon icon={PlusIcon} size="sm" weight="medium" />
               </button>}
             {/* Last in the row, matching the project sidebar's panel-close control. */}
-            {!isProjectViewer && sidebarToggle}
+            {isProjectViewer ? <ProjectPanelButton panel="sidebar" open focusOnMove controls="desktop-portals-pane"
+              onClick={overlayOpen ? dismissOverlay : toggleCollapsed} /> : sidebarToggle}
           </header>
 
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden" aria-label="Navigation and work">

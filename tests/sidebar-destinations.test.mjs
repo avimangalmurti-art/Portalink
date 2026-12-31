@@ -8,6 +8,12 @@ import * as icons from 'lucide-react';
 import { sourceModule } from './helpers/source-module.mjs';
 
 const routes = sourceModule('src/app/routes.ts', { '../components/navigation': { navigationDestinations: [] } });
+const { ProjectPanelButton } = sourceModule('src/components/media/DesktopProjectPageBar.tsx', {
+  react: React, 'lucide-react': icons,
+  './ProjectPagesPerRowControl': { ProjectPagesPerRowControl: 'density-control' },
+  '../ui/InterfaceIcon': { InterfaceIcon: 'interface-icon' }, './desktop-project-workspace.css': {},
+  '../../presentation/usePresentation': { usePresentation: () => 'web' },
+});
 
 
 // Exercise App's real context and persisted preference expressions without
@@ -123,6 +129,7 @@ function harness({ collapsed = false, authenticated = true, presentation = 'web'
     './profile/NewCategoryDialog': { NewCategoryDialog: 'new-category-dialog' },
     './profile/CategoryOptionsMenu': { CategoryOptionsMenu: 'category-options-menu' },
     './ui/InterfaceIcon': ui,
+    './media/DesktopProjectPageBar': { ProjectPanelButton },
     './ui/ResizablePanelHandle': { ResizablePanelHandle: 'resize-handle', useResizablePanelWidth: () => ({ width: 330, updateWidth() {}, commitWidth() {}, resetWidth() {} }) },
     '../utils/panelLayoutDefaults': { panelLayoutDefaults: { navigation: 330 } },
     './sidebar-layout.css': {},
@@ -265,7 +272,9 @@ test('WEB project sidebar links its portals heading to the viewed creator and re
     assert.equal(identity[0].props.children, creatorId === 'owner' ? 'My Portals' : `${creator.name}'s Portals`);
     assert.equal(nodes(header).some(node => node.type === 'creator-avatar'), false);
     assert.equal(nodes(tree).some(node => node.props['data-sidebar-toggle'] !== undefined), false,
-      'Only the reading header owns the project-viewer toggle');
+      'The viewer sidebar uses its coordinated panel button rather than another structural toggle');
+    assert.equal(nodes(tree).filter(node => node.props['data-workspace-sidebar-toggle'] !== undefined).length, 1);
+    assert.equal(named(header, 'Hide sidebar').props['aria-expanded'], true, 'The expanded sidebar owns its collapse button');
     assert.equal(nodes(tree).find(node => node.type === 'aside').props['data-project-viewer-sidebar'], '');
     for (const name of ['Explore', 'Work', 'Connect', 'Preferences']) {
       const describe = groupTree => controls(groupTree).map(node => [node.type, label(node), node.props.href, node.props.className, node.props['aria-current']]);
@@ -287,8 +296,30 @@ test('closed WEB project sidebar retains only the52px destination rail without i
   assert.equal(nodes(tree).some(node => node.props['data-desktop-portals-pane'] !== undefined || node.type === 'creator-avatar'), false);
   assert.equal(nodes(tree).find(node => node.props['data-project-viewer-sidebar-expand'] !== undefined), undefined);
   assert.equal(nodes(tree).some(node => node.props['data-sidebar-toggle'] !== undefined), false);
+  assert.equal(nodes(tree).some(node => node.props['data-workspace-sidebar-toggle'] !== undefined), false, 'The viewer header owns the closed-sidebar opener');
   assert.deepEqual(controls(main(tree)).map(label), controls(main(open)).map(label));
   assert.deepEqual(h.calls, [], 'Rendering a closed panel never writes the saved choice');
+});
+
+test('the expanded WEB project sidebar collapse callback preserves My Portals and the existing rail when reopened', () => {
+  for (const theme of ['light', 'dark']) {
+    const h = harness({ theme }), context = { projectViewer: true, viewedProfile: profile('owner'), isOwnerMode: true };
+    let tree = h.render(context);
+    const header = nodes(tree).find(node => node.props['data-project-viewer-sidebar-header'] !== undefined);
+    assert.equal(nodes(header).find(node => node.props['data-project-viewer-profile'] !== undefined).props.children, 'My Portals');
+    const destinations = controls(main(tree)).map(node => [label(node), node.props.href]);
+    named(header, 'Hide sidebar').props.onClick();
+    tree = h.render(context);
+    assert.equal(nodes(tree).find(node => node.type === 'aside').props['data-collapsed'], 'true');
+    assert.equal(named(tree, 'Hide sidebar'), undefined);
+    assert.deepEqual(controls(main(tree)).map(node => [label(node), node.props.href]), destinations);
+    assert.deepEqual(h.calls, [['collapsed', true]]);
+    tree = h.render({ ...context, isCollapsed: false });
+    const reopened = nodes(tree).find(node => node.props['data-project-viewer-sidebar-header'] !== undefined);
+    assert.equal(nodes(reopened).find(node => node.props['data-project-viewer-profile'] !== undefined).props.children, 'My Portals');
+    assert.equal(nodes(tree).filter(node => node.props['data-workspace-sidebar-toggle'] !== undefined).length, 1);
+    assert.deepEqual(controls(main(tree)).map(node => [label(node), node.props.href]), destinations);
+  }
 });
 
 test('narrow WEB sidebar overlays the pages and dismisses through backdrop, Escape or portal selection', () => {

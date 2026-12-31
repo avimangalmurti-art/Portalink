@@ -587,7 +587,8 @@ export function ProfileCategoryPage({
         className={`ps-panel relative flex h-full shrink-0 flex-col border-r border-[var(--hairline)] bg-transparent ${isMobile ? 'transition-[width] duration-[var(--m-base)] ease-[var(--m-enter)]' : ''} ${isIndexCollapsed ? 'w-[52px]' : ''}`}>
         {mobileIndexOnly && <button type="button" data-ui-control="icon" data-control-size="md" data-control-variant="secondary" className="mobile-profile-popup-close" aria-label="Close portal" onClick={onBack}><InterfaceIcon icon={XIcon} size="lg" weight="semibold" /></button>}
         {workspaceChrome ? <header data-project-control-header="" className="global-control-header workspace-index-header shrink-0">
-          <h2 title={category.label} className="min-w-0 truncate text-[14px] font-semibold">{category.label}</h2>
+          <h2 title={category.label} className="min-w-0 flex-1 truncate text-[14px] font-semibold">{category.label}</h2>
+          {!isMobile && <ProjectPanelButton panel="projects" open focusOnMove onClick={() => onIndexCollapsedChange(true)} />}
         </header> : !isMobile ? <>
           <header data-project-control-header="" data-shared-navigation-header={sharedReadOnly ? '' : undefined} className="ps-panel-toolbar global-control-header shrink-0">
             <div data-project-index-toolbar="" className={`side-panel-control-row h-full min-w-0 flex-1 ${isIndexCollapsed ? 'justify-center' : 'side-panel-content-inset'}`}>

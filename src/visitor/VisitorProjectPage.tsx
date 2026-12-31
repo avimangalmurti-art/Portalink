@@ -128,6 +128,7 @@ export function VisitorProjectPage({ profile, project, categoryId, loading = fal
     aria-modal={publicOverlay ? true : undefined} aria-label="Projects" tabIndex={publicOverlay ? -1 : undefined} data-project-index-panel="" data-collapsed={!indexExpanded} data-shared-navigation-panel="" className="ps-panel relative flex h-full min-h-0 shrink-0 flex-col" style={publicWorkspace ? { ...desktopNavigationStyle, width: publicOverlay ? 'min(240px, 100%)' : indexExpanded ? 240 : 0, display: indexExpanded ? undefined : 'none' } : isMobile ? undefined : { ...desktopNavigationStyle, width: layout.indexWidth, display: layout.indexWidth === 0 ? 'none' : undefined }}>
     {publicWorkspace ? <header data-project-control-header="" data-shared-navigation-header="" className="ps-panel-toolbar global-control-header workspace-index-header shrink-0">
       <h2 className="min-w-0 flex-1 truncate text-[14px] font-semibold" title={isMobile ? category?.label ?? 'Projects' : undefined}>{category?.label ?? 'Projects'}</h2>
+      {!isMobile && <ProjectPanelButton panel="projects" open focusOnMove onClick={() => changeIndex(false)} />}
     </header> : !isMobile ? <header data-project-control-header="" data-shared-navigation-header="" className="ps-panel-toolbar global-control-header shrink-0">
       <div data-project-index-toolbar="" data-shared-navigation-row="" className={`side-panel-control-row h-full min-w-0 flex-1 ${indexExpanded ? 'side-panel-content-inset' : 'justify-center'}`}>
         {webBack}

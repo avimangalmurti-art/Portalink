@@ -21,8 +21,10 @@ const audioArtwork = sourceModule('src/features/media/projectAudioArtwork.ts', {
 const { ProjectPagesPerRowControl } = sourceModule('src/components/media/ProjectPagesPerRowControl.tsx', {
   react: React, '../../features/projects/pageLayout': pageLayout,
 });
+let pageBarPresentation = 'web';
 const { DesktopProjectPageBar, ProjectPanelButton } = sourceModule('src/components/media/DesktopProjectPageBar.tsx', {
   react: React, './ProjectPagesPerRowControl': { ProjectPagesPerRowControl },
+  '../../presentation/usePresentation': { usePresentation: () => pageBarPresentation },
   'lucide-react': new Proxy({}, { get: (_, key) => key }),
   '../ui/InterfaceIcon': { InterfaceIcon: 'interface-icon' },
   './desktop-project-workspace.css': {},
@@ -300,6 +302,7 @@ function harness({ signedIn = true, auth = {}, mobile = true, readOnlyShare = fa
       assert.fail('The real parent effects and child focus report must settle');
     },
     render(overrides = {}) {
+    pageBarPresentation = mobile ? 'mobile' : 'web';
     cursor = 0;
     lastOverrides = overrides;
     return exports.ProjectMediaViewer({ projectId: 'project', projectTitle: 'Work', creator: { id: 'creator', name: 'Creator' }, attachments, pageCount: null,
@@ -1401,6 +1404,101 @@ test('in-app workspace details consume no closed width and move the creator avat
     assert.equal(withProp(publicTree, 'data-project-workspace-viewer'), undefined);
     assert.equal(button(publicTree, 'Show details'), undefined, 'Public shared links keep the existing details controls');
   }
+});
+
+test('WEB workspace page bars expose only closed-panel openers in sidebar-then-project order while MOBILE keeps both toggles', () => {
+  for (const [mobile, readOnlyShare] of [[false, false], [false, true], [true, true]]) {
+    for (const sidebarOpen of [false, true]) for (const projectsOpen of [false, true]) {
+      const calls = [], controls = { sidebarOpen, projectsOpen,
+        onSidebarToggle() { calls.push('sidebar'); controls.sidebarOpen = !controls.sidebarOpen; },
+        onProjectsToggle() { calls.push('projects'); controls.projectsOpen = !controls.projectsOpen; } };
+      const h = harness({ mobile, readOnlyShare, mediaKind: 'image' });
+      const props = { publicViewerLayout: readOnlyShare, desktopWorkspaceControls: controls };
+      let tree = h.render(props), bar = withProp(tree, 'data-project-page-bar');
+      const labels = nodes(bar).filter(node => node.type === 'button' && /^(Show|Hide) (sidebar|projects)$/.test(node.props['aria-label'] ?? ''))
+        .map(node => node.props['aria-label']);
+      const expected = mobile ? [`${sidebarOpen ? 'Hide' : 'Show'} sidebar`, `${projectsOpen ? 'Hide' : 'Show'} projects`]
+        : [...(!sidebarOpen ? ['Show sidebar'] : []), ...(!projectsOpen ? ['Show projects'] : [])];
+      assert.deepEqual(labels, expected, `${mobile ? 'MOBILE' : readOnlyShare ? 'public WEB' : 'app WEB'} sidebar=${sidebarOpen}, projects=${projectsOpen}`);
+      assert.equal(withProp(bar, 'data-project-page-title').props.children, 'Work');
+      labels.forEach(label => button(bar, label).props.onClick());
+      assert.deepEqual(calls, expected.map(label => label.endsWith('sidebar') ? 'sidebar' : 'projects'));
+      tree = h.render(props); bar = withProp(tree, 'data-project-page-bar');
+      if (!mobile) {
+        assert.equal(button(bar, 'Show sidebar'), undefined); assert.equal(button(bar, 'Hide sidebar'), undefined); assert.equal(button(bar, 'Show projects'), undefined);
+        assert.equal(button(bar, 'Hide projects'), undefined, 'Expanded panels retain their close controls in their own headers');
+      } else {
+        assert.ok(button(bar, `${sidebarOpen ? 'Show' : 'Hide'} sidebar`));
+        assert.ok(button(bar, `${projectsOpen ? 'Show' : 'Hide'} projects`));
+      }
+      assert.equal(withProp(bar, 'data-project-page-title').props.children, 'Work');
+    }
+  }
+});
+
+function panelFocusFixture(panel, { focusOnMove = true, focused = true, move = 'removed' } = {}) {
+  const frames = [], focusCalls = [], body = {}, modalInput = { isConnected: true };
+  const document = { body, activeElement: null };
+  const candidates = Object.fromEntries(['sidebar', 'projects'].map(name => {
+    const target = { isConnected: true, disabled: false, getClientRects: () => [{}],
+      focus: options => { focusCalls.push([name, options]); document.activeElement = target; } };
+    return [name, target];
+  }));
+  const shell = { querySelectorAll: selector => {
+    const target = candidates[selector === '[data-workspace-sidebar-toggle]' ? 'sidebar' : 'projects'];
+    return [{ disabled: true, getClientRects: () => [{}], focus: () => assert.fail('Disabled control cannot receive focus') },
+      { disabled: false, getClientRects: () => [], focus: () => assert.fail('Hidden control cannot receive focus') }, target];
+  } };
+  const trigger = { isConnected: true, visible: true, closest: () => shell,
+    getClientRects: () => trigger.visible ? [{}] : [] };
+  document.activeElement = focused ? trigger : modalInput;
+  let calls = 0;
+  const { ProjectPanelButton: FocusButton } = sourceModule('src/components/media/DesktopProjectPageBar.tsx', {
+    react: React, './ProjectPagesPerRowControl': { ProjectPagesPerRowControl },
+    '../../presentation/usePresentation': { usePresentation: () => 'web' },
+    'lucide-react': new Proxy({}, { get: (_, key) => key }),
+    '../ui/InterfaceIcon': { InterfaceIcon: 'interface-icon' }, './desktop-project-workspace.css': {},
+  }, { document, requestAnimationFrame: callback => { frames.push(callback); return frames.length; } });
+  const control = FocusButton({ panel, open: true, focusOnMove, onClick() {
+    calls++;
+    if (move === 'visible') return;
+    trigger.visible = false; trigger.isConnected = move !== 'removed';
+    if (move === 'modal') document.activeElement = modalInput;
+    else if (move === 'removed') document.activeElement = body;
+  } });
+  return { control, document, trigger, modalInput, candidates, frames, focusCalls,
+    get calls() { return calls; }, flush: () => frames.splice(0).forEach(callback => callback()) };
+}
+
+test('WEB panel relocation follows keyboard focus to the visible sidebar or project-list counterpart', () => {
+  for (const panel of ['sidebar', 'projects']) for (const move of ['removed', 'hidden']) {
+    const h = panelFocusFixture(panel, { move });
+    h.control.props.onClick({ currentTarget: h.trigger });
+    assert.equal(h.calls, 1); assert.equal(h.frames.length, 1); assert.equal(h.focusCalls.length, 0);
+    h.flush();
+    assert.equal(h.document.activeElement, h.candidates[panel]);
+    assert.equal(h.focusCalls[0][0], panel); assert.equal(h.focusCalls[0][1].preventScroll, true);
+    assert.equal(h.focusCalls.length, 1);
+  }
+});
+
+test('WEB panel relocation preserves modal focus and leaves a still-visible trigger in place', () => {
+  for (const move of ['modal', 'visible']) {
+    const h = panelFocusFixture('projects', { move });
+    h.control.props.onClick({ currentTarget: h.trigger }); h.flush();
+    assert.equal(h.calls, 1); assert.equal(h.focusCalls.length, 0);
+    assert.equal(h.document.activeElement, move === 'modal' ? h.modalInput : h.trigger);
+  }
+});
+
+test('MOBILE focus opt-out and unfocused panel activation retain callbacks without scheduling relocation', () => {
+  for (const options of [{ focusOnMove: false }, { focused: false }]) {
+    const h = panelFocusFixture('sidebar', options);
+    h.control.props.onClick({ currentTarget: h.trigger }); h.flush();
+    assert.equal(h.calls, 1); assert.equal(h.frames.length, 0); assert.equal(h.focusCalls.length, 0);
+  }
+  const h = panelFocusFixture('projects'); h.control.props.onClick();
+  assert.equal(h.calls, 1); assert.equal(h.frames.length, 0);
 });
 
 test('public opt-in reuses the actual shared panel buttons and header while retaining public content and media identity', () => {

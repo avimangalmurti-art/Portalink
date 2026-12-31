@@ -1,3 +1,46 @@
+## 2026-12-30 - Desktop sidebar/viewer reference edit completed locally
+
+Latest user request is WEB only: match the green-marked reference parts, without
+building annotations, screenshots or publication. Continued newest owned source
+5062d6bb, derived from published9456f54d, on
+`codex/desktop-portals-header-surface-20261230` in
+`logs/desktop-portals-header-surface-20261230`. next-release remains untouched.
+The local commit containing this note records this step; canonical root handoff
+records its exact hash. Prior main-profile gap5062d6bb is retained and unpublished.
+
+Shared desktop catalogue header is Portalink only, a canonical home link using
+reloadDocument to leave the visitor bundle. Shared viewer expanded identity is
+name-only; its name and compact avatar return to catalogue. Expanded sidebars
+own their toggles; closed openers sit by the viewer title, sidebar then projects.
+App viewer retains My Portals and all existing navigation/owner tools. WEB titles
+match18px, Portalink branding20px; toggles36px/glyphs20px/right inset12px. Existing
+64px header height/materials remain intact. Optional WEB focus handoff follows a
+moving toggle without taking focus from an active modal or other live control.
+
+Runtime files: Sidebar.tsx, media/DesktopProjectPageBar.tsx,
+profile/SharedProfileSidebar.tsx, profile/ProfileCategoryPage.tsx,
+visitor/VisitorProjectPage.tsx and presentation/web/web.css. Five existing related
+test files updated; single docs/release-next.md updated. No other product edit.
+184 related checks pass (43 sidebar/destinations,135 reader/public workspaces,
+6 alignment); typecheck passes. Targeted five-file lint exits0 with21 existing
+warnings. Independent review agrees; diff check passes. No full Node/database,
+production release build, SQL/backend/dependency or deployment operation.
+
+Level2 actual-source preview verifies all four sidebar combinations and keyboard
+collapse/reopen/focus in both desktop views, matching title/control geometry,
+light/dark and main My Portals. Shared name/avatar links reach the catalogue;
+Portalink performs full navigation to explicit GET/ fictional home marker, which
+does not pretend to render production home. MOBILE420x912 shows existing main
+reader and shared identity/avatar/panel controls with zero WEB-rule matches.
+No screenshots/physical-phone/live-auth claim. Initial incomplete fixture mocks
+were corrected only under ignored logs; final source335-input/790-module preview
+and integrity pass. Final build candidate-5062d6bb-df8a82396b8c-mybs63mr, receipt
+under logs/viewer-sidebar-qa/receipts; no backend modules or source/output drift.
+QA tabs closed, viewport reset, owned5314 server stopped. Root unrelated files
+and all earlier published edits preserved. Local commit only: no push, PR update,
+publish or deploy; production remains Sites42/source9456f54d. Root releases writes
+after the step commit.
+
 ## 2026-12-30 - Main desktop compact profile header gap fixed locally
 
 Current request: apply the shared-catalogue top-gap fix to the desktop main

@@ -17,6 +17,8 @@ function compile(path, require) {
 const routes = compile('../src/app/routes.ts', () => ({ navigationDestinations: [] }));
 const layoutDefaults = compile('../src/utils/panelLayoutDefaults.ts', () => ({}));
 const portalHierarchy = compile('../src/features/profile/portalHierarchy.ts', () => ({}));
+const { ProjectPanelButton } = compile('../src/components/media/DesktopProjectPageBar.tsx', name =>
+  name === 'react' ? React : new Proxy({}, { get: (_, key) => key }));
 
 // Render the real component and exercise its handlers without creating users,
 // changing live data, or requiring a browser. Only hooks and external UI are stubbed.
@@ -40,6 +42,7 @@ function harness(initialPresentation = 'web', initialPanels = null) {
     if (name.endsWith('/useMenuFocus')) return { useMenuFocus: () => ({ onTriggerKeyDown() {} }) };
     if (name.endsWith('/useModalFocus')) return { useModalFocus: (open, ref, close, preventScroll) => modalCalls.push({ open, ref, close, preventScroll }) };
     if (name === './PublicProjectPanels') return { usePublicProjectPanels: () => publicPanels };
+    if (name === '../media/DesktopProjectPageBar') return { ProjectPanelButton };
     if (name.endsWith('/usePresentation')) return { usePresentation: () => presentation };
     if (name.endsWith('/useMobilePortalScrollFade')) return { useMobilePortalScrollFade: () => () => {} };
     if (name.endsWith('/portalHierarchy')) return portalHierarchy;
@@ -70,7 +73,7 @@ function harness(initialPresentation = 'web', initialPanels = null) {
   const expandFooter = tree => {
     if (Array.isArray(tree)) return React.Children.toArray(tree).map(expandFooter);
     if (!React.isValidElement(tree)) return tree;
-    if (typeof tree.type === 'function' && tree.type.name === 'FooterIconButton') return React.cloneElement(expandFooter(tree.type(tree.props)), { key: tree.key });
+    if (typeof tree.type === 'function' && (tree.type.name === 'FooterIconButton' || tree.type === ProjectPanelButton)) return React.cloneElement(expandFooter(tree.type(tree.props)), { key: tree.key });
     if (typeof tree.props.children === 'function') return tree;
     return React.cloneElement(tree, {}, expandFooter(tree.props.children));
   };
@@ -81,16 +84,19 @@ function nodes(tree) {
   return [tree, ...React.Children.toArray(tree.props?.children).flatMap(nodes)];
 }
 const toggle = (tree) => nodes(tree).find((node) => node.props?.['data-sidebar-toggle'] !== undefined);
+const panelToggle = tree => nodes(tree).find(node => node.props?.['data-workspace-sidebar-toggle'] !== undefined);
 const portals = (tree) => nodes(tree).filter((node) => node.props?.['data-category-row'] !== undefined);
 const home = (tree) => nodes(tree).find((node) => node.props?.['data-shared-profile-home'] !== undefined);
 
-test('public navigation starts expanded at the compact standard width with the creator name and collapse control', () => {
+test('public catalogue navigation starts expanded with a Portalink home link and collapse control', () => {
   const tree = harness().render();
   assert.equal(tree.props.style.width, '280px');
   assert.equal(toggle(tree).props['aria-expanded'], true);
   assert.equal(toggle(tree).props['aria-label'], 'Hide sidebar');
-  assert.equal(home(tree).props.to, '/share/creator');
-  assert.ok(nodes(home(tree)).some((node) => node.props?.children === "Creator Name's Portals"));
+  assert.equal(home(tree).props.to, '/');
+  assert.equal(home(tree).props.reloadDocument, true, 'Portalink home leaves the visitor bundle through native navigation');
+  assert.ok(nodes(home(tree)).some(node => node.props?.children === 'Portalink'));
+  assert.equal(nodes(home(tree)).some(node => node.type === 'CreatorAvatar' || node.props?.children === 'Creator Name'), false);
   assert.deepEqual(portals(tree).map(row => nodes(row).find(node => node.type === 'CatalogueRowName')?.props.name), ['Photography', 'Typography']);
   for (const row of portals(tree)) {
     assert.equal(row.props.title, undefined, 'Visible WEB portal names do not repeat as native tooltips');
@@ -108,13 +114,13 @@ test('public project header shares one creator profile link and keeps the existi
     const header = nodes(tree).find(node => node.props?.['data-project-viewer-sidebar-header'] !== undefined);
     assert.equal(nodes(header).filter(node => node.type === 'Link').length, 1);
     assert.equal(home(header).props.to, '/share/visitor-creator');
+    assert.equal(Boolean(home(header).props.reloadDocument), false, 'Returning to the catalogue keeps visitor navigation');
     assert.equal(home(header).props['aria-label'], "View Viewed Creator's profile");
     assert.equal(home(header).props.title, undefined, 'The visible creator name already explains this link');
-    const avatar = nodes(home(header)).find(node => node.type === 'CreatorAvatar');
-    assert.equal(avatar.props.name, profile.name); assert.equal(avatar.props.avatar, profile.avatar);
-    assert.ok(nodes(home(header)).some(node => node.props.children === profile.name + "'s Portals"));
-    assert.equal(toggle(header).props['aria-label'], 'Hide sidebar');
-    assert.equal(toggle(header).props.title, 'Hide sidebar');
+    assert.equal(nodes(home(header)).some(node => node.type === 'CreatorAvatar'), false, 'The expanded project sidebar shows the name alone');
+    assert.ok(nodes(home(header)).some(node => node.props.children === profile.name));
+    assert.equal(panelToggle(header).props['aria-label'], 'Hide sidebar');
+    assert.equal(panelToggle(header).props.title, 'Hide sidebar');
     const footer = view => nodes(view).find(node => node.props?.['data-shared-account-footer'] !== undefined);
     const describeFooter = view => nodes(footer(view)).map(node => [node.type, node.props.className, node.props['aria-label'], node.props.icon, node.props['data-system-color']]);
     assert.deepEqual(describeFooter(tree), describeFooter(original));
@@ -136,17 +142,25 @@ const aside = tree => nodes(tree).find(node => node.type === 'aside');
 
 test('public project rail keeps the named creator link and all Portal icons in52px without duplicate panel toggles', () => {
   const panels = panelState(), h = harness('web', panels);
-  assert.equal(toggle(h.render({ projectViewer: true })), undefined, 'The shared project header owns its only sidebar toggle');
-  panels.onSidebarToggle();
+  const expanded = h.render({ projectViewer: true });
+  const expandedHeader = nodes(expanded).find(node => node.props?.['data-project-viewer-sidebar-header'] !== undefined);
+  assert.equal(nodes(expanded).filter(node => node.props?.['data-workspace-sidebar-toggle'] !== undefined).length, 1);
+  assert.equal(panelToggle(expandedHeader).props['aria-expanded'], true);
+  assert.equal(panelToggle(expandedHeader).props['aria-label'], 'Hide sidebar');
+  assert.equal(toggle(expanded), undefined, 'The shared viewer does not retain a second structural toggle');
+  panelToggle(expandedHeader).props.onClick();
+  assert.equal(panels.sidebarOpen, false, 'The expanded header uses the coordinated panel callback');
   let tree = h.render({ projectViewer: true, activeCategoryId: 'photos' });
   assert.equal(aside(tree).props.style.width, '52px'); assert.equal(aside(tree).props['data-collapsed'], 'true');
   const header = nodes(tree).find(node => node.props?.['data-project-viewer-sidebar-header'] !== undefined);
   assert.equal(home(header).props.to, '/share/creator');
-  assert.equal(home(header).props.title, "Creator Name's Portals", 'The collapsed avatar-only link retains its published tooltip');
+  assert.equal(Boolean(home(header).props.reloadDocument), false, 'The collapsed avatar returns within the shared catalogue');
+  assert.ok(home(header).props.title, 'The collapsed avatar-only catalogue link keeps its tooltip');
   assert.ok(nodes(home(header)).some(node => node.type === 'CreatorAvatar'));
   assert.equal(nodes(home(header)).some(node => node.props?.children === "Creator Name's Portals"), false);
   assert.equal(nodes(tree).some(node => node.props?.['data-project-viewer-sidebar-expand'] !== undefined), false);
   assert.equal(toggle(tree), undefined);
+  assert.equal(panelToggle(tree), undefined, 'The closed sidebar delegates its opener to the viewer header');
   assert.deepEqual(portals(tree).map(node => node.props['aria-label']), ['Photography', 'Typography']);
   assert.equal(portals(tree)[0].props['aria-current'], 'page');
   portals(tree)[1].props.onClick(); assert.deepEqual(h.calls, ['type']);
@@ -154,10 +168,11 @@ test('public project rail keeps the named creator link and all Portal icons in52
   assert.equal(aside(tree).props['data-collapsed'], 'false'); assert.equal(aside(tree).props.style.width, '280px');
 });
 
-test('project header opt-in leaves MOBILE creator navigation and non-viewer WEB headers unchanged', () => {
+test('WEB catalogue branding and project headers leave MOBILE creator navigation unchanged', () => {
   const desktop = harness(), plain = desktop.render();
   assert.equal(plain.props['data-project-viewer-sidebar'], undefined);
-  assert.equal(nodes(plain).some(node => node.type === 'CreatorAvatar'), true);
+  assert.equal(nodes(plain).some(node => node.type === 'CreatorAvatar'), false);
+  assert.equal(home(plain).props.to, '/');
   assert.equal(toggle(plain).props['aria-label'], 'Hide sidebar');
   for (const theme of ['light', 'dark']) {
     const h = harness('mobile'), close = () => h.calls.push('close');
@@ -229,7 +244,7 @@ test('public navigation can collapse and expand without offering layout resize h
   assert.deepEqual(h.calls, []);
 });
 
-test('shared navigation keeps the creator name as its only home link and keeps bio out of the sidebar', () => {
+test('shared catalogue keeps Portalink as its only home link and keeps creator identity and bio out of its header', () => {
   for (const presentation of ['web']) {
     const h = harness(presentation);
     const profile = { id: 'creator', name: 'Creator', headline: 'Jolly Good\nWorking across cities.', categories: [] };
@@ -238,10 +253,11 @@ test('shared navigation keeps the creator name as its only home link and keeps b
     assert.equal(nodes(tree).some(node => node.props['data-shared-profile-headline'] !== undefined), false);
     assert.equal(nodes(tree).some(node => node.props.children === 'Jolly Good'), false);
     assert.ok(nodes(tree).some(node => node.type === 'nav' && node.props['aria-label'] === 'Creator portals'));
-    assert.equal(nodes(tree).find(node => node.props['data-shared-portals-heading'] !== undefined).props.children.trim(), "Creator's Portals");
+    assert.equal(nodes(tree).find(node => node.props['data-shared-portals-heading'] !== undefined).props.children.trim(), 'Portalink');
     assert.equal(nodes(tree).filter(node => node.type === 'Link').length, 1);
-    assert.equal(home(tree).props.to, '/share/creator');
-    assert.ok(nodes(home(tree)).some(node => node.props.children === "Creator's Portals"));
+    assert.equal(home(tree).props.to, '/');
+    assert.ok(nodes(home(tree)).some(node => node.props.children === 'Portalink'));
+    assert.equal(nodes(home(tree)).some(node => node.type === 'CreatorAvatar' || node.props.children === 'Creator'), false);
     assert.equal(nodes(tree).some(node => node.props.icon === 'HomeIcon' || node.props.children === 'Profile'), false);
   }
 });
@@ -260,7 +276,7 @@ test('settings and theme remain usable in the collapsed rail for both themes', (
   }
 });
 
-test('empty public portfolios still offer expansion and return-to-profile', () => {
+test('empty public portfolios still offer expansion and Portalink home navigation', () => {
   const h = harness();
   const profile = { id: 'empty', name: 'Empty Creator', categories: [] };
   toggle(h.render({ profile })).props.onClick();
@@ -270,7 +286,7 @@ test('empty public portfolios still offer expansion and return-to-profile', () =
   assert.equal(home(tree), undefined);
   toggle(tree).props.onClick();
   tree = h.render({ profile });
-  assert.equal(home(tree).props.to, '/share/empty');
+  assert.equal(home(tree).props.to, '/');
 });
 
 test('MOBILE restores the creator drawer and preserves WEB collapse preference', () => {
@@ -347,7 +363,7 @@ test('MOBILE forwards portal Back requests to the existing drawer while retainin
   const web = h.render({ mobileNavigationRequest: request });
   assert.equal(web.type, 'aside');
   assert.equal(nodes(web).some(node => node.type === 'PublicProfileDrawer'), false);
-  assert.equal(home(web).props.to, '/share/creator');
+  assert.equal(home(web).props.to, '/');
 });
 
 
@@ -472,8 +488,9 @@ test('coordinated public project sidebars use one persistent rail and one dismis
     assert.equal(opened.props['data-panel-overlay'], ''); assert.equal(opened.props.role, 'dialog');
     assert.equal(opened.props['aria-modal'], true); assert.equal(opened.props.tabIndex, -1); assert.equal(opened.props.style.width, '280px');
     assert.equal(modal.open, true); assert.equal(modal.preventScroll, true); assert.equal(modal.ref, opened.ref);
-    assert.equal(nodes(home(tree)).find(node => node.type === 'CreatorAvatar').props.className, 'h-[34px] w-[34px]');
+    assert.equal(nodes(home(tree)).some(node => node.type === 'CreatorAvatar'), presentation === 'mobile', 'WEB expanded viewer has name only; PHONE retains its avatar');
     assert.equal(home(tree).props.to, '/share/creator');
+    assert.equal(Boolean(home(tree).props.reloadDocument), false, `${presentation} creator navigation does not force a document reload`);
     assert.deepEqual(nodes(tree).filter(node => node.props['data-footer-control']).map(node => node.props['data-footer-control']), ['settings', 'theme', 'high-contrast', 'translucency']);
     const backdrop = nodes(tree).find(node => node.props['data-public-sidebar-backdrop'] !== undefined);
     assert.equal(backdrop.props.tabIndex, -1); backdrop.props.onClick();
@@ -490,8 +507,8 @@ test('coordinated public project sidebars use one persistent rail and one dismis
 test('the public context preserves WEB collapse preference across catalogue routes while MOBILE keeps its drawer', () => {
   const panels = panelState({ enabled: false }), first = harness('web', panels);
   const original = first.render();
-  assert.equal(home(original).props.to, '/share/creator');
-  assert.ok(nodes(home(original)).some(node => node.props.children === "Creator Name's Portals"));
+  assert.equal(home(original).props.to, '/');
+  assert.ok(nodes(home(original)).some(node => node.props.children === 'Portalink'));
   assert.equal(nodes(original).some(node => node.type === 'h2'), false, 'One linked heading replaces the duplicate Portals section title');
   toggle(original).props.onClick();
   const nextRoute = harness('web', panels).render({ activeCategoryId: 'photos' });
