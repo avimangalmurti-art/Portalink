@@ -9,6 +9,8 @@ const wall = tree => nodes(tree).find(node => node.type === 'image-wall' || node
 const { CatalogueProjectGrid } = sourceModule('src/components/profile/CatalogueProjectGrid.tsx', {
   react: { ...React, useEffect() {}, useRef: current => ({ current }), useState: initial => [initial, () => {}] },
   './JustifiedImageWall': { JustifiedImageWall: 'fixed-wall' },
+  '../../presentation/usePresentation': { usePresentation: () => 'web' },
+  '../../utils/pinchGesture': sourceModule('src/utils/pinchGesture.ts'),
 });
 const fixedWall = tree => CatalogueProjectGrid(wall(tree).props).props.children;
 

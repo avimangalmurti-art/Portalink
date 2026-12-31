@@ -13,12 +13,25 @@ Completed changes awaiting publication:
 - Shared-desktop images open with a mouse/trackpad double-click.
 - Zoomed shared-desktop images release header/footer space, retaining Close.
 - Shared-desktop compact profile header reaches the top, removing its 10px gap.
+- Desktop profile trackpad correction responds to gentler wheel pinches, native
+  scale/two-touch pinches and exposed profile canvas in both desktop catalogues.
 
 The latest gap fix preserves the expanded 18px inset and closes it smoothly as
 the header collapses. Main and MOBILE keep their previous header positioning.
 Its existing header/scroll/resize checks pass 68/68; a fictional actual-source
 preview confirms compact top0 in light/dark, system glass preserved, expanded
 top18, and no targeted desktop header on MOBILE at420x912.
+
+The trackpad correction retains3–13/default5, leaves ordinary scrolling native,
+and suspends for reordering, inactive/hidden profiles and dialogs. Duplicate
+pinch representations share one owner. Desktop-only guards keep the existing
+MOBILE density paths; no preference/backend persistence was added. Focused
+gesture/boundary/density/presentation checks pass54/54, with clean typecheck/lint.
+Controlled actual-source browser checks demonstrate main5→4→5, canvas5→4→5,
+shared5→6→5, native/touch spread-contract,3/13 limits, and native scrolling.
+Shared MOBILE at420x912 retains its existing2-column state and density control.
+These event simulations do not establish physical trackpad/phone behavior;
+confirm the user's actual trackpad after publication.
 
 Earlier accumulated changes remain uncommitted unless separately recorded in
 the handoff. Preserve and include the three new bento/image-entry/image-zoom
