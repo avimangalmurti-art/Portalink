@@ -277,6 +277,30 @@
 #root .codex-shell[data-presentation='web'][data-public-portfolio] [data-desktop-side-panel] > .mobile-project-description-sheet {
   outline: none !important;
 }
+/* The opened public page container also receives focus without an accent edge. */
+#root .codex-shell[data-presentation='web'][data-public-portfolio] [data-in-app-opened-page-layer][data-presentation='web'] > [data-in-app-opened-page] {
+  outline: none !important;
+}
+@layer portalink-header-material {
+  /* Release the bars' space for zoomed shared images, retaining a visible exit. */
+  #root .codex-shell[data-presentation='web'][data-public-portfolio] [data-in-app-opened-page-layer][data-presentation='web'] [data-in-app-opened-image-zoomed] [data-in-app-opened-page-header] {
+    display: contents !important;
+  }
+  #root .codex-shell[data-presentation='web'][data-public-portfolio] [data-in-app-opened-page-layer][data-presentation='web'] [data-in-app-opened-image-zoomed] :is(.in-app-opened-page-title, .in-app-opened-page-counter, [data-in-app-opened-page-actions]) {
+    display: none !important;
+  }
+  #root .codex-shell[data-presentation='web'][data-public-portfolio] [data-in-app-opened-page-layer][data-presentation='web'] [data-in-app-opened-image-zoomed] [data-in-app-opened-page-stage] {
+    padding-block: 0 !important;
+  }
+  #root .codex-shell[data-presentation='web'][data-public-portfolio] [data-in-app-opened-page-layer][data-presentation='web'] [data-in-app-opened-image-zoomed] .in-app-opened-page-close {
+    position: absolute;
+    inset-block-start: max(8px, env(safe-area-inset-top));
+    inset-inline-end: max(12px, env(safe-area-inset-right));
+    z-index: 2;
+    background: var(--surface-raised) !important;
+    box-shadow: 0 2px 10px rgb(0 0 0 / 10%);
+  }
+}
 @layer portalink-interface-shapes {
   #root .codex-shell[data-presentation='web'] [data-desktop-side-panel] > .mobile-project-description-sheet {
     border-radius: 0 !important;
@@ -415,20 +439,27 @@
    portal list scrolls, so neither its outer body nor its list needs underlap. */
 @layer portalink-header-material {
   /* The sidebar already paints its navigation surface; its header shares it. */
-  #root .codex-shell[data-presentation='web'] .sidebar-surface > .global-control-header[data-mobile-header-underlap]::before {
+  #root .codex-shell[data-presentation='web'] :is(.sidebar-surface, [data-desktop-portals-pane]) > .global-control-header[data-mobile-header-underlap]::before {
     content: none !important;
   }
 
-  #root .codex-shell[data-presentation='web'] .sidebar-surface > [aria-label='Navigation and work'][data-fixed-header-underlap] {
+  #root .codex-shell[data-presentation='web'] :is(.sidebar-surface, [data-desktop-portals-pane]) > [aria-label='Navigation and work'][data-fixed-header-underlap] {
     margin-top: var(--fixed-header-margin) !important;
   }
 
-  #root .codex-shell[data-presentation='web'] .sidebar-surface > [aria-label='Navigation and work'] .sidebar-scroll-fade[data-fixed-header-content] {
+  #root .codex-shell[data-presentation='web'] :is(.sidebar-surface, [data-desktop-portals-pane]) > [aria-label='Navigation and work'] .sidebar-scroll-fade[data-fixed-header-content] {
     padding-top: var(--fixed-header-padding) !important;
     scroll-padding-top: var(--fixed-header-scroll-padding) !important;
   }
 
   /* Public navigation uses the same single rail surface and bounded list. */
+  #root .codex-shell[data-presentation='web'] [data-desktop-portals-pane] > .desktop-portals-header,
+  #root .codex-shell.shared-portalink-shell[data-presentation='web'] .shared-profile-sidebar > [data-shared-navigation-header] {
+    background: transparent !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+
   #root .codex-shell.shared-portalink-shell[data-presentation='web'] .shared-profile-sidebar > [data-shared-navigation-header][data-mobile-header-underlap]::before {
     content: none !important;
   }
@@ -475,6 +506,18 @@
 
 #root .codex-shell[data-presentation='web'].reduce-translucency .mobile-context-sheet[data-owner-profile-actions] {
   background: var(--surface-raised) !important;
+}
+
+/* The inset panel artwork needs a small optical correction beside the rail icons. */
+#root .codex-shell[data-presentation='web'] [data-resizable-panel] :is(.desktop-portals-toggle, .public-sidebar-toggle)[data-sidebar-toggle] [data-interface-icon-frame] {
+  --interface-icon-size: 22px;
+  --interface-icon-stroke: var(--interface-icon-stroke-semibold);
+  width: var(--interface-icon-size) !important;
+  height: var(--interface-icon-size) !important;
+}
+#root .codex-shell[data-presentation='web'] [data-resizable-panel] :is(.desktop-portals-toggle, .public-sidebar-toggle)[data-sidebar-toggle] [data-interface-icon-frame] > [data-interface-icon] {
+  width: 100% !important;
+  height: 100% !important;
 }
 
 /* The creator name is a header link, while portal rows keep their selection. */
@@ -825,6 +868,29 @@
 #root .codex-shell[data-presentation='web'] [data-desktop-page-packing][data-page-packing-ready]
   [data-packed-page='cell']:has(> [data-project-page-number]) {
   display: block;
+}
+
+/* Project pages share the stage's content box, retaining their own proportions. */
+#root .codex-shell[data-presentation='web'] [data-web-bento-page-grid][data-in-app-page-grid] {
+  --in-app-page-gap: 0px;
+}
+#root .codex-shell[data-presentation='web'] [data-web-bento-page-grid] :is(
+  [data-desktop-media-preview], [data-project-reading-part], [data-media-frame],
+  [data-media-frame-body], [data-document-attachment], [data-ordered-page-wrapper],
+  [data-in-app-page-overview], [data-in-app-page-list]
+):not([hidden]):not([data-packed-page]) {
+  display: contents !important;
+}
+#root .codex-shell[data-presentation='web'] [data-web-bento-page-grid]
+  [data-in-app-page-list] > li:not([data-in-app-page-cell]):not([data-packed-page]) {
+  display: contents !important;
+}
+#root .codex-shell[data-presentation='web'] [data-web-bento-page-grid][data-page-packing-ready]
+  [data-packed-page='notice'],
+#root .codex-shell[data-presentation='web'] [data-web-bento-page-grid][data-page-packing-ready]
+  > [data-project-reading-part]:not([hidden]) [data-packed-page='notice'] {
+  display: block !important;
+  width: var(--packed-page-content-width);
 }
 
 [data-presentation='web'] [data-catalogue-row-name] > [data-name-animating] {

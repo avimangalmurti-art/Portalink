@@ -1,5 +1,9 @@
 # Unpublished desktop edits
 
+The user has authorized deployment of this complete batch. Final release checks,
+GitHub source traceability and publication are in progress; receipts are recorded
+in the handoff. No database/backend change is included.
+
 Continue `codex/desktop-portals-header-surface-20261230` in the isolated
 `logs/desktop-portals-header-surface-20261230` checkout. Do not publish until the
 user requests it. The handoff records source commits and verification details.

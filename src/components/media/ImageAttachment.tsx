@@ -17,6 +17,7 @@ import { useMobileFocusedPageSequence } from './MobileFocusedPageSequence';
 import { installInAppPageEntry, restoreInAppPageFocus } from './inAppPageEntry';
 import { InAppOpenedPageFrame } from './InAppOpenedPageFrame';
 import { useInAppOpenedPage } from './InAppOpenedPageContext';
+import { usePresentation } from '../../presentation/usePresentation';
 
 function deepLinkedImageId(pages: ProjectAttachment[]): string | null {
   if (typeof window === 'undefined') return null;
@@ -221,8 +222,11 @@ export function ImageAttachment({
    * width a page is given, never the page's own proportions or its order.
    */columns?: number;onFocusModeChange?: (focused: boolean) => void;controlsVisible?: boolean;showMediaInteractions?: boolean;showTextTooltips?: boolean;isOwner?: boolean;memoryScope?: string;pageViewToggleRequest?: number;
    readerPageRequest?: {page:number;sequence:number} | null;onReaderRequestHandled?: (sequence:number) => void;}) {
+  const presentation = usePresentation();
   const memoryKey = `${memoryScope}:images:${projectId}`;
   const pageIdsKey = pages.map((page) => page.id).join('|');
+  const doubleClickPages = useRef(pages);
+  doubleClickPages.current = pages;
   const linkedImageId = deepLinkedImageId(pages);
   const [focusedPageId, setFocusedPageId] = useState<string | null>(() => {
     if (verticalReading) return null;
@@ -285,8 +289,19 @@ export function ImageAttachment({
   useEffect(() => {
     const surface = zoomSurfaceRef.current;
     if (!inAppPageGrid || focusedPage || !surface) return;
+    if (presentation === 'web' && surface.closest('.codex-shell[data-public-portfolio]')) return;
     return installInAppPageEntry(surface, number => { if (pages[number - 1]) focusPage(pages[number - 1].id); });
-  }, [inAppPageGrid, focusedPage, pages, focusPage]);
+  }, [inAppPageGrid, focusedPage, pages, focusPage, presentation]);
+  // Metadata/layout updates must not discard the first click on the same image.
+  useEffect(() => {
+    const surface = zoomSurfaceRef.current;
+    if (!inAppPageGrid || focusedPage || !surface || presentation !== 'web'
+      || !surface.closest('.codex-shell[data-public-portfolio]')) return;
+    return installInAppPageEntry(surface, number => {
+      const page = doubleClickPages.current[number - 1];
+      if (page) focusPage(page.id);
+    }, true);
+  }, [inAppPageGrid, focusedPage, pageIdsKey, focusPage, presentation]);
   const exitFocus = useCallback(() => {
     setFocusedPageId((current) => {
       updateViewerMemory(memoryKey, { focusedPageId: null, ...(current ? { lastFocusedPageId: current } : {}) });
@@ -309,6 +324,8 @@ export function ImageAttachment({
   const focusedExitRef = useRef(exitFocus);
   const zoom = useSinglePageZoom({
     openedPage: openedPageTitle !== undefined, stayFocused: openedPageTitle !== undefined,
+    preserveClientPoint: surface => openedPageTitle !== undefined && presentation === 'web'
+      && Boolean(surface.closest('.codex-shell[data-public-portfolio]')),
     surfaceRef: zoomSurfaceRef,
     doubleTapRef,
     active: focusedPage !== null,
@@ -363,7 +380,7 @@ export function ImageAttachment({
   }, [focusedPage, memoryKey, isMobile, inAppPageGrid]);
 
   if (focusedPage && openedPageTitle !== undefined) {
-    return <InAppOpenedPageFrame projectTitle={openedPageTitle} showTextTooltips={showTextTooltips} current={focusedSequence.current} total={focusedSequence.total} previews={focusedSequence.previewPages}
+    return <InAppOpenedPageFrame projectTitle={openedPageTitle} imageZoomed={zoom > 1.01} showTextTooltips={showTextTooltips} current={focusedSequence.current} total={focusedSequence.total} previews={focusedSequence.previewPages}
       commentsPanel={openedPage.commentsPanel} onCloseComments={openedPage.closeComments} commentsPanelWidth={openedPage.commentsWidth}
       onClose={openedPage.close} onPrevious={focusedSequence.current > 1 ? () => focusedSequence.onSelect(focusedSequence.current - 1) : undefined}
       onNext={focusedSequence.current < focusedSequence.total ? () => focusedSequence.onSelect(focusedSequence.current + 1) : undefined}

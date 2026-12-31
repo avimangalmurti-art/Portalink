@@ -13,6 +13,8 @@ import type { MobileFocusedPagePreview } from './MobileFocusedPageSequence';
 type Props = {
   projectTitle: string;
   showTextTooltips?: boolean;
+  /** Only image renderers opt into chrome-free public desktop zoom. */
+  imageZoomed?: boolean;
   current: number;
   total: number;
   onClose: () => void;
@@ -46,7 +48,7 @@ function containsArtwork(surface: HTMLElement, x: number, y: number) {
 }
 
 /** Private project reader chrome; the existing renderer still owns page identity and zoom. */
-export function InAppOpenedPageFrame({ projectTitle, showTextTooltips = true, current, total, onClose, onPrevious, onNext,
+export function InAppOpenedPageFrame({ projectTitle, showTextTooltips = true, imageZoomed = false, current, total, onClose, onPrevious, onNext,
   children, actions, commentsPanel, onCloseComments, commentsPanelWidth = 304, previews, surfaceRef, surfaceProps = {} }: Props) {
   const presentation = usePresentation();
   const screenActive = useMobileScreenActive();
@@ -72,6 +74,13 @@ export function InAppOpenedPageFrame({ projectTitle, showTextTooltips = true, cu
     }
     panelWasOpen.current = commentsOpen;
   }, [commentsOpen, screenActive]);
+  useLayoutEffect(() => {
+    const root = dialog.current;
+    if (!screenActive || !imageZoomed || presentation !== 'web' || !root?.closest('.codex-shell[data-public-portfolio]')) return;
+    if (root.querySelector('[data-in-app-opened-page-actions]')?.contains(document.activeElement)) {
+      root.querySelector<HTMLButtonElement>('.in-app-opened-page-close')?.focus({ preventScroll: true });
+    }
+  }, [imageZoomed, presentation, screenActive]);
   useEffect(() => {
     for (const index of [current - 2, current]) {
       const preview = previews?.[index];
@@ -125,6 +134,7 @@ export function InAppOpenedPageFrame({ projectTitle, showTextTooltips = true, cu
   return <ModalPortal><div ref={viewport} data-presentation={presentation} data-in-app-opened-page-layer="" className="in-app-opened-page-layer">
     <section ref={dialog} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}
       data-in-app-opened-page="" data-in-app-opened-comments={commentsOpen || undefined}
+      data-in-app-opened-image-zoomed={imageZoomed || undefined}
       className="in-app-opened-page" onKeyDown={pageKeys}
       style={{ '--opened-page-comments-width': `${Number.isFinite(commentsPanelWidth) ? Math.max(0, commentsPanelWidth) : 304}px` } as React.CSSProperties}>
       <div data-in-app-opened-page-main="" className="in-app-opened-page-main">

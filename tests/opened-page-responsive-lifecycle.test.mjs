@@ -12,7 +12,7 @@ const pageLayout = sourceModule('src/features/projects/pageLayout.ts');
 function fixture(kind, { privatePage = true, mobile = false } = {}) {
   const slots = [], layout = [], passive = [], acknowledgements = [], reports = [], memory = new Map();
   let cursor = 0, dirty = true, tree, isMobile = mobile;
-  const host = { scrollTop: 0, scrollLeft: 0, contains: () => false, querySelector: () => null, querySelectorAll: () => [],
+  const host = { scrollTop: 0, scrollLeft: 0, contains: () => false, closest: () => null, querySelector: () => null, querySelectorAll: () => [],
     focus() {}, addEventListener() {}, removeEventListener() {}, getBoundingClientRect: () => ({ width: 1200, height: 700 }) };
   const same = (a, b) => a && b && a.length === b.length && a.every((value, index) => Object.is(value, b[index]));
   const schedule = (queue, run, deps) => {

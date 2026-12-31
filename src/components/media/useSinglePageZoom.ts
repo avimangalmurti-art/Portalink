@@ -19,6 +19,7 @@ type PendingZoomAnchor = {
   contentY: number;
   scrollWidth: number;
   scrollHeight: number;
+  clientPoint?: { x: number; y: number };
 };
 
 /**
@@ -41,7 +42,8 @@ export function useSinglePageZoom({
   openedPage = false,
   onExit,
   memoryKey,
-  doubleTapRef
+  doubleTapRef,
+  preserveClientPoint
 }: {
   surfaceRef: RefObject<HTMLElement | null>;
   active: boolean;
@@ -58,6 +60,8 @@ export function useSinglePageZoom({
   memoryKey?: string;
   /** The MOBILE focused shell owns tap recognition; zoom owns focal anchoring. */
   doubleTapRef?: MutableRefObject<((x: number, y: number) => void) | null>;
+  /** Some image frames release their chrome space while zooming. */
+  preserveClientPoint?: (surface: HTMLElement) => boolean;
 }) {
   const isMobile = usePresentation() === 'mobile';
   const mobileOverview = !overviewGesturesDisabled && isMobile && !active && inlineOverviewZoom;
@@ -70,9 +74,11 @@ export function useSinglePageZoom({
   const pendingAnchorRef = useRef<PendingZoomAnchor | null>(null);
   const onExitRef = useRef(onExit);
   const onEnterRef = useRef(onEnter);
+  const preserveClientPointRef = useRef(preserveClientPoint);
 
   onExitRef.current = onExit;
   onEnterRef.current = onEnter;
+  preserveClientPointRef.current = preserveClientPoint;
 
   useEffect(() => {
     const surface = surfaceRef.current;
@@ -100,7 +106,9 @@ export function useSinglePageZoom({
         contentX: scrollElement.scrollLeft + viewportX,
         contentY: scrollElement.scrollTop + viewportY,
         scrollWidth: Math.max(1, scrollElement.scrollWidth),
-        scrollHeight: Math.max(1, scrollElement.scrollHeight)
+        scrollHeight: Math.max(1, scrollElement.scrollHeight),
+        ...(surface && preserveClientPointRef.current?.(surface)
+          ? { clientPoint: { x: bounds.left + viewportX, y: bounds.top + viewportY } } : {})
       };
     }
     zoomRef.current = clamped;
@@ -137,8 +145,13 @@ export function useSinglePageZoom({
     pendingAnchorRef.current = null;
     const widthRatio = anchor.element.scrollWidth / anchor.scrollWidth;
     const heightRatio = anchor.element.scrollHeight / anchor.scrollHeight;
-    anchor.element.scrollLeft = anchor.contentX * widthRatio - anchor.viewportX;
-    anchor.element.scrollTop = anchor.contentY * heightRatio - anchor.viewportY;
+    const bounds = anchor.clientPoint ? anchor.element.getBoundingClientRect() : null;
+    const viewportX = bounds && anchor.clientPoint
+      ? Math.min(anchor.element.clientWidth, Math.max(0, anchor.clientPoint.x - bounds.left)) : anchor.viewportX;
+    const viewportY = bounds && anchor.clientPoint
+      ? Math.min(anchor.element.clientHeight, Math.max(0, anchor.clientPoint.y - bounds.top)) : anchor.viewportY;
+    anchor.element.scrollLeft = anchor.contentX * widthRatio - viewportX;
+    anchor.element.scrollTop = anchor.contentY * heightRatio - viewportY;
   }, [zoom, mobileOverview, entryReady, memoryKey, surfaceRef]);
 
   useLayoutEffect(() => {

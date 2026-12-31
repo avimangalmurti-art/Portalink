@@ -531,9 +531,11 @@ export function ProjectMediaViewer({
   const webOrderedReading = orderedReading && !isMobileViewer;
   const webOrderedPageGrid = !inAppPageGrid && webOrderedReading && normalizedPagesPerRow > 1 && !isImmersive;
   const mobileOrderedPageGrid = !inAppPageGrid && isMobileViewer && orderedReading && !isImmersive;
-  useDesktopPagePacking(pageSurfaceRef, webOrderedPageGrid || mobileOrderedPageGrid,
-    mobileOrderedPageGrid ? mobilePagesPerRow : normalizedPagesPerRow,
-    mobileOrderedPageGrid ? 0 : 2, mobileOrderedPageGrid ? projectPageSelector : undefined);
+  const webBentoPageGrid = !isMobileViewer && inAppGridOverview;
+  useDesktopPagePacking(pageSurfaceRef, webBentoPageGrid || webOrderedPageGrid || mobileOrderedPageGrid,
+    webBentoPageGrid ? hasPageLayout ? pageGrid.columns : 1 : mobileOrderedPageGrid ? mobilePagesPerRow : normalizedPagesPerRow,
+    webBentoPageGrid || mobileOrderedPageGrid ? 0 : 2,
+    webBentoPageGrid ? '[data-in-app-page-cell]' : mobileOrderedPageGrid ? projectPageSelector : undefined);
   useLayoutEffect(() => {
     restoreMobilePageDensityAnchor(mobileDensityAnchorRef.current);
     mobileDensityAnchorRef.current = null;
@@ -745,11 +747,12 @@ export function ProjectMediaViewer({
   openedRuntime.current = { projectId, attachments, orderedReading, resolvedDocumentPageCounts };
   const adoptGridOverview = pageGrid.adoptOverview;
   const restoreOpenedGrid = useCallback((handle: OpenedPageHandle) => {
+    const stabilizeReturnedPage = publicLayout || !isMobileViewer && inAppPageGrid;
     let attempts = 0, settled = 0;
     const restore = () => {
       const surface = pageSurfaceRef.current;
       const runtime = openedRuntime.current;
-      if (!surface || runtime.projectId !== projectId || attempts++ > 10 || publicLayout && openedHandle.current) return;
+      if (!surface || runtime.projectId !== projectId || attempts++ > 10 || stabilizeReturnedPage && openedHandle.current) return;
       const reference = resolveCommentPage({ attachmentId: handle.attachmentId, pageIndex: handle.page - 1 },
         runtime.attachments, runtime.resolvedDocumentPageCounts, runtime.orderedReading);
       const cells = Array.from(surface.querySelectorAll<HTMLElement>(projectPageSelector));
@@ -758,7 +761,7 @@ export function ProjectMediaViewer({
           || Number(element.dataset.projectPageNumber) === handle.page));
       if (!cell) { requestAnimationFrame(restore); return; }
       if (reference?.number) jumpToProjectPage(surface, reference.number);
-      if (publicLayout) {
+      if (stabilizeReturnedPage) {
         adoptGridOverview(cell);
         // The overview memory and renderer layout effects also resume on close.
         // Let the explicit last page supersede those older positions before focus.
@@ -767,7 +770,7 @@ export function ProjectMediaViewer({
       cell.focus({ preventScroll: true });
     };
     requestAnimationFrame(restore);
-  }, [pageSurfaceRef, projectId, adoptGridOverview, publicLayout]);
+  }, [pageSurfaceRef, projectId, adoptGridOverview, publicLayout, isMobileViewer, inAppPageGrid]);
   const closeOpenedPage = useCallback(() => {
     pendingOpenedTarget.current = null;
     setCommentPageRequest(null);
@@ -997,7 +1000,8 @@ export function ProjectMediaViewer({
           tabIndex={inAppGridOverview ? 0 : undefined} role={inAppGridOverview ? 'region' : undefined}
           aria-label={inAppGridOverview ? `${projectTitle} pages` : undefined}
           aria-describedby={inAppGridOverview ? gridInstructionsId : undefined} data-unified-work-surface={customPresentation ? '' : undefined} data-web-ordered-reading={webOrderedReading ? '' : undefined}
-          data-mobile-ordered-page-grid={mobileOrderedPageGrid ? '' : undefined} data-web-ordered-page-grid={webOrderedPageGrid ? '' : undefined} data-desktop-page-packing={webOrderedPageGrid ? '' : undefined}
+          data-mobile-ordered-page-grid={mobileOrderedPageGrid ? '' : undefined} data-web-ordered-page-grid={webOrderedPageGrid ? '' : undefined}
+          data-web-bento-page-grid={webBentoPageGrid ? '' : undefined} data-desktop-page-packing={webBentoPageGrid || webOrderedPageGrid ? '' : undefined}
           data-page-density-surface="" data-desktop-page-density={!inAppPageGrid && !isMobileViewer && hasPageLayout && onPagesPerRowChange ? normalizedPagesPerRow : undefined}
           data-project-continuity-surface="" data-project-continuity-id={projectId}
           style={{ ...projectContinuityStyle(projectId), ...(webOrderedPageGrid || mobileOrderedPageGrid ? { '--ordered-page-columns': mobileOrderedPageGrid ? mobilePagesPerRow : normalizedPagesPerRow } : {}), ...(inAppGridOverview ? { '--in-app-page-columns': hasPageLayout ? pageGrid.columns : 1 } : {}) } as React.CSSProperties} className="min-h-0 flex-1">
