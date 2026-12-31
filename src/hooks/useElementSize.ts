@@ -5,8 +5,9 @@ import { useEffect, useRef, useState } from 'react';
  *
  * Charts that must fill the space they are given need their real pixel box, so
  * an SVG can use a 1:1 viewBox and scale without distorting strokes or points.
+ * Width-only consumers keep height changes out of their React rendering path.
  */
-export function useElementSize<T extends HTMLElement>() {
+export function useElementSize<T extends HTMLElement>({ widthOnly = false }: { widthOnly?: boolean } = {}) {
   const ref = useRef<T>(null);
   const [size, setSize] = useState({
     width: 0,
@@ -26,14 +27,14 @@ export function useElementSize<T extends HTMLElement>() {
         width,
         height
       } = entry.contentRect;
-      setSize((current) => current.width === width && current.height === height ? current : {
+      setSize((current) => current.width === width && (widthOnly || current.height === height) ? current : {
         width,
-        height
+        height: widthOnly ? current.height : height
       });
     });
     observer.observe(element);
     return () => observer.disconnect();
-  }, []);
+  }, [widthOnly]);
   return {
     ref,
     ...size

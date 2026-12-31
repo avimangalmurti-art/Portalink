@@ -45,7 +45,7 @@ test('session positions normalize invalid ordinals while preserving only valid r
 });
 
 function geometry({ contained = false, hidden = false, mobile = false, header = null, cards = [{ id: 'above', top: -180, height: 100 }, { id: 'visible', top: -60, height: 300 }, { id: 'next', top: 244, height: 200 }] } = {}) {
-  const listeners = new Map(), frames = new Map(); let frameId = 0, documentScroll = 0, ownerScroll = 0;
+  const listeners = new Map(), frames = new Map(), cancelledLayouts = []; let frameId = 0, documentScroll = 0, ownerScroll = 0;
   const root = {}, body = { parentElement: root };
   const owner = { parentElement: body, scrollHeight: 2400, clientHeight: 400, clientTop: 2, isConnected: true,
     getBoundingClientRect: () => ({ top: 100, bottom: 504, left: 0, right: 420, width: 420, height: 404 }),
@@ -71,13 +71,13 @@ function geometry({ contained = false, hidden = false, mobile = false, header = 
     addEventListener(type, listener) { listeners.set(type, listener); },
     removeEventListener(type, listener) { if (listeners.get(type) === listener) listeners.delete(type); },
   };
-  const module = sourceModule('src/components/profile/ProjectPageBrowsingContext.tsx', { react: React, './mobileCatalogueScroll': { repairMobileCatalogueScroll: () => false } }, {
+  const module = sourceModule('src/components/profile/ProjectPageBrowsingContext.tsx', { react: React, './mobileCatalogueScroll': { repairMobileCatalogueScroll: () => false }, './catalogueGridGesture': { cancelCatalogueGridGestureForLayout(surface) { cancelledLayouts.push(surface); } } }, {
     window, document: { body, documentElement: root },
     getComputedStyle: element => ({ overflowY: element === owner ? 'auto' : 'visible', position: element === headerNode ? header.position ?? 'sticky' : 'static', top: '0px' }),
     requestAnimationFrame(callback) { const id = ++frameId; frames.set(id, callback); return id; },
     cancelAnimationFrame(id) { frames.delete(id); },
   });
-  return { ...module, surface, cards, elements, listeners, frames, owner,
+  return { ...module, surface, cards, elements, listeners, frames, owner, cancelledLayouts,
     get documentScroll() { return documentScroll; }, get ownerScroll() { return ownerScroll; },
     flush() { let passes = 0; while (frames.size) { assert.ok(passes++ < 40, 'Density correction must stay bounded'); const pending = [...frames.values()]; frames.clear(); pending.forEach(callback => callback()); } },
   };
@@ -200,4 +200,17 @@ test('the shared provider enables exactly one project per row, adds no DOM and n
     assert.notEqual(typeof columnsProvider.type, 'string', 'The column context cannot introduce a layout wrapper.');
     assert.equal(provider.getSnapshotBeforeUpdate({ columns, reordering }), null, 'Only a density transition captures a new scroll anchor.');
   }
+});
+
+test('a desktop gesture owns its final reading anchor without starting a duplicate provider restoration', () => {
+  const h = geometry(), originalClosest = h.surface.closest, originalRect = h.surface.getBoundingClientRect;
+  h.surface.closest = selector => selector === '[data-catalogue-zoom-preview]' ? {} : originalClosest(selector);
+  h.surface.getBoundingClientRect = () => assert.fail('The preview already owns its geometry snapshot');
+  const provider = new h.ProjectPageBrowsingProvider({ columns: 7, surfaceRef: { current: h.surface }, children: null });
+  assert.equal(provider.getSnapshotBeforeUpdate({ columns: 5 }), null);
+  assert.equal(provider.getSnapshotBeforeUpdate({ columns: 7 }), null);
+  assert.deepEqual(h.cancelledLayouts, [h.surface, h.surface], 'Even same-column width/content commits cancel before mutation.');
+  h.surface.closest = originalClosest; h.surface.getBoundingClientRect = originalRect;
+  assert.ok(provider.getSnapshotBeforeUpdate({ columns: 5 }));
+  provider.componentWillUnmount();
 });

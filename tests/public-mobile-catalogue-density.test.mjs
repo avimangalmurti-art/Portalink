@@ -8,9 +8,12 @@ const densityControls = tree => nodes(tree).filter(node => node.type === 'densit
 const wall = tree => nodes(tree).find(node => node.type === 'image-wall' || node.type === 'catalogue-grid');
 const { CatalogueProjectGrid } = sourceModule('src/components/profile/CatalogueProjectGrid.tsx', {
   react: { ...React, useEffect() {}, useRef: current => ({ current }), useState: initial => [initial, () => {}] },
+  'react-dom': { flushSync: callback => callback() },
   './JustifiedImageWall': { JustifiedImageWall: 'fixed-wall' },
   '../../presentation/usePresentation': { usePresentation: () => 'web' },
   '../../utils/pinchGesture': sourceModule('src/utils/pinchGesture.ts'),
+  './catalogueGridGesture': { createCatalogueGridGesture() { assert.fail('Renderer-only fixtures do not activate desktop gestures.'); } },
+  './ProjectPageBrowsingContext': { captureCatalogueDensityAnchor: () => null, restoreCatalogueDensityAnchor: () => () => {} },
 });
 const fixedWall = tree => CatalogueProjectGrid(wall(tree).props).props.children;
 

@@ -11,8 +11,10 @@ export function CatalogueProjectTitle({ title, showTooltip = true }: { title: st
     const measure = measureRef.current;
     if (!heading || !measure) return;
     let disposed = false;
+    let frame: number | null = null;
+    const previewHost = heading.closest<HTMLElement>('.catalogue-project-grid');
     const update = () => {
-      if (disposed) return;
+      if (disposed || previewHost?.hasAttribute('data-catalogue-zoom-preview')) return;
       const width = heading.clientWidth - (parseFloat(getComputedStyle(heading).paddingInlineEnd) || 0);
       if (width <= 0) return;
       const text = fitCatalogueProjectTitle(title, candidate => {
@@ -22,15 +24,24 @@ export function CatalogueProjectTitle({ title, showTooltip = true }: { title: st
       measure.textContent = '';
       setVisible(previous => previous.title === title && previous.text === text ? previous : { title, text });
     };
+    const scheduleUpdate = () => {
+      if (!previewHost) { update(); return; }
+      if (disposed || previewHost.hasAttribute('data-catalogue-zoom-preview') || frame !== null) return;
+      frame = window.requestAnimationFrame(() => { frame = null; update(); });
+    };
     update();
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(scheduleUpdate);
     observer?.observe(heading);
-    void document.fonts?.ready.then(update);
-    document.fonts?.addEventListener('loadingdone', update);
+    const previewObserver = previewHost && typeof MutationObserver !== 'undefined' ? new MutationObserver(scheduleUpdate) : null;
+    if (previewHost) previewObserver?.observe(previewHost, { attributes: true, attributeFilter: ['data-catalogue-zoom-preview'] });
+    void document.fonts?.ready.then(scheduleUpdate);
+    document.fonts?.addEventListener('loadingdone', scheduleUpdate);
     return () => {
       disposed = true;
       observer?.disconnect();
-      document.fonts?.removeEventListener('loadingdone', update);
+      previewObserver?.disconnect();
+      if (frame !== null) window.cancelAnimationFrame(frame);
+      document.fonts?.removeEventListener('loadingdone', scheduleUpdate);
     };
   }, [title]);
   return <h3 ref={headingRef} className="mobile-project-info-title catalogue-project-title" title={showTooltip ? title : undefined} aria-label={title}>

@@ -26,14 +26,16 @@ export function ExploreCardOverlay({ project, active = true, showSave = true, sh
 
   useLayoutEffect(() => {
     // Hidden Home and catalogue descriptions wait for mouse or keyboard interest.
-    if (!measureText) { setText(current => current === '' ? current : ''); return; }
     const row = rowRef.current;
+    if (!measureText && !row?.closest('.catalogue-project-grid[data-catalogue-zoom-preview]')) { setText(current => current === '' ? current : ''); return; }
     const measure = measureRef.current;
     const button = showSave ? buttonRef.current : null;
-    if (!row || !measure || (showSave && !button)) return;
-    let disposed = false;
+    if (!row || (measureText && (!measure || (showSave && !button)))) return;
+    let disposed = false, resumeFrame: number | null = null;
     const update = () => {
-      if (disposed) return;
+      if (disposed || row.closest('.catalogue-project-grid[data-catalogue-zoom-preview]')) return;
+      if (!measureText) { setText(current => current === '' ? current : ''); return; }
+      if (!measure || (showSave && !button)) return;
       const width = row.getBoundingClientRect().width - (button ? button.getBoundingClientRect().width + 12 : 0);
       measure.style.width = `${Math.max(0, width)}px`;
       const next = width < minimumTextWidth ? '' : fitExploreCardPreview(previewSource, project.title, candidate => {
@@ -44,15 +46,24 @@ export function ExploreCardOverlay({ project, active = true, showSave = true, sh
       setText(current => current === next ? current : next);
     };
     update();
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
+    const observer = !measureText || typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
     observer?.observe(row);
     if (button) observer?.observe(button);
-    void document.fonts?.ready.then(update);
-    document.fonts?.addEventListener('loadingdone', update);
+    const zoomHost = row.closest('.catalogue-project-grid');
+    const previewChanges = zoomHost && typeof MutationObserver !== 'undefined' ? new MutationObserver(() => {
+      if (disposed || resumeFrame !== null || row.closest('.catalogue-project-grid[data-catalogue-zoom-preview]')) return;
+      resumeFrame = window.requestAnimationFrame(() => { resumeFrame = null; update(); });
+    }) : null;
+    if (zoomHost) previewChanges?.observe(zoomHost, { attributes: true, attributeFilter: ['data-catalogue-zoom-preview'] });
+    if (measureText) {
+      void document.fonts?.ready.then(update);
+      document.fonts?.addEventListener('loadingdone', update);
+    }
     return () => {
       disposed = true;
-      observer?.disconnect();
-      document.fonts?.removeEventListener('loadingdone', update);
+      observer?.disconnect(); previewChanges?.disconnect();
+      if (resumeFrame !== null) window.cancelAnimationFrame(resumeFrame);
+      if (measureText) document.fonts?.removeEventListener('loadingdone', update);
     };
   }, [project.id, previewSource, project.title, count, minimumTextWidth, measureText, showSave]);
 

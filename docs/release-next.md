@@ -15,6 +15,8 @@ Completed changes awaiting publication:
 - Shared-desktop compact profile header reaches the top, removing its 10px gap.
 - Desktop profile trackpad correction responds to gentler wheel pinches, native
   scale/two-touch pinches and exposed profile canvas in both desktop catalogues.
+- Desktop pinch fluidity keeps the same image/card nodes, previews fractional
+  layouts once per animation frame, and commits one row count at gesture end.
 
 The latest gap fix preserves the expanded 18px inset and closes it smoothly as
 the header collapses. Main and MOBILE keep their previous header positioning.
@@ -32,6 +34,18 @@ shared5→6→5, native/touch spread-contract,3/13 limits, and native scrolling.
 Shared MOBILE at420x912 retains its existing2-column state and density control.
 These event simulations do not establish physical trackpad/phone behavior;
 confirm the user's actual trackpad after publication.
+
+The fluidity update isolates its preview to the two desktop catalogue grids.
+Metadata/title/thumbnail/hover measurements pause during the preview and resume
+afterwards; default MOBILE/reorder and other wall paths retain their behavior.
+The selected range remains3–13/default5. Resize, data changes and new scroll or
+keyboard/pointer input cancel or settle preview work before taking control.
+Related tests pass157/157, typecheck and changed-file lint pass, and the frozen
+actual-source preview verifies323 inputs. Controlled foreground samples in both
+desktop views retain16/16 image/card nodes, make one final density commit and
+record16.8–16.9ms frame-p95 timing. Both3/13 limits and native scrolling pass;
+420x912 previews retain the existing main/shared MOBILE paths. Synthetic-art
+timing is not a physical-trackpad or general frame-rate claim.
 
 Earlier accumulated changes remain uncommitted unless separately recorded in
 the handoff. Preserve and include the three new bento/image-entry/image-zoom

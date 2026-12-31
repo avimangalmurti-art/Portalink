@@ -28,7 +28,7 @@ const ReorderableImageWall = React.lazy(() => import('./ReorderableImageWall').t
  * throughout.
  */
 
-export function JustifiedImageWall({ items, columns, label, onColumnsChange, reorderMode, allowLayoutControls = true, showDensityControl = true, allowZoom = true, fitColumns }: {
+export function JustifiedImageWall({ items, columns, label, onColumnsChange, reorderMode, allowLayoutControls = true, showDensityControl = true, allowZoom = true, fitColumns, stableCards = false }: {
   items: WallItem[];
   /** Exact card count for every complete row. */
   columns: number;
@@ -43,9 +43,14 @@ export function JustifiedImageWall({ items, columns, label, onColumnsChange, reo
   showDensityControl?: boolean;
   /** Fixed guest previews retain native browser zoom without changing density. */
   allowZoom?: boolean;
+  /** Desktop catalogue density keeps every cover mounted while rows regroup. */
+  stableCards?: boolean;
 }) {
-  const { ref, width: measuredWidth } = useElementSize<HTMLDivElement>();
   const isMobile = usePresentation() === 'mobile';
+  const canReorder = Boolean(reorderMode?.enabled || reorderMode?.onStart);
+  const stableLayout = stableCards && !isMobile && !canReorder;
+  // Direct preview changes height without asking React to regroup the cards.
+  const { ref, width: measuredWidth } = useElementSize<HTMLDivElement>({ widthOnly: stableLayout });
   // Retained phone catalogues must keep their cards while display:none reports
   // zero. Their existing scroll/focus restoration and return snapshot use them.
   const retainedWidth = useRef(0);
@@ -71,7 +76,6 @@ export function JustifiedImageWall({ items, columns, label, onColumnsChange, reo
   }, [items, width, effectiveColumns, metadata.heights, metadata.compactKeys]);
   const itemIndexByKey = useMemo(() => new Map(items.map((item, index) => [item.key, index])), [items]);
   const rowProps = { rows, items, itemIndexByKey, reorderMode };
-  const canReorder = Boolean(reorderMode?.enabled || reorderMode?.onStart);
   return <div ref={view.ref} className="relative w-full">
     <ProjectPageBrowsingProvider columns={effectiveColumns} reordering={reorderMode?.enabled} surfaceRef={view.ref}>
     {allowLayoutControls && showDensityControl && !isMobile && items.length > 0 && !reorderMode?.enabled && <WebGalleryControls columns={effectiveColumns} onChange={view.chooseColumns} />}
@@ -80,7 +84,7 @@ export function JustifiedImageWall({ items, columns, label, onColumnsChange, reo
     <div ref={ref} role="list" aria-label={label} data-profile-wall-columns={effectiveColumns} className="w-full">
       {canReorder ? <React.Suspense fallback={<ImageWallRows {...rowProps} />}>
         <ReorderableImageWall {...rowProps} />
-      </React.Suspense> : <ImageWallRows {...rowProps} />}
+      </React.Suspense> : <ImageWallRows {...rowProps} stableCards={stableLayout} />}
     </div>
     </ProjectPageBrowsingProvider>
   </div>;

@@ -1,5 +1,6 @@
 import React, { createContext, useContext, type RefObject } from 'react';
 import { repairMobileCatalogueScroll } from './mobileCatalogueScroll';
+import { cancelCatalogueGridGestureForLayout } from './catalogueGridGesture';
 
 const InlineProjectPagesContext = createContext(false);
 export function useInlineProjectPages(): boolean { return useContext(InlineProjectPagesContext); }
@@ -91,6 +92,12 @@ export class ProjectPageBrowsingProvider extends React.Component<Props, Record<s
   private stopRestoration: () => void = () => undefined;
 
   getSnapshotBeforeUpdate(previous: Readonly<Props>): DensityAnchor | null {
+    const surface = this.props.surfaceRef.current;
+    if (surface?.closest('[data-catalogue-zoom-preview]')) {
+      cancelCatalogueGridGestureForLayout(surface);
+      this.stopRestoration();
+      return null;
+    }
     if (previous.columns === this.props.columns || previous.reordering || this.props.reordering) return null;
     this.stopRestoration();
     return captureCatalogueDensityAnchor(this.props.surfaceRef.current);

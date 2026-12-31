@@ -239,7 +239,7 @@ function measurementHarness() {
         project: { id: `project-${instances.length}`, title: 'Title', summary: 'A long description of a growing collection of artwork and printed studies.' },
         ...props,
       }, reads, rowWidth: 280, attachedRefs: new Set(), get textWidth() { return measureWidth; } };
-      const row = { getBoundingClientRect() { reads.rectangles++; return { width: instance.rowWidth }; } };
+      const row = { closest: () => null, getBoundingClientRect() { reads.rectangles++; return { width: instance.rowWidth }; } };
       const button = { getBoundingClientRect() { reads.rectangles++; return { width: 34 }; } };
       const measure = {
         style: { set width(value) { reads.styleWrites++; measureWidth = parseFloat(value); } },
