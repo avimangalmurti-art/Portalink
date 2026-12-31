@@ -131,7 +131,8 @@ test('a density anchor cannot restore a later project over a fitting catalogue r
   const h = fixture({kind,offset:800});
   const later = {dataset:{projectContinuityId:'later'},closest:()=>null,getBoundingClientRect:()=>({top:500-h.scroller.scrollTop,bottom:600-h.scroller.scrollTop,width:100,height:100})};
   const surface = {isConnected:true,closest:selector=>selector==='[data-profile-page]'?h.profile:null,getBoundingClientRect:()=>({width:420}),querySelectorAll:()=>[later]};
-  const browsing = sourceModule('src/components/profile/ProjectPageBrowsingContext.tsx', {react:React,'./mobileCatalogueScroll':h},h.globals);
+  const browsing = sourceModule('src/components/profile/ProjectPageBrowsingContext.tsx', {react:React,'./mobileCatalogueScroll':h,
+    './catalogueGridGesture':{cancelCatalogueGridGestureForLayout(){assert.fail('MOBILE restoration does not activate desktop gesture cancellation.');}}},h.globals);
   browsing.restoreCatalogueDensityAnchor(surface,{projectId:'later',offset:0,scroller:null});
   h.repairMobileCatalogueScroll(h.profile); h.flush();
   assert.equal(h.scroller.scrollTop,0,'The old later-project anchor must surrender to the fitting catalogue.');

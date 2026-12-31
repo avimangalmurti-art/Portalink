@@ -9,6 +9,11 @@ const { JourneyToggle } = sourceModule('src/features/journey/JourneyToggle.tsx',
 const { CatalogueProjectGrid } = sourceModule('src/components/profile/CatalogueProjectGrid.tsx', {
   react: { ...React, useState: initial => [typeof initial === 'function' ? initial() : initial, () => {}],
     useRef: initial => ({ current: initial }), useEffect() {} }, './JustifiedImageWall': { JustifiedImageWall: 'fixed-wall' },
+  'react-dom': { flushSync: run => run() },
+  '../../presentation/usePresentation': { usePresentation: () => 'web' },
+  '../../utils/pinchGesture': sourceModule('src/utils/pinchGesture.ts'),
+  './catalogueGridGesture': { createCatalogueGridGesture() { assert.fail('Composition fixtures do not activate desktop gestures.'); } },
+  './ProjectPageBrowsingContext': { captureCatalogueDensityAnchor: () => null, restoreCatalogueDensityAnchor: () => () => {} },
 });
 
 // Real public-grid composition and state; only child widgets, route and data

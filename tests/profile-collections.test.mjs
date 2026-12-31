@@ -39,8 +39,14 @@ const { CatalogueProfileHeader } = compile('../src/components/profile/CatalogueP
   : placeholder);
 function CatalogueProfileLinks(props) { return React.createElement('PlatformGrid', props); }
 // Gesture state/effects run in catalogue-zoom; composition checks start at five.
-const { CatalogueProjectGrid } = compile('../src/components/profile/CatalogueProjectGrid.tsx', name => name === 'react'
-  ? { ...React, useEffect() {}, useRef: current => ({ current }), useState: initial => [initial, () => {}] } : placeholder);
+const { CatalogueProjectGrid } = compile('../src/components/profile/CatalogueProjectGrid.tsx', name => {
+  if (name === 'react') return { ...React, useEffect() {}, useRef: current => ({ current }), useState: initial => [initial, () => {}] };
+  if (name === 'react-dom') return { flushSync: run => run() };
+  if (name.endsWith('/usePresentation')) return { usePresentation: () => 'web' };
+  if (name.endsWith('/catalogueGridGesture')) return { createCatalogueGridGesture() { assert.fail('Composition fixtures do not activate desktop gestures.'); } };
+  if (name.endsWith('/ProjectPageBrowsingContext')) return { captureCatalogueDensityAnchor: () => null, restoreCatalogueDensityAnchor: () => () => {} };
+  return placeholder;
+});
 const identityHeader = tree => nodes(tree).find(node => node.type === CatalogueProfileHeader || node.type?.name === 'ProfileIdentityAndLinks');
 const identityView = identity => identity.props.navigation ?? identity.props.profileView;
 

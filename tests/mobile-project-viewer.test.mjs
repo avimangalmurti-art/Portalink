@@ -3251,7 +3251,11 @@ test('closing an opened page adopts its final overview position after the jump a
     focus(options) { assert.equal(options.preventScroll, true); h.overviewReturnEvents.push('focus'); } };
   h.inAppGridCalls.at(-1).surfaceRef.current = { querySelectorAll: () => [cell] };
   h.pageHistoryCalls.at(-1).onRequestClose(); h.render(); h.inspectOpeningFrame();
-  assert.deepEqual(h.overviewReturnEvents, ['jump:2', 'adopt', 'focus']);
+  assert.deepEqual(h.overviewReturnEvents, ['jump:2', 'adopt'], 'The return position settles before focus can resume.');
+  h.inspectOpeningFrame(); h.inspectOpeningFrame();
+  assert.deepEqual(h.overviewReturnEvents, ['jump:2', 'adopt', 'jump:2', 'adopt', 'jump:2', 'adopt', 'focus']);
+  h.inspectOpeningFrame();
+  assert.equal(h.overviewReturnEvents.filter(event => event === 'focus').length, 1, 'Settling cannot restore tile focus twice.');
 });
 
 test('private phone information keeps whole-project Save/Cite/Share and tabs', () => {

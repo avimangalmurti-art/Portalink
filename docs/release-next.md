@@ -68,6 +68,10 @@ pass130/130; typecheck, lint and the production client/worker build pass, includ
 both configured-backend bundle checks. Native browser playback confirms ready
 and delayed handoff in light/dark, then the existing MOBILE opening at420x912.
 
+Release review also refreshes six existing renderer/import and return-focus test
+fixtures for the completed desktop changes; these repairs do not alter product
+code. Focused composition/gesture/mobile checks pass130/130 and return-focus1/1.
+
 Earlier accumulated changes remain uncommitted unless separately recorded in
 the handoff. Preserve and include the three new bento/image-entry/image-zoom
 test files when preparing the reviewed release source. The previous zoom task

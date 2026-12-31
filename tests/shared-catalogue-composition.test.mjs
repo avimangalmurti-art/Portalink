@@ -8,6 +8,11 @@ const one=(tree,type)=>nodes(tree).find(node=>node.type===type);
 const typefaces=sourceModule('src/data/typefaces.ts');
 const {CatalogueProjectGrid}=sourceModule('src/components/profile/CatalogueProjectGrid.tsx',{
   react:{...React,useEffect(){},useRef:current=>({current}),useState:initial=>[initial,()=>{}]},'./JustifiedImageWall':{JustifiedImageWall:'fixed-wall'},
+  'react-dom':{flushSync:run=>run()},
+  '../../presentation/usePresentation':{usePresentation:()=>'web'},
+  '../../utils/pinchGesture':sourceModule('src/utils/pinchGesture.ts'),
+  './catalogueGridGesture':{createCatalogueGridGesture(){assert.fail('Composition fixtures do not activate desktop gestures.');}},
+  './ProjectPageBrowsingContext':{captureCatalogueDensityAnchor:()=>null,restoreCatalogueDensityAnchor:()=>()=>{}},
 });
 
 function fixture({presentation='web',viewerProfileId=null}={}) {
