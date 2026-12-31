@@ -1,3 +1,26 @@
+## 2026-12-30 - Main desktop compact profile header gap fixed locally
+
+Current request: apply the shared-catalogue top-gap fix to the desktop main
+platform; preserve MOBILE. Root owns isolated checkout
+`logs/desktop-portals-header-surface-20261230`, branch
+`codex/desktop-portals-header-surface-20261230`, starting commit
+`e65ee5e82374a5e4f1e84e3873e96f7bc76c8140`. The local commit containing this note
+records the completed step. Only runtime delta is the WEB selector in
+`src/presentation/web/web.css`: remove the public-portfolio restriction from
+the existing 18px-to-0px inset interpolation. Generic CSS/TS/mobile are intact.
+`docs/release-next.md` records this one unpublished product edit.
+
+Level1: 68 focused header/scroll/resize checks pass; independent read-only review
+agrees. Fresh immutable actual-source preview/323-input integrity pass. Main
+light/dark: expanded top18px, compact top0px/height60px, glass blur24px retained.
+Shared compact stays top0px/height60px. MOBILE420x912 shows its existing profile
+header, no desktop header or WEB-rule matches. No screenshots/physical-phone
+claim; no broad suite for this CSS-only edit. QA tab closed, viewport reset,
+owned loopback5314 server stopped. No source push, PR update, publish, deploy,
+SQL/backend/dependency change. Production remains Sites42/source9456f54d.
+Root checkout and unrelated work/personal files preserved. Root releases writes
+after the local step commit; canonical root handoff records its exact hash.
+
 ## 2026-12-30 - About left / Close right correction published, Sites42
 
 User requested the opposite arrangement and explicitly authorised publication. Published desktop shared About LEFT and Close X RIGHT from exact source `9456f54dab5aa41649c8e7a185748122c7a2fb52` in open PR285. Existing release checkout/branch `logs/desktop-portals-header-surface-20261230` / `codex/desktop-portals-header-surface-20261230` retained. Only runtime delta from Sites41/source33620586 is the reviewed public-WEB side-panel CSS: row-reverse,24px/12px insets, title start alignment. Main/MOBILE and every earlier released change remain intact. Later receipt documentation is local-only and does not need another deployment.

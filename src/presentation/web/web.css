@@ -555,8 +555,8 @@
   overflow-x: clip;
 }
 
-/* The shared compact header reaches the top without an exposed project strip. */
-#root .codex-shell[data-presentation='web'][data-public-portfolio] [data-catalogue-scroll-header] {
+/* Desktop compact headers reach the top without an exposed project strip. */
+#root .codex-shell[data-presentation='web'] [data-catalogue-scroll-header] {
   --catalogue-bar-top: calc(18px * (1 - var(--catalogue-collapse-progress)));
 }
 

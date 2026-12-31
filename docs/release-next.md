@@ -1,4 +1,17 @@
-# Desktop release published
+# Unpublished desktop profile header fix
+
+- Main-platform desktop profile: extend the existing shared-catalogue WEB rule
+  so the scrolled header reaches the top edge, removing the exposed 10px strip.
+  Expanded spacing remains 18px; shared catalogue and MOBILE are preserved.
+- Verification: 68 focused header/scroll/resize checks pass. Actual-source local
+  preview confirms main light/dark compact top 0px and height 60px, with system
+  glass retained; shared compact top remains 0px. MOBILE 420 x 912 retains its
+  existing header and has no matches for the desktop rule. Preview integrity
+  and diff checks pass. No screenshots or physical-phone testing.
+- Saved locally on `codex/desktop-portals-header-surface-20261230`; not pushed,
+  published or deployed. Live production remains Sites42/source9456f54d.
+
+# Previous desktop release published
 
 Latest correction is live in Sites42: About is on the LEFT and Close on the
 RIGHT in the desktop shared catalogue. Source9456f54dab5aa41649c8e7a185748122c7a2fb52
