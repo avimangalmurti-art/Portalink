@@ -6,9 +6,12 @@ import type { TimelineProjectSource, TimelineReturn } from '../features/journey/
 import { useJourneySelection } from '../features/journey/useJourneySelection';
 import React, { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Profile } from '../types/domain';
+import { getTypefaceStack } from '../data/typefaces';
 import { ProfileAvatar } from '../components/profile/ProfileAvatar';
-import { DesktopProfileHeader } from '../components/profile/DesktopProfileHeader';
-import { AppearanceSwitch } from '../components/ui/AppearanceSwitch';
+import { CatalogueProfileHeader } from '../components/profile/CatalogueProfileHeader';
+import { useCatalogueHeaderScroll } from '../components/profile/useCatalogueHeaderScroll';
+import { CatalogueProfileLinks } from '../components/profile/CatalogueProfileLinks';
+import { CatalogueProjectGrid } from '../components/profile/CatalogueProjectGrid';
 import { PlatformGrid } from '../components/profile/PlatformGrid';
 import { JustifiedImageWall } from '../components/profile/JustifiedImageWall';
 import { ProjectPreviewCard } from '../components/profile/ProjectPreviewCard';
@@ -31,10 +34,12 @@ const ProfileBioSheet = lazy(() => import('../features/profile/ProfileBioSheet')
 const ProfileCollectionGrid = lazy(() => import('../components/profile/ProfileCollectionGrid').then(module => ({ default: module.ProfileCollectionGrid })));
 
 /** Read-only composition of the same identity, artwork, density and preview UI. */
-export function VisitorProfileGrid({ profile, categoryId, onOpen, onMessage, onBack, active = true, onCaptureOpener, appearanceControls, onOpenPortals, timelineReturn, onLeaveTimeline }: {
+export function VisitorProfileGrid({ profile, categoryId, onOpen, onMessage, onBack, active = true, onCaptureOpener, appearanceControls, onOpenPortals, timelineReturn, onLeaveTimeline, initialBioOpen = false, onBioLandingHandled }: {
   profile: Profile; categoryId: string | null; onOpen: (categoryId: string, projectId: string, timelineSource?: TimelineProjectSource) => void; onMessage: () => void; onBack?: () => void;
   timelineReturn?: TimelineReturn;
   onLeaveTimeline?: () => void;
+  initialBioOpen?: boolean;
+  onBioLandingHandled?: () => void;
   active?: boolean; onCaptureOpener?: React.MouseEventHandler<HTMLDivElement>;
   onOpenPortals?: React.MouseEventHandler<HTMLButtonElement>;
   appearanceControls?: {
@@ -45,20 +50,27 @@ export function VisitorProfileGrid({ profile, categoryId, onOpen, onMessage, onB
     onReduceTranslucencyChange: (enabled: boolean) => void;
   };
 }) {
-  const [bioOpen, setBioOpen] = useState(false);
-  useEffect(() => { if (!active) setBioOpen(false); }, [active]);
-  const auth = useAuth();
   const isMobile = usePresentation() === 'mobile';
+  const [bioOpen, setBioOpen] = useState(() => initialBioOpen && !isMobile);
+  useEffect(() => { if (!active) setBioOpen(false); }, [active]);
+  useEffect(() => {
+    if (active && (!initialBioOpen || isMobile)) onBioLandingHandled?.();
+  }, [active, initialBioOpen, isMobile, onBioLandingHandled]);
+  const auth = useAuth();
   const journey = useJourneySelection(profile.id, auth.viewerProfileId, false, Boolean(timelineReturn));
   const [search, setSearch] = useSearchParams();
   const requestedPortalsView = !categoryId && search.get('view') === 'portals';
   const portalsView = isMobile && requestedPortalsView;
-  const showTimeline = profile.showJourney === true && (isMobile || !categoryId);
+  const showTimeline = isMobile || !categoryId;
   const openPortals = isMobile ? onOpenPortals : undefined;
   const isJourney = showTimeline && journey.view === 'journey' && !categoryId && !portalsView;
   const profilePageRef = useRef<HTMLDivElement>(null);
+  const catalogueHeaderRef = useRef<HTMLDivElement>(null);
+  const catalogueContentRef = useRef<HTMLDivElement>(null);
+  const catalogueScroll = useCatalogueHeaderScroll({ profileRef: profilePageRef, headerRef: catalogueHeaderRef,
+    contentRef: catalogueContentRef, enabled: !isMobile && active,
+    scope: `${profile.id}:${auth.user?.id ?? 'guest'}`, viewKey: `${categoryId ?? 'profile'}:${journey.view}:${portalsView}` });
   const imageCataloguePresentation = !isJourney && !portalsView;
-  const imageCatalogue = active && imageCataloguePresentation;
   const mobileImageCatalogue = isMobile && imageCataloguePresentation;
   // React 18 does not forward the boolean inert attribute; use the DOM property.
   useLayoutEffect(() => { if (profilePageRef.current) profilePageRef.current.inert = !active; }, [active]);
@@ -71,14 +83,8 @@ export function VisitorProfileGrid({ profile, categoryId, onOpen, onMessage, onB
   const category = profile.categories.find(item => item.id === categoryId);
   const density = useProjectGridDensity(profile, false, 'public-catalogue');
   const projects = useMemo(() => categoryId ? profile.projects.filter(project => projectBelongsToPortal(project, categoryId)) : profile.projects, [profile.projects, categoryId]);
-  const contentGutter = !isMobile && imageCatalogue && projects.length > 0 ? 'px-[12px]' : 'px-[var(--content-gutter)]';
-  const links = resolveProfileLinks(profile.links, profile.socialLinks);
-  const appearance = !isMobile && appearanceControls && <div className="public-profile-appearance-controls flex shrink-0 flex-col" role="group" aria-label="Catalogue appearance">
-    <AppearanceSwitch label="High Contrast" showLabel isOn={appearanceControls.highContrast}
-      onToggle={() => appearanceControls.onHighContrastChange(!appearanceControls.highContrast)} />
-    <AppearanceSwitch label="Translucency" showLabel isOn={!appearanceControls.reduceTranslucency}
-      onToggle={() => appearanceControls.onReduceTranslucencyChange(!appearanceControls.reduceTranslucency)} />
-  </div>;
+  const contentGutter = !isMobile ? 'catalogue-profile-content' : 'px-[var(--content-gutter)]';
+  const links = resolveProfileLinks(profile.links, profile.socialLinks).map(link => link.action === 'bio' ? { ...link, label: 'About' } : link);
   const name = <h1 tabIndex={isMobile ? -1 : undefined} className="cdx-panel-title min-w-0 truncate font-semibold" title={profile.name}>{profile.name}</h1>;
   const mobileNavigation = isMobile && (showTimeline || openPortals) && <div className="profile-identity-view mobile-shared-profile-navigation" data-shared-portal-tabs={openPortals ? '' : undefined}><JourneyToggle view={isJourney ? 'journey' : 'portfolio'} showTimeline={showTimeline}
     portalsButton={openPortals && <button type="button" data-shared-drawer-opener="" aria-haspopup="dialog" aria-controls="mobile-shared-profile-navigation" onClick={openPortals}>Portals</button>}
@@ -90,21 +96,22 @@ export function VisitorProfileGrid({ profile, categoryId, onOpen, onMessage, onB
     }} /></div>;
   const desktopNavigation = !isMobile && <JourneyToggle view={isJourney ? 'journey' : 'portfolio'} showTimeline={showTimeline}
     onChange={view => {
+      if (view !== journey.view || categoryId || requestedPortalsView) catalogueScroll.prepareViewChange();
       if (view === 'portfolio') onLeaveTimeline?.();
       journey.select(view);
       if (categoryId) onBack?.();
       else if (requestedPortalsView) setSearch(previous => { const next = new URLSearchParams(previous); next.delete('view'); return next; });
     }} />;
   const items = projects.map(project => ({ key: project.id, ratio: getProjectAspectRatio(project), content:
-    <ProjectPreviewCard active={active} project={project} creator={profile} onOpen={() => onOpen(categoryId ?? project.categoryId, project.id)}
+    <ProjectPreviewCard active={active} cataloguePreview={!isMobile} showSave={isMobile} showTextTooltips={isMobile} project={project} creator={profile} onOpen={() => onOpen(categoryId ?? project.categoryId, project.id)}
       creatorHref={buildPath('sharedProfile', { profileId: profile.id })} showCreator={false} showEngagementMetrics={false}
-      showMobileMetadata metadataSecondary={auth.viewerProfileId === profile.id ? 'date' : 'none'}
+      showMobileMetadata metadataSecondary={!isMobile || auth.viewerProfileId === profile.id ? 'date' : 'none'}
       priority="viewport" preferCatalogueThumbnail allowPdfFallback={false} allowVideoFallback={true}
       videoCoverAutoplay={active ? 'active' : 'paused'} sharedCoverFallback /> }));
   return <div ref={profilePageRef} hidden={!active} aria-hidden={!active || undefined}
-    style={!active ? { display: 'none' } : undefined} onClickCapture={isMobile && active ? onCaptureOpener : undefined}
-    data-mobile-shared-header={isMobile ? '' : undefined} data-web-profile-header={!isMobile ? '' : undefined} data-web-launch-ready={!isMobile && active && !isJourney && !portalsView ? 'catalogue' : undefined} data-profile-journey={isJourney ? '' : undefined} data-public-image-catalogue={mobileImageCatalogue ? '' : undefined} data-profile-page="" data-public-portfolio-grid="" className="user-profile-canvas flex min-h-full w-full flex-col text-[var(--text-primary)]">
-    <div data-profile-header="" className="profile-header-region contents">
+    style={!isMobile ? { '--app-font': getTypefaceStack('default'), ...(!active ? { display: 'none' } : {}) } as React.CSSProperties : !active ? { display: 'none' } : undefined} onClickCapture={isMobile && active ? onCaptureOpener : undefined}
+    data-mobile-shared-header={isMobile ? '' : undefined} data-catalogue-profile={!isMobile ? '' : undefined} data-web-launch-ready={!isMobile && active && !isJourney && !portalsView ? 'catalogue' : undefined} data-profile-journey={isJourney ? '' : undefined} data-public-image-catalogue={mobileImageCatalogue ? '' : undefined} data-profile-page="" data-public-portfolio-grid="" className="user-profile-canvas flex min-h-full w-full flex-col text-[var(--text-primary)]">
+    {isMobile ? <div data-profile-header="" className="profile-header-region contents">
       <header className="profile-compact-header" data-expanded>
         <div className="profile-identity-and-links flex w-full min-w-0 flex-wrap items-start gap-x-6 gap-y-3">
           <div className="profile-identity-main flex min-w-0 max-w-full items-center gap-2.5">
@@ -120,7 +127,6 @@ export function VisitorProfileGrid({ profile, categoryId, onOpen, onMessage, onB
             </div>
           </div>
         </div>
-        {appearance}
       </header>
       <MobileProfileHeaderDetails scope={profile.id} active={active}>
       {!isJourney && <header id="profile-navigation-tools" className="user-profile-canvas ps-panel-toolbar global-control-header profile-navigation-header side-panel-content-inset relative z-20 w-full">
@@ -132,22 +138,25 @@ export function VisitorProfileGrid({ profile, categoryId, onOpen, onMessage, onB
       {isMobile && isJourney && <div className="timeline-header-controls" ref={setTimelineToolbarHost} />}
       {mobileImageCatalogue && <DensitySeparator columns={density.columns} onChange={density.setColumns} onPreview={density.previewColumns} label="Projects per row" />}
       </MobileProfileHeaderDetails>
-    </div>
-    {!isMobile && <DesktopProfileHeader profile={profile} active={active} navigationWhenCompact navigation={desktopNavigation}>
-      {imageCatalogue && <DensitySeparator columns={density.columns} onChange={density.setColumns} onPreview={density.previewColumns} label="Projects per row" />}
-    </DesktopProfileHeader>}
-    {active && bioOpen && <Suspense fallback={null}><ProfileBioSheet profileId={profile.id} bio={profile.headline} canEdit={false} onClose={() => setBioOpen(false)} /></Suspense>}
+    </div> : <CatalogueProfileHeader profile={profile} navigation={desktopNavigation} active={active} scrollRef={catalogueHeaderRef} onScrollToTop={catalogueScroll.onScrollToTop} showTextTooltips={false}
+      bannerSrc={profile.bannerUrl || undefined} bannerPosition={profile.bannerPosition} highContrast={appearanceControls?.highContrast}
+      links={<CatalogueProfileLinks links={links} profileName={profile.name} isSharedView onOpenBio={() => setBioOpen(true)}
+        onMessage={onMessage} profileAudio={{ profileId: profile.id, accountId: auth.user?.id ?? null, profileAvatar: profile.avatar,
+          editable: false, active: active && !auth.isInitializing && !categoryId && !portalsView }} />} />}
+    {active && bioOpen && <Suspense fallback={null}><ProfileBioSheet profileId={profile.id} bio={profile.headline} canEdit={false} showDesktopTitle contentLabel="About" onClose={() => { setBioOpen(false); onBioLandingHandled?.(); }} /></Suspense>}
     {!categoryId && !portalsView && <EmployerOverview profile={profile} onOpen={project => onOpen(project.categoryId,project.id)} />}
-    <div id="profile-content" className={`min-w-0 w-full pb-4 ${contentGutter}`}>
+    <div ref={catalogueContentRef} id="profile-content" className={`min-w-0 w-full pb-4 ${contentGutter}`}>
       {category && <header className="side-panel-control-row my-3"><button type="button" onClick={onBack} data-ui-control="button" data-control-size="md" data-control-variant="secondary">Back to profile</button><h2 className="min-w-0 truncate px-2 font-semibold">{category.label}</h2></header>}
       {isJourney ? <Suspense fallback={<LoadingSkeleton kind="journey" label="Opening Timeline…"/>}>
-        <JourneyView active={active} toolbarHost={isMobile ? timelineToolbarHost : null} profile={profile} owner={false} showPopular={false} timelineReturn={journey.restoring ? timelineReturn : undefined} onOpen={(project, portalId, timelineSource) => onOpen(portalId ?? project.categoryId, project.id, timelineSource)} />
+        <JourneyView sharedReadOnly active={active} toolbarHost={isMobile ? timelineToolbarHost : null} profile={profile} owner={false} showPopular={false} timelineReturn={journey.restoring ? timelineReturn : undefined} onOpen={(project, portalId, timelineSource) => onOpen(portalId ?? project.categoryId, project.id, timelineSource)} />
         {!isMobile && active && <span hidden data-web-launch-ready="catalogue" />}
       </Suspense> : portalsView ? <Suspense fallback={<LoadingSkeleton kind="rows" label="Opening portals…"/>}>
-        <ProfileCollectionGrid shared profileId={profile.id} kind="portals" portals={profile.categories} people={[]} loading={false} error={null} hasMore={false} onLoadMore={() => undefined} />
+        <ProfileCollectionGrid shared showTextTooltips={isMobile} profileId={profile.id} kind="portals" portals={profile.categories} people={[]} loading={false} error={null} hasMore={false} onLoadMore={() => undefined} />
         {!isMobile && active && <span hidden data-web-launch-ready="catalogue" />}
       </Suspense>
-        : projects.length ? <JustifiedImageWall label={`${profile.name} — profile imagery`} columns={density.columns} onColumnsChange={density.setColumns} allowLayoutControls={false} items={items} />
+        : projects.length ? isMobile
+          ? <JustifiedImageWall label={`${profile.name} — profile imagery`} columns={density.columns} onColumnsChange={density.setColumns} allowLayoutControls={false} items={items} />
+          : <CatalogueProjectGrid label={`${profile.name} — profile imagery`} items={items} />
         : <p className="px-3 py-10 text-[var(--text-secondary)]">No published projects here yet.</p>}
     </div>
   </div>;

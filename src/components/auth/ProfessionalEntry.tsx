@@ -3,6 +3,7 @@ import { BriefcaseBusiness, ChevronRight, Compass, DoorOpen, Info, LayoutGrid, L
 import { usePresentation } from '../../presentation/usePresentation';
 import { ProfileAvatar } from '../profile/ProfileAvatar';
 import { useDeviceAppearance } from '../../hooks/useDeviceAppearance';
+import type { AppearanceScope } from '../../utils/appearancePreferences';
 import { findNavAccent, resolveNavButtonTokens } from '../../data/navButtonTokens';
 import { resolveAccentTokens } from '../../utils/accentTokens';
 import { handleRadioGroupKeyDown } from '../../utils/radioGroupKeyboard';
@@ -77,15 +78,15 @@ const companySections = [
   { id: 'privacy', title: 'Privacy & control', icon: ShieldCheck,
     intro: 'Choose what appears on your profile before sharing your work.',
     overview: [
-      { label: 'Visibility', detail: 'Manage your account’s visibility.' },
-      { label: 'Timeline', detail: 'Choose whether to show your Timeline publicly.' },
+      { label: 'Visibility', detail: 'Accounts are public.' },
+      { label: 'Timeline', detail: 'Your Timeline is visible to everyone who can view your profile.' },
       { label: 'Citations', detail: 'Choose whether to show what you cite and who cites you.' },
     ] },
 ] as const;
 
 /** Company information and immediate account choices. */
-export function ProfessionalEntry({ ready = true, embedded = false, onCreate, onSignIn }: {
-  ready?: boolean; embedded?: boolean; onCreate: () => void; onSignIn: () => void;
+export function ProfessionalEntry({ ready = true, embedded = false, appearanceScope = 'platform', onCreate, onSignIn }: {
+  ready?: boolean; embedded?: boolean; appearanceScope?: AppearanceScope; onCreate: () => void; onSignIn: () => void;
 }) {
   const Container = embedded ? 'section' : 'main';
   const CompanyHeading = embedded ? 'h2' : 'h1';
@@ -94,7 +95,7 @@ export function ProfessionalEntry({ ready = true, embedded = false, onCreate, on
   const translucencyPreview = useRef<HTMLElement>(null);
   useEntryCentering(previewHost, presentation === 'web' && !embedded);
   useEntryHover(previewHost, presentation === 'web' && ready);
-  const appearance = useDeviceAppearance(presentation);
+  const appearance = useDeviceAppearance(presentation, appearanceScope);
   const { theme, highContrast, reduceTranslucency, systemGray } = appearance;
   const selectedAccent = presentation === 'web' && theme === 'dark' ? appearance.accentColor : findNavAccent(appearance.accentColor)[theme];
   const companyCard = <div className="professional-entry-company-card">

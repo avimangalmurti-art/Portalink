@@ -27,11 +27,33 @@ function fixture(presentation = 'mobile') {
     './unified-project-content.css': {},
   });
   const render = props => { cursor = 0; const tree = module.UnifiedProjectContent({ projectId: 'work', attachments: [], ...props }); return { tree, nodes: nodes(tree) }; };
-  return { ...module, render, types, hostMedia };
+  const renderFiles = props => { cursor = 0; const tree = module.UnifiedProjectFiles(props); return { tree, nodes: nodes(tree) }; };
+  return { ...module, render, renderFiles, types, hostMedia };
 }
 
 test('missing role metadata never opts a legacy project into the new host', () => {
   const h = fixture(); assert.equal(h.render({ attachments: [file('image', 'image', undefined)] }).tree, null);
+});
+
+test('tooltip defaults and explicit opt-out reach role-based audio, reader sections and original documents', () => {
+  for (const showTextTooltips of [undefined, false]) {
+    const expected = showTextTooltips !== false;
+    const h = fixture('web'), audio = file('track', 'audio', 'audio');
+    const audioResult = h.render({ plan: domain.createPresentationPlan('audio', []), attachments: [audio], showTextTooltips });
+    assert.equal(audioResult.nodes.find(node => node.type === h.types[0]).props.showTextTooltips, expected);
+    assert.equal(audioResult.nodes.find(node => node.type === h.UnifiedProjectFiles).props.showTextTooltips, expected);
+    const study = h.render({ plan: domain.createPresentationPlan('case-study', []), showTextTooltips,
+      attachments: [file('section-audio', 'audio', 'section'), file('section-pdf', 'document', 'section', 1)] });
+    assert.equal(study.nodes.find(node => node.type === h.types[0]).props.showTextTooltips, expected);
+    assert.equal(study.nodes.find(node => node.type === 'attachment-renderer').props.showTextTooltips, expected);
+    const originals = fixture('web'), document = { ...file('source-pdf', 'document', 'source'), sourceUrl: null, openPdfRanges: async () => ({}) };
+    const props = { attachments: [document], showTextTooltips };
+    originals.renderFiles(props).nodes.find(node => node.type === 'button').props.onClick();
+    const opened = originals.renderFiles(props).nodes.find(node => node.type === 'attachment-renderer');
+    assert.equal(opened.props.showTextTooltips, expected);
+    assert.equal(opened.props.attachment, document);
+    assert.equal(opened.props.usePdfRanges, true);
+  }
 });
 
 test('audio playback binds role artwork independently from a different catalogue cover', () => {

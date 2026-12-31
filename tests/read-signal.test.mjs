@@ -129,6 +129,37 @@ test('save notifications coalesce in consecutive 24h windows, comments remain di
   const action=(n,h,kind='save')=>({id:`60000000-0000-4000-8000-${String(n).padStart(12,'0')}`,project_id:ids.project,attachment_id:ids.attachment,page_index:11,actor_profile_id:String(n),actor_name:'Mira',kind,at:new Date(now+h*3600000).toISOString(),project_title:'Study',heading:'Finding a pattern',target_path:'/p/profile/c/portal/project?media=pdf&page=12'});
   const notes=api.coalescePageActions([action(1,0),action(2,1),action(3,25),action(4,26),action(5,27,'comment')]);assert.equal(notes.length,3);assert.match(notes[0].body,/2 people.*page 12/);assert.match(notes[1].body,/2 people/);assert.match(notes[2].body,/Mira commented on page 12/);assert.match(notes[2].targetPath,/page=12/);
 });
+
+test('page-comment notification links open their exact comment while stored rows and save destinations stay unchanged', () => {
+  const storedPath = '/p/profile/c/portal/project?media=old&page=1&via=activity#references';
+  const commentId = '60000000-0000-4000-8000-000000000007';
+  const row = Object.freeze({ id: commentId, project_id: ids.project, attachment_id: ids.attachment, page_index: 11,
+    actor_profile_id: ids.other, actor_name: 'Mira', kind: 'comment', at: new Date(now).toISOString(),
+    project_title: 'Study', heading: 'Finding a pattern', target_path: storedPath, comment_id: commentId });
+  const before = JSON.stringify(row), note = api.coalescePageActions([row])[0];
+  const destination = new URL(note.targetPath, 'https://portalink.example');
+  assert.equal(destination.pathname, '/p/profile/c/portal/project'); assert.equal(destination.hash, '#references');
+  assert.equal(destination.searchParams.get('via'), 'activity'); assert.equal(destination.searchParams.get('media'), ids.attachment);
+  assert.equal(destination.searchParams.get('page'), '12'); assert.equal(destination.searchParams.get('view'), 'page');
+  assert.equal(destination.searchParams.get('comments'), '1'); assert.equal(destination.searchParams.get('comment'), commentId);
+  assert.equal(JSON.stringify(row), before, 'Notification presentation does not rewrite stored action data');
+  assert.equal(note.id, `d1:page:${commentId}`); assert.equal(note.actorProfileId, ids.other);
+  const save = { ...row, kind: 'save', comment_id: null };
+  assert.equal(api.coalescePageActions([save])[0].targetPath, storedPath, 'Existing Save links retain their original destination exactly');
+});
+
+test('legacy page-comment notifications without a comment ID retain page intent and unrelated destinations are preserved', () => {
+  const row = { id: '60000000-0000-4000-8000-000000000008', project_id: ids.project, attachment_id: ids.attachment,
+    page_index: 0, actor_profile_id: ids.other, actor_name: 'Mira', kind: 'comment', at: new Date(now).toISOString(),
+    project_title: 'Study', heading: null, target_path: '/item/project?via=old#keep', comment_id: null };
+  const link = new URL(api.coalescePageActions([row])[0].targetPath, 'https://portalink.example');
+  assert.equal(link.pathname, '/item/project'); assert.equal(link.searchParams.get('comments'), '1');
+  assert.equal(link.searchParams.get('view'), 'page'); assert.equal(link.searchParams.get('page'), '1');
+  assert.equal(link.searchParams.has('comment'), false); assert.equal(link.searchParams.get('via'), 'old'); assert.equal(link.hash, '#keep');
+  for (const target_path of ['https://example.com/path', '//example.com/path', '/messages/thread', '/share/profile/c/portal/project', '/p/profile']) {
+    assert.equal(api.coalescePageActions([{ ...row, target_path }])[0].targetPath, target_path);
+  }
+});
 test('weekly gate is Sunday after18 local and dismissal key stays stable until Monday',()=>{
   assert.equal(model.weeklyGate(new Date(2026,9,4,17,59)),null);assert.equal(model.weeklyGate(new Date(2026,9,4,18)),'2026-10-04');assert.equal(model.weeklyGate(new Date(2026,9,5,18)),null);assert.equal(model.currentWeek(new Date(2026,9,4,23)),'2026-09-28');assert.equal(model.currentWeek(new Date(2026,9,5,0)),'2026-10-05');
 });

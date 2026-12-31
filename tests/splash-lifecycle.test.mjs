@@ -50,6 +50,7 @@ function hooks() {
       clearTimeout(id) { timers.delete(id); },
     },
     timers,
+    performance: { now: () => now },
     advance(ms) {
       const end = now + ms;
       let calls = 0;
@@ -284,7 +285,7 @@ test('desktop shared media covers its decoded edge while preserving the supplied
     for (const reducedMotion of [false, true]) {
       const launch = staticLaunch({ pathname, search, mobile: false, systemDark: true, reducedMotion });
       const [layer] = launch.body.children;
-      const [host, progress] = layer.children;
+      const [host] = layer.children;
       assert.equal(host.tag, 'div');
       assert.equal(host.hasAttribute('data-web-splash-frame'), true);
       assert.equal(host.style.overflow, 'hidden');
@@ -303,8 +304,7 @@ test('desktop shared media covers its decoded edge while preserving the supplied
       assert.equal(edge.style.position, 'absolute');assert.equal(edge.style.inset, '0');
       assert.equal(edge.style.pointerEvents, 'none');
       assert.equal(edge.style.boxShadow, 'inset 0 0 3px 4px #000000');
-      assert.equal(progress.className, 'portalink-splash-loading-mark premium-media-loading-mark');
-      assert.equal(progress.style.display, 'none', 'The edge treatment does not introduce a pending mark before media finishes');
+      assert.equal(layer.children.length, 1, 'The shared opening has no separate post-animation holding mark');
       assert.equal(layer.style.backgroundColor, '#000000');
     }
   }
@@ -331,7 +331,7 @@ test('desktop Catalogue and exact Portal links play the full shared opening even
     launch.commitReady(search.includes('view=portal') && pathname.includes('/c/') ? 'portal' : 'catalogue');
     assert.equal(launch.body.children[0], layer);
     video.emit('playing');
-    assert.equal(launch.timers.size, 0);
+    assert.deepEqual([...launch.timers.values()].map(timer => timer.delay), [8000], 'Playback retains a bounded fallback if its terminal event is lost');
     video.emit('timeupdate');
     assert.equal(launch.body.children[0], layer);
     video.emit('ended');
@@ -357,14 +357,14 @@ test('desktop splash resumes after buffering and keeps its startup fallback off 
   video.emit('waiting');
   assert.equal([...launch.timers.values()][0].delay, 8000);
   video.emit('playing');
-  assert.equal(launch.timers.size, 0);
+  assert.deepEqual([...launch.timers.values()].map(timer => timer.delay), [8000]);
   assert.equal(launch.body.children[0], layer);
   launch.commitReady('portal');
   video.emit('ended');
   assert.deepEqual(launch.events, ['portalink:splash-exited']);
 });
 
-test('desktop reader and Settings open directly and media fallback waits for the screen or its bounded timeout', () => {
+test('desktop reader and Settings open directly and media failure or timeout reveals existing loading UI immediately', () => {
   for (const [pathname, search] of [
     ['/portalite', '?settings=1'], ['/portalite/c/design', '?view=portal&settings=1'],
     ['/portalite/c/design', ''], ['/share/profile/c/design/project', '?view=portal'],
@@ -379,51 +379,50 @@ test('desktop reader and Settings open directly and media fallback waits for the
   const [image] = layer.children[0].children;
   assert.ok(image.src === mobileSplash.MOBILE_SPLASH_MEDIA.light.poster);
   image.emit('error');
-  assert.equal(launch.body.children[0], layer);
-  assert.equal(layer.hasAttribute('data-web-launch-waiting'), true);
-  launch.commitReady();
   assert.equal(launch.body.children.length, 0);
   assert.equal(launch.root.hasAttribute('data-web-catalogue-launch'), false);
   assert.equal(launch.timers.size, 0);
 
   const stalled = staticLaunch({ pathname: '/portalite', mobile: false });
   stalled.expire(8000);
-  assert.equal(stalled.body.children[0].hasAttribute('data-web-launch-waiting'), true);
-  stalled.expire(12000);
   assert.equal(stalled.body.children.length, 0);
   assert.equal(stalled.root.hasAttribute('data-web-catalogue-launch'), false);
+  assert.equal(stalled.timers.size, 0, 'No additional content-readiness delay follows the media timeout');
   assert.deepEqual(stalled.events, ['portalink:splash-exited']);
 });
 
-test('desktop holds the final frame and standard spinner until its Catalogue content is committed', () => {
+test('desktop reveals the Catalogue as soon as its animation ends even before application content commits', () => {
   const launch = staticLaunch({ pathname: '/portalite', mobile: false });
   const [layer] = launch.body.children;
-  const [host, progress] = layer.children;
+  const [host] = layer.children;
   const [video] = host.children;
   video.emit('playing');
   video.emit('ended');
-  assert.equal(launch.body.children[0], layer);
+  assert.equal(launch.body.children.length, 0);
+  assert.equal(launch.root.hasAttribute('data-web-catalogue-launch'), false, 'The existing app/loading/error surface becomes visible');
   assert.equal(video.paused, true);
-  assert.equal(layer.hasAttribute('data-web-launch-waiting'), true);
-  assert.equal(progress.className, 'portalink-splash-loading-mark premium-media-loading-mark');
-  assert.equal(progress.style.display, 'block');
-  assert.equal(launch.events.length, 0);
+  assert.equal(launch.timers.size, 0, 'Completion cannot leave a twelve-second final-frame hold');
+  assert.equal(launch.listeners.has('pagehide'), false);
+  assert.deepEqual(launch.events, ['portalink:splash-exited']);
   launch.commitShell();
-  assert.equal(launch.body.children[0], layer, 'An empty shell is not a ready screen');
   launch.commitReady();
+  video.emit('ended');
+  video.emit('error');
+  video.emit('timeupdate');
   assert.equal(launch.body.children.length, 0);
   assert.equal(launch.timers.size, 0);
-  assert.deepEqual(launch.events, ['portalink:splash-exited']);
+  assert.deepEqual(launch.events, ['portalink:splash-exited'], 'Late readiness and media events cannot replay the exit');
 });
 
-test('a direct Portal waits for its own content and terminal errors retain the complete clip', () => {
+test('a direct Portal also leaves its final frame immediately while ready errors retain the complete clip', () => {
   const portal = staticLaunch({ pathname: '/portalite/c/design', search: '?view=portal', mobile: false });
   const [layer] = portal.body.children;
   portal.commitReady('catalogue');
   layer.children[0].children[0].emit('ended');
-  assert.equal(portal.body.children[0], layer, 'The background grid cannot uncover a loading Portal');
+  assert.equal(portal.body.children.length, 0, 'The existing Portal loading state is no longer covered by the final artwork');
   portal.commitReady('portal');
   assert.equal(portal.body.children.length, 0);
+  assert.deepEqual(portal.events, ['portalink:splash-exited']);
 
   const failed = staticLaunch({ pathname: '/missing', mobile: false });
   const [errorLayer] = failed.body.children;
@@ -431,6 +430,109 @@ test('a direct Portal waits for its own content and terminal errors retain the c
   assert.equal(failed.body.children[0], errorLayer);
   errorLayer.children[0].children[0].emit('ended');
   assert.equal(failed.body.children.length, 0, 'The complete clip hands off to its actionable error');
+});
+
+test('desktop terminal timeupdate releases playback when ended is missed without cutting an earlier frame', () => {
+  for (const terminal of ['time', 'ended']) {
+    const launch = staticLaunch({ pathname: '/portalite', mobile: false });
+    const [video] = launch.body.children[0].children[0].children;
+    video.duration = 2;
+    video.currentTime = 1;
+    video.ended = false;
+    video.emit('playing');
+    video.emit('timeupdate');
+    assert.equal(launch.body.children.length, 1, 'An ordinary progress event cannot shorten the full clip');
+    if (terminal === 'time') video.currentTime = 2;
+    else { video.ended = true; video.duration = NaN; }
+    video.emit('timeupdate');
+    assert.equal(launch.body.children.length, 0);
+    assert.equal(launch.root.hasAttribute('data-web-catalogue-launch'), false);
+    assert.equal(video.paused, true);
+    assert.equal(launch.timers.size, 0);
+    assert.deepEqual(launch.events, ['portalink:splash-exited']);
+  }
+});
+
+test('desktop playback retains a remaining-duration watchdog after playing and clears it on completion', () => {
+  const launch = staticLaunch({ pathname: '/share/profile', mobile: false });
+  const [video] = launch.body.children[0].children[0].children;
+  video.duration = 2;
+  video.currentTime = .5;
+  video.emit('playing');
+  assert.deepEqual([...launch.timers.values()].map(timer => timer.delay), [1750]);
+  assert.equal(launch.body.children.length, 1);
+  launch.expire(1750);
+  assert.equal(launch.body.children.length, 0, 'A missing ended/timeupdate event cannot freeze the completed video indefinitely');
+  assert.equal(launch.timers.size, 0);
+  video.emit('ended');
+  assert.deepEqual(launch.events, ['portalink:splash-exited']);
+});
+
+test('desktop playback with unavailable duration stays bounded and ignores nonterminal timeupdate packets', () => {
+  for (const duration of [undefined, NaN, Infinity, 0]) {
+    const launch = staticLaunch({ pathname: '/portalite', mobile: false });
+    const [video] = launch.body.children[0].children[0].children;
+    video.duration = duration;
+    video.currentTime = 0;
+    video.emit('playing');
+    video.emit('timeupdate');
+    assert.equal(launch.body.children.length, 1);
+    assert.deepEqual([...launch.timers.values()].map(timer => timer.delay), [8000]);
+    launch.expire(8000);
+    assert.equal(launch.body.children.length, 0);
+    assert.deepEqual(launch.events, ['portalink:splash-exited']);
+  }
+});
+
+test('desktop remaining-duration watchdog pauses while hidden and re-arms after visible or buffered playback resumes', () => {
+  const launch = staticLaunch({ pathname: '/portalite', mobile: false });
+  const [video] = launch.body.children[0].children[0].children;
+  video.duration = 2;
+  video.currentTime = .5;
+  video.emit('playing');
+  assert.deepEqual([...launch.timers.values()].map(timer => timer.delay), [1750]);
+  launch.setHidden(true);
+  assert.equal(launch.timers.size, 0);
+  assert.equal(video.paused, true);
+  assert.equal(launch.body.children.length, 1, 'Hidden-tab suspension cannot expire the visible opening');
+  video.currentTime = 1;
+  launch.setHidden(false);
+  assert.equal(video.paused, false);
+  video.emit('playing');
+  assert.deepEqual([...launch.timers.values()].map(timer => timer.delay), [1250]);
+  video.emit('waiting');
+  assert.deepEqual([...launch.timers.values()].map(timer => timer.delay), [8000]);
+  video.emit('playing');
+  assert.deepEqual([...launch.timers.values()].map(timer => timer.delay), [1250]);
+  launch.expire(1250);
+  assert.equal(launch.body.children.length, 0);
+  assert.deepEqual(launch.events, ['portalink:splash-exited']);
+});
+
+test('desktop media errors immediately uncover existing content and remove the live playback watchdog', () => {
+  const launch = staticLaunch({ pathname: '/portalite', mobile: false });
+  const [video] = launch.body.children[0].children[0].children;
+  video.emit('playing');
+  video.emit('error');
+  assert.equal(launch.body.children.length, 0);
+  assert.equal(launch.root.hasAttribute('data-web-catalogue-launch'), false);
+  assert.equal(video.paused, true);
+  assert.equal(launch.timers.size, 0);
+  video.emit('ended');
+  assert.deepEqual(launch.events, ['portalink:splash-exited']);
+});
+
+test('desktop reduced-motion still hands off after its existing display interval without waiting for content', () => {
+  const launch = staticLaunch({ pathname: '/portalite', mobile: false, reducedMotion: true });
+  const [image] = launch.body.children[0].children[0].children;
+  image.emit('load');
+  assert.equal(launch.body.children.length, 1);
+  assert.deepEqual([...launch.timers.values()].map(timer => timer.delay), [1000]);
+  launch.expire(1000);
+  assert.equal(launch.body.children.length, 0);
+  assert.equal(launch.root.hasAttribute('data-web-catalogue-launch'), false);
+  assert.equal(launch.timers.size, 0);
+  assert.deepEqual(launch.events, ['portalink:splash-exited']);
 });
 
 test('public entry versions its retained launch script while main startup has no legacy document animator', () => {
@@ -457,7 +559,8 @@ function compile(path, imports, globals) {
       '../components/ui/StartupArtwork': { StartupArtwork: 'startup-artwork' },
       ...imports,
     };
-    globals = { Event: class { constructor(type) { this.type = type; } }, document: { getElementById: () => null }, ...globals,
+    globals = { Event: class { constructor(type) { this.type = type; } },
+      document: { visibilityState: 'visible', getElementById: () => null, addEventListener() {}, removeEventListener() {} }, ...globals,
       window: { dispatchEvent() {}, ...globals?.window } };
   }
   const exports = {};
@@ -1197,7 +1300,7 @@ test('desktop startup waits for restoration and the full opening; navigation and
     '../features/sharing/shareModel': shareModel,
     '../presentation/useViewportPresentation': { useViewportPresentation: () => 'web' },
     '../features/auth/registration': { readSharedReturnPath: () => undefined },
-  }, { window: { ...h.window, sessionStorage: { getItem: k => storage.get(k), setItem: (k, v) => storage.set(k, v) } } });
+  }, { performance: h.performance, window: { ...h.window, sessionStorage: { getItem: k => storage.get(k), setItem: (k, v) => storage.set(k, v) } } });
   const render = () => { const tree = h.render(ApplicationBootstrap); h.flush(); const app = tree.props.children[0]; if (app?.type === 'app') { app.props.onHomeStartupReady(true); app.props.onHomeStartupShellReady(true); } return tree.props.children; };
   let [app, presence, waiting] = render();
   if (initializing) {
@@ -1255,8 +1358,8 @@ function sharedBootstrap({ presentation = 'mobile', path = '/share/a/c/b/c', sea
     '../features/sharing/shareModel': shareModel,
     '../presentation/useViewportPresentation':{useViewportPresentation:()=>presentation},
     '../features/auth/registration':{readSharedReturnPath:path=>path.startsWith('/share/')?path:undefined},
-    }, {window:{...h.window,location:{replace:path=>redirects.push(path)},sessionStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)}}});
-  return {auth,requested,redirects,location,storage,authenticate(){auth.isAuthenticated=true;auth.pendingView=null;auth.phase='authenticated';auth.user={id:'account'};auth.session={user:auth.user};},get app(){return rendered.props.children[0];},get waiting(){return rendered.props.children[2];},get homeError(){return rendered.props.children[3];},get homeTimerCount(){return [...h.timers.values()].filter(timer=>timer.delay===12000).length;},timer(){const entry=[...h.timers.values()].find(timer=>timer.delay===12000);assert.ok(entry);entry.fn();},setPresentation(value){presentation=value;},render(){rendered=h.render(ApplicationBootstrap);h.flush();rendered=h.render(ApplicationBootstrap);h.flush();const app=rendered.props.children[0];if(homeReady&&app?.type==='app'){app.props.onHomeStartupReady(true);app.props.onHomeStartupShellReady(true);}return rendered.props.children[1].props.children;}};
+    }, {performance:h.performance,window:{...h.window,location:{replace:path=>redirects.push(path)},sessionStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)}}});
+  return {auth,requested,redirects,location,storage,authenticate(){auth.isAuthenticated=true;auth.pendingView=null;auth.phase='authenticated';auth.user={id:'account'};auth.session={user:auth.user};},get app(){return rendered.props.children[0];},get waiting(){return rendered.props.children[2];},get homeError(){return rendered.props.children[3];},get homeTimerCount(){return [...h.timers.values()].filter(timer=>timer.delay===12000).length;},timer(){const entry=[...h.timers.values()].find(timer=>timer.delay===12000);assert.ok(entry);h.advance(entry.due-h.performance.now());},setPresentation(value){presentation=value;},render(){rendered=h.render(ApplicationBootstrap);h.flush();rendered=h.render(ApplicationBootstrap);h.flush();const app=rendered.props.children[0];if(homeReady&&app?.type==='app'){app.props.onHomeStartupReady(true);app.props.onHomeStartupShellReady(true);}return rendered.props.children[1].props.children;}};
 }
 
 function afterOpening(h) {
@@ -1387,18 +1490,29 @@ test('desktop invites wait for audience selection then keep Hello World mounted 
 });
 
 
-test('a signed-in desktop invite keeps Home retry behind the clip until playback completes', () => {
+test('a signed-in desktop invite exposes Home Retry while its readiness-controlled opening is pending', () => {
   const h = sharedBootstrap({ path: '/', search: '?welcome=1', presentation: 'web', authenticated: true, homeReady: false });
   h.auth.isInitializing = false;
-  const splash = h.render();
-  assert.equal(h.render().key, splash.key);
+  const opening = h.render();
+  assert.equal(opening.type, 'desktop-splash');
+  assert.equal(opening.props.loading, true);
+  assert.equal(opening.props.landing, undefined, 'A signed-in invite does not choose the account-entry family');
+  assert.equal(h.render().key, opening.key);
   h.timer();
-  assert.equal(h.render().key, splash.key);
-  assert.equal(h.homeError, false);
-
-  splash.props.onComplete();
-  assert.equal(h.render(), null);
+  assert.equal(h.render(), null, 'An unresolved workspace cannot leave its spinning opening over Retry');
   assert.equal(h.homeError.props.children.type, 'home-error');
+  h.homeError.props.children.props.onRetry();
+  const retry = h.render();
+  assert.equal(retry.type, 'desktop-splash');
+  assert.equal(retry.props.introCompleted, false, 'The timed-out attempt did not complete a throw');
+  assert.equal(retry.props.loading, true);
+  assert.equal(retry.props.landing, undefined);
+  assert.equal(h.requested.length, 0, 'Retry cannot introduce account choices or an authentication destination');
+  h.app.props.onHomeStartupReady(true); h.app.props.onHomeStartupShellReady(true);
+  assert.equal(h.render().props.loading, false);
+  retry.props.onComplete();
+  assert.equal(h.render(), null);
+  assert.equal(h.homeError, false);
 });
 
 test('MOBILE selects a single Hello World opening before About for ordinary and invited guests', () => {
@@ -1607,16 +1721,31 @@ test('ready Home cannot truncate either platform opening and enters when its int
   }
 });
 test('WEB Home timeout retains Retry and rejects stale account or startup-attempt completions', () => {
- const h=sharedBootstrap({path:'/',search:'',authenticated:true,presentation:'web',homeReady:false});h.auth.isInitializing=false;
- h.render(); h.render();
- const old=h.app.props;
- h.timer();const opening=h.render();assert.equal(opening.type,'desktop-splash');assert.equal(h.homeError,false);
- opening.props.onComplete();assert.equal(h.render(),null);assert.equal(h.homeError.props.children.type,'home-error');
- h.homeError.props.children.props.onRetry();assert.equal(h.render().props.loading,true);assert.equal(h.render().type,'desktop-splash');assert.equal(h.render().props.introCompleted,true,'Retry holds the completed desktop scene without replay');assert.equal(h.app.props.homeStartupAttempt,1);
- old.onHomeStartupReady(true);old.onHomeStartupShellReady(true);assert.equal(h.render().props.loading,true);
- const retry=h.app.props;h.auth.user={id:'different'};h.auth.session={user:h.auth.user};h.render();
- retry.onHomeStartupReady(true);retry.onHomeStartupShellReady(true);assert.equal(h.render().props.loading,true);
- h.app.props.onHomeStartupReady(true);h.app.props.onHomeStartupShellReady(true);h.render();assert.equal(h.render(),null);
+  const h = sharedBootstrap({ path: '/', search: '', authenticated: true, presentation: 'web', homeReady: false });
+  h.auth.isInitializing = false;
+  const opening = h.render();
+  assert.equal(opening.type, 'desktop-splash'); assert.equal(opening.props.introCompleted, false);
+  const old = h.app.props;
+  h.timer();
+  assert.equal(h.render(), null, 'Retry owns the timed-out pending opening');
+  assert.equal(h.homeError.props.children.type, 'home-error');
+  h.homeError.props.children.props.onRetry();
+  let retry = h.render();
+  assert.equal(retry.type, 'desktop-splash'); assert.equal(retry.props.loading, true);
+  assert.equal(retry.props.introCompleted, false, 'Retry retains an unfinished opening until real readiness releases it');
+  assert.equal(h.app.props.homeStartupAttempt, 1);
+  old.onHomeStartupReady(true); old.onHomeStartupShellReady(true);
+  assert.equal(h.render().props.loading, true, 'The previous attempt cannot release this opening');
+  const previousAccount = h.app.props;
+  h.auth.user = { id: 'different' }; h.auth.session = { user: h.auth.user }; h.render();
+  previousAccount.onHomeStartupReady(true); previousAccount.onHomeStartupShellReady(true);
+  assert.equal(h.render().props.loading, true, 'A previous account cannot manufacture current Home readiness');
+  h.app.props.onHomeStartupReady(true); h.app.props.onHomeStartupShellReady(true);
+  retry = h.render();
+  assert.equal(retry.props.loading, false); assert.equal(retry.props.introCompleted, false);
+  assert.equal(h.homeError, false);
+  retry.props.onComplete();
+  assert.equal(h.render(), null);
 });
 
 test('successful WEB welcome authentication retains the Home readiness handoff without reopening entry actions', () => {

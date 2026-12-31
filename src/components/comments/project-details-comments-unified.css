@@ -1,0 +1,60 @@
+.project-details-comments[data-project-comments-unified] { border-top: 0; padding-top: 0; }
+.project-details-unified-comment-list,
+.project-details-unified-comment-replies { display: flex; flex-direction: column; gap: 20px; padding: 0; margin: 0; list-style: none; }
+.project-details-unified-comment-thread { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.project-details-unified-comment-replies { margin-inline-start: 39px; gap: 16px; }
+.project-details-unified-comment-row { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
+.project-details-unified-comment-content { flex: 1; min-width: 0; }
+.project-details-unified-avatar,
+.project-details-unified-pending-avatar { width: 29px; height: 29px; flex: 0 0 29px; font-size: 14px; }
+.project-details-unified-avatar,
+.project-details-unified-avatar > .project-details-unified-avatar-fallback { border-radius: 5px; -webkit-mask-image: none; mask-image: none; }
+.project-details-unified-avatar > .project-details-unified-avatar-fallback {
+  background: color-mix(in srgb, var(--comment-avatar-color, var(--apple-blue)) 28%, var(--surface-raised));
+  color: var(--text-primary);
+  box-shadow: none;
+  font-size: 14px;
+  font-weight: 600;
+}
+.project-details-unified-avatar-color-0 { --comment-avatar-color: var(--apple-blue); }
+.project-details-unified-avatar-color-1 { --comment-avatar-color: var(--apple-purple); }
+.project-details-unified-avatar-color-2 { --comment-avatar-color: var(--apple-orange); }
+.project-details-unified-avatar-color-3 { --comment-avatar-color: var(--apple-teal); }
+.project-details-unified-avatar-color-4 { --comment-avatar-color: var(--apple-pink); }
+.project-details-unified-avatar-color-5 { --comment-avatar-color: var(--apple-indigo); }
+.project-details-unified-comment-meta { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; margin: 0; line-height: 18px; }
+.project-details-unified-comment-name { color: var(--text-primary); font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.project-details-unified-comment-meta time { color: var(--text-tertiary); font-size: 11px; font-weight: 400; white-space: nowrap; }
+.project-details-unified-comment-page { min-width: 0; font-size: 11px; color: var(--text-secondary); }
+.project-details-unified-comment-page > :is(button, a) { display: inline-flex; align-items: center; min-height: 24px; border: 0; border-radius: 5px; padding: 2px 6px; background: var(--surface-hover); color: inherit; font: inherit; text-decoration: none; }
+.project-details-unified-comment-page > :is(button, a):hover { color: var(--text-primary); }
+.project-details-unified-comment-body { margin: 4px 0 0; color: var(--text-primary); font-size: 14px; font-weight: 400; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.project-details-unified-comment-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 2px; }
+.project-details-unified-comment-actions > button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: 28px; margin: 0; border: 0; padding: 0; background: transparent; color: var(--text-secondary); font-size: 11px; font-weight: 600; }
+.project-details-unified-comment-actions > button:hover { color: var(--text-primary); }
+.project-details-unified-comment-actions > button:disabled { cursor: default; opacity: .5; }
+.project-details-unified-comment-status { display: flex; align-items: flex-start; gap: 6px; margin: 0 0 16px; color: var(--text-secondary); font-size: 13px; line-height: 1.5; }
+.project-details-unified-comment-status button { color: var(--accent-text); text-decoration: underline; }
+.project-details-unified-comment-pending { opacity: .7; }
+.project-details-unified-pending-avatar { display: flex; align-items: center; justify-content: center; border-radius: 5px; background: var(--surface-sunken); color: var(--text-tertiary); }
+.project-details-unified-comment-pending-label { margin: 0; color: var(--text-secondary); font-size: 11px; font-weight: 600; line-height: 18px; }
+.project-details-composer[data-project-comments-unified] { padding: 14px 24px 16px; }
+.project-details-composer[data-project-comments-unified] .project-details-composer-avatar { width: 29px; height: 29px; margin-top: 6px; }
+.project-details-composer[data-project-comments-unified] .project-details-comment-field { font-family: inherit; }
+.project-details-composer[data-project-comments-unified] .project-details-comment-field:focus { outline: 2px solid var(--system-pink); outline-offset: 1px; }
+.project-details-composer[data-project-comments-unified] .project-details-comment-post { background: var(--system-pink); color: #fff; }
+.project-details-composer[data-project-comments-unified] .project-details-comment-post:hover:not(:disabled) { background: color-mix(in srgb, var(--system-pink) 88%, var(--text-primary)); }
+.project-details-composer[data-project-comments-unified] .project-details-comment-cancel:hover:not(:disabled) { background: var(--surface-hover); color: var(--text-primary); }
+.project-details-composer[data-project-comments-unified] .project-details-comment-reply-target button { min-width: 28px; min-height: 28px; }
+.project-details-composer[data-project-comments-unified] .project-details-comment-error button { margin-inline-start: 0; }
+.project-details-comments[data-project-comments-unified] :is(button, a):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+/* This box keeps its requested shape inside the existing mobile form material. */
+@layer portalink-header-material {
+  #root .codex-shell[data-presentation] .project-details-composer[data-project-comments-unified] .project-details-comment-field {
+    border-radius: 18px !important;
+  }
+  #root .codex-shell[data-presentation] .project-details-composer[data-project-comments-unified] .project-details-comment-post {
+    border-radius: 999px !important;
+  }
+}

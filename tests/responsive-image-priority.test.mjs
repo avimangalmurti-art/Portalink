@@ -11,7 +11,7 @@ function harness({ bounds = { left: 16, top: 180, width: 180, height: 240, right
   let cursor = 0, resize;
   const state = [], effects = [];
   const react = { ...React,
-    useRef: () => ({ current: { getBoundingClientRect: () => bounds } }),
+    useRef: () => ({ current: { closest: () => null, getBoundingClientRect: () => bounds } }),
     useState(initial) {
       const i = cursor++;
       if (!(i in state)) state[i] = initial;

@@ -4,31 +4,36 @@ import vm from 'node:vm';
 import ts from 'typescript';
 import { readFileSync } from 'node:fs';
 
-function harness(mobile = true, { active: initialActive = true, entryReady: initialEntryReady = true, mounted = true, stayFocused = false, inlineOverviewZoom = true } = {}) {
-  let cursor = 0, zoom, exits = 0, key = 'one';
+function harness(mobile = true, { active: initialActive = true, entryReady: initialEntryReady = true, mounted = true, stayFocused = false, openedPage = false, initialMemory = {}, inlineOverviewZoom = true, overviewGesturesDisabled = false, entryCoolingDown = false } = {}) {
+  let cursor = 0, zoom, exits = 0, key = 'one', now = 1000, dirty = false;
   let active = initialActive, entryReady = initialEntryReady;
-  const slots = [], pending = [], events = new Map(), motions = [], saved = [], entryAttachments = [], entryRequests = [];
+  const slots = [], pending = [], layouts = [], events = new Map(), documentEvents = new Map(), motions = [], saved = [], entryAttachments = [], entryRequests = [], captures = [];
+  const memory = new Map(Object.entries(initialMemory));
+  class Element { constructor(page = true) { this.page = page; } closest() { return this.page ? this : null; } }
+  const document = { addEventListener(name, handler) { documentEvents.set(name, handler); }, removeEventListener(name, handler) { if (documentEvents.get(name) === handler) documentEvents.delete(name); } };
   const surface = { isConnected: true, scrollLeft: 0, scrollTop: 0, clientWidth: 390, clientHeight: 600, scrollWidth: 390, scrollHeight: 600,
+    ownerDocument: document, setPointerCapture: id => captures.push(id),
     getBoundingClientRect: () => ({ left: 0, top: 0 }), querySelector() { return this; }, addEventListener: (name, fn) => events.set(name, fn), removeEventListener(name, fn) { if (events.get(name) === fn) events.delete(name); } };
   const ref = { current: mounted ? surface : null }, doubleTapRef = { current: null };
-  const effect = (fn, deps) => {
+  const effect = (fn, deps, queue = pending) => {
     const i = cursor++, old = slots[i];
-    if (!old || deps.some((dep, j) => dep !== old.deps[j])) { slots[i] = { deps, cleanup: old?.cleanup }; pending.push(() => { slots[i].cleanup?.(); slots[i].cleanup = fn(); }); }
+    if (!old || deps.some((dep, j) => dep !== old.deps[j])) { slots[i] = { deps, cleanup: old?.cleanup }; queue.push(() => { slots[i].cleanup?.(); slots[i].cleanup = fn(); }); }
   };
   const react = { useRef(value) { return slots[cursor++] ??= { current: value }; }, useState(value) {
     const i = cursor++; if (!(i in slots)) slots[i] = typeof value === 'function' ? value() : value;
-    return [slots[i], next => { slots[i] = next; }];
-  }, useEffect: effect, useLayoutEffect: effect, useCallback(fn, deps) {
+    return [slots[i], next => { const value = typeof next === 'function' ? next(slots[i]) : next; if (!Object.is(value, slots[i])) { slots[i] = value; dirty = true; } }];
+  }, useEffect: effect, useLayoutEffect: (fn, deps) => effect(fn, deps, layouts), useCallback(fn, deps) {
     const i = cursor++; if (!slots[i] || deps.some((dep, j) => dep !== slots[i].deps[j])) slots[i] = { deps, fn };
     return slots[i].fn;
   } };
   const exports = {};
   vm.runInNewContext(ts.transpileModule(readFileSync(new URL('../src/components/media/useSinglePageZoom.ts', import.meta.url), 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
-  }).outputText, { exports, WheelEvent: { DOM_DELTA_LINE: 1, DOM_DELTA_PAGE: 2 }, document: { addEventListener() {}, removeEventListener() {} }, require(name) {
+  }).outputText, { exports, WheelEvent: { DOM_DELTA_LINE: 1, DOM_DELTA_PAGE: 2 }, Element, document, performance: { now: () => now }, require(name) {
     if (name === 'react') return react;
     if (name.endsWith('/usePresentation')) return { usePresentation: () => mobile ? 'mobile' : 'web' };
-    if (name.endsWith('/viewerMemory')) return { readViewerMemory: () => ({}), updateViewerMemory: (key, state) => saved.push([key, state.zoom]) };
+    if (name.endsWith('/viewerMemory')) return { readViewerMemory: key => memory.get(key) ?? {}, updateViewerMemory: (key, state) => { saved.push([key, state.zoom]); memory.set(key, { ...memory.get(key), ...state }); } };
+    if (name.endsWith('/inAppPageEntry')) return { inAppPageEntryCoolingDown: () => entryCoolingDown };
     if (name.endsWith('/pageZoomEntry')) {
       function attach(target, onEnter, kind) {
       assert.equal(target, surface);
@@ -42,10 +47,19 @@ function harness(mobile = true, { active: initialActive = true, entryReady: init
       const m = { values: [], settleCount: 0, cancelled: false, update(ratio) { this.values.push(ratio); }, settle() { this.settleCount++; }, cancel() { this.cancelled = true; } }; motions.push(m); return m;
     } };
   } });
-  function render() { cursor = 0; zoom = exports.useSinglePageZoom({ surfaceRef: ref, active, entryReady, stayFocused, inlineOverviewZoom, memoryKey: key, doubleTapRef,
-    onEnter: (page, nextZoom) => entryRequests.push([page, nextZoom]), onExit: () => exits++ }); pending.splice(0).forEach(fn => fn()); }
+  function render() {
+    // Layout updates finish before the committed output can paint. Passive
+    // resets are deliberately left for a later render, as in the browser.
+    for (let attempt = 0; attempt < 12; attempt++) {
+      cursor = 0; dirty = false; zoom = exports.useSinglePageZoom({ surfaceRef: ref, active, entryReady, stayFocused, openedPage, inlineOverviewZoom, overviewGesturesDisabled, memoryKey: key, doubleTapRef,
+        onEnter: (page, nextZoom) => entryRequests.push([page, nextZoom]), onExit: () => exits++ });
+      layouts.splice(0).forEach(fn => fn()); if (!dirty) break;
+    }
+    pending.splice(0).forEach(fn => fn());
+  }
   render();
-  return { render, motions, saved, events, entryAttachments, entryRequests, doubleTapRef, surface, get zoom() { return zoom; }, get exits() { return exits; },
+  return { render, motions, saved, events, documentEvents, entryAttachments, entryRequests, doubleTapRef, surface, captures, Element, get zoom() { return zoom; }, get exits() { return exits; },
+    setEntryCooldown(value) { entryCoolingDown = value; },
     setEntryState(next) {
       if ('active' in next) active = next.active;
       if ('entryReady' in next) entryReady = next.entryReady;
@@ -54,7 +68,10 @@ function harness(mobile = true, { active: initialActive = true, entryReady: init
     },
     unmount() { slots.forEach(slot => slot?.cleanup?.()); },
     event(type, distance = 0, count = 2) { events.get(type)({ type, touches: Array.from({ length: count }, (_,i) => ({ clientX: i * distance, clientY: 100 })), preventDefault() {}, stopPropagation() {} }); },
-    changePage() { key = 'two'; render(); }, wheel(event) { events.get('wheel')(event); },
+    advance(ms) { now += ms; },
+    pointer(type, detail = {}) { const event = { pointerType: 'mouse', button: 0, isPrimary: true, pointerId: 1, target: new Element(), clientX: 100, clientY: 100,
+      preventDefault() { this.prevented = true; }, stopPropagation() { this.stopped = true; }, ...detail }; events.get(type)?.(event); return event; },
+    changePage(next = 'two') { key = next; render(); }, wheel(event) { events.get('wheel')(event); },
   };
 }
 
@@ -72,6 +89,17 @@ test('MOBILE focused double taps zoom at the tapped point, persist magnification
   const overview = harness(true, { active: false }); assert.equal(overview.doubleTapRef.current, null);
   overview.setEntryState({ active: true }); assert.equal(typeof overview.doubleTapRef.current, 'function');
   overview.setEntryState({ active: false }); assert.equal(overview.doubleTapRef.current, null);
+});
+
+test('in-app overview delegates gestures while focused double-tap zoom ignores only its opening gesture', () => {
+  const h = harness(true, { active: false, overviewGesturesDisabled: true, entryCoolingDown: true });
+  assert.equal(h.entryAttachments.length, 0); assert.equal(h.events.size, 0);
+  h.setEntryState({ active: true }); assert.equal(typeof h.doubleTapRef.current, 'function');
+  h.doubleTapRef.current(100, 200); h.render(); assert.equal(h.zoom, 1); assert.deepEqual(h.saved, []);
+  h.setEntryCooldown(false); h.doubleTapRef.current(100, 200); h.render();
+  assert.equal(h.zoom, 2.5); assert.deepEqual(h.saved, [['one', 2.5]]);
+  h.setEntryState({ active: false }); assert.equal(h.events.size, 0); assert.equal(h.entryAttachments.length, 0);
+  h.unmount();
 });
 
 test('focused mobile pinch previews at finger speed and commits a single bounded zoom at release', () => {
@@ -185,4 +213,71 @@ test('MOBILE ordered parts retain double-tap and focused pinch entry without ins
   const web = harness(false, { active: false, inlineOverviewZoom: false });
   assert.deepEqual(web.entryAttachments.map(attachment => attachment.kind), ['focus'], 'WEB keeps its original entry path');
   web.unmount();
+});
+
+for (const mobile of [false, true]) test(`${mobile ? 'MOBILE' : 'WEB'} opened pages always enter fitted and reset the next page before its first paint`, () => {
+  const h = harness(mobile, { openedPage: true, stayFocused: true, overviewGesturesDisabled: true,
+    initialMemory: { one: { zoom: 3 }, two: { zoom: 4 } } });
+  assert.equal(h.zoom, 1, 'Saved magnification must not enlarge a newly opened page');
+  h.pointer('dblclick'); h.render(); assert.equal(h.zoom, 2.5);
+  h.surface.scrollLeft = 80; h.surface.scrollTop = 120;
+  h.changePage(); assert.equal(h.zoom, 1, 'The next page must never commit its predecessor\'s zoom');
+  assert.equal(h.surface.scrollLeft, 0); assert.equal(h.surface.scrollTop, 0);
+  h.pointer('dblclick'); h.render(); assert.equal(h.zoom, 2.5);
+  h.setEntryState({ active: false }); h.setEntryState({ active: true });
+  assert.equal(h.zoom, 1, 'Closing/reopening the same page also fits before paint'); h.unmount();
+});
+
+for (const mobile of [false, true]) test(`${mobile ? 'MOBILE' : 'WEB'} opened-page double-click toggles actual page artwork between fit and magnification`, () => {
+  const h = harness(mobile, { openedPage: true, stayFocused: true, overviewGesturesDisabled: true });
+  const first = h.pointer('dblclick', { clientX: 100, clientY: 200 }); h.render();
+  assert.equal(first.prevented, true); assert.equal(first.stopped, true); assert.equal(h.zoom, 2.5);
+  h.pointer('dblclick', { target: new h.Element(false) }); h.render(); assert.equal(h.zoom, 2.5, 'Page controls/background are not artwork zoom targets');
+  h.pointer('dblclick'); h.render(); assert.equal(h.zoom, 1); assert.equal(h.exits, 0);
+  h.setEntryCooldown(true); h.pointer('dblclick'); h.render(); assert.equal(h.zoom, 1, 'The opening double-click cannot immediately zoom its new page');
+  h.unmount(); assert.equal(h.events.size, 0);
+});
+
+test('native touch double-tap toggles once and ignores its synthesized double-click', () => {
+  const h = harness(true, { openedPage: true, stayFocused: true, overviewGesturesDisabled: true });
+  h.pointer('pointerup', { pointerType: 'touch' }); h.advance(100); h.pointer('pointerup', { pointerType: 'touch' }); h.render();
+  assert.equal(h.zoom, 2.5); h.pointer('dblclick'); h.render(); assert.equal(h.zoom, 2.5);
+  h.advance(600); h.pointer('dblclick'); h.render(); assert.equal(h.zoom, 1); assert.equal(h.exits, 0); h.unmount();
+});
+
+for (const mobile of [false, true]) test(`${mobile ? 'MOBILE' : 'WEB'} modified-wheel and pinch zoom-out fit an opened page without dismissing its dialog`, () => {
+  const h = harness(mobile, { openedPage: true, stayFocused: true, overviewGesturesDisabled: true });
+  for (const modifier of [{ ctrlKey: true }, { metaKey: true }]) {
+    h.wheel({ deltaY: -120, deltaMode: 0, clientX: 180, clientY: 250, ...modifier, preventDefault() {}, stopPropagation() {} }); h.render(); assert.ok(h.zoom > 1);
+    for (let step = 0; step < 14; step++) { h.wheel({ deltaY: 120, deltaMode: 0, ...modifier, preventDefault() {}, stopPropagation() {} }); h.render(); }
+    assert.equal(h.zoom, 1); assert.equal(h.exits, 0);
+  }
+  h.event('touchstart', 100); h.event('touchmove', 170); h.event('touchend', 0, 0); h.render(); assert.equal(h.zoom, 1.7);
+  h.event('touchstart', 170); h.event('touchmove', 20); h.event('touchend', 0, 0); h.render(); assert.equal(h.zoom, 1);
+  h.event('touchstart', 100); h.event('touchmove', 20); h.event('touchend', 0, 0); h.render();
+  assert.equal(h.zoom, 1); assert.equal(h.exits, 0);
+  h.wheel({ deltaY: 120, preventDefault() { assert.fail('Plain wheel stays native'); } }); assert.equal(h.exits, 0); h.unmount();
+});
+
+test('magnified opened pages pan by captured mouse drag and release cleanly on cancel/up', () => {
+  const h = harness(false, { openedPage: true, stayFocused: true });
+  assert.equal(h.pointer('pointerdown').prevented, undefined); assert.deepEqual(h.captures, []);
+  h.pointer('dblclick'); h.render(); h.surface.scrollLeft = 60; h.surface.scrollTop = 100;
+  const down = h.pointer('pointerdown', { clientX: 200, clientY: 200 }); assert.equal(down.prevented, true); assert.deepEqual(h.captures, [1]);
+  h.pointer('pointermove', { clientX: 150, clientY: 120, pointerId: 2 }); assert.equal(h.surface.scrollLeft, 60);
+  const move = h.pointer('pointermove', { clientX: 150, clientY: 120 });
+  assert.equal(h.surface.scrollLeft, 110); assert.equal(h.surface.scrollTop, 180); assert.equal(move.prevented, true);
+  h.pointer('pointercancel'); h.pointer('pointermove', { clientX: 50, clientY: 50 }); assert.equal(h.surface.scrollLeft, 110);
+  h.pointer('pointerdown', { pointerType: 'touch' }); assert.deepEqual(h.captures, [1], 'Touch panning remains native');
+  h.pointer('pointerdown', { button: 1 }); assert.deepEqual(h.captures, [1]);
+  h.pointer('pointerdown'); h.pointer('pointerup'); h.pointer('pointermove', { clientX: 40 }); assert.equal(h.surface.scrollLeft, 110);
+  assert.equal(h.pointer('dragstart').prevented, true, 'Artwork cannot start browser image dragging'); h.unmount();
+});
+
+test('opened-page zoom leaves document Escape to the frame/child modal stack and legacy readers keep their existing listener', () => {
+  const privatePage = harness(false, { openedPage: true, stayFocused: true });
+  assert.equal(privatePage.documentEvents.has('keydown'), false); privatePage.pointer('dblclick'); privatePage.render();
+  assert.equal(privatePage.zoom, 2.5); assert.equal(privatePage.exits, 0); privatePage.unmount();
+  const legacy = harness(false); assert.equal(typeof legacy.documentEvents.get('keydown'), 'function');
+  legacy.documentEvents.get('keydown')({ key: 'Escape' }); assert.equal(legacy.exits, 1); legacy.unmount(); assert.equal(legacy.documentEvents.size, 0);
 });

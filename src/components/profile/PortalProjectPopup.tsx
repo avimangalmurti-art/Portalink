@@ -33,11 +33,12 @@ type PortalProjectPopupProps = {
   desktopBrowsing?: boolean;
   /** URL-driven popups navigate on selection instead of separately dismissing. */
   closeOnSelect?: boolean;
+  showTextTooltips?: boolean;
 };
 
 /** A portal's existing navigation list, floating over the screen that opened it. */
 export function PortalProjectPopup({ profile, categoryId, onClose, onBack = onClose, onSelect, onOpenChild, backLabel = 'Back to profile', browsing, desktopBrowsing = false,
-  closeOnSelect = true }: PortalProjectPopupProps) {
+  closeOnSelect = true, showTextTooltips = true }: PortalProjectPopupProps) {
   const presentation = usePresentation();
   const [localLayout, setLocalLayout] = useState<'list' | 'grid'>('list');
   const [localSort, setLocalSort] = useState<MobileProjectSort>('recent');
@@ -72,14 +73,14 @@ export function PortalProjectPopup({ profile, categoryId, onClose, onBack = onCl
         data-web-launch-ready={webBrowsing && !closeOnSelect && !loadingOrder ? 'portal' : undefined}
         ref={ref} className="shared-portal-popup ps-panel" role="dialog" aria-modal="true" aria-label={category.label} tabIndex={-1}>
         {presentation === 'mobile' && <button type="button" data-ui-control="icon" data-control-size="md" data-control-variant="secondary" className="mobile-profile-popup-close" aria-label="Close portal" onClick={onClose}><InterfaceIcon icon={XIcon} size="lg" weight="semibold" /></button>}
-        <MobilePortalProjectToolbar category={category} onBack={onBack} backLabel={backLabel} sharedReadOnly browsingControls={presentation === 'mobile' || webBrowsing} animateTitleOnWeb={webBrowsing}
+        <MobilePortalProjectToolbar category={category} onBack={onBack} backLabel={backLabel} sharedReadOnly showTextTooltips={showTextTooltips} browsingControls={presentation === 'mobile' || webBrowsing} animateTitleOnWeb={webBrowsing}
           layout={layout} onLayout={onLayout} sort={sort} onSort={onSort} />
         <nav ref={scrollRef} data-project-index-list="" className="min-h-0 flex-1 overflow-y-auto" aria-label={`${category.label} projects`}>
-          {onOpenChild && <PortalChildren categories={profile.categories} parent={category} onSelect={onOpenChild} />}
+          {onOpenChild && <PortalChildren categories={profile.categories} parent={category} onSelect={onOpenChild} showTextTooltips={presentation === 'mobile' || showTextTooltips} />}
           {(presentation === 'mobile' || webBrowsing) && !projects.length && !hasChildren && <EmptyState title={`No projects in ${category.label}`} description="No work has been published in this portal." />}
           {loadingOrder ? <div role="status" aria-label="Loading saved order" className="flex min-h-20 items-center justify-center">
             <span className="premium-media-loading-mark" aria-hidden="true" />
-          </div> : <ProjectIndexList profileId={profile.id} projects={visibleProjects} mobileLayout={layout} readOnlyBrowsing={webBrowsing}
+          </div> : <ProjectIndexList profileId={profile.id} projects={visibleProjects} mobileLayout={layout} readOnlyBrowsing={webBrowsing} showTextTooltips={showTextTooltips}
             typefaceStacks={Object.fromEntries(projects.map(item => [item.id, getTypefaceStack(item.design?.typefaceId ?? 'default')]))}
             typefaceIds={{}} hiddenIds={[]} pinnedIds={projects.filter(item => item.categoryId === categoryId && item.isPinned).map(item => item.id)}
             activeProjectId={null} isOwner={false} sharedReadOnly onReorder={() => undefined}

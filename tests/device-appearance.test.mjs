@@ -44,9 +44,10 @@ test('public mobile starts with standard contrast and translucency and persists 
   assert.equal(returning.render('mobile').highContrast, true);
   returning.dispose();
 });
-const scopedKey = scope => `portalinknetworks.interfaceAppearance.${scope}`;
-const saved = (storage, scope = 'web') => JSON.parse(storage.get(scopedKey(scope)));
-function harness({ dark = false, legacy = false, storage = new Map(), blockedStorage = false, mediaAvailable = true, server = false, namespace = 'platform', eventHub } = {}) {
+const scopedKey = presentation => `portalinknetworks.interfaceAppearance.${presentation}`;
+const publicKey = presentation => `portalinknetworks.publicAppearance.${presentation}`;
+const saved = (storage, presentation = 'web', namespace = 'platform') => JSON.parse(storage.get(namespace === 'public' ? publicKey(presentation) : scopedKey(presentation)));
+function harness({ dark = false, legacy = false, storage = new Map(), blockedStorage = false, mediaAvailable = true, server = false, namespace = 'platform', options, preferences: sharedPreferences, eventHub } = {}) {
   let cursor = 0;
   const slots = [];
   const mediaListeners = new Set(), windowListeners = new Map(), documentListeners = new Map();
@@ -77,10 +78,15 @@ function harness({ dark = false, legacy = false, storage = new Map(), blockedSto
   };
   const document = { visibilityState: 'visible', addEventListener: (key, fn) => documentListeners.set(key, fn), removeEventListener: key => documentListeners.delete(key) };
   const globals = server ? {} : { window, document };
-  const preferences = compile('../src/utils/appearancePreferences.ts', globals);
+  const preferences = sharedPreferences ?? compile('../src/utils/appearancePreferences.ts', globals);
   const react = {
     useState(initial) { const i = cursor++; if (!(i in slots)) slots[i] = { value: typeof initial === 'function' ? initial() : initial }; return [slots[i].value, next => { slots[i].value = typeof next === 'function' ? next(slots[i].value) : next; }]; },
-    useCallback(fn) { return fn; },
+    useRef(initial) { const i = cursor++; return slots[i] ??= { current: initial }; },
+    useCallback(fn, deps) {
+      const i = cursor++;
+      if (!(i in slots) || !deps || deps.some((value, n) => !Object.is(value, slots[i].deps[n]))) slots[i] = { deps, callback: fn };
+      return slots[i].callback;
+    },
     useEffect(fn, deps) {
       const i = cursor++;
       if (!(i in slots) || deps.some((value, n) => value !== slots[i].deps[n])) {
@@ -91,7 +97,7 @@ function harness({ dark = false, legacy = false, storage = new Map(), blockedSto
   const { useDeviceAppearance } = compile('../src/hooks/useDeviceAppearance.ts', { ...globals, require: name => name === 'react' ? react : preferences });
   return {
     storage, mediaListeners, windowListeners, documentListeners, document, preferences,
-    render(scope = 'web') { cursor = 0; return useDeviceAppearance(scope, namespace); },
+    render(presentation = 'web', nextNamespace = namespace, nextOptions = options) { namespace = nextNamespace; options = nextOptions; cursor = 0; return useDeviceAppearance(presentation, namespace, options); },
     setDevice(next, notify = true) { media.matches = next; if (notify) mediaListeners.forEach(fn => fn()); },
     dispose() { slots.forEach(slot => slot.cleanup?.()); },
   };
@@ -105,7 +111,7 @@ test('new WEB defaults choose the brightest available grey for the starting Syst
     assert.equal(web.mode, 'auto');
     assert.equal(web.systemGray, expected);
     assert.equal(tokens.resolveSystemGray(web.systemGray, web.theme), dark ? '#8E8E93' : '#F2F2F7');
-    assert.equal(saved(h.storage).systemGray, expected, 'The initial resolved choice is persisted through the existing preference writer');
+    assert.equal(saved(h.storage, 'web', namespace).systemGray, expected, 'The initial resolved choice is persisted through the existing preference writer');
     assert.equal(h.render('mobile').systemGray, 'gray6', 'The phone default is unchanged in either System appearance');
     h.dispose();
   }
@@ -234,8 +240,8 @@ test('fresh WEB and MOBILE start Pink in both themes and preserve saved colour c
         assert.equal(h.render('web').publicAccentColor, accent);
         h.render('web').chooseMode('light'); assert.equal(h.render('web').accentColor, '#FF375F');
         h.render('web').chooseMode('dark'); assert.equal(h.render('web').accentColor, accent);
-        assert.equal(saved(storage).webDarkAccentColor, accent);
-        assert.equal(saved(storage).webDarkPublicAccentColor, accent);
+        assert.equal(saved(storage, 'web', namespace).webDarkAccentColor, accent);
+        assert.equal(saved(storage, 'web', namespace).webDarkPublicAccentColor, accent);
         h.dispose();
       }
     }
@@ -302,11 +308,12 @@ test('System-mode palette patches target the current OS theme without bleeding i
   h.dispose();
 });
 
-test('WEB dark flat preferences validate independently and public WEB keeps the existing key alias', () => {
+test('WEB dark flat preferences validate independently and public WEB has its own key', () => {
   const raw = { mode: 'dark', accentColor: '#FF375F', reduceTranslucency: false, webDarkAccentColor: '#00ad3a', webDarkPublicAccentColor: '#ad7bf9', webDarkReduceTranslucency: false };
   const storage = new Map([[scopedKey('web'), JSON.stringify(raw)]]);
   const h = harness({ storage });
-  assert.equal(h.preferences.interfaceAppearanceKey('web', 'public'), scopedKey('web'));
+  assert.equal(h.preferences.interfaceAppearanceKey('web', 'public'), publicKey('web'));
+  assert.notEqual(h.preferences.interfaceAppearanceKey('web', 'public'), scopedKey('web'));
   assert.equal(h.preferences.readInterfaceAppearance('web').webDarkAccentColor, '#00ad3a');
   assert.equal(h.render('web').accentColor, '#00ad3a'); assert.equal(h.render('web').reduceTranslucency, false);
   h.dispose();
@@ -318,23 +325,27 @@ test('WEB dark flat preferences validate independently and public WEB keeps the 
   invalid.dispose();
 });
 
-test('WEB dark choices sync across mounted platform/public views and tabs without rewriting light or public MOBILE', () => {
+test('WEB dark choices sync only within their namespace and keep the opposite namespace and MOBILE intact', () => {
   const raw = { mode: 'dark', accentColor: '#FF375F', publicAccentColor: '#FF9500', reduceTranslucency: false };
   const storage = new Map([[scopedKey('web'), JSON.stringify(raw)]]), eventHub = new Map();
-  const home = harness({ storage, eventHub }), app = harness({ storage, eventHub }), visitor = harness({ storage, eventHub, namespace: 'public' });
-  home.render('web'); app.render('web'); visitor.render('web');
+  const home = harness({ storage, eventHub }), app = harness({ storage, eventHub });
+  const visitor = harness({ storage, eventHub, namespace: 'public' }), otherVisitor = harness({ storage, eventHub, namespace: 'public' });
+  home.render('web'); app.render('web'); visitor.render('web'); otherVisitor.render('web');
   const publicMobile = JSON.stringify(visitor.render('mobile'));
   home.render('web').chooseAppearance({ accentColor: '#30D158', reduceTranslucency: false }); home.render('web');
   assert.equal(app.render('web').accentColor, '#30D158'); assert.equal(app.render('web').reduceTranslucency, false);
-  assert.equal(visitor.render('web').publicAccentColor, '#FF375F', 'Public accent remains an independent choice');
+  assert.equal(visitor.render('web').accentColor, '#FF375F', 'Public WEB keeps its initial snapshot after a platform choice');
   visitor.render('web').chooseAppearance({ publicAccentColor: '#BF5AF2' }); visitor.render('web');
-  assert.equal(app.render('web').publicAccentColor, '#BF5AF2'); assert.equal(app.render('web').accentColor, '#30D158');
+  assert.equal(otherVisitor.render('web').publicAccentColor, '#BF5AF2');
+  assert.equal(app.render('web').publicAccentColor, '#FF375F'); assert.equal(app.render('web').accentColor, '#30D158');
   assert.equal(saved(storage).accentColor, raw.accentColor); assert.equal(saved(storage).publicAccentColor, raw.publicAccentColor);
+  assert.equal(saved(storage, 'web', 'public').webDarkPublicAccentColor, '#BF5AF2');
   assert.equal(JSON.stringify(visitor.render('mobile')), publicMobile);
   storage.set(scopedKey('web'), JSON.stringify({ ...saved(storage), webDarkAccentColor: '#32ADE6', webDarkReduceTranslucency: true }));
   app.windowListeners.get('storage')({ key: scopedKey('web') });
   assert.equal(app.render('web').accentColor, '#32ADE6'); assert.equal(app.render('web').reduceTranslucency, true);
-  home.dispose(); app.dispose(); visitor.dispose();
+  assert.equal(visitor.render('web').accentColor, '#FF375F');
+  home.dispose(); app.dispose(); visitor.dispose(); otherVisitor.dispose();
   assert.ok([...eventHub.values()].every(listeners => listeners.size === 0));
 });
 
@@ -446,20 +457,40 @@ test('unavailable storage, missing media APIs and server rendering remain usable
 
 test('initial HTML uses the device setting on every route and ignores retired public theme overrides', () => {
   const bootstrap = [...read('../index.html').matchAll(/<script>\s*([\s\S]*?)<\/script>/g)].find(([, code]) => code.includes('data-portalink-theme-original'))[1];
-  for (const dark of [false, true]) for (const path of ['/', '/share/creator']) {
+  const entries = [
+    { path: '/', launch: true }, { path: '/messages', launch: true },
+    { path: '/share/creator', launch: false }, { path: '/settings', launch: false }, { path: '/appearance', launch: false },
+    { path: '/', search: '?code=callback', launch: false }, { path: '/', hash: '#type=recovery', launch: false },
+  ];
+  for (const dark of [false, true]) for (const { path, search = '', hash = '', launch } of entries) {
     const storage = new Map([['portalinknetworks.appearanceMode', dark ? 'light' : 'dark']]);
-    const root = { dataset: {}, style: {}, toggleAttribute() {} };
-    const window = { navigator: {}, location: { pathname: path }, localStorage: { getItem: key => storage.get(key) ?? null }, matchMedia: query => ({ matches: query.includes('color-scheme') && dark }) };
-    vm.runInNewContext(bootstrap, { window, document: { documentElement: root, querySelectorAll: () => [] } });
+    const attributes = new Set();
+    const root = {
+      dataset: {}, style: {},
+      hasAttribute(name) { return attributes.has(name); },
+      toggleAttribute(name, force) {
+        const present = force === undefined ? !attributes.has(name) : Boolean(force);
+        if (present) attributes.add(name); else attributes.delete(name);
+        return present;
+      },
+    };
+    const window = { navigator: {}, location: { pathname: path, search, hash }, localStorage: { getItem: key => storage.get(key) ?? null }, matchMedia: query => ({ matches: query.includes('color-scheme') && dark }) };
+    const run = () => vm.runInNewContext(bootstrap, { URLSearchParams, window, document: { documentElement: root, querySelectorAll: () => [] } });
+    run();
     assert.equal(root.dataset.appearance, dark ? 'dark' : 'light');
     assert.equal(root.style.colorScheme, root.dataset.appearance);
+    assert.equal(root.hasAttribute('data-web-platform-launch'), launch, `${path}${search}${hash} keeps its entry owner`);
+    assert.equal(root.hasAttribute('data-mobile-platform-launch'), false);
+    assert.equal(root.hasAttribute('data-shared-view'), path.startsWith('/share/'));
     storage.set('portalink.publicTheme.creator', dark ? 'light' : 'dark');
     storage.set('portalink.publicTheme.creator.web', dark ? 'light' : 'dark');
-    vm.runInNewContext(bootstrap, { window, document: { documentElement: root, querySelectorAll: () => [] } });
+    run();
     assert.equal(root.dataset.appearance, dark ? 'dark' : 'light');
+    assert.equal(root.hasAttribute('data-web-platform-launch'), launch, 'A repeated appearance update cannot change the route opening');
     storage.set(DEVICE_KEY, 'light');
-    vm.runInNewContext(bootstrap, { window, document: { documentElement: root, querySelectorAll: () => [] } });
+    run();
     assert.equal(root.dataset.appearance, 'light');
+    assert.equal(root.hasAttribute('data-web-platform-launch'), launch, 'A device override cannot change the route opening');
   }
 });
 
@@ -521,37 +552,39 @@ test('preboot chooses the same platform record and preserves legacy fallback for
     storage.set(scopedKey(scope), JSON.stringify({ mode: scope === 'web' ? 'light' : 'dark' }));
     storage.set('portalink.publicTheme.creator.web', 'dark'); storage.set('portalink.publicTheme.creator.mobile', 'light');
     run(); assert.equal(root.dataset.appearance, scope === 'web' ? 'light' : 'dark');
+    const platformBefore = storage.get(scopedKey(scope)), publicMode = scope === 'web' ? 'dark' : 'light';
+    storage.set(publicKey(scope), JSON.stringify({ mode: publicMode }));
+    run(); assert.equal(root.dataset.appearance, publicMode, 'A legacy shared entry reads its public mode before React');
+    window.location.pathname = '/';
+    run(); assert.equal(root.dataset.appearance, scope === 'web' ? 'light' : 'dark', 'Normal startup ignores an opposite public override');
+    assert.equal(storage.get(scopedKey(scope)), platformBefore, 'First paint never modifies platform records');
   }
 });
 
-test('shared catalogue preboot matches the platform mode and system color on either presentation', () => {
+test('shared catalogue preboot uses its own public mode with first-visit platform fallback on both presentations', () => {
   const bootstrap = [...read('../share.html').matchAll(/<script>\s*([\s\S]*?)<\/script>/g)]
     .find(([, code]) => code.includes('data-portalink-theme-original'))[1];
-  for (const [width, scope] of [[639, 'mobile'], [640, 'web']]) {
-    for (const [mode, dark, expected] of [['light', true, 'light'], ['dark', false, 'dark'], ['auto', true, 'dark'], ['auto', false, 'light'], [null, false, 'dark']]) {
-      const storage = new Map([
-        [DEVICE_KEY, 'dark'],
-        [scopedKey(scope), mode ? JSON.stringify({ mode }) : '{broken'],
-        [scopedKey(scope === 'mobile' ? 'web' : 'mobile'), JSON.stringify({ mode: expected === 'dark' ? 'light' : 'dark' })],
-        ['portalinknetworks.publicAppearance.mobile', JSON.stringify({ mode: expected === 'dark' ? 'light' : 'dark' })],
-      ]);
-      const flags = new Set();
-      const root = { dataset: {}, style: {}, setAttribute: name => flags.add(name) };
+  for (const [width, presentation] of [[639, 'mobile'], [640, 'web']]) for (const dark of [false, true]) {
+    for (const mode of ['light', 'dark', 'auto', undefined]) {
+      const platformMode = mode === 'light' ? 'dark' : 'light';
+      const storage = new Map([[DEVICE_KEY, 'dark'], [scopedKey(presentation), JSON.stringify({ mode: platformMode })]]);
+      if (mode) storage.set(publicKey(presentation), JSON.stringify({ mode }));
+      const platformBefore = storage.get(scopedKey(presentation));
+      const flags = new Set(), root = { dataset: {}, style: {}, setAttribute: name => flags.add(name) };
       const meta = new Map([['content', '#123456']]);
-      const window = {
-        location: { pathname: '/portalite' },
-        localStorage: { getItem: key => storage.get(key) ?? null },
-        matchMedia: query => ({ matches: query.includes('639') ? width <= 639 : dark }),
-      };
+      const window = { location: { pathname: '/portalite' }, localStorage: { getItem: key => storage.get(key) ?? null },
+        matchMedia: query => ({ matches: query.includes('639') ? width <= 639 : dark }) };
       const document = { documentElement: root, querySelectorAll: () => [{ getAttribute: key => meta.get(key), setAttribute: (key, value) => meta.set(key, value) }] };
       vm.runInNewContext(bootstrap, { window, document, URLSearchParams });
-      const platform = harness({ dark, storage });
+      const expectedMode = mode ?? platformMode, expected = expectedMode === 'auto' ? dark ? 'dark' : 'light' : expectedMode;
+      const visitor = harness({ dark, storage, namespace: 'public' });
       assert.equal(root.dataset.appearance, expected);
-      assert.equal(root.style.colorScheme, platform.render(scope).theme);
-      assert.equal(flags.has('data-mobile-catalogue-launch'), scope === 'mobile');
-      assert.equal(flags.has('data-web-catalogue-launch'), scope === 'web');
+      assert.equal(root.style.colorScheme, visitor.render(presentation).theme);
+      assert.equal(flags.has('data-mobile-catalogue-launch'), presentation === 'mobile');
+      assert.equal(flags.has('data-web-catalogue-launch'), presentation === 'web');
       assert.equal(meta.get('content'), expected === 'light' ? '#ffffff' : '#000000');
-      platform.dispose();
+      assert.equal(storage.get(scopedKey(presentation)), platformBefore, 'Shared first paint and hook initialization never rewrite platform bytes');
+      visitor.dispose();
     }
   }
 });
@@ -585,16 +618,16 @@ test('App seeds legacy account branding from the raw accent while explicit WEB-d
   const h = harness({ dark: true, storage: new Map([[scopedKey('web'), JSON.stringify({ mode: 'dark', accentColor: '#BF5AF2', systemGray: 'gray4' })]]) });
   const appearance = h.render('web');
   assert.equal(appearance.accentColor, '#FF375F'); assert.equal(appearance.brandingAccentColor, '#BF5AF2');
-  for (const isSharedRoute of [false, true]) {
-    const context = { auth: { viewerProfileId: 'creator' }, isSharedRoute, accentColor: appearance.accentColor,
+  for (const isSharedAppearance of [false, true]) {
+    const context = { auth: { viewerProfileId: 'creator' }, isSharedRoute: isSharedAppearance, isSharedAppearance, accentColor: appearance.accentColor,
       brandingAccentColor: appearance.brandingAccentColor, navSystemGray: appearance.systemGray,
       useCreatorAppearance: (...args) => args, result: null };
     vm.runInNewContext(`result = ${appInitializer('creatorAppearance')};`, context);
-    assert.equal(context.result[0], 'creator'); assert.equal(context.result[1], !isSharedRoute);
+    assert.equal(context.result[0], 'creator'); assert.equal(context.result[1], !isSharedAppearance);
     assert.equal(context.result[2].accentColor, '#BF5AF2', 'A render-only dark default cannot initialize a legacy profile with new branding');
     assert.equal(context.result[2].systemGray, 'gray4');
   }
-  const branding = [], context = { chooseAppearance: patch => h.render('web').chooseAppearance(patch),
+  const branding = [], context = { isSharedAppearance: false, chooseAppearance: patch => h.render('web').chooseAppearance(patch),
     creatorAppearance: { choose: patch => branding.push({ ...patch }) }, result: null };
   vm.runInNewContext(ts.transpileModule(`result = ${appInitializer('setAccentColor')};`, {}).outputText, context);
   context.result('#30D158');
@@ -602,7 +635,7 @@ test('App seeds legacy account branding from the raw accent while explicit WEB-d
   assert.deepEqual(branding, [{ accentColor: '#30D158' }], 'Explicit account branding choices retain their existing write path');
   assert.equal(saved(h.storage).accentColor, '#BF5AF2'); assert.equal(saved(h.storage).webDarkAccentColor, '#30D158');
   const welcome = harness({ storage: h.storage }), manualWelcome = welcome.render('web');
-  const returning = { auth: { viewerProfileId: 'legacy-creator' }, isSharedRoute: false,
+  const returning = { auth: { viewerProfileId: 'legacy-creator' }, isSharedRoute: false, isSharedAppearance: false,
     brandingAccentColor: manualWelcome.brandingAccentColor, navSystemGray: manualWelcome.systemGray,
     useCreatorAppearance: (...args) => args, result: null };
   vm.runInNewContext(`result = ${appInitializer('creatorAppearance')};`, returning);
@@ -647,9 +680,12 @@ test('Home, profile, project and shared shell appearance follows active Settings
   h.dispose();
 });
 
-test('shared navigation theme action updates active Settings only, leaving creator and legacy visitor preferences intact', () => {
+test('shared navigation theme action updates only public Settings, leaving platform and creator preferences intact', () => {
   const storage = new Map([['portalink.publicTheme.creator.mobile', 'dark'], ['portalink.publicTheme.creator', 'dark']]);
-  const h = harness({ storage });
+  storage.set(scopedKey('web'), '{"mode":"light","accentColor":"#123456"}');
+  storage.set(scopedKey('mobile'), '{"mode":"dark","accentColor":"#654321"}');
+  const platformBefore = [storage.get(scopedKey('web')), storage.get(scopedKey('mobile'))];
+  const h = harness({ storage, namespace: 'public' });
   h.render('web').chooseMode('dark'); h.render('web');
   const creator = Object.freeze({ accentColor: '#FF375F', systemGray: 'gray4', mode: 'dark' });
   const sharedSidebar = appNode(node => ts.isJsxSelfClosingElement(node) && node.tagName.getText(appAst) === 'SharedProfileSidebar');
@@ -660,10 +696,261 @@ test('shared navigation theme action updates active Settings only, leaving creat
   context.result('light');
   assert.equal(h.render('mobile').mode, 'light');
   assert.equal(h.render('web').mode, 'dark');
-  assert.equal(saved(storage, 'mobile').mode, 'light');
-  assert.equal(saved(storage, 'web').mode, 'dark');
+  assert.equal(saved(storage, 'mobile', 'public').mode, 'light');
+  assert.equal(saved(storage, 'web', 'public').mode, 'dark');
+  assert.deepEqual([storage.get(scopedKey('web')), storage.get(scopedKey('mobile'))], platformBefore);
   assert.equal(storage.get('portalink.publicTheme.creator.mobile'), 'dark');
   assert.equal(storage.get('portalink.publicTheme.creator'), 'dark');
   assert.deepEqual(creator, { accentColor: '#FF375F', systemGray: 'gray4', mode: 'dark' });
   h.dispose();
+});
+
+
+const appearanceFields = ['mode', 'theme', 'accentColor', 'publicAccentColor', 'systemGray', 'highContrast', 'reduceTranslucency',
+  'webDarkAccentColor', 'webDarkPublicAccentColor', 'webDarkReduceTranslucency'];
+const snapshotAppearance = value => JSON.parse(JSON.stringify(Object.fromEntries(appearanceFields.map(key => [key, value[key]]))));
+const appearanceRecords = () => new Map([
+  [scopedKey('web'), JSON.stringify({ mode: 'light', accentColor: '#007AFF', publicAccentColor: '#FFCC00', systemGray: 'gray3', highContrast: false, reduceTranslucency: false })],
+  [scopedKey('mobile'), JSON.stringify({ mode: 'light', accentColor: '#30D158', publicAccentColor: '#FF9500', systemGray: 'gray2', highContrast: false, reduceTranslucency: false })],
+  [publicKey('web'), JSON.stringify({ mode: 'light', accentColor: '#BF5AF2', publicAccentColor: '#64D2FF', systemGray: 'gray4', highContrast: true, reduceTranslucency: true })],
+  [publicKey('mobile'), JSON.stringify({ mode: 'light', accentColor: '#FF375F', publicAccentColor: '#FFD60A', systemGray: 'gray5', highContrast: true, reduceTranslucency: true })],
+]);
+
+const perVisitTranslucency = { publicWebTranslucencyPerVisit: true };
+const protectedAppearanceBytes = storage => [scopedKey('web'), scopedKey('mobile'), publicKey('mobile')].map(key => [key, storage.get(key)]);
+
+test('opted public WEB starts translucent on every document visit and preserves other preferences and protected records', () => {
+  for (const mode of ['light', 'dark', 'auto']) for (const dark of [false, true]) {
+    const storage = appearanceRecords();
+    const raw = { ...saved(storage, 'web', 'public'), mode, webDarkAccentColor: '#32ADE6', webDarkReduceTranslucency: true };
+    storage.set(publicKey('web'), JSON.stringify(raw));
+    const protectedBefore = protectedAppearanceBytes(storage);
+    const h = harness({ storage, dark, namespace: 'public', options: perVisitTranslucency });
+    let selected = h.render();
+    const theme = mode === 'auto' ? dark ? 'dark' : 'light' : mode;
+    assert.equal(selected.theme, theme); assert.equal(selected.reduceTranslucency, false);
+    assert.equal(selected.accentColor, theme === 'dark' ? raw.webDarkAccentColor : raw.accentColor);
+    assert.equal(selected.systemGray, raw.systemGray); assert.equal(selected.highContrast, raw.highContrast);
+    assert.deepEqual(saved(storage, 'web', 'public'), { ...raw, reduceTranslucency: false, webDarkReduceTranslucency: false }, 'Only the two public WEB reduction slots reset');
+    selected.chooseAppearance({ reduceTranslucency: true, systemGray: 'gray2', highContrast: false });
+    selected = h.render();
+    assert.equal(selected.reduceTranslucency, true, 'The current visit can still turn translucency off');
+    assert.equal(selected.systemGray, 'gray2'); assert.equal(selected.highContrast, false);
+    assert.equal(saved(storage, 'web', 'public').reduceTranslucency, theme === 'light');
+    assert.equal(saved(storage, 'web', 'public').webDarkReduceTranslucency, theme === 'dark');
+    assert.deepEqual(protectedAppearanceBytes(storage), protectedBefore);
+    h.dispose();
+    const reloaded = harness({ storage, dark, namespace: 'public', options: perVisitTranslucency });
+    selected = reloaded.render();
+    assert.equal(selected.reduceTranslucency, false, 'Reload starts with translucency on again');
+    assert.equal(selected.mode, mode); assert.equal(selected.systemGray, 'gray2'); assert.equal(selected.highContrast, false);
+    assert.deepEqual(protectedAppearanceBytes(storage), protectedBefore); reloaded.dispose();
+  }
+});
+
+test('public WEB visit choices keep light and dark independent across atomic and queued mode patches', () => {
+  for (const blockedStorage of [false, true]) {
+    const storage = appearanceRecords(), h = harness({ storage, blockedStorage, namespace: 'public', options: perVisitTranslucency });
+    const choose = h.render().chooseAppearance;
+    choose({ mode: 'dark', reduceTranslucency: true, accentColor: '#30D158' });
+    choose({ mode: 'light', reduceTranslucency: false });
+    choose({ reduceTranslucency: true });
+    assert.equal(h.render().theme, 'light'); assert.equal(h.render().reduceTranslucency, true);
+    choose({ mode: 'dark', reduceTranslucency: false });
+    assert.equal(h.render().theme, 'dark'); assert.equal(h.render().reduceTranslucency, false);
+    assert.equal(h.render().accentColor, '#30D158', 'An atomic appearance patch still updates the existing dark accent');
+    choose({ mode: 'light' }); assert.equal(h.render().reduceTranslucency, true);
+    h.setDevice(true); choose({ mode: 'auto', reduceTranslucency: true });
+    assert.equal(h.render().theme, 'dark'); assert.equal(h.render().reduceTranslucency, true);
+    h.setDevice(false); assert.equal(h.render().theme, 'light'); assert.equal(h.render().reduceTranslucency, true);
+    choose({ reduceTranslucency: false });
+    h.setDevice(true); assert.equal(h.render().reduceTranslucency, true, 'The previous callback resolves its target from current state and OS');
+    h.setDevice(false); assert.equal(h.render().reduceTranslucency, false);
+    h.dispose();
+  }
+});
+
+test('public WEB visit translucency survives presentation and namespace changes and stale callbacks retain their original target', () => {
+  for (const blockedStorage of [false, true]) {
+    const storage = appearanceRecords(), h = harness({ storage, blockedStorage, options: perVisitTranslucency });
+    const platformBefore = snapshotAppearance(h.render('web', 'platform'));
+    const choosePublic = h.render('web', 'public').chooseAppearance;
+    choosePublic({ mode: 'light', reduceTranslucency: true });
+    assert.equal(h.render('web', 'public').reduceTranslucency, true);
+    const mobileBefore = snapshotAppearance(h.render('mobile', 'public'));
+    const chooseMobile = h.render('mobile', 'public').chooseAppearance;
+    h.render('web', 'platform');
+    choosePublic({ reduceTranslucency: false, systemGray: 'gray2' });
+    assert.deepEqual(snapshotAppearance(h.render('web', 'platform')), platformBefore, 'A stale WEB public chooser cannot alter the active platform');
+    assert.deepEqual(snapshotAppearance(h.render('mobile', 'public')), mobileBefore, 'A stale WEB public chooser cannot alter MOBILE');
+    assert.equal(h.render('web', 'public').reduceTranslucency, false); assert.equal(h.render('web', 'public').systemGray, 'gray2');
+    choosePublic({ reduceTranslucency: true });
+    chooseMobile({ reduceTranslucency: !mobileBefore.reduceTranslucency });
+    assert.equal(h.render('web', 'public').reduceTranslucency, true, 'A stale MOBILE chooser uses its regular persisted slot');
+    assert.equal(h.render('mobile', 'public').reduceTranslucency, !mobileBefore.reduceTranslucency);
+    for (let n = 0; n < 3; n++) {
+      h.render('web', 'platform'); h.render('mobile', 'platform'); h.render('mobile', 'public');
+      assert.equal(h.render('web', 'public').reduceTranslucency, true, 'Resize and route changes do not restart the visit');
+    }
+    h.dispose();
+  }
+});
+
+test('later public children share visit settings and explicit changes across mounts, storage events and blocked storage', () => {
+  for (const blockedStorage of [false, true]) {
+    const storage = appearanceRecords(), eventHub = new Map();
+    const root = harness({ storage, eventHub, blockedStorage, namespace: 'public', options: perVisitTranslucency });
+    root.render().chooseAppearance({ mode: 'dark', reduceTranslucency: true });
+    assert.equal(root.render().reduceTranslucency, true);
+    const child = harness({ storage, eventHub, blockedStorage, namespace: 'public', preferences: root.preferences });
+    assert.equal(child.render().theme, 'dark'); assert.equal(child.render().reduceTranslucency, true, 'A later auth/settings child starts with the live document choice');
+    child.render().chooseAppearance({ mode: 'dark', reduceTranslucency: false, highContrast: true, systemGray: 'gray2' }); child.render();
+    assert.equal(root.render().theme, 'dark'); assert.equal(root.render().reduceTranslucency, false, 'An explicit auth/settings child switch stays synchronized');
+    assert.equal(root.render().highContrast, true); assert.equal(root.render().systemGray, 'gray2', 'Other child preferences still synchronize');
+    child.render().chooseMode('light'); child.render();
+    assert.equal(root.render().theme, 'light'); assert.equal(root.render().reduceTranslucency, false, 'An untouched light visit slot starts translucent');
+    root.render().chooseAppearance({ reduceTranslucency: true }); root.render();
+    child.render().chooseAppearance({ reduceTranslucency: false }); child.render();
+    assert.equal(root.render().reduceTranslucency, false);
+    if (!blockedStorage) {
+      storage.set(publicKey('web'), JSON.stringify({ ...saved(storage, 'web', 'public'), reduceTranslucency: true, webDarkReduceTranslucency: true, highContrast: false }));
+      root.windowListeners.get('storage')({ key: publicKey('web') });
+      assert.equal(root.render().reduceTranslucency, true, 'A native storage update remains an explicit live preference');
+      assert.equal(root.render().highContrast, false);
+    }
+    root.render().chooseAppearance({ reduceTranslucency: true }); root.render();
+    root.dispose(); child.dispose();
+    assert.ok([...eventHub.values()].every(listeners => listeners.size === 0));
+    const remounted = harness({ storage, eventHub, blockedStorage, namespace: 'public', options: perVisitTranslucency, preferences: root.preferences });
+    assert.equal(remounted.render().reduceTranslucency, true, 'Re-mounting a root in the same document does not reset a live choice');
+    remounted.dispose();
+    const reloaded = harness({ storage, blockedStorage, namespace: 'public', options: perVisitTranslucency });
+    assert.equal(reloaded.render().reduceTranslucency, false); reloaded.dispose();
+  }
+});
+
+test('the opt-in leaves platform and public MOBILE persistence and ordinary public consumers unchanged', () => {
+  for (const [namespace, presentation] of [['platform', 'web'], ['platform', 'mobile'], ['public', 'mobile']]) {
+    const storage = appearanceRecords(), h = harness({ storage, namespace, options: perVisitTranslucency });
+    const ordinary = harness({ storage: new Map(storage), namespace });
+    assert.deepEqual(snapshotAppearance(h.render(presentation)), snapshotAppearance(ordinary.render(presentation)));
+    h.render(presentation).chooseAppearance({ reduceTranslucency: true }); h.render(presentation); h.dispose(); ordinary.dispose();
+    const reloaded = harness({ storage, namespace, options: perVisitTranslucency });
+    assert.equal(reloaded.render(presentation).reduceTranslucency, true); reloaded.dispose();
+  }
+  const storage = appearanceRecords(), ordinary = harness({ storage, namespace: 'public' });
+  assert.equal(ordinary.render().reduceTranslucency, true, 'Non-root public consumers retain their stored reduction behavior');
+  ordinary.render().chooseAppearance({ reduceTranslucency: false }); ordinary.render(); ordinary.dispose();
+  const reloaded = harness({ storage, namespace: 'public' });
+  assert.equal(reloaded.render().reduceTranslucency, false); reloaded.dispose();
+});
+
+test('all fields synchronize only within their namespace and presentation, with blocked-storage events and native cross-tab updates', () => {
+  for (const blockedStorage of [false, true]) for (const namespace of ['platform', 'public']) for (const presentation of ['web', 'mobile']) {
+    const storage = appearanceRecords(), eventHub = new Map(), opposite = namespace === 'public' ? 'platform' : 'public';
+    const source = harness({ storage, eventHub, namespace, blockedStorage }), peer = harness({ storage, eventHub, namespace, blockedStorage });
+    const other = harness({ storage, eventHub, namespace: opposite, blockedStorage });
+    for (const target of ['web', 'mobile']) { source.render(target); peer.render(target); other.render(target); }
+    const sibling = presentation === 'web' ? 'mobile' : 'web';
+    const siblingBefore = snapshotAppearance(source.render(sibling));
+    const otherBefore = Object.fromEntries(['web', 'mobile'].map(target => [target, snapshotAppearance(other.render(target))]));
+    const otherBytes = Object.fromEntries(['web', 'mobile'].map(target => [target, storage.get(opposite === 'public' ? publicKey(target) : scopedKey(target))]));
+    const patch = { mode: 'dark', accentColor: '#32ADE6', publicAccentColor: '#FF9F0A', systemGray: 'gray6', highContrast: false, reduceTranslucency: false };
+    source.render(presentation).chooseAppearance(patch); source.render(presentation);
+    for (const [key, value] of Object.entries(patch)) assert.equal(peer.render(presentation)[key], value, `${namespace}/${presentation}/${key}`);
+    assert.deepEqual(snapshotAppearance(source.render(sibling)), siblingBefore);
+    for (const target of ['web', 'mobile']) {
+      assert.deepEqual(snapshotAppearance(other.render(target)), otherBefore[target]);
+      assert.equal(storage.get(opposite === 'public' ? publicKey(target) : scopedKey(target)), otherBytes[target]);
+    }
+    if (!blockedStorage) {
+      const key = namespace === 'public' ? publicKey(presentation) : scopedKey(presentation);
+      const native = { ...saved(storage, presentation, namespace), mode: 'light', accentColor: '#FF453A', publicAccentColor: '#0A84FF', systemGray: 'gray', highContrast: true, reduceTranslucency: true };
+      storage.set(key, JSON.stringify(native));
+      peer.windowListeners.get('storage')({ key }); other.windowListeners.get('storage')({ key });
+      for (const field of ['mode', 'accentColor', 'publicAccentColor', 'systemGray', 'highContrast', 'reduceTranslucency']) assert.equal(peer.render(presentation)[field], native[field]);
+      assert.deepEqual(snapshotAppearance(other.render(presentation)), otherBefore[presentation]);
+    }
+    source.dispose(); peer.dispose(); other.dispose();
+    assert.ok([...eventHub.values()].every(listeners => listeners.size === 0));
+  }
+});
+
+test('new public WEB snapshots existing platform light and dark choices once without rewriting any platform record', () => {
+  const platform = { mode: 'dark', accentColor: '#BF5AF2', publicAccentColor: '#FF9500', systemGray: 'gray3', highContrast: true,
+    reduceTranslucency: false, webDarkAccentColor: '#32ADE6', webDarkPublicAccentColor: '#FF9F0A', webDarkReduceTranslucency: false };
+  const encoded = JSON.stringify(platform, null, 2), mobile = '{"mode":"light","accentColor":"#30D158","highContrast":true,"reduceTranslucency":true}';
+  const storage = new Map([[scopedKey('web'), encoded], [scopedKey('mobile'), mobile]]);
+  const visitor = harness({ storage, namespace: 'public' });
+  const initial = visitor.render('web');
+  assert.equal(initial.theme, 'dark'); assert.equal(initial.accentColor, platform.webDarkAccentColor);
+  assert.equal(initial.publicAccentColor, platform.webDarkPublicAccentColor); assert.equal(initial.reduceTranslucency, false);
+  assert.deepEqual(saved(storage, 'web', 'public'), platform);
+  assert.equal(storage.get(scopedKey('web')), encoded); assert.equal(storage.get(scopedKey('mobile')), mobile);
+  assert.equal(visitor.render('mobile').highContrast, false); assert.equal(visitor.render('mobile').reduceTranslucency, false, 'Existing public MOBILE defaults remain unchanged');
+  const publicBefore = storage.get(publicKey('web'));
+  const laterPlatform = JSON.stringify({ ...platform, mode: 'light', accentColor: '#FF453A' }, null, 1);
+  storage.set(scopedKey('web'), laterPlatform); visitor.windowListeners.get('storage')({ key: scopedKey('web') });
+  assert.equal(visitor.render('web').theme, 'dark'); assert.equal(visitor.render('web').accentColor, platform.webDarkAccentColor);
+  assert.equal(storage.get(publicKey('web')), publicBefore); assert.equal(storage.get(scopedKey('web')), laterPlatform);
+  visitor.dispose();
+  const returning = harness({ storage, namespace: 'public' });
+  assert.equal(returning.render('web').theme, 'dark'); assert.equal(storage.get(scopedKey('web')), laterPlatform);
+  returning.dispose();
+});
+
+test('scope changes retain independent session choices and stale callbacks stay bound to their original namespace and presentation', () => {
+  for (const blockedStorage of [false, true]) {
+    const storage = appearanceRecords(), h = harness({ storage, blockedStorage });
+    const platform = h.render('web', 'platform'), chooseOldPlatform = platform.chooseAppearance;
+    h.render('web', 'public').chooseAppearance({ mode: 'light', accentColor: '#AF52DE' });
+    const initialPublic = snapshotAppearance(h.render('web', 'public'));
+    assert.equal(initialPublic.accentColor, '#AF52DE', 'A new chooser after the same-presentation scope switch targets its new namespace');
+    const publicBytes = storage.get(publicKey('web')), platformBytes = storage.get(scopedKey('web'));
+    chooseOldPlatform({ mode: 'light', accentColor: '#32ADE6', highContrast: true });
+    assert.deepEqual(snapshotAppearance(h.render('web', 'public')), initialPublic, 'A stale platform callback cannot alter active public Settings');
+    assert.equal(storage.get(publicKey('web')), publicBytes);
+    assert.equal(storage.get(scopedKey('web')), platformBytes, 'Inactive namespace changes are not persisted by the public effect');
+    assert.equal(h.render('web', 'platform').accentColor, '#32ADE6');
+    const activePlatform = snapshotAppearance(h.render('web'));
+    const publicView = h.render('mobile', 'public'), chooseOldPublicMobile = publicView.chooseAppearance;
+    h.render('web', 'platform');
+    chooseOldPublicMobile({ mode: 'light', accentColor: '#FF9F0A', publicAccentColor: '#BF5AF2', systemGray: 'gray4', highContrast: true, reduceTranslucency: true });
+    assert.deepEqual(snapshotAppearance(h.render('web', 'platform')), activePlatform);
+    const chosenPublic = h.render('mobile', 'public');
+    assert.equal(chosenPublic.accentColor, '#FF9F0A'); assert.equal(chosenPublic.publicAccentColor, '#BF5AF2');
+    assert.equal(chosenPublic.systemGray, 'gray4'); assert.equal(chosenPublic.highContrast, true); assert.equal(chosenPublic.reduceTranslucency, true);
+    h.render('web', 'public'); h.render('mobile', 'platform');
+    assert.equal(h.render('web', 'platform').accentColor, '#32ADE6');
+    assert.equal(h.render('mobile', 'public').accentColor, '#FF9F0A');
+    h.dispose();
+    const reloaded = harness({ storage, blockedStorage, namespace: 'public' });
+    assert.equal(reloaded.render('mobile').accentColor, blockedStorage ? '#FF375F' : '#FF9F0A');
+    reloaded.dispose();
+  }
+});
+
+
+test('App shared routes and validated public Settings select public appearance without enabling or queuing creator-branding writes', () => {
+  const hookCall = appNode(node => ts.isCallExpression(node) && node.expression.getText(appAst) === 'useDeviceAppearance');
+  for (const presentation of ['web', 'mobile']) for (const [isSharedRoute, settingsReturnPath, expected] of [
+    [true, undefined, true], [false, '/share/creator', true], [false, '/messages', false], [false, undefined, false],
+  ]) {
+    const calls = [], storage = appearanceRecords();
+    const h = harness({ storage, namespace: expected ? 'public' : 'platform' });
+    const context = { isSharedRoute, settingsReturnPath, presentation,
+      sharedSettingsPath: value => value === '/share/creator' ? '/share/creator?settings=1' : undefined,
+      useDeviceAppearance: (...args) => { calls.push(args); return h.render(...args); }, result: null };
+    vm.runInNewContext(`const isSharedAppearance = ${appInitializer('isSharedAppearance')}; result = ${hookCall.getText(appAst)};`, context);
+    assert.deepEqual(JSON.parse(JSON.stringify(calls)), [[presentation, expected ? 'public' : 'platform', perVisitTranslucency]]);
+    const branding = [], actions = { isSharedAppearance: expected,
+      chooseAppearance: patch => h.render(presentation).chooseAppearance(patch),
+      creatorAppearance: { choose: patch => branding.push({ ...patch }) }, result: null };
+    for (const [name, value, field] of [['setAccentColor', '#32ADE6', 'accentColor'], ['setNavSystemGray', 'gray2', 'systemGray']]) {
+      vm.runInNewContext(ts.transpileModule(`result = ${appInitializer(name)};`, {}).outputText, actions);
+      actions.result(value); assert.equal(h.render(presentation)[field], value);
+    }
+    assert.equal(branding.length, expected ? 0 : 2, 'Public Settings cannot queue writes to an account profile');
+    h.dispose();
+  }
 });

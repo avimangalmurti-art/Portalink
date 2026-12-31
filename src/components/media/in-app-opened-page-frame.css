@@ -1,0 +1,38 @@
+.in-app-opened-page-layer { --opened-page-background: #dcdce0; position: fixed; z-index: 140; inset-inline: 0; top: var(--dialog-viewport-top, 0px); height: var(--dialog-viewport-height, 100dvh); min-height: 0; overflow: hidden; background: var(--opened-page-background); color: var(--text-primary); }
+.in-app-opened-page { display: flex; width: 100%; height: 100%; min-width: 0; min-height: 0; outline: none; }
+.in-app-opened-page-main { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; min-height: 0; }
+.in-app-opened-page-comments { display: flex; flex: 0 0 var(--opened-page-comments-width, 304px); box-sizing: border-box; width: var(--opened-page-comments-width, 304px); max-width: max(0px, calc(100% - 180px)); min-width: 0; min-height: 0; height: 100%; overflow: hidden; border-inline-start: 1px solid var(--hairline); background: var(--surface-canvas); }
+.in-app-opened-page-header { box-sizing: border-box; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 12px; flex: 0 0 calc(63px + env(safe-area-inset-top)); height: calc(63px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) max(12px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left)); border-bottom: 1px solid var(--hairline); background: var(--opened-page-background); }
+.in-app-opened-page-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 0; font-size: 14px; font-weight: 600; line-height: 1.4; }
+.in-app-opened-page-counter { white-space: nowrap; color: var(--text-primary); font-size: 14px; font-weight: 400; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.in-app-opened-page-close { display: inline-flex; align-items: center; justify-content: center; justify-self: end; flex: none; width: 36px; height: 36px; min-width: 36px; min-height: 36px; border: 0; padding: 0; border-radius: 50%; background: transparent; color: var(--text-primary); }
+.in-app-opened-page-close:hover { background: var(--surface-hover); }
+.in-app-opened-page-body { display: grid; grid-template-columns: max(16px, env(safe-area-inset-left)) minmax(0, 1fr) max(16px, env(safe-area-inset-right)); grid-template-rows: minmax(0, 1fr); align-items: center; position: relative; flex: 1 1 0; min-height: 0; min-width: 0; }
+.in-app-opened-page-body[data-has-page-arrows] { grid-template-columns: max(58px, calc(50px + env(safe-area-inset-left))) minmax(0, 1fr) max(58px, calc(50px + env(safe-area-inset-right))); }
+.in-app-opened-page-stage { grid-column: 2; grid-row: 1; box-sizing: border-box; position: relative; align-self: stretch; min-height: 0; min-width: 0; height: 100%; width: 100%; overflow: auto; overscroll-behavior: contain; outline: none; padding-block: 16px; }
+.in-app-opened-page-arrow { grid-row: 1; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; flex: none; width: 42px; height: 42px; min-width: 42px; min-height: 42px; padding: 0; border: 0; border-radius: 50%; background: var(--surface-raised); color: var(--text-primary); box-shadow: 0 2px 10px rgb(0 0 0 / 10%); }
+.in-app-opened-page-previous { grid-column: 1; justify-self: start; margin-inline-start: max(8px, env(safe-area-inset-left)); }
+.in-app-opened-page-next { grid-column: 3; justify-self: end; margin-inline-end: max(8px, env(safe-area-inset-right)); }
+.in-app-opened-page-arrow:hover:not(:disabled) { background: var(--surface-hover); }
+.in-app-opened-page-arrow:disabled { opacity: .35; cursor: default; }
+.in-app-opened-page-footer { display: flex; flex: none; align-items: center; justify-content: center; min-height: 64px; box-sizing: border-box; padding: 8px max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+.in-app-opened-page :is(.in-app-opened-page-close, .in-app-opened-page-arrow):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+@media (max-width: 479px) { .in-app-opened-page-body[data-has-page-arrows] { grid-template-columns: max(50px, calc(42px + env(safe-area-inset-left))) minmax(0, 1fr) max(50px, calc(42px + env(safe-area-inset-right))); } .in-app-opened-page-stage { padding-block: 12px; } }
+[data-presentation='mobile'] .in-app-opened-page[data-in-app-opened-comments] { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(180px, 1fr) minmax(0, 2fr); }
+[data-presentation='mobile'] .in-app-opened-page-comments { width: 100%; max-width: none; height: 100%; border-inline-start: 0; border-top: 1px solid var(--hairline); }
+@layer portalink-header-material {
+  #root .codex-shell[data-presentation] [data-in-app-opened-page] [data-fixed-header-underlap] { margin-top: var(--fixed-header-margin, 0px) !important; }
+  #root .codex-shell[data-presentation] [data-in-app-opened-page] [data-fixed-header-content] { padding-top: var(--fixed-header-padding, 0px) !important; scroll-padding-top: var(--fixed-header-scroll-padding, 0px) !important; }
+  #root .codex-shell[data-presentation] [data-in-app-opened-page-header]::before, #root .codex-shell[data-presentation] [data-in-app-opened-page-header]::after { display: none !important; }
+
+  #root .codex-shell[data-presentation] [data-in-app-opened-page] { border: 0 !important; border-radius: 0 !important; background: var(--opened-page-background) !important; padding: 0 !important; gap: 0 !important; }
+  #root .codex-shell[data-presentation] [data-in-app-opened-page-body][data-fixed-header-underlap] { margin-top: var(--fixed-header-margin, 0px) !important; }
+  #root .codex-shell[data-presentation] [data-in-app-opened-page] .in-app-opened-page-header { margin: 0 !important; padding-top: env(safe-area-inset-top) !important; background: var(--opened-page-background) !important; }
+  #root .codex-shell[data-presentation] [data-in-app-opened-page] :is(.in-app-opened-page-arrow, .in-app-opened-page-close) { border-radius: 50% !important; }
+  #root .codex-shell[data-presentation] [data-in-app-opened-page] .in-app-opened-page-arrow { width: 42px !important; height: 42px !important; min-width: 42px !important; min-height: 42px !important; max-width: 42px !important; max-height: 42px !important; padding: 0 !important; background: var(--surface-raised) !important; color: var(--text-primary) !important; }
+  #root .codex-shell[data-presentation] [data-in-app-opened-page] .in-app-opened-page-arrow:hover:not(:disabled) { background: var(--surface-hover) !important; }
+  #root .codex-shell[data-presentation] [data-in-app-opened-page] .in-app-opened-page-close { width: 36px !important; height: 36px !important; min-width: 36px !important; min-height: 36px !important; max-width: 36px !important; max-height: 36px !important; padding: 0 !important; background: transparent !important; color: var(--text-primary) !important; }
+  #root .codex-shell[data-presentation] [data-in-app-opened-page] .in-app-opened-page-close:hover { background: var(--surface-hover) !important; }
+}
+
+.theme-dark .in-app-opened-page-layer { --opened-page-background: #121011; }

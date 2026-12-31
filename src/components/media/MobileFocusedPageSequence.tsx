@@ -148,7 +148,7 @@ export function MobileFocusedSequenceExitFallback() {
 
 /** current=0 means overview; a live PDF's empty parent renderer yields to its loaded child. */
 // eslint-disable-next-line react-refresh/only-export-components -- The provider and its consumer share this private context.
-export function useMobileFocusedPageSequence({ attachmentId, current, total, previewSources, pdfDocument, onSelect, onExit }: {
+export function useMobileFocusedPageSequence({ attachmentId, current, total, previewSources, pdfDocument, onSelect, onExit, sharedSequence = false }: {
   attachmentId: string;
   current: number;
   total: number;
@@ -156,10 +156,11 @@ export function useMobileFocusedPageSequence({ attachmentId, current, total, pre
   pdfDocument?: PdfDocument | null;
   onSelect: (page: number) => void;
   onExit: () => void;
+  sharedSequence?: boolean;
 }) {
   const context = useContext(MobileFocusedPageSequenceContext);
   const mobile = usePresentation() === 'mobile';
-  const sequence = mobile ? context : null;
+  const sequence = mobile || sharedSequence ? context : null;
   const callbacksRef = useRef({ onSelect, onExit });
   callbacksRef.current = { onSelect, onExit };
   const request = sequence?.request;

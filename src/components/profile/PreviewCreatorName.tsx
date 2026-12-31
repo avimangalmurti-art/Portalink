@@ -4,7 +4,7 @@ import { useReducedMotion } from 'framer-motion';
 import { usePresentation } from '../../presentation/usePresentation';
 
 /** The row keeps focus and its hit area while only the name moves. */
-export function CatalogueRowName({ name, className = '' }: { name: string; className?: string }) {
+export function CatalogueRowName({ name, className = '', showTooltip = true }: { name: string; className?: string; showTooltip?: boolean }) {
   const desktop = usePresentation() === 'web';
   const prefersReducedMotion = useReducedMotion();
   const labelRef = useRef<HTMLSpanElement>(null);
@@ -34,7 +34,7 @@ export function CatalogueRowName({ name, className = '' }: { name: string; class
     };
   }, [desktop, prefersReducedMotion]);
 
-  return <span ref={labelRef} title={name} data-catalogue-row-name={desktop ? '' : undefined} className={`min-w-0 truncate ${className}`}>
+  return <span ref={labelRef} title={showTooltip ? name : undefined} data-catalogue-row-name={desktop ? '' : undefined} className={`min-w-0 truncate ${className}`}>
     {desktop && active && !prefersReducedMotion
       ? <PreviewCreatorName name={name} active centered animateOnWeb animatePosition fadeInset={8} className="block" />
       : name}

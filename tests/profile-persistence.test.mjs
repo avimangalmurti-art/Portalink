@@ -67,7 +67,7 @@ function fixture({ rpcResult = { data: null, error: { code: 'PGRST202', message:
   const portalHierarchy = sourceModule('src/services/supabase/portalHierarchy.ts', { './client': { requireSupabase: () => client } });
   const exports={};
   vm.runInNewContext(ts.transpileModule(`${readProfile}\nconst supabaseProfileService={${methods('supabaseProfileService',['getProfile','getProjectGridLayout','updateProjectGridLayout','updateProfile','getPortfolioArrangement','savePortfolioArrangement','renameCategory','setCategoryIcon'])}};\nconst supabaseProjectService={${methods('supabaseProjectService',['saveProfileProjectOrder','getProjectArrangement','saveProjectArrangement','updateProjectDesign'])}};\nexports.profiles=supabaseProfileService;exports.projects=supabaseProjectService;`,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText,{
-    exports,...gridDensity,...journey,...creation,...employer,...portalHierarchy,requireSupabase:()=>client,ProfileServiceError:ServiceError,CategoryMutationError:ServiceError,ProjectMutationError:ServiceError,
+    exports,...gridDensity,...journey,...creation,...employer,...portalHierarchy,...sourceModule('src/features/profile/bannerFraming.ts'),requireSupabase:()=>client,ProfileServiceError:ServiceError,CategoryMutationError:ServiceError,ProjectMutationError:ServiceError,
     readBlockedProfileIds:async()=>new Set(),assertProfileBlockReadCurrent(){},
     throwProfileError:error=>{throw new Error(error.message);},normalizePublicAppearance:value=>value??null,normalizeHandle:value=>value.replace(/^@/,''),
     uploadAvatar:async()=>'/test-avatar.png',deriveInitials:()=>'',asStats:()=>[],asStringRecord:value=>value??{},asLinks:value=>value??[],
@@ -79,15 +79,48 @@ function fixture({ rpcResult = { data: null, error: { code: 'PGRST202', message:
   return {...exports,db,writes,rpcCalls,tableCalls,deny:()=>{denied=true;},fail:id=>{failId=id;},viewAs:id=>{viewer=id;}};
 }
 
-test('profile identity, links, avatar, privacy and branding survive a fresh service read',async()=>{
+test('profile identity, links, avatar, public visibility and branding survive a fresh service read',async()=>{
   const h=fixture();
   const appearance={accentColor:'#FF375F',systemGray:'gray4',mode:'auto'};
-  const saved=await h.profiles.updateProfile('owner',{name:' Saved name ',headline:' Saved bio ',location:' Saved city ',links:[{label:'Website',href:'https://example.test',iconName:'globe'}],socialLinks:{},isPrivate:true,publicAppearance:appearance,avatar:{}});
+  const saved=await h.profiles.updateProfile('owner',{name:' Saved name ',headline:' Saved bio ',location:' Saved city ',links:[{label:'Website',href:'https://example.test',iconName:'globe'}],socialLinks:{},isPrivate:false,showJourney:true,publicAppearance:appearance,avatar:{}});
   const reloaded=await h.profiles.getProfile('owner');
   assert.deepEqual(plain(saved),plain(reloaded));
   assert.equal(reloaded.name,'Saved name');assert.equal(reloaded.headline,'Saved bio');assert.equal(reloaded.location,'Saved city');
-  assert.equal(reloaded.isPrivate,true);assert.equal(reloaded.avatar,'/test-avatar.png');assert.equal(reloaded.links[0].href,'https://example.test');
+  assert.equal(reloaded.isPrivate,false);assert.equal(reloaded.showJourney,true);assert.equal(reloaded.avatar,'/test-avatar.png');assert.equal(reloaded.links[0].href,'https://example.test');
   assert.deepEqual(plain(reloaded.publicAppearance),appearance);
+});
+
+test('the canonical profile reader maps the saved banner and tolerates older or empty records', async () => {
+  const h = fixture(), url = 'https://configured.example/storage/v1/object/public/avatars/account/revision-banner.webp';
+  h.db.profiles[0].banner_url = url;
+  assert.equal((await h.profiles.getProfile('owner')).bannerUrl, url);
+  h.db.profiles[0].banner_url = null;
+  assert.equal((await h.profiles.getProfile('owner')).bannerUrl, null);
+  delete h.db.profiles[0].banner_url;
+  assert.equal((await h.profiles.getProfile('owner')).bannerUrl, null);
+});
+
+test('canonical crop saves survive fresh reads and unrelated edits without changing or uploading the original', async () => {
+  const h = fixture(), sourceUrl = 'https://configured.example/original-banner.gif', position = { x: 0.1, y: 0.9, zoom: 2.5 };
+  h.db.profiles[0].banner_url = sourceUrl;
+  const saved = await h.profiles.updateProfile('owner', { bannerPosition: position, bannerSourceUrl: sourceUrl });
+  assert.equal(saved.bannerUrl, sourceUrl); assert.deepEqual(plain(saved.bannerPosition), position);
+  assert.deepEqual(h.db.profiles[0].banner_framing, { sourceUrl, ...position });
+  assert.ok(!('banner_url' in h.writes[0].patch)); assert.ok(!('bannerSourceUrl' in h.db.profiles[0]));
+  const reloaded = await h.profiles.getProfile('owner'); assert.deepEqual(plain(reloaded.bannerPosition), position);
+  await h.profiles.updateProfile('owner', { name: 'New name' });
+  assert.deepEqual(plain((await h.profiles.getProfile('owner')).bannerPosition), position);
+  await h.profiles.updateProfile('owner', { bannerPosition: null, bannerSourceUrl: sourceUrl });
+  assert.equal((await h.profiles.getProfile('owner')).bannerPosition, null); assert.equal(h.db.profiles[0].banner_url, sourceUrl);
+});
+
+test('legacy callers cannot hide an account or its Timeline, and rejected updates write nothing', async () => {
+  for (const input of [{ isPrivate: true }, { showJourney: false }, { name: 'Must not save', isPrivate: true }]) {
+    const h = fixture(), original = plain(h.db.profiles);
+    await assert.rejects(h.profiles.updateProfile('owner', input), error => error.code === 'invalid_input' && /public/.test(error.message));
+    assert.deepEqual(plain(h.db.profiles), original);
+    assert.equal(h.writes.length, 0);
+  }
 });
 
 test('owners read their private Journey pair independently of the public pair', async () => {
@@ -130,7 +163,7 @@ test('other members and anonymous visitors never query private Journey pairs', a
     h.viewAs(viewer);
     h.db.profiles[0].then_now = { then: 'a', now: 'b' };
     h.db.profile_journey_pairs.push({ profile_id: 'owner', pair: { then: 'a', now: 'c' } });
-    assert.equal((await h.profiles.getProfile('owner')).thenNow, null);
+    assert.deepEqual(plain((await h.profiles.getProfile('owner')).thenNow), { then: 'a', now: 'b' });
     h.db.profiles[0].show_journey = true;
     assert.deepEqual(plain((await h.profiles.getProfile('owner')).thenNow), { then: 'a', now: 'b' });
     h.db.projects.find(project => project.id === 'b').is_hidden = true;

@@ -12,6 +12,8 @@ import { useMobileViewportFrame } from './mobile/useMobileViewportFrame';
 import { useAppZoomBoundary } from './useAppZoomBoundary';
 import { useMobileSelectionBoundary } from './mobile/useMobileSelectionBoundary';
 import { useProjectScrollActivity } from './mobile/useProjectScrollActivity';
+import { PublicProjectPanelsProvider } from '../components/profile/PublicProjectPanels';
+import '../components/profile/public-project-workspace.css';
 import { MobileContextProvider } from './mobile/MobileContextActions';
 import './web/web.css';
 import './navigation.css';
@@ -32,7 +34,7 @@ export function AppPresentationProvider({ children }: { children: React.ReactNod
 }
 
 /** Keep one host and stable children as the presentation changes. */
-export function AppPresentation({ children, actionSheet, showFloatingActions = true, ...props }: React.ComponentPropsWithoutRef<'div'> & { showFloatingActions?: boolean; actionSheet?: React.ComponentProps<typeof MobileContextProvider>['sheet'] }) {
+export function AppPresentation({ children, actionSheet, showFloatingActions = true, publicProjectViewer = false, ...props }: React.ComponentPropsWithoutRef<'div'> & { showFloatingActions?: boolean; publicProjectViewer?: boolean; actionSheet?: React.ComponentProps<typeof MobileContextProvider>['sheet'] }) {
   const presentation = usePresentation();
   const frameRef = useMobileBrowserSurface(presentation, props.style);
   useMobileViewportFrame(presentation, frameRef);
@@ -41,5 +43,5 @@ export function AppPresentation({ children, actionSheet, showFloatingActions = t
   useMobileHeaderMaterial(true, pathname, frameRef);
   useAppZoomBoundary();
   useMobileSelectionBoundary(presentation);
-  return <div {...props} ref={frameRef} data-presentation={presentation}><InternalContentShareProvider><MobileContextProvider sheet={actionSheet} showFloatingButton={showFloatingActions}>{children}</MobileContextProvider></InternalContentShareProvider></div>;
+  return <div {...props} ref={frameRef} data-presentation={presentation} data-public-project-workspace={publicProjectViewer ? '' : undefined}><PublicProjectPanelsProvider enabled={publicProjectViewer}><InternalContentShareProvider><MobileContextProvider sheet={actionSheet} showFloatingButton={showFloatingActions}>{children}</MobileContextProvider></InternalContentShareProvider></PublicProjectPanelsProvider></div>;
 }

@@ -2,6 +2,30 @@ import type { WallItem, WallRow } from './ImageWallLayout';
 
 const EPSILON = 0.0001;
 
+export type PositionedWallCell = {
+  item: WallRow['items'][number];
+  x: number;
+  y: number;
+  compact?: boolean;
+  condensed?: boolean;
+  justified: boolean;
+};
+
+/** The same packed rows expressed without changing each card's DOM parent. */
+export function positionImageWallRows(rows: WallRow[], gap = 4): { cells: PositionedWallCell[]; height: number } {
+  const cells: PositionedWallCell[] = [];
+  let y = 0;
+  rows.forEach((row, rowIndex) => {
+    let x = 0;
+    for (const item of row.items) {
+      cells.push({ item, x, y, compact: row.compact, condensed: row.condensed, justified: row.justified });
+      x += item.width + gap;
+    }
+    y += row.height + (rowIndex < rows.length - 1 ? gap : 0);
+  });
+  return { cells, height: y };
+}
+
 /** Share the complete card height while leaving each artwork at its real ratio. */
 export function packProjectCardRows(items: WallItem[], width: number, columns: number, trailingRowHeight: number,
   metadataHeights: Readonly<Record<string, number>> = {}, gap = 4): WallRow[] {

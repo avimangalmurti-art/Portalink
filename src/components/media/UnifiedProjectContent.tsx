@@ -13,13 +13,14 @@ export type UnifiedProjectContentProps = {
   projectId: string; attachments: ProjectAttachment[]; plan?: ProjectPresentationPlan; title?: string;
   description?: string; categoryLabel?: string; active?: boolean; preview?: boolean; showFiles?: boolean;
   showMediaInteractions?: boolean; isOwner?: boolean; onClose?: () => void; compact?: boolean;
+  showTextTooltips?: boolean;
   onDocumentPageCountResolved?: (id: string, count: number) => void;
 };
 const noAction = () => undefined;
 const AudioAttachment = lazy(() => import('./AudioAttachment').then(module => ({ default: module.AudioAttachment })));
 const ModelAttachment = lazy(() => import('./ModelAttachment').then(module => ({ default: module.ModelAttachment })));
 
-export function UnifiedProjectFiles({ attachments, all = false, projectId = 'project-files' }: { attachments: readonly ProjectAttachment[]; all?: boolean; projectId?: string }) {
+export function UnifiedProjectFiles({ attachments, all = false, projectId = 'project-files', showTextTooltips = true }: { attachments: readonly ProjectAttachment[]; all?: boolean; projectId?: string; showTextTooltips?: boolean }) {
   const [openedDocument, setOpenedDocument] = useState<string | null>(null);
   const files = all ? attachments : attachments.filter(file => ['support', 'source'].includes(file.metadata?.projectRole ?? ''));
   if (!files.length) return null;
@@ -32,7 +33,7 @@ export function UnifiedProjectFiles({ attachments, all = false, projectId = 'pro
           : <span>Currently unavailable</span>}
       {openedDocument === file.id && file.openPdfRanges && <div className="unified-document unified-original-document">
         <AttachmentRenderer projectId={projectId} projectTitle={file.displayName} attachment={file} usePdfRanges imageColumns={1}
-          verticalReading manageReadingScroll={false} showMediaInteractions={false} onClose={noAction} />
+          verticalReading manageReadingScroll={false} showMediaInteractions={false} showTextTooltips={showTextTooltips} onClose={noAction} />
       </div>}
     </li>)}</ul>
   </details>;
@@ -40,7 +41,7 @@ export function UnifiedProjectFiles({ attachments, all = false, projectId = 'pro
 
 /** The same composition is used for draft review and saved projects. Layout follows the presentation host. */
 export function UnifiedProjectContent({ projectId, attachments, plan: suppliedPlan, title, description, categoryLabel,
-  active = true, preview = false, showFiles = true, showMediaInteractions = false, isOwner = false, onClose = noAction, compact = false,
+  active = true, preview = false, showFiles = true, showMediaInteractions = false, showTextTooltips = true, isOwner = false, onClose = noAction, compact = false,
   onDocumentPageCountResolved }: UnifiedProjectContentProps) {
   const presentation = usePresentation(), plan = suppliedPlan ?? readProjectPresentation(attachments);
   const root = useRef<HTMLDivElement>(null);
@@ -59,14 +60,14 @@ export function UnifiedProjectContent({ projectId, attachments, plan: suppliedPl
   const renderFile = (file: ProjectAttachment) => <div className={file.kind === 'document' ? 'unified-document' : 'unified-media-stage'}>
     <AttachmentRenderer projectId={projectId} projectTitle={title ?? ''} attachment={file} videoActive={active} inlinePreview={preview}
       imagePages={[file]} imageColumns={1} usePdfRanges={Boolean(file.openPdfRanges)} verticalReading manageReadingScroll={false} showMediaInteractions={showMediaInteractions}
-      isOwner={isOwner} onClose={onClose} onDocumentPageCountResolved={onDocumentPageCountResolved} />
+      showTextTooltips={showTextTooltips} isOwner={isOwner} onClose={onClose} onDocumentPageCountResolved={onDocumentPageCountResolved} />
   </div>;
   if (!plan) return null;
   let content: React.ReactNode;
   if (plan.type === 'audio') content = track ? <>
     <div className="unified-audio-stage"><AudioAttachment attachment={track} active={active} title={track.displayName}
       artwork={artwork?.sourceUrl ? { url: artwork.sourceUrl, alt: artwork.displayName } : undefined}
-      audioVisual={visual} loopArtwork={plan.loopArtwork} roleBasedArtwork /></div>
+      audioVisual={visual} loopArtwork={plan.loopArtwork} roleBasedArtwork showTextTooltips={showTextTooltips} /></div>
     {plan.mode === 'audio-collection' && <ol className="unified-track-list" aria-label="Tracks">{tracks.map(file => <li key={file.id}>
       <button type="button" aria-current={file.id === track.id ? 'true' : undefined} onClick={() => setTrackId(file.id)}>{file.displayName}</button>
     </li>)}</ol>}
@@ -85,7 +86,7 @@ export function UnifiedProjectContent({ projectId, attachments, plan: suppliedPl
     <h3>{file.displayName || file.fileName}</h3>
     {file.kind === 'image' && file.sourceUrl ? <img src={file.sourceUrl} alt={file.displayName} loading="lazy" />
       : file.kind === 'video' ? <UnifiedVideoPlayer video={file} active={active} />
-        : file.kind === 'audio' ? <AudioAttachment attachment={file} active={active} /> : renderFile(file)}
+        : file.kind === 'audio' ? <AudioAttachment attachment={file} active={active} showTextTooltips={showTextTooltips} /> : renderFile(file)}
   </section>)}</div>;
   else {
     const pages = role(plan.type === 'reader' ? 'page' : 'image');
@@ -100,6 +101,6 @@ export function UnifiedProjectContent({ projectId, attachments, plan: suppliedPl
     {(title || categoryLabel) && <header>{title && <h2>{title}</h2>}{categoryLabel && <p>{categoryLabel}</p>}</header>}
     {description && <FormattedText text={description} className="unified-project-introduction" />}
     <Suspense fallback={<p role="status">Loading project media…</p>}>{content}</Suspense>
-    {showFiles && <UnifiedProjectFiles attachments={ordered} all={plan.type === 'package'} projectId={projectId} />}
+    {showFiles && <UnifiedProjectFiles attachments={ordered} all={plan.type === 'package'} projectId={projectId} showTextTooltips={showTextTooltips} />}
   </div>;
 }

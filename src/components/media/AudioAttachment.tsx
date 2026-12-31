@@ -15,6 +15,7 @@ type AudioAttachmentProps = {
   active?: boolean;
   artwork?: { url: string; alt?: string };
   title?: string;
+  showTextTooltips?: boolean;
   artist?: string;
   initialPosition?: number;
   onPositionChange?: (seconds: number) => void;
@@ -48,7 +49,7 @@ export function AudioAttachment({
   return <AudioFilePlayer key={`${attachment.id}:${attachment.sourceUrl ?? ''}`} attachment={attachment} active={active} {...details} />;
 }
 
-function AudioFilePlayer({ attachment, active, artwork, title, artist, initialPosition, onPositionChange, audioVisual, loopArtwork = true, roleBasedArtwork = false }: AudioAttachmentProps & { active: boolean }) {
+function AudioFilePlayer({ attachment, active, artwork, title, artist, initialPosition, onPositionChange, audioVisual, loopArtwork = true, roleBasedArtwork = false, showTextTooltips = true }: AudioAttachmentProps & { active: boolean }) {
   const isMobile = usePresentation() === 'mobile';
   const [status, setStatus] = useState<'loading' | 'ready' | 'buffering' | 'error'>('loading');
   const [attempt, setAttempt] = useState(0);
@@ -308,7 +309,7 @@ function AudioFilePlayer({ attachment, active, artwork, title, artist, initialPo
         </div>
         {mobileArtworkControls}
       </div>
-      <div className="mobile-project-audio-copy project-audio-video-copy"><h2 title={resolvedTitle}>{resolvedTitle}</h2>{artist?.trim() && <p>{artist.trim()}</p>}
+      <div className="mobile-project-audio-copy project-audio-video-copy"><h2 title={showTextTooltips ? resolvedTitle : undefined}>{resolvedTitle}</h2>{artist?.trim() && <p>{artist.trim()}</p>}
         {!isMobile && visualSource && readyVisualSource !== visualSource && !artwork?.url && <p role="status">Video preview loads when playback starts.</p>}
         {!isMobile && !visualSource && <div className="mobile-project-audio-visual-status"><p role="status">Video unavailable. You can still play the audio.</p><button type="button" onClick={retryVisual}>Retry video</button></div>}
         {!isMobile && visualSource && visualBlocked && <button type="button" className="mobile-project-audio-visual-action" onClick={playVisual}>Play visual</button>}
@@ -325,7 +326,7 @@ function AudioFilePlayer({ attachment, active, artwork, title, artist, initialPo
         {visualVideo ? <div aria-hidden="true" className="mobile-project-audio-visual">{visualVideo}</div> : artwork?.url && failedArtwork !== artwork.url ? <img src={artwork.url} alt={artwork.alt || `${resolvedTitle} artwork`} width={480} height={480} decoding="async"
           onError={() => setFailedArtwork(artwork.url)} /> : <AudioLinesIcon aria-hidden="true" className="mobile-project-audio-placeholder" />}
       </div>
-      <div className="mobile-project-audio-copy"><h2 title={resolvedTitle}>{resolvedTitle}</h2>{artist?.trim() && <p>{artist.trim()}</p>}
+      <div className="mobile-project-audio-copy"><h2 title={showTextTooltips ? resolvedTitle : undefined}>{resolvedTitle}</h2>{artist?.trim() && <p>{artist.trim()}</p>}
         {!visualSource && visualSources.length > 0 && <div className="mobile-project-audio-visual-status"><p role="status">Video unavailable. You can still play the audio.</p><button type="button" onClick={retryVisual}>Retry video</button></div>}
         {visualSource && visualBlocked && <button type="button" className="mobile-project-audio-visual-action" onClick={playVisual}>Play visual</button>}
       </div>

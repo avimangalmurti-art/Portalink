@@ -6,6 +6,7 @@ import { ProcessingNotice } from './ProcessingNotice';
 import { ErrorState, LoadingSkeleton } from '../ui/StateViews';
 import type { ProjectAttachment } from '../../types/domain';
 import type { PdfDocument } from './PdfPage';
+import './in-app-page-grid.css';
 
 // A file's renderer is fetched only after that media kind is actually opened.
 // Image projects never initialize document, playback or model-viewer code.
@@ -25,7 +26,10 @@ type AttachmentRendererProps = {
   /** Every image in project order, so a multi-image piece stays one viewer. */
   imagePages?: ProjectAttachment[];
   imageColumns?: number;
+  /** Explicit reader layout opt-in; public and inline renderers keep their defaults. */
+  inAppPageGrid?: boolean;
   projectTitle: string;
+  openedPageTitle?: string;
   /** Separately uploaded artwork for an audio project. */
   artwork?: { url: string; alt: string };
   audioInitialPosition?: number;
@@ -41,6 +45,7 @@ type AttachmentRendererProps = {
   onFocusModeChange?: (focused: boolean) => void;
   controlsVisible?: boolean;
   showMediaInteractions?: boolean;
+  showTextTooltips?: boolean;
   isOwner?: boolean;
   /** Public reading history stays separate from the signed-in workspace. */
   memoryScope?: string;
@@ -57,15 +62,15 @@ type AttachmentRendererProps = {
 
 /** The shared media-kind boundary; categories never choose a file's renderer. */
 export function AttachmentRenderer({
-  projectId, attachment, imagePages, imageColumns, projectTitle, artwork, audioVisual, audioInitialPosition, onAudioPositionChange, processing,
+  projectId, attachment, imagePages, imageColumns, inAppPageGrid = false, projectTitle, openedPageTitle, artwork, audioVisual, audioInitialPosition, onAudioPositionChange, processing,
   onDocumentPageCountResolved, onPreviewDocument, onFocusModeChange, controlsVisible,
-  videoActive, inlinePreview = false, showMediaInteractions = true, isOwner = false, memoryScope = 'workspace', usePdfRanges = false, mobileProjectReader = false,
+  videoActive, inlinePreview = false, showMediaInteractions = true, showTextTooltips = true, isOwner = false, memoryScope = 'workspace', usePdfRanges = false, mobileProjectReader = false,
   readingMode = false, verticalReading = false, manageReadingScroll = true, readerPageRequest = null, onReaderRequestHandled, pageViewToggleRequest = 0, onClose,
 }: AttachmentRendererProps) {
   const title = attachment.displayName || projectTitle;
   const state = processing?.state ?? attachment.status;
-  const openPdfRanges = usePdfRanges ? attachment.openPdfRanges : undefined;
-  const hasRenderedPdf = usePdfRanges && attachment.metadata?.renderedPages?.some(page => page.sourceUrl);
+  const openPdfRanges = usePdfRanges || openedPageTitle !== undefined ? attachment.openPdfRanges : undefined;
+  const hasRenderedPdf = (usePdfRanges || openedPageTitle !== undefined) && attachment.metadata?.renderedPages?.some(page => page.sourceUrl);
   const canShowPdf = attachment.kind === 'document' && Boolean(attachment.sourceUrl || openPdfRanges || hasRenderedPdf);
   const canShowVideo = attachment.kind === 'video' && Boolean(attachment.metadata?.playbackVideo?.sourceUrl || attachment.sourceUrl);
   // An original PDF or playable video remains available during processing.
@@ -74,7 +79,7 @@ export function AttachmentRenderer({
     return <MediaFrame readerMediaState={mobileProjectReader ? 'error' : undefined}>
       <ProcessingNotice attachment={attachment} state={state} message={processing?.message ?? null}
         canRetry={isOwner && (processing?.canRetry ?? false)} isRetrying={processing?.isRetrying ?? false}
-        onRetry={processing?.onRetry ?? (() => undefined)} />
+        onRetry={processing?.onRetry ?? (() => undefined)} showTextTooltips={showTextTooltips} />
     </MediaFrame>;
   }
   const loading = mobileProjectReader ? <div data-reader-media-state="pending" role="status" aria-label={`Loading ${title}`}
@@ -87,7 +92,7 @@ export function AttachmentRenderer({
       // Only legacy seeded work without a stored file keeps that presentation.
       return attachment.sourceUrl || attachment.storagePath ? <MediaFrame><Suspense fallback={loading}>
         <AudioAttachment attachment={attachment} active={videoActive} artwork={artwork} audioVisual={audioVisual}
-          initialPosition={audioInitialPosition} onPositionChange={onAudioPositionChange} />
+          initialPosition={audioInitialPosition} onPositionChange={onAudioPositionChange} showTextTooltips={showTextTooltips} />
       </Suspense></MediaFrame> : <Suspense fallback={<MediaFrame>{loading}</MediaFrame>}>
         <AudioPlayer fileName={title} duration={attachment.metadata?.durationSeconds ?? 0}
           artworkUrl={artwork?.url} artworkAlt={artwork?.alt} onClose={onClose} />
@@ -97,23 +102,23 @@ export function AttachmentRenderer({
         return <MediaFrame readerMediaState={mobileProjectReader ? 'error' : undefined}><ErrorState title="This PDF could not be loaded." /></MediaFrame>;
       }
       return canShowPdf ? <MediaFrame><Suspense fallback={documentLoading}>
-        <DocumentAttachment verticalReading={verticalReading} manageReadingScroll={manageReadingScroll} readingMode={readingMode} readerPageRequest={readerPageRequest} onReaderRequestHandled={onReaderRequestHandled} attachment={attachment} columns={imageColumns}
+        <DocumentAttachment openedPageTitle={openedPageTitle} verticalReading={verticalReading} manageReadingScroll={manageReadingScroll} readingMode={readingMode} readerPageRequest={readerPageRequest} onReaderRequestHandled={onReaderRequestHandled} attachment={attachment} columns={imageColumns}
           processing={state === 'processing' || state === 'processing-failed' ? {
             state, message: processing?.message ?? null, canRetry: processing?.canRetry ?? false,
             isRetrying: processing?.isRetrying ?? false, onRetry: processing?.onRetry ?? (() => undefined),
           } : undefined}
           projectId={projectId} onPageCountResolved={pageCount => onDocumentPageCountResolved?.(attachment.id, pageCount)}
           onPreviewDocument={onPreviewDocument} onFocusModeChange={onFocusModeChange} controlsVisible={controlsVisible}
-          showMediaInteractions={showMediaInteractions} isOwner={isOwner} memoryScope={memoryScope}
+          inAppPageGrid={inAppPageGrid} showMediaInteractions={showMediaInteractions} showTextTooltips={showTextTooltips} isOwner={isOwner} memoryScope={memoryScope}
           pageViewToggleRequest={pageViewToggleRequest} openPdfRanges={openPdfRanges} />
       </Suspense></MediaFrame> : <Suspense fallback={<MediaFrame>{documentLoading}</MediaFrame>}>
         <PdfViewer fileName={title} pageCount={attachment.metadata?.pageCount ?? 6} onClose={onClose} />
       </Suspense>;
     case 'image':
       return <MediaFrame>
-        <ImageAttachment verticalReading={verticalReading} manageReadingScroll={manageReadingScroll} projectId={projectId} pages={imagePages && imagePages.length > 0 ? imagePages : [attachment]}
+        <ImageAttachment openedPageTitle={openedPageTitle} readerPageRequest={readerPageRequest} onReaderRequestHandled={onReaderRequestHandled} verticalReading={verticalReading} manageReadingScroll={manageReadingScroll} projectId={projectId} pages={imagePages && imagePages.length > 0 ? imagePages : [attachment]}
           columns={imageColumns} onFocusModeChange={onFocusModeChange} controlsVisible={controlsVisible}
-          showMediaInteractions={showMediaInteractions} isOwner={isOwner} memoryScope={memoryScope}
+          inAppPageGrid={inAppPageGrid} showMediaInteractions={showMediaInteractions} showTextTooltips={showTextTooltips} isOwner={isOwner} memoryScope={memoryScope}
           pageViewToggleRequest={pageViewToggleRequest} />
       </MediaFrame>;
     case 'video':
@@ -124,6 +129,6 @@ export function AttachmentRenderer({
     case 'model3d':
       return <MediaFrame><Suspense fallback={loading}><ModelAttachment attachment={attachment} mobileProjectReader={mobileProjectReader} /></Suspense></MediaFrame>;
     default:
-      return <MediaFrame><GenericFileCard attachment={attachment} /></MediaFrame>;
+      return <MediaFrame><GenericFileCard attachment={attachment} showTextTooltips={showTextTooltips} /></MediaFrame>;
   }
 }

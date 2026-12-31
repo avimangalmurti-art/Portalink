@@ -1,0 +1,133 @@
+/* Content-owned white controls and ink retain their contrast in either theme. */
+[data-explore-hover] .explore-card-overlay {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: var(--project-thumbnail-radius);
+  color: #fff;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms ease;
+}
+[data-explore-hover] .explore-card-overlay::before {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 50%;
+  background: linear-gradient(to bottom, transparent, rgb(0 0 0 / 82%));
+}
+[data-explore-hover] .explore-card-overlay-row {
+  position: absolute;
+  inset: auto 12px 12px;
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  min-width: 0;
+}
+[data-explore-hover] .explore-card-preview {
+  display: block;
+  flex: 1 1 0;
+  min-width: 0;
+  max-height: 36px;
+  overflow: hidden;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 18px;
+  white-space: normal;
+  overflow-wrap: normal;
+  word-break: normal;
+  text-align: start;
+}
+[data-explore-hover] .explore-card-preview-measure {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-height: none;
+  overflow: visible;
+  visibility: hidden;
+  pointer-events: none;
+}
+[data-explore-hover] .explore-card-save {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  min-width: 34px;
+  margin: 0 0 0 auto;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 999px;
+  background: #fff;
+  color: #1c1c1e;
+  cursor: pointer;
+  pointer-events: none;
+  touch-action: manipulation;
+}
+/* The generic pressed-toggle palette must not recolor this white image control. */
+#root .codex-shell [data-explore-hover] .explore-card-save {
+  background: #fff !important;
+  color: #1c1c1e !important;
+  opacity: 1 !important;
+}
+#root .codex-shell [data-explore-hover] .explore-card-save[aria-pressed='true'] [data-interface-icon-frame] { color: #e72354 !important; }
+#root .codex-shell [data-explore-hover] .explore-card-save-count { color: #1c1c1e !important; }
+[data-explore-hover] .explore-card-save-count {
+  color: #1c1c1e;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+/* Dense portrait cards retain the complete control inside their own artwork. */
+@container (max-width: 88px) {
+  [data-explore-hover] .explore-card-overlay-row {
+    inset-inline: max(0px, calc((100cqi - 62px) / 2));
+    gap: 0;
+  }
+  [data-explore-hover] .explore-card-save {
+    min-width: min(34px, 100%);
+    max-width: 100%;
+    gap: min(6px, 4cqi);
+    padding-inline: min(9px, 4cqi);
+  }
+  [data-explore-hover] .explore-card-save [data-interface-icon-frame] {
+    --interface-icon-size: clamp(10px, 28cqi, 20px);
+    flex-shrink: 1;
+    min-width: 0;
+  }
+  [data-explore-hover] .explore-card-save-count { font-size: clamp(9px, 19cqi, 13px); }
+}
+[data-explore-hover] .explore-card-save:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
+  box-shadow: 0 0 0 2px #1c1c1e;
+}
+[data-explore-hover] .explore-card-save[aria-disabled='true'] { cursor: wait; }
+[data-explore-hover] .explore-card-save-status {
+  position: absolute;
+  inset: auto 12px 54px;
+  max-height: 32px;
+  margin: 0;
+  overflow: hidden;
+  color: #fff;
+  font-size: 11px;
+  line-height: 16px;
+  text-shadow: 0 1px 3px #000;
+}
+@media (hover: hover) and (pointer: fine) {
+  [data-explore-hover][data-explore-pointer='mouse']:hover .explore-card-overlay { opacity: 1; }
+  [data-explore-hover][data-explore-pointer='mouse']:hover .explore-card-save { pointer-events: auto; }
+  .explore-feed-card[data-explore-pointer='mouse'] .mobile-project-info-author:hover { text-decoration: underline; }
+}
+.explore-feed-card .mobile-project-info-author:focus-visible { text-decoration: underline; }
+[data-explore-hover]:has(:focus-visible) .explore-card-overlay,
+[data-explore-hover] .explore-card-overlay[data-explore-save-failed] { opacity: 1; }
+[data-explore-hover]:has(:focus-visible) .explore-card-save { pointer-events: auto; }
+.reduce-motion [data-explore-hover] .explore-card-overlay,
+.app-viewport--reduce-motion [data-explore-hover] .explore-card-overlay { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  [data-explore-hover] .explore-card-overlay { transition: none; }
+}

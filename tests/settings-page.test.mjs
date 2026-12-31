@@ -26,6 +26,20 @@ test('direct sub-screen links return to Settings instead of leaving the app; unk
 test('guest private destinations retain their auth gate in routed sub-screens',()=>{
  const calls=[];for(const [section,label,path]of [['privacy','Open messages','/messages'],['notifications','View notifications','/notifications']]){const h=harness({isAuthenticated:false,requestAuthenticatedDestination:intent=>calls.push(intent)},'section='+section);action(h.render(),label).props.onClick();assert.equal(calls.at(-1).path,path);assert.equal(calls.at(-1).kind,'route');assert.equal(h.calls.length,0);}
 });
+
+test('Privacy states public accounts and Timelines on both presentations while keeping the authenticated messages destination',()=>{
+ for(const presentation of ['web','mobile'])for(const isAuthenticated of [false,true]){
+  const intents=[],h=harness({isAuthenticated,requestAuthenticatedDestination:intent=>intents.push(intent)},'section=privacy',null,presentation),tree=h.render();
+  const html=renderToStaticMarkup(tree);
+  assert.match(html,/Accounts and Timelines are public\. Manage who can message you in Message settings\./);
+  assert.doesNotMatch(html,/Account visibility|Show Timeline publicly|private account|public or private|profile editor to change/i);
+  assert.equal(action(tree,'Account visibility'),undefined);
+  assert.equal(all(tree).some(node=>node.type==='input'||node.type==='select'||node.props.role==='switch'),false);
+  action(tree,'Open messages').props.onClick();
+  if(isAuthenticated){assert.deepEqual(h.calls,[['to','/messages']]);assert.deepEqual(intents,[]);}
+  else{assert.deepEqual(h.calls,[]);assert.equal(intents.length,1);assert.equal(intents[0].kind,'route');assert.equal(intents[0].path,'/messages');}
+ }
+});
 test('Account retains guest sign-in/signup and owner profile/edit actions',()=>{
  const calls=[];const guest=harness({isAuthenticated:false,requestAuth:view=>calls.push(view),requestAuthenticatedDestination:(_intent,view)=>calls.push(view)},'section=account');action(guest.render(),'Sign in').props.onClick();action(guest.render(),'Create account').props.onClick();assert.deepEqual(calls,['signIn','signUp']);const owner=harness({isAuthenticated:true,viewerProfileId:'owner'},'section=account');action(owner.render({onOpenProfile:()=>calls.push('profile')}),'View profile').props.onClick();action(owner.render(),'Edit profile').props.onClick();assert.equal(calls.at(-1),'profile');assert.equal(owner.calls.at(-1)[0],'edit');
 });
@@ -75,11 +89,24 @@ test('shared About and private/security query links reuse company entry independ
   const a=sharedAuth(role),session=a.auth.user,h=harness(a.auth,`settings=1&${query}`,{settingsReturn:'/creator'},presentation,'/creator');
   const tree=h.render({...sharedProps,onOpenProfile:()=>a.calls.push(['profile'])}),entry=companyEntry(tree);
   assert.ok(entry,`${presentation}/${role}/${query}`);assert.equal(entry.props.ready,true);
+  assert.equal(entry.props.appearanceScope,'public','Every shared company entry uses catalogue appearance, including restored accounts.');
   assert.equal(all(tree).find(node=>node.type==='h1').props.children,presentation==='web'?'Settings':'About Portalink');
   assertPublicOnly(tree);assert.deepEqual(a.calls,[]);assert.deepEqual(h.calls,[]);
   entry.props.onSignIn();entry.props.onCreate();
   assert.deepEqual(a.calls,[['auth','signIn'],['auth','signUp']], 'Only explicit account choices request forms; no workspace intent or logout is introduced');
   assert.deepEqual(h.calls,[]);assert.equal(a.auth.user,session);assert.equal(a.auth.isAuthenticated,role!=='guest');
+ }
+});
+
+test('shared About embeds public appearance while ordinary Settings keeps its existing company content',()=>{
+ for(const presentation of ['web','mobile']){
+  const auth=sharedAuth('owner').auth;
+  const shared=harness(auth,'section=about',null,presentation,'/creator').render(sharedProps);
+  const entry=companyEntry(shared);
+  assert.ok(entry);assert.equal(entry.props.embedded,true);assert.equal(entry.props.appearanceScope,'public');
+  const ordinary=harness(auth,'section=about',null,presentation,'/settings').render();
+  assert.equal(companyEntry(ordinary),undefined,'Normal About retains its existing content instead of mounting the public entry.');
+  assert.match(renderToStaticMarkup(ordinary),/Portalink Networks/);
  }
 });
 

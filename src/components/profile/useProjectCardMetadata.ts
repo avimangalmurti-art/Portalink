@@ -11,9 +11,11 @@ export function useProjectCardMetadata(surface: RefObject<HTMLDivElement | null>
   const prepaint = useRef({ count: 0, frame: null as number | null, stopped: false });
   const measure = useCallback(() => {
     const root = surface.current;
+    // A direct gesture preview owns geometry until its final committed layout.
+    if (!root || root.closest('[data-catalogue-zoom-preview]')) return;
     // Outgoing/retained phone screens report zeros. Those zeros are not new
     // geometry and must not replace the last visible footer measurements.
-    if (!root || root.getBoundingClientRect().width <= 0 || root.closest('[hidden], [inert], [aria-hidden="true"], .screen-exit')) return;
+    if (root.getBoundingClientRect().width <= 0 || root.closest('[hidden], [inert], [aria-hidden="true"], .screen-exit')) return;
     const byKey = new Map(Array.from(root.querySelectorAll<HTMLElement>('[data-project-card-key]'))
       .map(cell => [cell.dataset.projectCardKey, cell]));
     const heights = Object.fromEntries(keys.map(key => {
@@ -87,9 +89,14 @@ export function useProjectCardMetadata(surface: RefObject<HTMLDivElement | null>
     root.querySelectorAll<HTMLElement>('[data-project-card-metadata]').forEach(footer => resize?.observe(footer));
     const mutations = typeof MutationObserver === 'undefined' ? null : new MutationObserver(schedule);
     mutations?.observe(root, { childList: true, characterData: true, subtree: true });
+    const zoomHost = root.closest('.catalogue-project-grid');
+    const previewChanges = zoomHost && typeof MutationObserver !== 'undefined' ? new MutationObserver(() => {
+      if (!root.closest('[data-catalogue-zoom-preview]')) schedule();
+    }) : null;
+    if (zoomHost) previewChanges?.observe(zoomHost, { attributes: true, attributeFilter: ['data-catalogue-zoom-preview'] });
     return () => {
       stopped = true;
-      resize?.disconnect(); mutations?.disconnect();
+      resize?.disconnect(); mutations?.disconnect(); previewChanges?.disconnect();
       if (frame !== null) window.cancelAnimationFrame(frame);
     };
   }, [measure, surface]);

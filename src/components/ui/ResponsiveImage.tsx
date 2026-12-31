@@ -68,7 +68,9 @@ export function ResponsiveImage({
   useLayoutEffect(() => {
     if ((!measureWidth && priority !== 'viewport') || !imageRef.current) return;
     const image = imageRef.current;
+    let disposed = false, resumeFrame: number | null = null;
     const measure = () => {
+      if (disposed || image.closest('.catalogue-project-grid[data-catalogue-zoom-preview]')) return;
       const bounds = image.getBoundingClientRect();
       const width = Math.ceil(bounds.width);
       if (measureWidth && width > 0) setMeasuredWidth(width);
@@ -81,7 +83,17 @@ export function ResponsiveImage({
     measure();
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
     observer?.observe(image);
-    return () => observer?.disconnect();
+    const zoomHost = image.closest('.catalogue-project-grid');
+    const previewChanges = zoomHost && typeof MutationObserver !== 'undefined' ? new MutationObserver(() => {
+      if (disposed || resumeFrame !== null || image.closest('.catalogue-project-grid[data-catalogue-zoom-preview]')) return;
+      resumeFrame = window.requestAnimationFrame(() => { resumeFrame = null; measure(); });
+    }) : null;
+    if (zoomHost) previewChanges?.observe(zoomHost, { attributes: true, attributeFilter: ['data-catalogue-zoom-preview'] });
+    return () => {
+      disposed = true;
+      observer?.disconnect(); previewChanges?.disconnect();
+      if (resumeFrame !== null) window.cancelAnimationFrame(resumeFrame);
+    };
   }, [measureWidth, priority, viewportPriority]);
   const sizes = measureWidth && measuredWidth ? `${measuredWidth}px` : imageProps.sizes;
   // Measure in the layout phase before exposing resolution candidates. Without

@@ -12,6 +12,13 @@ const one = (tree, type) => nodes(tree).find(node => node.type === type);
 const button = (tree, label) => nodes(tree).find(node => node.type === 'button' && (node.props['aria-label'] === label || node.props.children === label));
 const plain = value => JSON.parse(JSON.stringify(value));
 const text = tree => React.Children.toArray(tree?.props?.children).map(child => React.isValidElement(child) ? text(child) : String(child)).join('');
+// The selected viewer owns the page bar; pending metadata uses the same control
+// before its media component can mount.
+const density = tree => {
+  const viewer = one(tree, 'media-viewer');
+  return viewer ? { value: viewer.props.pagesPerRow, onChange: viewer.props.onPagesPerRowChange,
+    onCommit: viewer.props.onPagesPerRowCommit } : one(tree, 'desktop-page-bar')?.props.density;
+};
 
 function fixture(presentation = 'web', { empty = false } = {}) {
   const alpha = { id: 'alpha', categoryId: 'work', title: 'Alpha project', summary: 'First', design: { pagesPerRow: 4, typefaceId: 'alpha-face' }, attachments: [] };
@@ -49,7 +56,10 @@ function fixture(presentation = 'web', { empty = false } = {}) {
     react,
     'lucide-react': { ChevronLeftIcon: 'back-icon', ListIcon: 'list-icon', PanelLeftCloseIcon: 'collapse-icon', PanelLeftOpenIcon: 'expand-icon', SearchIcon: 'search-icon', XIcon: 'close-icon' },
     '../presentation/usePresentation': { usePresentation: () => state.presentation },
+    '../components/profile/PublicProjectPanels': { usePublicProjectPanels: () => null },
+    '../hooks/useModalFocus': { useModalFocus: () => undefined },
     '../components/media/ProjectMediaViewer': { ProjectMediaViewer: 'media-viewer' },
+    '../components/media/DesktopProjectPageBar': { DesktopProjectPageBar: 'desktop-page-bar', ProjectPanelButton: 'project-panel-button' },
     '../components/media/ProjectPagesPerRowControl': { ProjectPagesPerRowControl: 'page-layout-control' },
     '../components/ui/ResizablePanelHandle': { useResizablePanelWidth: () => ({ width: 280, preferredWidth: 280 }) },
     '../features/media/useAssetProcessing': { useAssetProcessing: attachments => { processingReads.push(attachments); return { statuses: {} }; } },
@@ -95,11 +105,13 @@ test('WEB portal reader opens its public project index beside the read-only sele
   assert.deepEqual(plain(index.props.pinnedIds), ['beta']);
   assert.equal(index.props.activeProjectId, 'alpha');
   assert.equal(index.props.isOwner, false); assert.equal(index.props.sharedReadOnly, true);
+  assert.equal(index.props.showTextTooltips, false);
   assert.deepEqual(plain(index.props.hiddenIds), []);
   assert.equal(index.props.onEdit, undefined); assert.equal(index.props.onDelete, undefined);
   assert.equal(viewer.key, 'alpha'); assert.equal(viewer.props.projectId, 'alpha');
   assert.equal(viewer.props.creator, h.state.profile);
   assert.equal(viewer.props.readOnlyShare, true); assert.equal(viewer.props.isOwner, false);
+  assert.equal(viewer.props.showTextTooltips, false);
   assert.equal(viewer.props.onPagesPerRowCommit, undefined); assert.equal(viewer.props.onDeleteProject, undefined);
   assert.equal(viewer.props.mobileNavigation, undefined);
   assert.equal(viewer.props.contentTypefaceStack, 'typeface:alpha-face');
@@ -115,7 +127,7 @@ test('WEB portal reader opens its public project index beside the read-only sele
 test('the public project index keeps Portal browsing available without a copy action in WEB and MOBILE', () => {
   const web = fixture(), tree = web.render();
   assert.equal(one(tree, 'portal-link-copy'), undefined);
-  button(tree, 'Close project list').props.onClick();
+  button(tree, 'Collapse project list').props.onClick();
   assert.equal(one(web.render(), 'portal-link-copy'), undefined);
   const mobile = fixture('mobile');
   let screen = mobile.render();
@@ -140,32 +152,32 @@ test('the reader keeps the selected Portal index when the open project is featur
   assert.equal(one(tree, 'media-viewer').props.projectId, 'alpha');
 });
 
-test('WEB project index adjusts the public media layout before page count resolves without committing an owner change', () => {
+test('WEB page-bar density survives project-list collapse without committing an owner change', () => {
   const h = fixture();
   h.alpha.attachments = [{ id: 'document', kind: 'document' }];
   let tree = h.render();
-  assert.equal(one(tree, 'page-layout-control').props.value, 4);
+  assert.equal(density(tree).value, 4);
   assert.equal(one(tree, 'media-viewer').props.pageCount, null);
   one(tree, 'media-viewer').props.onDocumentPageCountResolved('document', 6);
   tree = h.render();
-  const slider = one(one(tree, 'header'), 'page-layout-control');
-  assert.equal(slider.props.value, 4);
-  assert.equal(slider.props.onCommit, undefined);
-  slider.props.onChange(2);
+  const slider = density(tree);
+  assert.equal(slider.value, 4);
+  assert.equal(slider.onCommit, undefined);
+  slider.onChange(2);
   tree = h.render();
   assert.equal(one(tree, 'media-viewer').props.pagesPerRow, 2);
-  assert.equal(one(tree, 'page-layout-control').props.value, 2);
+  assert.equal(density(tree).value, 2);
   assert.equal(h.alpha.design.pagesPerRow, 4);
-  button(tree, 'Close project list').props.onClick();
+  button(tree, 'Collapse project list').props.onClick();
   tree = h.render();
-  assert.equal(one(tree, 'page-layout-control'), undefined);
+  assert.equal(density(tree).value, 2, 'The page bar stays available when its neighboring panel closes');
   assert.ok(button(tree, 'Back'), 'The collapsed rail retains Back.');
-  button(tree, 'Project list').props.onClick();
-  assert.equal(one(h.render(), 'page-layout-control').props.value, 2);
+  button(tree, 'Expand project list').props.onClick();
+  assert.equal(density(h.render()).value, 2);
 
   h.beta.pageCount = 1;
   h.state.project = h.beta;
-  assert.equal(one(h.render(), 'page-layout-control').props.value, 2);
+  assert.equal(density(h.render()).value, 2);
   h.state.presentation = 'mobile';
   h.state.project = h.alpha;
   assert.equal(one(h.render(), 'page-layout-control'), undefined);
@@ -177,12 +189,12 @@ test('WEB single images, videos, audio and generic files open at full width and 
     const h = fixture();
     h.state.project = { ...h.beta, design: undefined, pageCount: kind === 'document' ? 1 : undefined, attachments: [{ id: 'only', kind }] };
     let tree = h.render();
-    const slider = one(tree, 'page-layout-control');
-    assert.equal(slider.props.value, 1, kind);
+    const slider = density(tree);
+    assert.equal(slider.value, 1, kind);
     assert.equal(one(tree, 'media-viewer').props.desktopMediaColumns, undefined);
-    slider.props.onChange(2);
+    slider.onChange(2);
     tree = h.render();
-    assert.equal(one(tree, 'page-layout-control').props.value, 2);
+    assert.equal(density(tree).value, 2);
     assert.equal(one(tree, 'media-viewer').props.desktopMediaColumns, 2);
   }
 });
@@ -191,9 +203,9 @@ test('mixed desktop projects start stacked and keep an authored opening density 
   const h = fixture();
   const attachments = [{ id: 'image', kind: 'image' }, { id: 'pdf', kind: 'document', metadata: { pageCount: 4 } }];
   h.state.project = { ...h.beta, attachments, design: undefined, pageCount: 4 };
-  assert.equal(one(h.render(), 'page-layout-control').props.value, 1);
+  assert.equal(density(h.render()).value, 1);
   h.state.project = { ...h.state.project, design: { pagesPerRow: 2 } };
-  assert.equal(one(h.render(), 'page-layout-control').props.value, 2);
+  assert.equal(density(h.render()).value, 2);
 });
 test('shared WEB navigation colors reach the two reader rails without recoloring the media surface', () => {
   const h = fixture();
@@ -204,10 +216,10 @@ test('shared WEB navigation colors reach the two reader rails without recoloring
   assert.equal(one(tree, 'aside').props.style['--navigation-surface'], palette['--navigation-surface']);
   assert.equal(one(tree, 'media-viewer').props.sharedDesktopRailStyle, palette);
 
-  button(tree, 'Close project list').props.onClick();
+  button(tree, 'Collapse project list').props.onClick();
   tree = h.render();
   assert.equal(one(tree, 'aside').props.style['--navigation-surface'], palette['--navigation-surface']);
-  assert.equal(one(tree, 'aside').props.style.width, 52);
+  assert.equal(one(tree, 'aside').props.style.width, 64);
 
   h.state.presentation = 'mobile';
   tree = h.render();
@@ -237,12 +249,12 @@ test('WEB project selection keeps the index and its case-insensitive search moun
 test('WEB index collapse and search survive a same-category project change', () => {
   const h = fixture();
   one(h.render(), 'input').props.onChange({ target: { value: 'project' } });
-  button(h.render(), 'Close project list').props.onClick();
+  button(h.render(), 'Collapse project list').props.onClick();
   h.state.project = h.beta;
   let tree = h.render();
   assert.equal(one(tree, 'aside').props['data-collapsed'], true);
   assert.equal(one(tree, 'project-index'), undefined);
-  button(tree, 'Project list').props.onClick(); tree = h.render();
+  button(tree, 'Expand project list').props.onClick(); tree = h.render();
   assert.equal(one(tree, 'input').props.value, 'project');
   assert.equal(one(tree, 'project-index').props.activeProjectId, 'beta');
 });
@@ -256,7 +268,8 @@ test('a valid empty WEB portal retains its index, title and Back without fabrica
   assert.equal(one(tree, 'project-index').props.activeProjectId, null);
   assert.equal(one(tree, 'project-index').props.isOwner, false);
   assert.equal(one(tree, 'nav').props['aria-label'], 'Empty portal index');
-  assert.equal(text(one(tree, 'h2')), 'No projects in Empty portal');
+  assert.ok(nodes(tree).some(node => node.type === 'h2' && text(node) === 'No projects in Empty portal'));
+  assert.equal(text(one(one(tree, 'aside'), 'h2')), 'Empty portal');
   assert.match(text(tree), /No work has been published in this portal/);
   assert.match(text(one(tree, 'nav')), /No published projects in this portal/);
   assert.doesNotMatch(text(tree), /No projects match/);
@@ -274,7 +287,8 @@ test('an uncached WEB project shows reader loading while retaining the portal in
   assert.equal(one(tree, 'input').props.value, 'BETA');
   assert.deepEqual(one(tree, 'project-index').props.projects.map(project => project.id), ['beta']);
   assert.equal(one(tree, 'media-viewer'), undefined, 'The previous project is never shown while the next one loads');
-  assert.equal(one(tree, 'h2'), undefined, 'Loading never claims the portal is empty');
+  assert.equal(text(one(tree, 'h2')), 'Work', 'The Portal title remains available while its media loads');
+  assert.equal(nodes(tree).some(node => node.type === 'h2' && /No projects in/.test(text(node))), false);
   assert.equal(one(tree, 'loading-skeleton').props.kind, 'reader');
   assert.equal(one(tree, 'loading-skeleton').props.label, 'Opening shared project…');
   h.state.project = h.beta; h.state.loading = false;
@@ -293,12 +307,13 @@ test('WEB pending selection keeps its canonical toolbar, index highlight and rea
   h.state.project = null; h.state.categoryId = 'work'; h.state.loading = true; h.state.pendingProjectId = 'beta';
   let tree = h.render();
   assert.equal(one(tree, 'project-index').props.activeProjectId, 'beta');
-  assert.equal(one(tree, 'page-layout-control').props.value, 2);
+  assert.equal(density(tree).value, 2);
   assert.equal(one(tree, 'media-viewer'), undefined);
+  assert.equal(one(tree, 'desktop-page-bar').props.showTextTooltips, false);
   assert.ok(one(tree, 'loading-skeleton'));
-  one(tree, 'page-layout-control').props.onChange(5);
+  density(tree).onChange(5);
   old.props.onPagesPerRowChange(13); old.props.onDocumentPageCountResolved('document', 99);
-  assert.equal(one(h.render(), 'page-layout-control').props.value, 5, 'Prior-reader callbacks cannot overwrite the pending project');
+  assert.equal(density(h.render()).value, 5, 'Prior-reader callbacks cannot overwrite the pending project');
   h.state.project = h.beta; h.state.loading = false; h.state.pendingProjectId = undefined;
   tree = h.render();
   assert.equal(one(tree, 'media-viewer').props.pagesPerRow, 5, 'Pending and resolved versions of the same project share the reader scope');
@@ -316,7 +331,7 @@ test('WEB pending metadata never borrows prior page totals or infers them from u
     h.state.project = null; h.state.categoryId = 'work'; h.state.loading = true; h.state.pendingProjectId = 'beta';
     const tree = h.render();
     assert.equal(one(tree, 'project-index').props.activeProjectId, 'beta');
-    assert.equal(one(tree, 'page-layout-control').props.value, 2);
+    assert.equal(density(tree).value, 2);
     assert.equal(one(tree, 'media-viewer'), undefined);
     assert.ok(one(tree, 'loading-skeleton'));
   }
@@ -382,10 +397,12 @@ test('MOBILE public reader offers local list/grid and sorting while retaining on
   const list = one(tree, 'project-index');
   assert.equal(list.props.isOwner, false);
   assert.equal(list.props.sharedReadOnly, true);
+  assert.equal(list.props.showTextTooltips, true);
   assert.deepEqual(Array.from(list.props.hiddenIds), []);
   assert.deepEqual(Array.from(list.props.pinnedIds), ['beta']);
   assert.equal(one(tree, 'portal-toolbar').props.onCreate, undefined);
   assert.equal(one(h.render(), 'media-viewer').props.readOnlyShare, true);
+  assert.equal(one(h.render(), 'media-viewer').props.showTextTooltips, true);
   assert.ok(h.processingReads.every(attachments => attachments.length === 0), 'Browsing never queries owner processing jobs.');
   assert.deepEqual(h.calls, []);
 });
@@ -445,4 +462,46 @@ test('a different creator using the same selected project identifier receives fr
   viewer = one(h.render(), 'media-viewer');
   assert.equal(viewer.props.pagesPerRow, 4);
   assert.equal(viewer.props.creator.id, 'another-creator');
+});
+
+test('child Portal text can omit tooltips without losing its name or navigation and ordinary callers keep titles', () => {
+  const { PortalChildren } = sourceModule('src/components/profile/PortalChildren.tsx', {
+    react: React, 'lucide-react': { ChevronRightIcon: 'chevron' },
+    '../../features/profile/portalHierarchy': sourceModule('src/features/profile/portalHierarchy.ts'),
+    '../ui/InterfaceIcon': { InterfaceIcon: 'icon' }, './categoryIcons': { getCategoryIcon: () => 'folder' },
+    './PreviewCreatorName': { CatalogueRowName: 'catalogue-row-name' },
+  });
+  const parent = { id: 'parent', label: 'Parent' }, child = { id: 'child', parentId: 'parent', label: 'Full child Portal name' };
+  for (const showTextTooltips of [undefined, false]) {
+    const selected = [], tree = PortalChildren({ categories: [parent, child], parent, showTextTooltips, onSelect: id => selected.push(id) });
+    const link = one(tree, 'button'), copy = one(tree, 'catalogue-row-name');
+    assert.equal(link.props.title, showTextTooltips === false ? undefined : child.label);
+    assert.equal(copy.props.name, child.label); assert.equal(copy.props.showTooltip, showTextTooltips !== false);
+    link.props.onClick(); assert.deepEqual(selected, ['child']);
+  }
+});
+
+test('Portal popup explicitly forwards text-tooltip policy while retaining default main callers and MOBILE names', () => {
+  for (const presentation of ['web', 'mobile']) for (const showTextTooltips of [undefined, false]) {
+    const hooks = { ...React, useState: initial => [initial, () => {}], useRef: current => ({ current }), useLayoutEffect() {} };
+    const { PortalProjectPopup } = sourceModule('src/components/profile/PortalProjectPopup.tsx', {
+      react: hooks, 'lucide-react': { XIcon: 'close' }, '../../data/typefaces': { getTypefaceStack: () => 'interface font' },
+      '../../hooks/useModalFocus': { useModalFocus() {} }, '../../hooks/useDialogViewport': { useDialogViewport: () => null },
+      '../../presentation/usePresentation': { usePresentation: () => presentation }, '../../presentation/mobile/MobileBackNavigation': { ScreenBack: 'screen-back' },
+      '../ui/ModalPortal': { ModalPortal: 'modal' }, '../ui/InterfaceIcon': { InterfaceIcon: 'icon' }, '../ui/StateViews': { EmptyState: 'empty' },
+      './ProjectIndexList': { ProjectIndexList: 'project-index' }, './MobilePortalProjectToolbar': { MobilePortalProjectToolbar: 'portal-toolbar' },
+      './portalProjectBrowsing': portalBrowsing, './PortalChildren': { PortalChildren: 'child-portals' },
+      '../../features/profile/portalHierarchy': sourceModule('src/features/profile/portalHierarchy.ts'),
+      '../../features/profile/useSavedPortalOrder': { useSavedPortalOrder: () => [] },
+      './portal-project-popup.css': {}, './mobile-profile-popup.css': {}, '../../features/projects/projectPortals': sourceModule('src/features/projects/projectPortals.ts'),
+    });
+    const calls = [], profile = { id: 'creator', categories: [{ id: 'work', label: 'Work' }, { id: 'child', label: 'Child', parentId: 'work' }], projects: [{ id: 'project', categoryId: 'work', title: 'Project' }] };
+    const tree = PortalProjectPopup({ profile, categoryId: 'work', showTextTooltips, desktopBrowsing: true, onOpenChild() {}, onClose: () => calls.push('close'), onSelect: (portal, project) => calls.push([portal, project]) });
+    const expected = showTextTooltips !== false;
+    assert.equal(one(tree, 'portal-toolbar').props.showTextTooltips, expected);
+    assert.equal(one(tree, 'project-index').props.showTextTooltips, expected);
+    assert.equal(one(tree, 'child-portals').props.showTextTooltips, presentation === 'mobile' || expected);
+    assert.equal(one(tree, 'section').props['aria-label'], 'Work');
+    one(tree, 'project-index').props.onSelect('project'); assert.deepEqual(calls, ['close', ['work', 'project']]);
+  }
 });

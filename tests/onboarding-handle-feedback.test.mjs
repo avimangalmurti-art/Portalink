@@ -324,7 +324,7 @@ test('trusted saved registration still resumes once with its handle and creation
     await h.flush(); await h.advance(1000);
     assert.equal(h.requests.length, 0); assert.equal(h.creations.length, 1);
     assert.equal(h.creations[0].input.handle, registration.handle); assert.equal(h.creations[0].input.creationKey, registration.id);
-    assert.equal(h.creations[0].input.isPrivate, true); assert.equal(h.creations[0].input.location, registration.location);
+    assert.equal(h.creations[0].input.isPrivate, false, 'Trusted legacy metadata cannot request a private account'); assert.equal(h.creations[0].input.location, registration.location);
     assert.equal(h.creations[0].input.publicAppearance.accentColor, registration.accentColor);
     assert.equal(h.status(), null); h.creations[0].resolve(); await h.flush();
   }

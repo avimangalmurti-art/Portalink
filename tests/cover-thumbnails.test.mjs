@@ -140,7 +140,7 @@ test('responsive thumbnail sizes track the actual tile width through density/sid
   let cursor = 0, measured = 170, resize;
   const state = [], effects = [];
   const react = { ...React,
-    useRef: () => ({ current: { getBoundingClientRect: () => ({ width: measured }) } }),
+    useRef: () => ({ current: { closest: () => null, getBoundingClientRect: () => ({ width: measured }) } }),
     useState(initial) { const i = cursor++; if (!(i in state)) state[i] = initial; return [state[i], next => { state[i] = next; }]; },
     useLayoutEffect: effect => effects.push(effect),
   };

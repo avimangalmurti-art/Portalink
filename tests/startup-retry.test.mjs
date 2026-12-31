@@ -5,7 +5,7 @@ import { sourceModule } from './helpers/source-module.mjs';
 
 function bootstrap(presentation, authenticated = true, search = authenticated ? '' : '?welcome=1', initializing = false, pathname = '/') {
   const slots = [], timers = new Map();
-  let cursor = 0, effects = [], timer = 0, dirty = true, rendered;
+  let cursor = 0, effects = [], timer = 0, dirty = true, rendered, now = 0;
   const react = {
     ...React,
     useState(initial) {
@@ -53,7 +53,8 @@ function bootstrap(presentation, authenticated = true, search = authenticated ? 
     '../features/install/useMobileInstall': { useMobileInstallCapture() {} },
     '../presentation/mobile/useMobileResumeSession': { useMobileResumeSession: () => ({ resumeTo: null, launchRecord: null }) },
     '../presentation/mobile/MobileResumeContext': { MobileResumeProvider: 'resume-provider' },
-  }, { Event: class { constructor(type) { this.type = type; } }, document: { getElementById: () => null }, window: { dispatchEvent() {},
+  }, { Event: class { constructor(type) { this.type = type; } }, performance: { now: () => now },
+    document: { visibilityState: 'visible', getElementById: () => null, addEventListener() {}, removeEventListener() {} }, window: { dispatchEvent() {},
     sessionStorage: { getItem: () => null, removeItem() { return; } },
     setTimeout(callback, delay) { timers.set(++timer, { callback, delay }); return timer; },
     clearTimeout(id) { timers.delete(id); },
@@ -63,7 +64,7 @@ function bootstrap(presentation, authenticated = true, search = authenticated ? 
     authenticate() { auth.isAuthenticated = true; auth.user = user; auth.session = { user }; auth.pendingView = null; },
     render() { cursor = 0; effects = []; dirty = false; const tree = ApplicationBootstrap(); effects.forEach(effect => effect()); rendered = tree.props.children.map(child => child?.type === 'resume-provider' ? child.props.children : child); return rendered; },
     settle() { for (let count = 0; dirty && count < 25; count++) this.render(); assert.equal(dirty, false, 'Bootstrap must settle'); return rendered; },
-    timeout() { const pending = [...timers.values()].find(item => item.delay === 12000); assert.ok(pending); pending.callback(); },
+    timeout() { const pending = [...timers.entries()].find(([, item]) => item.delay === 12000); assert.ok(pending); timers.delete(pending[0]); now += pending[1].delay; pending[1].callback(); },
   };
 }
 
@@ -151,12 +152,35 @@ test('MOBILE readiness is account-scoped and does not gate guests, invitations o
   assert.equal(invite.render()[1].props.children.type, 'about-opening', 'Explicit mobile invitation uses the same Hello World destination');
 });
 
-test('restored WEB plays the opening before Home Retry and retains account and attempt readiness', () => {
- const h=bootstrap('web');let [app,presence]=h.render();const splash=presence.props.children;assert.equal(splash.type,'desktop-splash');assert.equal(splash.props.introCompleted,false);assert.equal(app.props.homeStartupPending,true);const old=app.props;
- h.timeout();const pending=h.render();assert.equal(pending[1].props.children.key,splash.key);assert.equal(pending[3],false);
- splash.props.onComplete();const timeout=h.render();assert.equal(timeout[1].props.children,null);timeout[3].props.children.props.onRetry();[app,presence]=h.render();assert.equal(app.props.homeStartupAttempt,1);assert.equal(presence.props.children.type,'desktop-splash');assert.equal(presence.props.children.props.loading,true);assert.equal(presence.props.children.props.introCompleted,true,'Retry retains the completed intro without replay');
- old.onHomeStartupReady(true);old.onHomeStartupShellReady(true);assert.equal(h.render()[0].props.homeStartupPending,true,'Old attempt cannot uncover Home');
- app.props.onHomeStartupReady(true);app.props.onHomeStartupShellReady(true);h.render();assert.equal(h.render()[0].props.homeStartupPending,false);
+test('WEB Home timeout reveals Retry while the readiness-controlled opening is pending, and retry rejects stale readiness', () => {
+  const h = bootstrap('web');
+  let [app, presence] = h.render();
+  const opening = presence.props.children, old = app.props;
+  assert.equal(opening.type, 'desktop-splash');
+  assert.equal(opening.props.introCompleted, false);
+  assert.equal(opening.props.loading, true);
+  assert.equal(app.props.homeStartupPending, true);
+  h.timeout();
+  const timeout = h.render();
+  assert.equal(timeout[1].props.children, null, 'A pending spin must not cover the existing Retry surface');
+  assert.equal(timeout[3].props.children.type, 'error');
+  timeout[3].props.children.props.onRetry();
+  [app, presence] = h.render();
+  assert.equal(app.props.homeStartupAttempt, 1);
+  assert.equal(presence.props.children.type, 'desktop-splash');
+  assert.equal(presence.props.children.props.introCompleted, false, 'Timeout did not claim a completed throw');
+  assert.equal(presence.props.children.props.loading, true);
+  old.onHomeStartupReady(true); old.onHomeStartupShellReady(true);
+  assert.equal(h.render()[1].props.children.props.loading, true, 'Prior attempt cannot release the new throw');
+  app.props.onHomeStartupReady(true);
+  assert.equal(h.render()[1].props.children.props.loading, true, 'The current shell must also be ready');
+  app.props.onHomeStartupShellReady(true);
+  [app, presence] = h.render();
+  assert.equal(presence.props.children.props.loading, false);
+  assert.equal(presence.props.children.props.introCompleted, false, 'Readiness releases the pending opening');
+  assert.equal(h.render()[3], false);
+  presence.props.children.props.onComplete();
+  assert.equal(h.render()[1].props.children, null);
 });
 
 test('restored WEB keeps playing even when Home is already ready', () => {
@@ -168,7 +192,7 @@ test('restored WEB keeps playing even when Home is already ready', () => {
  splash.props.onComplete();assert.equal(h.render()[1].props.children,null);
 });
 
-test('completed WEB opening stays visible with a loading mark until Home content and shell settle', () => {
+test('exceptionally completed WEB opening stays visible without replay until Home content and shell settle', () => {
  const h=bootstrap('web');let [app,presence]=h.render();const opening=presence.props.children;
  assert.equal(opening.type,'desktop-splash');assert.equal(opening.props.introCompleted,false);
  assert.equal(opening.props.loading,true,'Home readiness remains pending during the desktop intro');
@@ -228,4 +252,31 @@ test('resolved guests receive Hello World before sign-in and retain MOBILE entry
     app.props.onHomeStartupReady(true); app.props.onHomeStartupShellReady(true);
     h.render(); assert.equal(h.render()[1].props.children, null);
   }
+});
+
+
+test('a signed-in WEB auth dialog owns the opening handoff without being mistaken for ready Home', () => {
+  const h = bootstrap('web');
+  let [app, presence] = h.render();
+  assert.equal(presence.props.children.props.hidden, false);
+  h.auth.pendingView = 'signIn';
+  [app, presence] = h.render();
+  assert.equal(presence.props.children.props.hidden, true, 'The signed-in dialog owns focus and cancels its decorative opening');
+  assert.equal(app.props.homeStartupPending, true, 'A dialog cannot manufacture content or shell readiness');
+});
+
+test('ordinary unresolved WEB selects only the text-free pending artwork until the session audience settles', () => {
+  const h = bootstrap('web', false, '', true);
+  let [app, presence] = h.render();
+  assert.equal(app, null);
+  assert.equal(presence.props.children, null);
+  const pending = h.settle()[2];
+  assert.equal(pending.type, 'startup-artwork');
+  assert.equal(pending.props.presentation, 'web');
+  assert.equal(pending.props.personOnly, true);
+  assert.equal(h.timers.size, 0);
+  h.authenticate(); h.auth.isInitializing = false;
+  h.render(); [app, presence] = h.settle();
+  assert.equal(presence.props.children.type, 'desktop-splash');
+  assert.equal(presence.props.children.props.loading, true);
 });

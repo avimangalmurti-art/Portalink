@@ -34,9 +34,25 @@ const { DesktopProfileHeader } = compile('../src/components/profile/DesktopProfi
   if (name.endsWith('/usePresentation')) return { usePresentation: () => 'web' };
   return placeholder;
 });
+const { CatalogueProfileHeader } = compile('../src/components/profile/CatalogueProfileHeader.tsx', name => name === 'react'
+  ? { ...React, useCallback: callback => callback, useLayoutEffect() {}, useRef: current => ({ current }), useState: value => [value, () => {}] }
+  : placeholder);
+function CatalogueProfileLinks(props) { return React.createElement('PlatformGrid', props); }
+// Gesture state/effects run in catalogue-zoom; composition checks start at five.
+const { CatalogueProjectGrid } = compile('../src/components/profile/CatalogueProjectGrid.tsx', name => {
+  if (name === 'react') return { ...React, useEffect() {}, useRef: current => ({ current }), useState: initial => [initial, () => {}] };
+  if (name === 'react-dom') return { flushSync: run => run() };
+  if (name.endsWith('/usePresentation')) return { usePresentation: () => 'web' };
+  if (name.endsWith('/catalogueGridGesture')) return { createCatalogueGridGesture() { assert.fail('Composition fixtures do not activate desktop gestures.'); } };
+  if (name.endsWith('/ProjectPageBrowsingContext')) return { captureCatalogueDensityAnchor: () => null, restoreCatalogueDensityAnchor: () => () => {} };
+  return placeholder;
+});
+const identityHeader = tree => nodes(tree).find(node => node.type === CatalogueProfileHeader || node.type?.name === 'ProfileIdentityAndLinks');
+const identityView = identity => identity.props.navigation ?? identity.props.profileView;
+
 function nodes(tree, includeHidden = false) {
   if (!tree || typeof tree !== 'object' || (!includeHidden && (tree.props?.hidden || tree.props?.style?.display === 'none'))) return [];
-  return [tree, ...(['ProfileIdentityAndLinks','ProfileStats','DesktopProfileHeader'].includes(tree.type?.name)
+  return [tree, ...(['ProfileIdentityAndLinks','ProfileStats','DesktopProfileHeader','CatalogueProfileHeader','CatalogueProfileSurface','CatalogueProfileLinks','CatalogueProjectGrid'].includes(tree.type?.name)
     ? nodes(tree.type(tree.props), includeHidden)
     : React.Children.toArray(tree.props?.children).flatMap(child => nodes(child, includeHidden)))];
 }
@@ -230,6 +246,46 @@ test('collection tiles navigate to real portals/profiles and keep labels outside
   }
 });
 
+test('public WEB collection text links can omit tooltips while retaining full labels and canonical routes', () => {
+  for (const [presentation, shared, showTextTooltips] of [
+    ['web', true, false], ['web', true, undefined], ['web', false, undefined],
+    ['mobile', true, true], ['mobile', false, true],
+  ]) {
+    const { ProfileCollectionGrid } = compile('../src/components/profile/ProfileCollectionGrid.tsx', name => {
+      if (name === 'react') return React;
+      if (name.endsWith('/usePresentation')) return { usePresentation: () => presentation };
+      if (name.endsWith('/routes')) return routes;
+      if (name.endsWith('/categoryIcons')) return { getCategoryIcon: () => 'camera-icon' };
+      if (name.endsWith('/portalHierarchy')) return portalHierarchy;
+      return placeholder;
+    });
+    for (const kind of ['portals', 'followers', 'following']) {
+      const portal = { id: 'photos', label: 'Full Photography Portal Name', iconName: 'camera' };
+      const person = { profileId: 'person', name: 'Full Person Name', avatar: '' };
+      const tree = ProfileCollectionGrid({ shared, showTextTooltips, profileId: 'owner', kind, portals: [portal], people: [person], loading: false, error: null, hasMore: false });
+      const link = nodes(tree).find(node => node.type === 'Link'), label = kind === 'portals' ? portal.label : person.name;
+      assert.equal(link.props.title, showTextTooltips === false ? undefined : label);
+      const copy = nodes(link).find(node => node.props.className === 'profile-collection-name');
+      if (presentation === 'mobile' && kind !== 'portals') assert.equal(copy.props.children.props.name, label);
+      else assert.equal(copy.props.children, label, 'The complete visible label stays in the link');
+      const base = shared ? '/share' : '/p';
+      assert.equal(link.props.to, kind === 'portals' ? `${base}/owner/c/photos`
+        : `${base}/person${presentation === 'mobile' ? `?fromConnections=owner&connectionList=${kind}` : ''}`);
+      assert.equal(nodes(tree).filter(node => node.type === 'Link').length, 1);
+    }
+  }
+  const source = ts.createSourceFile('VisitorProfileGrid.tsx', readFileSync(new URL('../src/visitor/VisitorProfileGrid.tsx', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  let collection;
+  const visit = node => {
+    if (ts.isJsxSelfClosingElement(node) && node.tagName.getText(source) === 'ProfileCollectionGrid') collection = node;
+    ts.forEachChild(node, visit);
+  };
+  visit(source); assert.ok(collection);
+  const attribute = name => collection.attributes.properties.find(node => ts.isJsxAttribute(node) && node.name.getText(source) === name);
+  assert.ok(attribute('shared'));
+  assert.equal(attribute('showTextTooltips').initializer.expression.getText(source), 'isMobile', 'Only the public desktop caller opts out');
+});
+
 function profileHarness(search = '', options = {}) {
   let params = new URLSearchParams(search);
   const navigation = [];
@@ -239,7 +295,7 @@ function profileHarness(search = '', options = {}) {
   const slots = [];
   const pendingEffects = [];
   const projects = options.projects ?? [];
-  const density = {
+  const density = { visualPreviews: [],
     columns: options.columns ?? 5, previews: [], commits: [], saveError: null,
     previewColumns(value) { density.previews.push(value); density.columns = value; },
     setColumns(value) { density.commits.push(value); density.columns = value; },
@@ -277,6 +333,10 @@ function profileHarness(search = '', options = {}) {
     if (name.endsWith('/routes')) return routes;
     if (name.endsWith('/usePresentation')) return { usePresentation: () => options.presentation ?? 'web' };
     if (name.endsWith('/DesktopProfileHeader')) return { DesktopProfileHeader };
+    if (name.endsWith('/CatalogueProfileHeader')) return { CatalogueProfileHeader };
+    if (name.endsWith('/useCatalogueHeaderScroll')) return { useCatalogueHeaderScroll: () => ({ prepareViewChange() {}, onScrollToTop() {} }) };
+    if (name.endsWith('/CatalogueProfileLinks')) return { CatalogueProfileLinks };
+    if (name.endsWith('/CatalogueProjectGrid')) return { CatalogueProjectGrid };
     if (name.endsWith('/useMobileHeaderMaterial')) return { useMobileHeaderMaterial() {} };
     if (name.endsWith('/useProfileSwipeReturn')) return { useProfileSwipeReturn() {} };
     if (name.endsWith('/useMobilePortalPopupSize')) return { useMobilePortalPopupSize: () => ({ current: null }) };
@@ -291,7 +351,7 @@ function profileHarness(search = '', options = {}) {
     if (name.endsWith('/journey')) return journeyHelpers;
     if (name.endsWith('/useProfileVisibility')) return { useProfileVisibility: (profile) => ({ isPrivate: profile.isPrivate === true }) };
     if (name.endsWith('/useProfileModeration')) return { useProfileModeration: ({ enabled }) => ({ blocked: false, canBlock: enabled, canReport: enabled, dialog: null, openBlock() {}, openReport() {} }) };
-    if (name.endsWith('/useFollowRequests')) return { useFollowRequests: () => ({ count: 0, requests: [] }) };
+    if (name.endsWith('/useFollowRequests')) return { useFollowRequests: () => options.followRequests ?? ({ count: 0, requests: [] }) };
     if (name.endsWith('/useProfileConnections')) return { useProfileConnections: () => ({ items: [{ profileId: 'person', name: 'Person Name', avatar: '' }], counts: {}, loading: false, error: null, nextOffset: null }) };
     if (name.endsWith('/MobileContextActions')) return { MobileContextButton: 'MobileContextButton', useMobileScreenActions(model) { mobileActions = model; }, useMobileContextPress: model => { mobilePressModel = model; return {}; } };
     if (name.endsWith('/contextActions')) return contextActions;
@@ -317,7 +377,9 @@ test('main-app shared catalogue routes use public density without enabling owner
     assert.deepEqual(shared.densityCalls.at(-1), [shared.profile, false, 'public-catalogue']);
     const privateProfile = profileHarness('', { presentation, viewerRole });
     privateProfile.render();
-    assert.deepEqual(privateProfile.densityCalls.at(-1), [privateProfile.profile, viewerRole === 'owner', 'profile']);
+    const call = privateProfile.densityCalls.at(-1);
+    assert.deepEqual(Array.from(call.slice(0, 3)), [privateProfile.profile, viewerRole === 'owner' && presentation === 'mobile', 'profile']);
+    assert.equal(call[3], undefined, 'Fixed WEB catalogues do not need a saved starting zoom preference.');
   }
 });
 
@@ -327,9 +389,9 @@ test('mobile header keeps its Journey choice and About owns metrics when Portfol
   let tree = h.render();
   assert.equal(toggle(tree).props.view, 'portfolio');
   assert.equal(nodes(tree).some(node => node.type?.name === 'ProfileStats'), false);
-  const identity = nodes(tree).find(node => node.type?.name === 'ProfileIdentityAndLinks');
-  assert.equal(identity.props.profileView.type, 'JourneyToggle');
-  assert.equal(identity.props.profileView.props, toggle(tree).props);
+  const identity = identityHeader(tree);
+  assert.equal(identityView(identity).type, 'JourneyToggle');
+  assert.equal(identityView(identity).props, toggle(tree).props);
   assert.equal(nodes(tree).filter(node => node.type === 'JourneyToggle').length, 1);
   toggle(tree).props.onChange('journey');
   tree = h.render();
@@ -360,15 +422,34 @@ test('mobile header keeps its Journey choice and About owns metrics when Portfol
   assert.equal(toggle(h.render()).props.view, 'portfolio');
 });
 
-test('profile Journey controls retain owner/public permissions, editor guard and WEB header placement', () => {
-  for (const [viewerRole, showJourney, allowed] of [['owner', false, true], ['member', true, true], ['member', false, false], ['guest', false, false]]) {
+test('profile Timeline is available to every viewer while owner actions, editor guard and WEB header placement remain scoped', () => {
+  const { JourneyToggle } = compile('../src/features/journey/JourneyToggle.tsx', name => name === 'react' ? React : {});
+  for (const viewerRole of ['owner', 'member', 'guest']) for (const showJourney of [false, true, undefined]) {
     const h = profileHarness('', { presentation: 'mobile', viewerRole, showJourney });
-    assert.equal(nodes(h.render()).find(node => node.type === 'JourneyToggle').props.showTimeline, allowed);
+    const tabs = () => nodes(JourneyToggle(nodes(h.render()).find(node => node.type === 'JourneyToggle').props)).filter(node => node.type === 'button');
+    assert.deepEqual(tabs().map(node => node.props.children), ['Catalogue', 'Portals', 'Timeline']);
     openProfileOptions(h);
-    assert.equal(nodes(h.render()).find(node => node.type === 'JourneyToggle').props.showTimeline, allowed);
+    tabs().find(node => node.props.children === 'Timeline').props.onClick();
+    const content = profileContent(h.render()).props.children;
+    assert.equal(content.type, React.Suspense);
+    assert.equal(content.props.children.props.profile, h.profile);
+    assert.equal(content.props.children.props.owner, viewerRole === 'owner');
+    if (viewerRole !== 'owner') assert.equal(content.props.children.props.onEdit, undefined);
+    assert.equal(tabs().find(node => node.props.children === 'Timeline').props['aria-pressed'], true);
+    tabs().find(node => node.props.children === 'Catalogue').props.onClick();
+    assert.notEqual(profileContent(h.render()).props.children.type, React.Suspense);
   }
-  const privateShare = profileHarness('', { presentation: 'mobile', viewerRole: 'owner', isSharedView: true, showJourney: false });
-  assert.equal(nodes(privateShare.render()).some(node => node.type === 'JourneyToggle'), false);
+  for (const presentation of ['mobile', 'web']) for (const viewerRole of ['owner', 'member', 'guest']) {
+    const shared = profileHarness('', { presentation, viewerRole, isSharedView: true, showJourney: false });
+    const toggle = nodes(shared.render()).find(node => node.type === 'JourneyToggle');
+    const tabs = nodes(JourneyToggle(toggle.props)).filter(node => node.type === 'button');
+    assert.deepEqual(tabs.map(node => node.props.children), ['Catalogue', 'Timeline']);
+    tabs[1].props.onClick();
+    const content = profileContent(shared.render()).props.children;
+    assert.equal(content.type, React.Suspense);
+    assert.equal(content.props.children.props.owner, false);
+    assert.equal(content.props.children.props.onEdit, undefined);
+  }
   const editing = profileHarness('', { presentation: 'mobile', editorProjectId: 'work' });
   assert.equal(nodes(editing.render()).find(node => node.type === 'JourneyToggle').props.disabled, true);
   const web = profileHarness('', { presentation: 'web' });
@@ -377,11 +458,11 @@ test('profile Journey controls retain owner/public permissions, editor guard and
     const tree = web.render();
     const toggle = nodes(tree).find(node => node.type === 'JourneyToggle');
     assert.equal(nodes(tree).filter(node => node.type === 'JourneyToggle').length, 1);
-    const identity = nodes(tree).find(node => node.type?.name === 'ProfileIdentityAndLinks');
-    assert.equal(identity.props.profileView.props, toggle.props);
-    const header = nodes(tree).find(node => node.type === DesktopProfileHeader);
+    const identity = identityHeader(tree);
+    assert.equal(identityView(identity).props, toggle.props);
+    const header = nodes(tree).find(node => node.type === CatalogueProfileHeader || node.type === DesktopProfileHeader);
     assert.equal(header.props.navigation.props, toggle.props);
-    assert.equal(header.props.navigationWhenCompact, true);
+    assert.equal(header.type, CatalogueProfileHeader, 'The same reusable header owns desktop navigation');
     assert.ok(nodes(tree).find(node => node.type === 'EmployerOverview'));
     const tools = nodes(tree).find(node => node.props?.id === 'profile-navigation-tools');
     assert.equal(nodes(tools).some(node => node.type === 'JourneyToggle'), false);
@@ -392,8 +473,8 @@ test('WEB identity navigation and Info-only counts retain their real destination
   const { JourneyToggle } = compile('../src/features/journey/JourneyToggle.tsx', name => name === 'react' ? React : {});
   const h = profileHarness('keep=value', { presentation: 'web', projects: reorderProjects });
   let tree = h.render();
-  const identity = nodes(tree).find(node => node.type?.name === 'ProfileIdentityAndLinks');
-  const tabs = nodes(JourneyToggle(identity.props.profileView.props)).filter(node => node.type === 'button');
+  const identity = identityHeader(tree);
+  const tabs = nodes(JourneyToggle(identityView(identity).props)).filter(node => node.type === 'button');
   assert.deepEqual(tabs.map(node => node.props.children), ['Catalogue', 'Timeline']);
   assert.deepEqual(tabs.map(node => node.props['aria-pressed']), [true, false]);
   assert.equal(nodes(tree).find(node => node.props?.['aria-label'] === 'Profile options').props['aria-expanded'], false);
@@ -425,14 +506,20 @@ test('WEB identity navigation and Info-only counts retain their real destination
   }
 });
 
-test('WEB identity tabs keep Timeline permissions and the existing editor guard', () => {
+test('WEB identity tabs open Timeline for all viewer roles and retain the existing editor guard', () => {
   const { JourneyToggle } = compile('../src/features/journey/JourneyToggle.tsx', name => name === 'react' ? React : {});
-  for (const [viewerRole, showJourney, timelineAllowed] of [['owner', false, true], ['member', true, true], ['member', false, false], ['guest', false, false]]) {
-    const h = profileHarness('', { presentation: 'web', viewerRole, showJourney });
+  for (const viewerRole of ['owner', 'member', 'guest']) for (const showJourney of [false, true, undefined]) {
+    const h = profileHarness('', { presentation: 'web', viewerRole, showJourney, projects: reorderProjects });
     const toggle = nodes(h.render()).find(node => node.type === 'JourneyToggle');
-    assert.equal(toggle.props.showTimeline, timelineAllowed);
-    assert.deepEqual(nodes(JourneyToggle(toggle.props)).filter(node => node.type === 'button').map(node => node.props.children),
-      timelineAllowed ? ['Catalogue', 'Timeline'] : ['Catalogue']);
+    const tabs = nodes(JourneyToggle(toggle.props)).filter(node => node.type === 'button');
+    assert.deepEqual(tabs.map(node => node.props.children), ['Catalogue', 'Timeline']);
+    tabs[1].props.onClick();
+    const content = profileContent(h.render()).props.children;
+    assert.equal(content.type, React.Suspense);
+    assert.equal(content.props.children.props.owner, viewerRole === 'owner');
+    assert.equal(nodes(h.render()).find(node => node.type === 'JourneyToggle').props.view, 'journey');
+    tabs[0].props.onClick();
+    assert.ok(wall(h.render()));
   }
   const editing = profileHarness('', { presentation: 'web', editorProjectId: 'work' });
   const toggle = nodes(editing.render()).find(node => node.type === 'JourneyToggle');
@@ -477,11 +564,11 @@ test('WEB legacy Portals URLs use Catalogue or permitted Timeline without a grid
     const search = 'keep=value&view=portals&filter=media';
     const h = profileHarness(search, { presentation: 'web', viewerRole, showJourney: true, journeyView, projects: reorderProjects });
     let tree = h.render();
-    const identity = nodes(tree).find(node => node.type?.name === 'ProfileIdentityAndLinks');
-    const header = nodes(tree).find(node => node.type === DesktopProfileHeader);
-    const toggle = identity.props.profileView;
-    assert.equal(header.props.navigation, toggle, 'Compact navigation receives the same two-tab content');
-    assert.equal(header.props.navigationWhenCompact, true);
+    const identity = identityHeader(tree);
+    const header = nodes(tree).find(node => node.type === CatalogueProfileHeader || node.type === DesktopProfileHeader);
+    const toggle = identityView(identity);
+    assert.equal(header.props.navigation, toggle, 'Reusable header receives the same two-tab content');
+    assert.equal(header.type, CatalogueProfileHeader, 'The same reusable header owns desktop navigation');
     for (const navigation of [toggle, header.props.navigation]) {
       const tabs = nodes(JourneyToggle(navigation.props)).filter(node => node.type === 'button');
       assert.deepEqual(tabs.map(node => node.props.children), ['Catalogue', 'Timeline']);
@@ -602,8 +689,8 @@ test('mobile Portals header action floats the supplied chooser above the wall an
       }
       tree = h.render();
       const tabs = renderedTabs(tree);
-      assert.deepEqual(tabs.map(node => node.props.children), h.isOwner ? ['Catalogue', 'Portals', 'Timeline'] : ['Catalogue', 'Portals']);
-      if (h.isOwner && reopen) tabs[2].props.onClick();
+      assert.deepEqual(tabs.map(node => node.props.children), ['Catalogue', 'Portals', 'Timeline']);
+      if (reopen) tabs[2].props.onClick();
       const before = renderedTabs(h.render());
       const selectedBefore = before.find(node => node.props['aria-pressed']).props.children;
       assert.equal(before[1].props['aria-expanded'], false);
@@ -703,7 +790,7 @@ test('mobile project lists retain profile identity and tools, and count controls
     assert.equal(tree.props['data-profile-nested'], '');
     assert.equal(workspaceViewer(tree), mobileContent);
     assert.equal(wall(tree), undefined);
-    const identity = nodes(tree).find(node => node.type?.name === 'ProfileIdentityAndLinks');
+    const identity = identityHeader(tree);
     assert.equal(identity.props.profile.id, 'owner');
     nodes(tree).find(node => node.type === 'JourneyToggle').props.portalsButton.props.onClick();
     assert.deepEqual(selectedViews, ['portals']);
@@ -931,7 +1018,7 @@ test('main-app shared profile cards opt into previews without enabling original 
   }
 });
 
-test('Profile card secondary metadata follows authenticated creator identity in private and shared catalogues', () => {
+test('Profile card dates follow WEB catalogue design while MOBILE and shared fallbacks retain authenticated creator identity', () => {
   for (const presentation of ['mobile', 'web']) for (const viewerProfileId of ['owner', 'viewer', null]) for (const isSharedView of [false, true]) {
     const h = profileHarness('', { presentation, viewerProfileId, isSharedView, viewerRole: viewerProfileId === 'owner' ? 'owner' : 'visitor', projects: reorderProjects });
     const current = wall(h.render());
@@ -941,7 +1028,7 @@ test('Profile card secondary metadata follows authenticated creator identity in 
     for (const tile of tiles) {
       const card = tile.type(tile.props);
       assert.equal(card.props.showMobileMetadata, true);
-      assert.equal(card.props.metadataSecondary, viewerProfileId === h.profile.id ? 'date' : 'none');
+      assert.equal(card.props.metadataSecondary, presentation === 'web' && !isSharedView || viewerProfileId === h.profile.id ? 'date' : 'none');
       assert.equal(card.props.creator, h.profile);
     }
   }
@@ -1053,7 +1140,7 @@ test('mobile other-creator profiles expose inline context actions while preservi
   let webBacks = 0;
   const web = profileHarness('', { presentation: 'web', viewerRole: 'visitor', props: { onBack: () => webBacks++ } });
   const webTree = web.render();
-  const header = nodes(webTree).find(node => node.type === DesktopProfileHeader);
+  const header = identityHeader(webTree);
   const back = nodes(header).find(node => node.props?.['aria-label'] === 'Back to previous screen');
   assert.ok(back); back.props.onClick(); assert.equal(webBacks, 1);
   assert.equal(nodes(webTree).some(node => node.props?.['aria-label'] === 'Profile options'), false);
@@ -1062,7 +1149,8 @@ test('mobile other-creator profiles expose inline context actions while preservi
   const webActions = nodes(webTree).filter(node => node.props?.['data-profile-visitor-actions'] !== undefined);
   assert.equal(webActions.length, 1);
   const webTools = nodes(webTree).find(node => node.props?.id === 'profile-navigation-tools');
-  assert.equal(nodes(webTools).filter(node => node.props?.['data-profile-visitor-actions'] !== undefined).length, 1, 'WEB keeps its relationship controls in the existing toolbar.');
+  assert.equal(nodes(webTools).filter(node => node.props?.['data-profile-visitor-actions'] !== undefined).length, 0, 'WEB relationship controls have moved out of the lower toolbar.');
+  assert.equal(nodes(header).filter(node => node.props?.['data-profile-visitor-actions'] !== undefined).length, 1, 'The identity header owns the single top-right relationship group.');
   assert.equal(nodes(webTree).some(node => node.props?.className === 'mobile-profile-summary'), false);
 });
 
@@ -1083,7 +1171,7 @@ test('profile relationship controls retain confirmed, pending, unavailable and r
       onToggle: () => calls.push('toggle'), onRetry: () => calls.push('retry'), ...fixture.state };
     const h = profileHarness('', { presentation, viewerRole: 'visitor', isPrivate: fixture.isPrivate, props: { follow } });
     const tree = h.render();
-    const row = nodes(tree).find(node => presentation === 'mobile' ? node.props?.className === 'mobile-profile-relationship-row' : node.props?.id === 'profile-navigation-tools');
+    const row = nodes(tree).find(node => presentation === 'mobile' ? node.props?.className === 'mobile-profile-relationship-row' : node.type === CatalogueProfileHeader);
     const actions = nodes(row).filter(node => node.props?.['data-profile-visitor-actions'] !== undefined);
     assert.equal(actions.length, 1);
     assert.equal(nodes(tree).filter(node => node.type === 'CreatorSaveButton').length, 1, 'Follow availability never duplicates or removes bookmark access.');
@@ -1106,6 +1194,49 @@ test('profile relationship controls retain confirmed, pending, unavailable and r
       assert.equal(retry.props.onClick, follow.onRetry); retry.props.onClick();
       assert.deepEqual(calls, ['toggle', 'retry']);
     }
+  }
+});
+
+test('public owners can still manage historical follow requests while other viewers and shared catalogues cannot', () => {
+  for (const presentation of ['web', 'mobile']) for (const [viewerRole, isSharedView] of [['owner', false], ['member', false], ['guest', false], ['owner', true]]) {
+    const calls = [];
+    const followRequests = {
+      count: 1, requests: [{ profileId: 'requester', name: 'Existing requester', handle: '@existing', initials: 'ER', avatar: '' }],
+      pendingProfileId: null, actionError: null,
+      approve: id => calls.push(['approve', id]), decline: id => calls.push(['decline', id]),
+    };
+    const h = profileHarness('', { presentation, viewerRole, isSharedView, isPrivate: false, followRequests });
+    const requestControl = tree => nodes(tree).find(node => node.props?.['data-follow-requests-control'] !== undefined);
+    let tree = h.render();
+    const control = requestControl(tree);
+    if (viewerRole !== 'owner' || isSharedView) {
+      assert.equal(control, undefined);
+      assert.equal(nodes(tree).some(node => node.props?.['aria-label'] === 'Follow requests'), false);
+      assert.deepEqual(calls, []);
+      continue;
+    }
+    assert.ok(control, `${presentation} public owner retains the existing pending inbox`);
+    assert.equal(control.props['aria-label'], '1 pending follow request');
+    control.props.onClick();
+    tree = h.render();
+    const dialog = nodes(tree).find(node => node.props?.role === 'dialog' && node.props['aria-label'] === 'Follow requests');
+    assert.ok(dialog);
+    const decisions = nodes(dialog).filter(node => node.type === 'button');
+    assert.deepEqual(decisions.map(node => node.props['aria-label']), ["Approve Existing requester's follow request", "Decline Existing requester's follow request"]);
+    assert.ok(decisions.every(node => node.props.disabled === false));
+    decisions[0].props.onClick(); decisions[1].props.onClick();
+    assert.deepEqual(calls, [['approve', 'requester'], ['decline', 'requester']]);
+    followRequests.pendingProfileId = 'requester';
+    assert.ok(nodes(h.render()).filter(node => node.type === 'button' && /^(Approve|Decline) /.test(node.props['aria-label'] ?? '')).every(node => node.props.disabled));
+    followRequests.pendingProfileId = null;
+    followRequests.actionError = 'Could not decide this request.';
+    assert.equal(nodes(h.render()).find(node => node.props?.role === 'alert').props.children, followRequests.actionError);
+    let prevented = false;
+    dialog.props.onKeyDown({ key: 'Escape', preventDefault() { prevented = true; } });
+    assert.equal(prevented, true);
+    assert.equal(nodes(h.render()).some(node => node.props?.role === 'dialog' && node.props['aria-label'] === 'Follow requests'), false);
+    followRequests.count = 0; followRequests.requests = [];
+    assert.equal(requestControl(h.render()), undefined, 'Only a confirmed non-empty inbox adds the legacy request shortcut');
   }
 });
 
@@ -1513,7 +1644,7 @@ test('mobile Bio is available to owners, visitors and guests, with no links and 
     for (const isSharedView of [false, true]) {
       const h = profileHarness('', { presentation: 'mobile', viewerRole, isSharedView });
       const tree = openProfileOptions(h);
-      const identity = nodes(tree).find(node => node.type?.name === 'ProfileIdentityAndLinks');
+      const identity = identityHeader(tree);
       const grid = nodes(tree).find(node => node.type === 'PlatformGrid');
       assert.equal(grid.props.isSharedView, isSharedView);
       assert.equal(grid.props.links.length, viewerRole === 'owner' && !isSharedView ? 2 : 3);
@@ -1663,9 +1794,9 @@ test('profile headers keep Bio behind its control and Portals remains a mobile-o
     const h = profileHarness('', { presentation, projects: reorderProjects, isSharedView, viewerRole });
     if (presentation === 'mobile') openProfileOptions(h);
     const tree = h.render({ profile });
-    assert.equal(wall(tree).props.allowLayoutControls, !isSharedView);
+    assert.equal(wall(tree).props.allowLayoutControls, presentation === 'web' && !isSharedView ? false : !isSharedView);
     assert.equal(nodes(tree).some(node => node.props?.['data-shared-profile-headline'] !== undefined), false);
-    const copy = nodes(tree).find(node => node.props?.className?.includes('profile-identity-copy'));
+    const copy = nodes(tree).find(node => node.props?.className?.includes('profile-identity-copy') || node.props?.className === 'catalogue-profile-copy');
     const children = React.Children.toArray(copy.props.children);
     const inlineActions = presentation === 'mobile' && !isSharedView && viewerRole !== 'owner';
     assert.equal(children[0].type, inlineActions ? 'div' : 'h1');
@@ -1827,6 +1958,26 @@ test('visitor profile Back returns to search or the selected connections list on
   assert.equal(nodes(owner.render()).some(node => node.props['aria-label'] === 'Back to previous screen'), false);
 });
 
+test('WEB reusable header retains one leading Back and one stable relationship/bookmark group', () => {
+  for (const viewerRole of ['visitor','guest']) {
+    const calls=[];
+    const h=profileHarness('',{presentation:'web',viewerRole,props:{onBack:()=>calls.push('back'),onSignInRequest:()=>calls.push('sign-in')}});
+    for (let render=0; render<4; render++) {
+      const tree=h.render(), all=nodes(tree), header=identityHeader(tree);
+      assert.equal(header.type,CatalogueProfileHeader);
+      assert.equal(all.some(node=>node.type===DesktopProfileHeader),false,'The former compact-header implementation does not remain duplicated.');
+      const backs=nodes(header.props.leadingActions).filter(node=>node.props?.['aria-label']==='Back to previous screen');
+      assert.equal(backs.length,1);
+      assert.equal(all.filter(node=>node.props?.['aria-label']==='Back to previous screen').length,1);
+      assert.equal(all.filter(node=>node.type==='CreatorSaveButton').length,1);
+      assert.equal(nodes(header.props.actions).filter(node=>node.type==='CreatorSaveButton').length,1,'The stateful bookmark remains in one persistent header slot.');
+      assert.equal(all.filter(node=>node.props?.['data-profile-visitor-actions']!==undefined).length,1);
+      backs[0].props.onClick();
+    }
+    assert.deepEqual(calls,['back','back','back','back']);
+  }
+});
+
 test('confirmed mutuals can list both connection directions',async()=>{
  for(const kind of ['followers','following']){
  const h=serviceHarness('mutual',null,true); const page=await h.service.listProfileConnections('owner',kind);
@@ -1841,36 +1992,28 @@ test('mobile Profile separator changes the existing wall density and stays absen
  assert.equal(nodes(profileHarness('',{presentation:'mobile',isSharedView:true,projects:reorderProjects}).render()).some(n=>n.props.label==='Profile content per row'),false);
 });
 
-test('WEB header density previews and commits the existing wall value without duplicate gallery controls', () => {
+test('WEB catalogues start at five with local viewer zoom and no density controls or writes', () => {
   for (const viewerRole of ['owner', 'visitor']) {
-    const h = profileHarness('', { presentation: 'web', viewerRole, projects: reorderProjects, columns: 5 });
-    const sliders = () => nodes(h.render()).filter(node => node.props?.label === 'Profile content per row');
-    assert.equal(sliders().length, 1);
-    const slider = sliders()[0];
-    assert.equal(slider.props.columns, 5);
+    const h = profileHarness('', { presentation: 'web', viewerRole, projects: reorderProjects, columns: 13 });
+    const tree = h.render(), header = identityHeader(tree);
+    assert.equal(header.props.zoom, undefined);
+    assert.equal(nodes(tree).some(node => node.props.role === 'slider' || node.type === 'CatalogueZoomDial'), false);
+    assert.equal(wall(tree).props.columns, 5);
+    assert.equal(wall(tree).props.fitColumns(13, 1200), 13);
+    assert.equal(wall(tree).props.fitColumns(13, 420), 7);
     assert.equal(wall(h.render()).props.showDensityControl, false);
-    assert.equal(wall(h.render()).props.allowLayoutControls, true, 'Local zoom/readout remains enabled');
-    slider.props.onPreview(8);
-    assert.deepEqual(h.density.previews, [8]);
+    assert.equal(wall(h.render()).props.allowLayoutControls, false);
+    assert.equal(wall(h.render()).props.allowZoom, false);
+    assert.equal(wall(h.render()).props.onColumnsChange, undefined);
+    assert.equal(nodes(h.render()).some(node => node.props?.label === 'Profile content per row'), false);
+    assert.deepEqual(h.density.visualPreviews, []);
     assert.deepEqual(h.density.commits, []);
-    assert.equal(wall(h.render()).props.columns, 8);
-    slider.props.onChange(13);
-    assert.deepEqual(h.density.commits, [13]);
-    assert.equal(sliders()[0].props.columns, 13);
-    assert.equal(wall(h.render()).props.columns, 13);
-    const { DensitySeparator } = compile('../src/components/ui/DensitySeparator.tsx', name => name === 'react'
-      ? { ...React, useRef: current => ({ current }), useEffect() {}, useLayoutEffect() {} }
-      : name.endsWith('/projectGridDensity') ? gridDensity : name.endsWith('/usePresentation') ? { usePresentation: () => 'web' } : {});
-    const range = nodes(DensitySeparator(sliders()[0].props)).find(node => node.type === 'input');
-    assert.equal(range.type, 'input');
-    assert.equal(range.props.type, 'range');
-    assert.equal(range.props.min, 3);
-    assert.equal(range.props.max, 13);
+    assert.ok(h.densityCalls.every(([, canSave]) => canSave === false));
   }
 });
 
-test('WEB header density stays out of shared, nested reader, collection, Timeline and reorder views', () => {
-  const hasSlider = tree => nodes(tree).some(node => node.props?.label === 'Profile content per row');
+test('WEB zoom controls stay absent across shared, nested reader, collection, Timeline and reorder views', () => {
+  const hasSlider = tree => nodes(tree).some(node => node.type === 'CatalogueZoomDial');
   for (const options of [
     { isSharedView: true },
     { props: { mobileContent: React.createElement('project') } },
@@ -1883,7 +2026,9 @@ test('WEB header density stays out of shared, nested reader, collection, Timelin
   for (const view of ['followers', 'following']) {
     assert.equal(hasSlider(profileHarness(`view=${view}`, { presentation: 'web', projects: reorderProjects }).render()), false);
   }
-  assert.equal(hasSlider(profileHarness('view=portals', { presentation: 'web', projects: reorderProjects }).render()), true, 'A legacy desktop Portals query uses Catalogue density');
+  const legacy = profileHarness('view=portals', { presentation: 'web', projects: reorderProjects, columns: 7 }).render();
+  assert.equal(hasSlider(legacy), false);
+  assert.equal(wall(legacy).props.columns, 5, 'Legacy desktop Portals URLs resolve to the fixed Catalogue layout.');
   const h = profileHarness('', { presentation: 'web', projects: reorderProjects });
   chooseWebProfileAction(h, 'reorder');
   const reordering = h.render();

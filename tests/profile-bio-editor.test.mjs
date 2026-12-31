@@ -127,14 +127,42 @@ test('ProfileBioSheet forwards supplied Info statistics in both layouts and pres
     assert.deepEqual(calls.at(-1), ['creator', canEdit]);
     assert.equal(tree.props.projectId, 'creator');
     assert.equal(tree.props.description, 'Confirmed bio');
-    assert.equal(tree.props.intro, profileStats);
+    assert.equal(tree.props.readingHeader, profileStats);
+    assert.equal(tree.props.intro, undefined, 'Profile counts are not duplicated in the scrolling biography');
     assert.equal(tree.props.textEditor, canEdit ? editor : undefined);
     assert.equal(tree.props.contentLabel, presentation === 'mobile' ? 'About' : 'Bio');
     assert.equal(tree.props.desktopSidePanel, presentation === 'web');
     assert.equal(tree.props.fullScreenEditor, presentation === 'mobile');
     assert.equal(tree.props.directEditAction, presentation === 'mobile');
     assert.equal(tree.props.onClose, onClose);
-    assert.equal(ProfileBioSheet({ profileId: 'creator', bio: 'Snapshot', canEdit, onClose }).props.intro, undefined,
-      'Callers without profile statistics must not acquire another section');
+    const withoutStats = ProfileBioSheet({ profileId: 'creator', bio: 'Snapshot', canEdit, onClose });
+    assert.equal(withoutStats.props.readingHeader, null, 'Profiles without counts still request the title-free reading header');
+    assert.equal(withoutStats.props.intro, undefined, 'No duplicate introductory section is added');
   }
+});
+
+test('Public Catalogue can request the ordinary WEB Bio heading while MOBILE preserves its existing reading header', () => {
+  let presentation = 'web';
+  const { ProfileBioSheet } = sourceModule('src/features/profile/ProfileBioSheet.tsx', {
+    react: React,
+    '../../components/media/MobileProjectDescriptionSheet': { MobileProjectDescriptionSheet: 'description-sheet' },
+    './useProfileBioEditor': { useProfileBioEditor: () => ({ savedValue: undefined }) },
+    '../../presentation/usePresentation': { usePresentation: () => presentation },
+  });
+  const onClose = () => {};
+  const props = { profileId: 'creator', bio: 'Public biography', canEdit: false, showDesktopTitle: true, onClose };
+  const desktop = ProfileBioSheet(props);
+  assert.equal(desktop.props.readingHeader, undefined, 'The ordinary heading supplies the visible Bio title and Close action.');
+  assert.equal(desktop.props.contentLabel, 'Bio');
+  assert.equal(desktop.props.desktopSidePanel, true);
+  assert.equal(desktop.props.description, props.bio);
+  assert.equal(desktop.props.textEditor, undefined);
+  assert.equal(desktop.props.onClose, onClose);
+  presentation = 'mobile';
+  const mobile = ProfileBioSheet(props);
+  assert.equal(mobile.props.readingHeader, null, 'The desktop request cannot alter the phone About heading.');
+  assert.equal(mobile.props.contentLabel, 'About');
+  assert.equal(mobile.props.desktopSidePanel, false);
+  assert.equal(mobile.props.fullScreenEditor, true);
+  assert.equal(mobile.props.directEditAction, true);
 });

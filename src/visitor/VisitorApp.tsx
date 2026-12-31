@@ -53,9 +53,8 @@ export function VisitorApp() {
   const location = useLocation(), navigate = useNavigate(), auth = useAuth();
   const presentation = usePresentation();
   const pageScroll = useRef(new Map<string, number>());
-  const appearance = useDeviceAppearance(presentation, 'public');
-  // Colour mode follows the viewer across the platform and shared links.
-  const { theme, mode: appearanceMode, chooseMode } = useDeviceAppearance(presentation);
+  const appearance = useDeviceAppearance(presentation, 'public', { publicWebTranslucencyPerVisit: true });
+  const { theme, mode: appearanceMode, chooseMode } = appearance;
   const highContrast = appearance.highContrast, reduceTranslucency = appearance.reduceTranslucency;
   const shared = route.kind === 'sharedProfile' || route.kind === 'sharedCategory' || route.kind === 'sharedProject' || route.kind === 'sharedCollaboration';
   const sharedShell = isPublicSharePath(location.pathname);
@@ -67,6 +66,11 @@ export function VisitorApp() {
   const settings = Boolean(publicSettingsReturn) || route.kind === 'controlCenter' && Boolean(settingsReturn && lastSharedRoute.current);
   const readingRoute = shared ? route as SharedRoute : settings ? lastSharedRoute.current : null;
   const profileId = readingRoute?.profileId ?? null;
+  // Preserve dismissal through reader/Settings and session-query remounts.
+  const handledBioLandings = useRef(new Set<string>());
+  const recordBioLandingHandled = useCallback(() => {
+    if (profileId) handledBioLandings.current.add(profileId);
+  }, [profileId]);
   const categoryId = readingRoute?.kind === 'sharedCategory' || readingRoute?.kind === 'sharedProject' ? readingRoute.categoryId : null;
   const projectId = readingRoute?.kind === 'sharedProject' ? readingRoute.projectId : null;
   const sharedPortalLink = !settings && route.kind === 'sharedCategory' && new URLSearchParams(location.search).get('view') === 'portal';
@@ -344,12 +348,12 @@ export function VisitorApp() {
     onComplete={id => { setOnboardingOpen(false); const intent = deferredIntent.current; deferredIntent.current = null;
       if (intent?.kind === 'my-profile') window.location.assign(buildPath('profile', { profileId: id })); else fulfilIntent(intent);
     }} />;
-  return <AppPresentation showFloatingActions={!settings && !projectId && !handleError && !invalidShared && Boolean(profile) && query.status === 'ready'} actionSheet={PublicActionSheet} data-public-portfolio=""
+  return <AppPresentation publicProjectViewer={Boolean(projectId && !settings && profile)} showFloatingActions={!settings && !projectId && !handleError && !invalidShared && Boolean(profile) && query.status === 'ready'} actionSheet={PublicActionSheet} data-public-portfolio=""
     data-web-launch-ready={presentation === 'web' && !handlePending && (handleError || invalidShared || missingSharedPortal || query.status === 'error' || query.status === 'not-found' || (query.status === 'ready' && !profile)) ? 'error' : undefined}
     data-layout-mode="adaptive" style={style} className={`app-shell codex-shell ps-platform-ui accent-theme monochrome-ui shared-portalink-shell theme-${theme} ${highContrast ? 'high-contrast' : ''} ${reduceTranslucency ? 'reduce-translucency' : ''} app-typeface flex h-screen min-h-0 w-full overflow-hidden bg-[var(--mac-window-bg)] text-[var(--mac-label-primary)] antialiased`}>
     <MobileBackProvider onBack={back}>
-      {profile && <SharedProfileSidebar mobileNavigationEnabled={!projectId && !settings && !portalPopupId && !(sharedPortalLink && catalogueReady)} profile={profile} activeCategoryId={categoryId} theme={theme} onThemeChange={chooseMode} desktopNavigationStyle={desktopNavigationStyle}
-        useMobileHeaderOpener={catalogueReady}
+      {profile && <SharedProfileSidebar projectViewer={Boolean(projectId && !settings)} mobileNavigationEnabled={!projectId && !settings && !portalPopupId && !(sharedPortalLink && catalogueReady)} profile={profile} activeCategoryId={categoryId} theme={theme} onThemeChange={chooseMode} desktopNavigationStyle={desktopNavigationStyle}
+        useMobileHeaderOpener={catalogueReady} appearanceControls={catalogueAppearanceControls}
         mobileNavigationRequest={presentation === 'mobile' && portalNavigationRequest?.scope === catalogueScope ? portalNavigationRequest : undefined}
         onOpenCategory={presentation === 'mobile' ? showLocalPortal : openDesktopPortal}
         onSettingsOpen={() => { if (!settings && sharedPath) {
@@ -364,7 +368,7 @@ export function VisitorApp() {
                 {presentation === 'mobile' && catalogue.profile && <DeferredSurfaceBoundary active={catalogueReady} onClose={back} resetKey={catalogueScope}>
                   <Suspense fallback={catalogueReady ? pending : null}>
                     <VisitorProfileGrid key={`catalogue:${catalogueScope}`} profile={catalogue.profile} categoryId={null}
-                      active={catalogueReady} appearanceControls={catalogueAppearanceControls} onCaptureOpener={projectReturn.captureOpener} onOpen={openProject} onBack={back} onMessage={openMessages}
+                      active={catalogueReady} onBioLandingHandled={recordBioLandingHandled} appearanceControls={catalogueAppearanceControls} onCaptureOpener={projectReturn.captureOpener} onOpen={openProject} onBack={back} onMessage={openMessages}
                       onOpenPortals={event => {
                         event.currentTarget.focus({ preventScroll: true });
                         setPortalNavigationRequest({ scope: catalogueScope });
@@ -388,7 +392,7 @@ export function VisitorApp() {
                       : missingSharedPortal || (presentation !== 'mobile' && categoryId && !profile.categories.some(item => item.id === categoryId)) ? <RouteError kind="not-found" creatorHandle={profile.handle} onBack={back} onHome={() => window.location.assign('/')} onCreator={() => navigate(portfolioPath(profile.id, handleFromPath(location.pathname)))} />
                       : webCategoryRoute ? webCategoryReady && !firstCategoryProjectId ? <VisitorProjectPage key={`${profile.id}/${categoryId}`} profile={profile} project={null} categoryId={categoryId ?? undefined} onBack={back} desktopNavigationStyle={desktopNavigationStyle}
                         onBackToProfile={back} onOpenChild={openPortalFromReader} onSelect={id => { if (categoryId) openProject(categoryId, id); }} /> : pending
-                      : presentation === 'mobile' ? null : <VisitorProfileGrid key={`${profile.id}/${sharedPortalLink ? '' : categoryId ?? ''}`} profile={profile} categoryId={sharedPortalLink ? null : categoryId} timelineReturn={timelineReturn} onLeaveTimeline={forgetTimeline} appearanceControls={catalogueAppearanceControls} onOpen={openProject} onBack={back} onMessage={openMessages} />}
+                      : presentation === 'mobile' ? null : <VisitorProfileGrid key={`${profile.id}/${sharedPortalLink ? '' : categoryId ?? ''}`} profile={profile} categoryId={sharedPortalLink ? null : categoryId} initialBioOpen={route.kind === 'sharedProfile' && !handledBioLandings.current.has(profile.id)} onBioLandingHandled={recordBioLandingHandled} timelineReturn={timelineReturn} onLeaveTimeline={forgetTimeline} appearanceControls={catalogueAppearanceControls} onOpen={openProject} onBack={back} onMessage={openMessages} />}
                   </Suspense>
                 </DeferredSurfaceBoundary>
               </div>
@@ -396,7 +400,7 @@ export function VisitorApp() {
           </div>
         </div>
       </div>
-      {profile && sharedPortalLink && catalogueReady && categoryId && <PortalProjectPopup key={categoryId} profile={profile} categoryId={categoryId}
+      {profile && sharedPortalLink && catalogueReady && categoryId && <PortalProjectPopup key={categoryId} profile={profile} categoryId={categoryId} showTextTooltips={presentation === 'mobile'}
         onClose={dismissSharedPortal} onBack={parentPortal ? () => showLinkedPortal(parentPortal.id) : undefined}
         backLabel={parentPortal ? `Back to ${parentPortal.label}` : undefined} onOpenChild={showLinkedPortal}
         onSelect={openProject} closeOnSelect={false} desktopBrowsing browsing={browsingForPortal(categoryId)} />}

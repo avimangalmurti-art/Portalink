@@ -23,7 +23,7 @@ function visit(node) {
 }
 visit(hook);
 
-function saveHarness(fail = false, uploaded = [], addedCover) {
+function saveHarness(fail = false, uploaded = [], addedCover, cardSummary = 'A short introduction') {
   const calls = [], events = [];
   const original = [
     { id: 'cover', displayName: 'Cover', order: 0, isCover: true, coverFrame: { x: .5, y: .5, zoom: 1 } },
@@ -32,7 +32,8 @@ function saveHarness(fail = false, uploaded = [], addedCover) {
   const { save } = execute(`exports.save = ${saveCallback}`, {
     editorMode: 'cover', editingProjectId: 'project', profileId: 'owner', isSavingRef: { current: false }, isMountedRef: { current: true },
     validate: () => null, attachmentEdits: original, normalizeProjectCoverFrame,
-    metadata: { title: 'Existing title', summary: 'Existing description' },
+    metadata: { title: 'Existing title', summary: 'Existing description', cardSummary },
+    originalMetadata: { cardSummary: 'A short introduction' },
     addedCover, addedMedia: { items: uploaded, clear: () => events.push('clear'), releaseOwnership() {} },
     isTransportAvailable: true,
     upload: { isBusy: false, hasPersistedMedia: uploaded.length > 0, attachments: uploaded, reset: () => events.push('reset'), upload: () => { throw Error('Unexpected upload'); } },
@@ -57,6 +58,7 @@ test('direct preview Save persists the new crop on its first request without a s
   assert.equal(harness.original[0].coverFrame.zoom, 1);
   assert.equal(input.metadata.title, 'Existing title');
   assert.equal(input.metadata.summary, 'Existing description');
+  assert.equal(input.metadata.cardSummary, undefined, 'A cover-only save preserves the canonical card summary without rewriting it');
   assert.equal(input.addedAttachments, undefined);
   assert.ok(harness.events.includes('invalidate') && harness.events.includes('hydrate'));
 });
@@ -67,6 +69,15 @@ test('a rejected save never reports success or refreshes the project as saved', 
   assert.ok(harness.events.includes('failure') && harness.events.includes('editing'));
   assert.ok(!harness.events.includes('saved') && !harness.events.includes('invalidate') && !harness.events.includes('hydrate'));
   assert.equal(harness.original[0].coverFrame.zoom, 1);
+});
+
+test('editing or clearing card text is explicit while the description stays separate', async () => {
+  for (const cardSummary of ['Updated card text', '']) {
+    const harness = saveHarness(false, [], undefined, cardSummary);
+    assert.equal(await harness.save(), null);
+    assert.equal(harness.calls[0].metadata.cardSummary, cardSummary);
+    assert.equal(harness.calls[0].metadata.summary, 'Existing description');
+  }
 });
 
 test('a stale cover selection cannot apply a crop to another attachment', async () => {

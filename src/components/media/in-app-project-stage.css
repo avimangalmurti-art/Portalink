@@ -1,0 +1,54 @@
+/* The shared project overview owns its layout and scroll host. Catalogue and
+   existing opened-page views do not carry these attributes. */
+#root .codex-shell[data-presentation] [data-in-app-page-grid] {
+  --in-app-page-gap: 2px;
+  position: relative;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 0;
+  padding: 16px !important;
+  overflow-anchor: none;
+}
+#root .codex-shell[data-presentation='web'] [data-in-app-page-grid] {
+  overflow: hidden auto;
+  overscroll-behavior-y: contain;
+  scrollbar-gutter: stable;
+}
+#root .codex-shell[data-presentation] [data-in-app-page-grid] :is(
+  [data-desktop-media-preview], [data-media-frame], [data-media-frame-body],
+  [data-document-attachment], [data-in-app-page-overview]
+) {
+  height: auto !important;
+  min-height: 0;
+  max-width: none;
+  overflow: visible !important;
+}
+#root .codex-shell[data-presentation] [data-in-app-combined-grid] {
+  display: grid;
+  grid-template-columns: repeat(var(--in-app-page-columns, 1), minmax(0, 1fr));
+  grid-auto-rows: max-content;
+  align-content: start;
+  align-items: start;
+  gap: var(--in-app-page-gap);
+}
+#root .codex-shell[data-presentation] [data-in-app-combined-grid] > [data-project-reading-part]:not([hidden]),
+#root .codex-shell[data-presentation] [data-in-app-combined-grid] > [data-project-reading-part]:not([hidden]) :is(
+  [data-media-frame], [data-media-frame-body], [data-document-attachment],
+  [data-ordered-page-wrapper], [data-in-app-page-overview], [data-in-app-page-list]
+) {
+  display: contents !important;
+}
+#root .codex-shell[data-presentation] [data-in-app-combined-grid] :is(
+  [data-ordered-page-notice], [data-initial-page-loading], [data-document-attachment] > [role='alert']
+) {
+  grid-column: 1 / -1;
+}
+#root .codex-shell[data-presentation] [data-in-app-combined-grid] [data-media-frame-body]:not(:has([data-in-app-page-list])) {
+  display: block !important;
+  grid-column: 1 / -1;
+}
+#root .codex-shell[data-presentation='mobile'] [data-in-app-page-grid] {
+  height: auto;
+  overflow: visible;
+  padding: 0 !important;
+}

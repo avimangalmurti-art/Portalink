@@ -11,9 +11,9 @@ import '../publishing/project-dialog.css';
 
 type ImageRepositionDialogProps = Omit<ImageRepositionerProps, keyof ImageRepositionSave | 'startEditing' | 'onCancel' | 'pinchToZoom'>
   & ImageRepositionSave
-  & { title: string; onClose: () => void; controls?: ReactNode; preparing?: boolean; preparationError?: string | null; onRetryPreparation?: () => void; mobileAuthoring?: boolean };
+  & { title: string; onClose: () => void; controls?: ReactNode; preparing?: boolean; preparationError?: string | null; onRetryPreparation?: () => void; mobileAuthoring?: boolean; viewerLayer?: boolean };
 
-export function ImageRepositionDialog({ title, onClose, controls, preparing = false, preparationError, onRetryPreparation, mobileAuthoring = false, ...props }: ImageRepositionDialogProps) {
+export function ImageRepositionDialog({ title, onClose, controls, preparing = false, preparationError, onRetryPreparation, mobileAuthoring = false, viewerLayer = false, ...props }: ImageRepositionDialogProps) {
   const isMobile = usePresentation() === 'mobile' && mobileAuthoring;
   const ref = useRef<HTMLDivElement>(null);
   const overlayRef = useDialogViewport();
@@ -22,7 +22,7 @@ export function ImageRepositionDialog({ title, onClose, controls, preparing = fa
   const headingId = useId();
   const requestClose = () => { if (!savingRef.current) onClose(); };
   useModalFocus(true, ref, requestClose);
-  return <ModalPortal>{isMobile && <div className="mobile-upload-surface-backdrop" aria-hidden="true" />}<div ref={overlayRef} data-mobile-upload-surface={isMobile ? 'cover' : undefined} className="image-reposition-overlay modal-scrim z-[80] bg-black/40" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) requestClose(); }}>
+  return <ModalPortal>{isMobile && <div className="mobile-upload-surface-backdrop" data-project-viewer-cover-layer={viewerLayer ? '' : undefined} aria-hidden="true" />}<div ref={overlayRef} data-project-viewer-layer={viewerLayer ? '' : undefined} data-mobile-upload-surface={isMobile ? 'cover' : undefined} className="image-reposition-overlay modal-scrim z-[80] bg-black/40" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) requestClose(); }}>
     <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" data-material={isMobile ? 'content' : undefined} aria-labelledby={headingId} className="image-reposition-dialog shape-container flex flex-col bg-[var(--surface-raised)] text-[var(--text-primary)] shadow-2xl outline-none">
       <header className="flex shrink-0 items-center gap-3 border-b border-[var(--hairline)] px-5 py-3">
         <h2 id={headingId} className="min-w-0 flex-1 text-[16px] font-semibold">{title}</h2>

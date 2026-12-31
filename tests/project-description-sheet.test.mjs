@@ -391,3 +391,139 @@ test('desktop Bio owner editing keeps its draft and dirty-discard protection ins
   h.click('Close bio'); await h.click('Discard changes');
   assert.equal(h.closes, 1);
 });
+
+
+const profileHeader = calls => React.createElement('div', { 'data-test-profile-stats': '' },
+  ...['33 projects', '5 followers', '10 following'].map(value => React.createElement('button', {
+    key: value, type: 'button', onClick: () => calls.push(value),
+  }, value)));
+const headingFor = tree => nodes(tree).find(node => node.type === 'header');
+const descriptionBody = tree => nodes(tree).find(node => node.props.className === 'project-description-body scrollbar-overlay');
+const assertCustomProfileHeader = (tree, contentLabel, expectedStats = 1) => {
+  const all = nodes(tree), header = headingFor(tree), section = all.find(node => node.type === 'section');
+  assert.equal(header.props['data-reading-header'], true);
+  const title = nodes(header).find(node => node.type === 'h2');
+  assert.equal(title.props.children, contentLabel);
+  assert.ok(title.props.className?.split(' ').includes('sr-only'), 'The dialog retains its accessible name without a visible Bio/About title');
+  assert.equal(section.props['aria-labelledby'], title.props.id);
+  assert.equal(all.filter(node => node.type === 'h2').length, 1);
+  assert.equal(all.some(node => node.type === 'h2' && !node.props.className?.split(' ').includes('sr-only')), false);
+  assert.equal(all.some(node => node.type === 'button' && node.props['aria-label'] === `Close ${contentLabel.toLowerCase()}`), false);
+  assert.equal(nodes(header).filter(node => node.props['data-test-profile-stats'] !== undefined).length, expectedStats);
+  assert.equal(all.filter(node => node.props['data-test-profile-stats'] !== undefined).length, expectedStats);
+  assert.equal(nodes(descriptionBody(tree)).some(node => node.props['data-test-profile-stats'] !== undefined), false);
+};
+function profileTextEditor() {
+  return { isEditing: false, phase: 'idle', value: 'Saved biography', isDirty: false, isSaving: false,
+    open() { this.isEditing = true; this.phase = 'editing'; },
+    onChange(value) { this.value = value; this.isDirty = true; },
+    save() { this.phase = 'saved'; this.savedValue = this.value; this.isDirty = false; },
+    async close() { this.isEditing = false; this.phase = 'idle'; this.isDirty = false; return true; },
+  };
+}
+
+test('custom Bio/About reading headers show supplied counts once above the biography and retain owner editing availability', () => {
+  for (const contentLabel of ['Bio', 'About']) for (const desktopSidePanel of [false, true]) for (const owner of [false, true]) {
+    const statsCalls = [], readingHeader = profileHeader(statsCalls);
+    const textEditor = owner ? profileTextEditor() : undefined;
+    const h = harness(false, { contentLabel, desktopSidePanel, readingHeader, textEditor });
+    const tree = h.render();
+    assertCustomProfileHeader(tree, contentLabel);
+    assert.equal(Boolean(h.button(`${contentLabel} options`)), owner);
+    assert.ok(nodes(descriptionBody(tree)).some(node => node.props.text === 'Original'));
+    h.click('33 projects'); h.click('5 followers'); h.click('10 following');
+    assert.deepEqual(statsCalls, ['33 projects', '5 followers', '10 following']);
+    assert.equal(h.closes, 0, 'Existing count actions remain independent of sheet dismissal');
+    assert.deepEqual(h.calls, [], 'Profile reading never calls project editing services');
+  }
+});
+
+test('an explicitly empty profile reading header removes visible Bio/About title and Close while keeping an accessible dialog', () => {
+  for (const contentLabel of ['Bio', 'About']) for (const desktopSidePanel of [false, true]) {
+    const h = harness(false, { contentLabel, desktopSidePanel, readingHeader: null });
+    assertCustomProfileHeader(h.render(), contentLabel, 0);
+    const content = React.Children.toArray(descriptionBody(h.render()).props.children);
+    assert.equal(content.length, 1); assert.equal(content[0].props.text, 'Original');
+    h.escape(); assert.equal(h.closes, 1);
+  }
+});
+
+test('custom profile readers dismiss through Escape or backdrop, while internal actions and the owner menu stay scoped', () => {
+  for (const contentLabel of ['Bio', 'About']) for (const desktopSidePanel of [false, true]) for (const action of ['escape', 'backdrop']) {
+    const h = harness(false, { contentLabel, desktopSidePanel, readingHeader: profileHeader([]), textEditor: profileTextEditor() });
+    const overlay = nodes(h.render()).find(node => node.props['data-project-description-overlay'] === '');
+    const backdrop = {};
+    let stopped = 0, prevented = 0;
+    const event = target => ({ target, currentTarget: backdrop, stopPropagation() { stopped++; }, preventDefault() { prevented++; } });
+    overlay.props.onPointerDown(event({}));
+    overlay.props.onClick(event({}));
+    assert.equal(h.closes, 0); assert.equal(prevented, 0);
+    h.click(`${contentLabel} options`);
+    assert.ok(h.button(`Edit ${contentLabel.toLowerCase()}`));
+    h.escape();
+    assert.equal(h.closes, 0, 'First Escape dismisses the menu before the reading sheet');
+    assert.equal(h.button(`Edit ${contentLabel.toLowerCase()}`), undefined);
+    if (action === 'escape') h.escape();
+    else overlay.props.onPointerDown(event(backdrop));
+    assert.equal(h.closes, 1, action);
+    assert.equal(prevented, action === 'backdrop' && desktopSidePanel ? 1 : 0);
+    assert.ok(stopped > 0);
+  }
+});
+
+test('profile editing retains visible title, protected Close and dirty/busy/save lifecycles before restoring the custom reading header', async () => {
+  for (const [contentLabel, desktopSidePanel] of [['Bio', true], ['About', false]]) {
+    const textEditor = profileTextEditor();
+    const h = harness(false, { contentLabel, desktopSidePanel, fullScreenEditor: !desktopSidePanel,
+      directEditAction: !desktopSidePanel, readingHeader: profileHeader([]), textEditor });
+    const label = contentLabel.toLowerCase();
+    const edit = () => {
+      if (desktopSidePanel) { h.click(`${contentLabel} options`); h.click(`Edit ${label}`); }
+      else h.click(`Edit ${label}`);
+    };
+    assertCustomProfileHeader(h.render(), contentLabel);
+    edit();
+    let tree = h.render();
+    const header = headingFor(tree), title = nodes(header).find(node => node.type === 'h2');
+    assert.equal(header.props['data-reading-header'], undefined);
+    assert.equal(title.props.children, contentLabel);
+    assert.equal(title.props.className?.split(' ').includes('sr-only') ?? false, false);
+    assert.ok(h.button(`Close ${label}`), 'Writing keeps an explicit protected exit, including full-screen MOBILE');
+    assert.equal(nodes(tree).some(node => node.props['data-test-profile-stats'] !== undefined), false);
+    assert.equal(nodes(tree).find(node => node.type === 'section').props['data-writing-screen'], desktopSidePanel ? undefined : true);
+    nodes(tree).find(node => node.type === 'textarea').props.onChange({ target: { value: 'Keep this biography draft' } });
+    h.click(`Close ${label}`); assert.equal(h.closes, 0); assert.ok(h.button('Keep editing'));
+    h.click('Keep editing');
+    assert.equal(nodes(h.render()).find(node => node.type === 'textarea').props.value, 'Keep this biography draft');
+    textEditor.isSaving = true;
+    h.click(`Close ${label}`); h.escape(); assert.equal(h.closes, 0);
+    assert.equal(h.button('Keep editing'), undefined, 'Saving cannot open a competing discard');
+    textEditor.isSaving = false;
+    nodes(h.render()).find(node => node.type === 'form').props.onSubmit({ preventDefault() {} });
+    tree = h.render(); assertCustomProfileHeader(tree, contentLabel);
+    assert.ok(nodes(descriptionBody(tree)).some(node => node.props.text === textEditor.savedValue));
+    assert.ok(nodes(tree).some(node => node.props.role === 'status' && React.Children.toArray(node.props.children).join('') === `${contentLabel} saved`));
+    h.click('Done'); assert.equal(h.closes, 0);
+    assertCustomProfileHeader(h.render(), contentLabel);
+    edit();
+    nodes(h.render()).find(node => node.type === 'textarea').props.onChange({ target: { value: 'Discard this separate draft' } });
+    const overlay = nodes(h.render()).find(node => node.props['data-project-description-overlay'] === '');
+    const backdrop = {};
+    overlay.props.onPointerDown({ target: backdrop, currentTarget: backdrop, stopPropagation() {}, preventDefault() {} });
+    assert.ok(h.button('Keep editing')); assert.equal(h.closes, 0);
+    await h.click('Discard changes'); assert.equal(h.closes, 1);
+    assert.deepEqual(h.calls, [], 'The shared sheet never substitutes project editing for the profile editor');
+  }
+});
+
+test('default project and direct Bio/About sheet callers retain their existing visible header and Close controls', () => {
+  for (const contentLabel of ['Description', 'Bio', 'About']) {
+    const h = harness(false, { contentLabel, projectTitle: contentLabel === 'Description' ? 'A project title' : undefined });
+    const tree = h.render(), header = headingFor(tree), title = nodes(header).find(node => node.type === 'h2');
+    assert.equal(header.props['data-reading-header'], undefined);
+    assert.equal(title.props.children, contentLabel === 'Description' ? 'A project title' : contentLabel);
+    assert.equal(title.props.className?.split(' ').includes('sr-only') ?? false, false);
+    assert.ok(h.button(`Close ${contentLabel.toLowerCase()}`));
+    h.click(`Close ${contentLabel.toLowerCase()}`); assert.equal(h.closes, 1);
+  }
+});

@@ -7,7 +7,10 @@ import ts from 'typescript';
 function harness(presentation = 'mobile') {
   const exports = {}, refs = [], moves = [], exits = [], touchListeners = new Map();
   let refIndex = 0, effect;
-  class Element { constructor(control = false) { this.control = control; } closest() { return this.control ? this : null; } }
+  class Element {
+    constructor(control = false, dialog = false) { this.control = control; this.dialog = dialog; }
+    closest(selector) { return selector === '[role="dialog"]' ? this.dialog ? this : null : this.control ? this : null; }
+  }
   const document = {
     addEventListener(type, listener, options) { touchListeners.set(type, { listener, options }); },
     removeEventListener(type, listener, capture) {
@@ -200,4 +203,32 @@ test('WEB retains its existing touch panning and swipe navigation', () => {
   assert.deepEqual(h.moves, [1]); assert.equal(end.prevented, undefined);
   view.swipeHandlers.onPointerDown(h.event()); view.swipeHandlers.onPointerUp(h.event(200, 450));
   assert.deepEqual(h.exits, []);
+});
+
+test('the private opened-page dialog permits page swipes inside its own modal while legacy nested-dialog exclusion remains', () => {
+  const h = harness(), target = new h.Element(false, true);
+  const old = h.render().swipeHandlers;
+  old.onPointerDown(h.event(200, 300, { target })); old.onPointerUp(h.event(80, 300, { target }));
+  assert.deepEqual(h.moves, [], 'Legacy readers still leave nested dialogs alone');
+  const page = h.render({ openedPage: true }).swipeHandlers;
+  page.onPointerDown(h.event(200, 300, { target })); page.onPointerMove(h.event(120, 302, { target }));
+  const end = h.event(80, 302, { target }); page.onPointerUp(end);
+  assert.deepEqual(h.moves, [1]); assert.equal(end.prevented, true); assert.equal(end.stopped, true);
+  page.onPointerDown(h.event(200, 300, { target })); page.onPointerMove(h.event(202, 350, { target }));
+  page.onPointerUp(h.event(202, 400, { target })); assert.deepEqual(h.exits, [true]);
+});
+
+test('opened-page modal controls, phone edges, multitouch and magnified panning cannot arm a page turn', () => {
+  const h = harness(), page = h.render({ openedPage: true }).swipeHandlers;
+  const control = new h.Element(true, true), artwork = new h.Element(false, true);
+  for (const [x, target] of [[200, control], [5, artwork], [385, artwork]]) {
+    page.onPointerDown(h.event(x, 300, { target })); page.onPointerUp(h.event(80, 300, { target }));
+  }
+  page.onPointerDown(h.event(200, 300, { target: artwork })); h.touch('touchstart', 2);
+  page.onPointerUp(h.event(80, 300, { target: artwork })); h.touch('touchend', 0);
+  page.onPointerDown(h.event(200, 300, { target: artwork }));
+  const zoomed = h.render({ openedPage: true, zoom: 2 });
+  assert.equal(zoomed.swipeStyle.touchAction, 'pan-x pan-y');
+  zoomed.swipeHandlers.onPointerUp(h.event(80, 300, { target: artwork }));
+  assert.deepEqual(h.moves, []); assert.deepEqual(h.exits, []);
 });
