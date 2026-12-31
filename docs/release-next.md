@@ -1,5 +1,11 @@
 # Desktop release published
 
+Authorised follow-up awaiting publication: reverse the desktop shared About
+header to put About on the left and Close on the right. Main and MOBILE retain
+their current layout. This is a scoped visual correction to version41.
+Verified35 existing checks, light/dark About-left/Close-right placement, Close
+dismissal, main/MOBILE preservation and the configured production build.
+
 All eleven edits in this batch are live in Sites version41 at
 https://portalinknetworks.com. Deployed source336205869a83fd0fb1210657d82845e9754326c3
 is recorded in open PR285. All five exact-source Quality jobs,44 archive audit

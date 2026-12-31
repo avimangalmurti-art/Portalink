@@ -312,9 +312,13 @@
   padding: 12px 24px 12px 12px;
   border-bottom: 1px solid var(--hairline);
 }
-/* Shared About keeps Close on the left and places its title at the right edge. */
+/* Shared About places its title on the left and Close on the right. */
+#root .codex-shell[data-presentation='web'][data-public-portfolio] [data-desktop-side-panel] .project-description-heading:not([data-reading-header]) {
+  flex-direction: row-reverse;
+  padding-inline: 24px 12px;
+}
 #root .codex-shell[data-presentation='web'][data-public-portfolio] [data-desktop-side-panel] .project-description-heading:not([data-reading-header]) > h2 {
-  text-align: end;
+  text-align: start;
 }
 #root .codex-shell[data-presentation='web'] [data-desktop-side-panel] .project-description-body {
   padding: 24px;
