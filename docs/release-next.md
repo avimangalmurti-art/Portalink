@@ -1,0 +1,32 @@
+# Unpublished desktop edits
+
+Continue `codex/desktop-portals-header-surface-20261230` in the isolated
+`logs/desktop-portals-header-surface-20261230` checkout. Do not publish until the
+user requests it. The handoff records source commits and verification details.
+
+Completed changes awaiting publication:
+
+- Portals sidebar header matches the sidebar material in both desktop views.
+- Standalone Portals sidebar toggle matches adjacent icon size and stroke.
+- Images/pages inside projects pack without grey gutters in both desktop views.
+- Opened shared-desktop image dialog has no outer accent outline.
+- Shared-desktop images open with a mouse/trackpad double-click.
+- Zoomed shared-desktop images release header/footer space, retaining Close.
+- Shared-desktop compact profile header reaches the top, removing its 10px gap.
+
+The latest gap fix preserves the expanded 18px inset and closes it smoothly as
+the header collapses. Main and MOBILE keep their previous header positioning.
+Its existing header/scroll/resize checks pass 68/68; a fictional actual-source
+preview confirms compact top0 in light/dark, system glass preserved, expanded
+top18, and no targeted desktop header on MOBILE at420x912.
+
+Earlier accumulated changes remain uncommitted unless separately recorded in
+the handoff. Preserve and include the three new bento/image-entry/image-zoom
+test files when preparing the reviewed release source. The previous zoom task
+also records an unresolved double-click-to-fit observation in both desktop
+previews; it is separate from the gap correction.
+
+Before publishing, review the complete accumulated diff, perform the required
+release checks, create GitHub source traceability, and follow the existing
+environment, bundle and Sites safeguards. No SQL/backend/worker change is part
+of these desktop edits. See `docs/agent-handoff.md` for evidence and limits.
